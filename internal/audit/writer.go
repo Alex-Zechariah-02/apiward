@@ -37,10 +37,10 @@ func (a *AuditLog) run() {
 				// audit.closed stays last before the final audit.chain.
 				stop := make([]*auditEntry, 0, 2)
 				if e, ok := a.checkpoint(a.head); ok {
-					stop = append(stop, &auditEntry{event: e, done: make(chan error, 1)})
+					stop = append(stop, &auditEntry{event: e})
 				}
-				stop = append(stop, &auditEntry{event: a.stamp(Event{Kind: closedKind}), done: make(chan error, 1)})
-				a.fileErr = a.write(stop)
+				stop = append(stop, &auditEntry{event: a.stamp(Event{Kind: closedKind})})
+				a.fileErr = a.write(stop, internalBatch)
 				if a.file != nil {
 					a.fileErr = errors.Join(a.fileErr, a.closeFile())
 				}
@@ -51,7 +51,7 @@ func (a *AuditLog) run() {
 				batch = a.gather(batch, window)
 			}
 			if len(batch) > 0 {
-				a.settle(batch, a.write(batch))
+				a.settle(batch, a.write(batch, countedBatch))
 			}
 			// Cleared, so finished events are not kept reachable.
 			clear(batch[:cap(batch)])
@@ -59,7 +59,7 @@ func (a *AuditLog) run() {
 			a.writeSummary()
 		case <-checkpoints.C:
 			if e, ok := a.checkpoint(a.head); ok {
-				a.write([]*auditEntry{{event: e, done: make(chan error, 1)}})
+				a.write([]*auditEntry{{event: e}}, internalBatch)
 			}
 		case <-retry.C:
 			switch a.currentHealth() {
@@ -67,6 +67,8 @@ func (a *AuditLog) run() {
 				a.replace()
 			case healthNoSpace:
 				a.retrySpace()
+			case healthFull:
+				a.retryStartup()
 			}
 		}
 	}
@@ -146,7 +148,7 @@ func (a *AuditLog) writeSummary() {
 		return
 	}
 	summary := []*auditEntry{{event: a.stamp(e)}}
-	err := a.write(summary)
+	err := a.write(summary, countedBatch)
 	if err != nil && !errors.Is(err, errStorageFull) && !errors.Is(err, errNoSpace) && !errors.Is(err, errDown) {
 		a.lost.Add(unacknowledged(summary))
 	}
@@ -159,85 +161,22 @@ func (a *AuditLog) writeSummary() {
 // or the active file is being replaced, the batch is refused and its
 // unacknowledged events are counted as lost; any other failure replaces the
 // active file (recover.go).
-func (a *AuditLog) write(batch []*auditEntry) error {
+func (a *AuditLog) write(batch []*auditEntry, scope batchScope) error {
 	switch a.currentHealth() {
 	case healthFailed:
 		return errAuditFailed
 	case healthNoSpace:
-		a.lost.Add(unacknowledged(batch))
+		a.lost.Add(scope.refused(batch))
 		return errNoSpace
 	case healthDown:
-		a.lost.Add(unacknowledged(batch))
+		a.lost.Add(scope.refused(batch))
 		return errDown
 	}
-	return a.writeBatch(batch)
-}
-
-// writeBatch is write without the refusal of a log that has no space, which
-// retrySpace uses to try again.
-func (a *AuditLog) writeBatch(batch []*auditEntry) error {
-	mark := a.seq
-	rotatedNow := false
-	lost := a.lost.Swap(0)
-	buffer := a.encode(a.encoded[:0], lost, batch)
-	if a.size > 0 && a.size+int64(len(buffer)) > a.maxBytes {
-		a.seq = mark
-		if err := a.makeRoom(); errors.Is(err, errFull) {
-			a.lost.Add(lost + unacknowledged(batch))
-			a.markFull(err)
-			return errStorageFull
-		} else if err != nil {
-			a.lost.Add(lost + unacknowledged(batch))
-			return a.failWrite(err, "rotation_failed")
-		}
-		rotated, err := a.rotate()
-		if err != nil {
-			// The count was not written, so it stays pending.
-			a.lost.Add(lost + unacknowledged(batch))
-			return a.failWrite(err, "rotation_failed")
-		}
-		a.marker = rotated
-		rotatedNow = true
-		a.moveHealth(healthFull, healthWriting)
-		mark = a.seq
-		buffer = a.encode(buffer[:0], lost, batch)
+	if err := a.flushStartup(); err != nil {
+		a.lost.Add(scope.refused(batch))
+		return err
 	}
-	var cp *Checkpoint
-	for _, entry := range batch {
-		if entry.event.Kind == "audit.checkpoint" {
-			cp = a.checkpointFrom(entry.event)
-		}
-	}
-	if rotatedNow && a.marker != "" && cp == nil {
-		// The head of the file just closed, signed at rotation.
-		if e, ok := a.checkpoint(a.head); ok {
-			buffer = a.appendEvent(buffer, e)
-			cp = a.checkpointFrom(e)
-		}
-	}
-	buffer, head := a.chain(buffer, a.head)
-	err := a.persist(buffer)
-	if err != nil && spaceError(err) && a.releaseReserve() {
-		err = a.persist(buffer)
-	}
-	if err != nil {
-		a.seq = mark
-		a.lost.Add(lost)
-		a.lost.Add(unacknowledged(batch))
-		if spaceError(err) {
-			a.enterNoSpace(err)
-			return errNoSpace
-		}
-		return a.failWrite(err, "sync_failed")
-	}
-	a.marker = ""
-	a.fresh = false
-	a.lossTotal.Add(lost)
-	if cp != nil {
-		a.lastCheckpoint.Store(cp)
-	}
-	a.finishBatch(buffer, head)
-	return nil
+	return a.writeBatch(batch, scope)
 }
 
 func (a *AuditLog) checkpointFrom(e Event) *Checkpoint {

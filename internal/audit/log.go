@@ -68,6 +68,8 @@ type AuditLog struct {
 	window  time.Duration
 	openErr error // why openAudit could not open the file; never changes
 	queue   chan *auditEntry
+	// startup retains unsynced recovery work across storage outages.
+	startup []*auditEntry
 	evictCh chan *auditEntry
 	health  atomic.Int32 // logHealth: writing, full, down, noSpace, or terminal failed
 	// spaceFails counts writes refused for want of space; the archiver evicts

@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -143,36 +144,50 @@ func closedTail(file io.ReaderAt, end int64) (bool, error) {
 	return false, nil
 }
 
-// reconcile durably records startup recovery before the writer starts.
+// Recovery work survives a storage outage instead of entering the lossy queue.
 func (a *AuditLog) reconcile(incomplete int64) error {
 	end := a.size
 	if incomplete >= 0 {
 		entry := &auditEntry{event: a.stamp(Event{Kind: "audit.recovered", File: filepath.Base(a.path), Offset: incomplete})}
-		if err := a.write([]*auditEntry{entry}); err != nil {
-			return err
-		}
+		a.startup = append(a.startup, entry)
 	}
 	if a.outcomeWindow <= 0 {
-		return nil
+		return a.flushStartup()
 	}
 	pending, closed, err := unfinished(a.path, end, a.outcomeWindow)
-	if err != nil || closed {
+	if err != nil {
 		return err
 	}
-	count := uint64(len(pending))
-	for len(pending) > 0 {
-		n := min(len(pending), auditBatchSize)
-		batch := make([]*auditEntry, 0, n)
-		for _, r := range pending[:n] {
+	if !closed {
+		for _, r := range pending {
 			event := Event{Kind: "request.outcome_unknown", RequestID: r.RequestID, Decision: "unknown", Operation: r.Operation, API: r.API,
 				Subject: r.Subject, Method: r.Method, Path: r.Path, ClientAddress: r.ClientAddress, Reason: "unclean_stop"}
-			batch = append(batch, &auditEntry{event: a.stamp(event)})
+			a.startup = append(a.startup, &auditEntry{event: a.stamp(event)})
 		}
-		if err := a.write(batch); err != nil {
+		entry := &auditEntry{event: a.stamp(Event{Kind: "audit.reconciled", Counts: map[string]uint64{"outcome_unknown": uint64(len(pending))}})}
+		a.startup = append(a.startup, entry)
+	}
+	return a.flushStartup()
+}
+
+func (a *AuditLog) flushStartup() error {
+	for batch := range slices.Chunk(a.startup, auditBatchSize) {
+		if err := a.writeBatch(batch, internalBatch); err != nil {
 			return err
 		}
-		pending = pending[n:]
+		clear(batch)
+		a.startup = a.startup[len(batch):]
 	}
-	entry := &auditEntry{event: a.stamp(Event{Kind: "audit.reconciled", Counts: map[string]uint64{"outcome_unknown": count}})}
-	return a.write([]*auditEntry{entry})
+	a.startup = nil
+	return nil
+}
+
+func (a *AuditLog) retryStartup() {
+	if len(a.startup) == 0 {
+		return
+	}
+	if err := a.flushStartup(); err != nil {
+		return
+	}
+	a.moveHealth(healthFull, healthWriting)
 }

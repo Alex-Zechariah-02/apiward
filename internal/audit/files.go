@@ -122,10 +122,6 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		close(a.done)
 		return a
 	}
-	if err := a.reconcile(incomplete); err != nil {
-		a.openErr = err
-		a.Fail(fmt.Errorf("reconciling the audit log: %w", err))
-	}
 	if s.Reserve > 0 {
 		a.reservePath = reserveName(path)
 		a.evictReservePath = evictReserveName(path)
@@ -133,6 +129,12 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 	if s.Archive != "" {
 		a.archive = newArchiver(a, s)
 		a.archive.pause = cfg.reservePause
+	}
+	if err := a.reconcile(incomplete); err != nil && !errors.Is(err, errNoSpace) && !errors.Is(err, errDown) && !errors.Is(err, errStorageFull) {
+		a.openErr = err
+		a.Fail(fmt.Errorf("reconciling the audit log: %w", err))
+	}
+	if a.archive != nil {
 		go a.archive.run()
 	}
 	go a.run()

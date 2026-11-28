@@ -78,6 +78,84 @@ func TestDisabledOutcomeWindowDoesNotReconcile(t *testing.T) {
 	}
 }
 
+func TestStartupRecoveryResumesWhenFolderHasRoom(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	seed, err := json.Marshal(Event{Schema: EventSchema, Time: time.Now().UTC(), Kind: "request.admitted", RequestID: NewRequestID()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed = append(seed, '\n')
+	if err := os.WriteFile(path, seed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rotated := []string{
+		filepath.Join(dir, "audit-2000-01-01T00-00-00.001.log"),
+		filepath.Join(dir, "audit-2000-01-01T00-00-00.002.log"),
+	}
+	for _, name := range rotated {
+		if err := os.WriteFile(name, seed, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := OpenAudit(path, Settings{MaxBytes: int64(len(seed)), MaxFiles: len(rotated) + 1, Append: true, OutcomeWindow: time.Minute})
+	t.Cleanup(func() {
+		if err := a.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := a.OpenErr(); err != nil || !a.Failed() {
+		t.Fatalf("startup at the folder bound: open error %v, failed %t", err, a.Failed())
+	}
+	for _, name := range rotated {
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, time.Now().Add(5*spaceRetry), "startup recovery after freeing the folder", func() bool { return !a.Failed() })
+	if err := a.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RotatedFiles(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{path}
+	for _, file := range files {
+		paths = append(paths, file.Path())
+	}
+	unknown, summaries := 0, 0
+	for _, name := range paths {
+		for _, event := range records(t, name) {
+			switch event.Kind {
+			case "request.outcome_unknown":
+				unknown++
+			case "audit.reconciled":
+				summaries++
+			case "audit.loss":
+				t.Errorf("retained startup work was counted as lost: %d", event.Lost)
+			}
+		}
+	}
+	if unknown != 1 || summaries != 1 {
+		t.Fatalf("recovery wrote %d outcomes and %d summaries, want one each", unknown, summaries)
+	}
+}
+
+func TestEmptyStartupDoesNotClearFullStorage(t *testing.T) {
+	t.Parallel()
+	a, release := heldAudit(t)
+	if !a.moveHealth(healthWriting, healthFull) {
+		t.Fatal("could not enter the full-storage state")
+	}
+	a.retryStartup()
+	if !a.Failed() {
+		t.Error("empty startup work cleared the storage failure")
+	}
+	release()
+}
+
 func TestUncleanStopMarksUnknownOutcomes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
 	now := time.Now().UTC()

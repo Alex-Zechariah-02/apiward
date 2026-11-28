@@ -80,7 +80,7 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 		return errDown
 	case healthNoSpace:
 	default:
-		err := a.writeBatch([]*auditEntry{entry})
+		err := a.writeBatch([]*auditEntry{entry}, internalBatch)
 		if err == nil || a.currentHealth() != healthNoSpace {
 			return err
 		}
@@ -109,10 +109,13 @@ func (a *AuditLog) retrySpace() {
 	off := time.Since(a.spaceSince)
 	e := Event{Kind: "audit.recovered", Reason: "storage_space", Lost: a.lost.Load(), DurationMS: float64(off) / float64(time.Millisecond)}
 	// Waited for, so write counts it as nobody's loss if it fails again.
-	if err := a.writeBatch([]*auditEntry{{event: a.stamp(e), done: make(chan error, 1)}}); err != nil {
+	if err := a.writeBatch([]*auditEntry{{event: a.stamp(e)}}, internalBatch); err != nil {
 		return
 	}
 	if a.moveHealth(healthNoSpace, healthWriting) {
+		if err := a.flushStartup(); err != nil {
+			return
+		}
 		slog.Info("audit log has space again; protected admission resumed", "off", off.String())
 	}
 }

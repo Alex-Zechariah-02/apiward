@@ -58,11 +58,14 @@ func (a *AuditLog) replace() {
 	e := Event{Kind: "audit.recovered", Reason: a.downReason, File: a.suspect, Offset: a.suspectEnd, Lost: a.lost.Load(),
 		DurationMS: float64(time.Since(a.downSince)) / float64(time.Millisecond)}
 	// Waited for, so write counts it as nobody's loss if it fails again.
-	if err := a.writeBatch([]*auditEntry{{event: a.stamp(e), done: make(chan error, 1)}}); err != nil {
+	if err := a.writeBatch([]*auditEntry{{event: a.stamp(e)}}, internalBatch); err != nil {
 		return
 	}
 	if a.moveHealth(healthDown, healthWriting) {
 		a.recoveries.Add(1)
+		if err := a.flushStartup(); err != nil {
+			return
+		}
 		slog.Info("audit file replaced; protected admission resumed", "suspect", a.suspect, "synced_end", a.suspectEnd)
 	}
 }
