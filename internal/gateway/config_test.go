@@ -54,7 +54,7 @@ func parseConfig(document []byte) (nativeConfig, error) {
 	if err != nil {
 		return nativeConfig{}, err
 	}
-	return cfg, cfg.loadFiles()
+	return cfg.loadFiles()
 }
 
 // A minimal file takes the legacy values for every bound it omits, and every

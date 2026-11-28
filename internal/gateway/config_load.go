@@ -37,7 +37,7 @@ func loadNativeConfig(path string) (nativeConfig, error) {
 	if err != nil {
 		return nativeConfig{}, err
 	}
-	return cfg, cfg.loadFiles()
+	return cfg.loadFiles()
 }
 
 // readNativeConfig reads and checks the configuration file at path alone,
@@ -116,11 +116,12 @@ func readSettings(path string) ([]byte, error) {
 
 // loadFiles reads the files the settings name beyond the configuration file:
 // the upstream TLS profiles and the identity signing key.
-func (cfg *nativeConfig) loadFiles() error {
+func (cfg nativeConfig) loadFiles() (nativeConfig, error) {
 	if err := cfg.loadNetwork(); err != nil {
-		return err
+		return cfg, err
 	}
-	return cfg.identity(cfg.file.Upstream)
+	err := cfg.identity(cfg.file.Upstream)
+	return cfg, err
 }
 
 // loadNetwork reads the upstream TLS profiles, the files a keys reload
