@@ -92,7 +92,9 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 	if err := a.persist(buffer); err != nil {
 		a.seq = mark
 		if !a.prefill {
-			_ = a.file.Truncate(a.size)
+			if truncErr := a.file.Truncate(a.size); truncErr != nil {
+				return a.failWrite(errors.Join(err, truncErr), "sync_failed")
+			}
 		}
 		return err
 	}
