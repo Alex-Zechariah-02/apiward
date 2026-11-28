@@ -122,16 +122,9 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		close(a.done)
 		return a
 	}
-	if incomplete >= 0 {
-		// A crash interrupted the last record. It stays in the file for
-		// inspection; this event names where it starts.
-		a.Record(Event{Kind: "audit.recovered", File: filepath.Base(path), Offset: incomplete})
-	}
-	if s.OutcomeWindow > 0 {
-		if err := a.reconcile(a.size); err != nil {
-			a.openErr = err
-			a.Fail(fmt.Errorf("reconciling the audit log: %w", err))
-		}
+	if err := a.reconcile(incomplete); err != nil {
+		a.openErr = err
+		a.Fail(fmt.Errorf("reconciling the audit log: %w", err))
 	}
 	if s.Reserve > 0 {
 		a.reservePath = reserveName(path)

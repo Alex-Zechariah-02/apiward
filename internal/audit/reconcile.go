@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -142,18 +143,36 @@ func closedTail(file io.ReaderAt, end int64) (bool, error) {
 	return false, nil
 }
 
-// reconcile queues the records of an unclean stop: one outcome_unknown per
-// unfinished admission and audit.reconciled with their count. Only OpenAudit
-// calls it, before the writer starts.
-func (a *AuditLog) reconcile(end int64) error {
+// reconcile durably records startup recovery before the writer starts.
+func (a *AuditLog) reconcile(incomplete int64) error {
+	end := a.size
+	if incomplete >= 0 {
+		entry := &auditEntry{event: a.stamp(Event{Kind: "audit.recovered", File: filepath.Base(a.path), Offset: incomplete})}
+		if err := a.write([]*auditEntry{entry}); err != nil {
+			return err
+		}
+	}
+	if a.outcomeWindow <= 0 {
+		return nil
+	}
 	pending, closed, err := unfinished(a.path, end, a.outcomeWindow)
 	if err != nil || closed {
 		return err
 	}
-	for _, r := range pending {
-		a.Record(Event{Kind: "request.outcome_unknown", RequestID: r.RequestID, Decision: "unknown", Operation: r.Operation, API: r.API,
-			Subject: r.Subject, Method: r.Method, Path: r.Path, ClientAddress: r.ClientAddress, Reason: "unclean_stop"})
+	count := uint64(len(pending))
+	for len(pending) > 0 {
+		n := min(len(pending), auditBatchSize)
+		batch := make([]*auditEntry, 0, n)
+		for _, r := range pending[:n] {
+			event := Event{Kind: "request.outcome_unknown", RequestID: r.RequestID, Decision: "unknown", Operation: r.Operation, API: r.API,
+				Subject: r.Subject, Method: r.Method, Path: r.Path, ClientAddress: r.ClientAddress, Reason: "unclean_stop"}
+			batch = append(batch, &auditEntry{event: a.stamp(event)})
+		}
+		if err := a.write(batch); err != nil {
+			return err
+		}
+		pending = pending[n:]
 	}
-	a.Record(Event{Kind: "audit.reconciled", Counts: map[string]uint64{"outcome_unknown": uint64(len(pending))}})
-	return nil
+	entry := &auditEntry{event: a.stamp(Event{Kind: "audit.reconciled", Counts: map[string]uint64{"outcome_unknown": count}})}
+	return a.write([]*auditEntry{entry})
 }

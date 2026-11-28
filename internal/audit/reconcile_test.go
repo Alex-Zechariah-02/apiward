@@ -6,6 +6,7 @@ package audit
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,69 @@ import (
 	"testing"
 	"time"
 )
+
+func TestRecoveryPersistsOutcomesBeyondQueueAllowance(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "audit.log")
+	count := RecordRoom(AuditQueueSize) + 1
+	want := make(map[string]bool, count)
+	var crashed bytes.Buffer
+	encoder := json.NewEncoder(&crashed)
+	now := time.Now().UTC()
+	for range count {
+		id := NewRequestID()
+		want[id] = true
+		if err := encoder.Encode(Event{Schema: EventSchema, Time: now, Kind: "request.admitted", RequestID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(path, crashed.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := OpenAudit(path, Settings{MaxBytes: DefaultAuditBytes, MaxFiles: DefaultAuditFiles, Append: true, OutcomeWindow: time.Minute})
+	if err := a.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	reconciled := 0
+	for _, event := range records(t, path) {
+		switch event.Kind {
+		case "request.outcome_unknown":
+			if !want[event.RequestID] {
+				t.Errorf("unexpected or duplicate recovered request %q", event.RequestID)
+			}
+			delete(want, event.RequestID)
+		case "audit.reconciled":
+			reconciled++
+			if got := event.Counts["outcome_unknown"]; got != uint64(count) {
+				t.Errorf("reconciled count %d, want %d", got, count)
+			}
+		}
+	}
+	if len(want) != 0 || reconciled != 1 {
+		t.Fatalf("recovery missed %d outcomes; summary records %d, want 1", len(want), reconciled)
+	}
+}
+
+func TestDisabledOutcomeWindowDoesNotReconcile(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "audit.log")
+	seed, err := json.Marshal(Event{Schema: EventSchema, Time: time.Now().UTC(), Kind: "request.admitted", RequestID: NewRequestID()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(seed, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := OpenAudit(path, Settings{MaxBytes: DefaultAuditBytes, MaxFiles: DefaultAuditFiles, Append: true})
+	if err := a.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range records(t, path) {
+		if event.Kind == "request.outcome_unknown" || event.Kind == "audit.reconciled" {
+			t.Fatalf("disabled outcome window emitted %q", event.Kind)
+		}
+	}
+}
 
 func TestUncleanStopMarksUnknownOutcomes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
