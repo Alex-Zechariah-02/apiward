@@ -174,6 +174,47 @@ func TestNoSpaceRecovers(t *testing.T) {
 	}
 }
 
+// An eviction recorded through the eviction reserve while the log has no
+// space is no queued event: after space returns and one admission is
+// written, nothing is unconfirmed and the log closes cleanly.
+func TestNoSpaceEvictionKeepsAccounting(t *testing.T) {
+	a, release := heldAudit(t)
+	a.evictCh = make(chan *auditEntry, 1)
+	a.evictReservePath = evictReserveName(a.path)
+	if err := os.WriteFile(a.evictReservePath, make([]byte, 4096), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.enterNoSpace(&os.PathError{Op: "write", Path: a.path, Err: syscall.ENOSPC})
+	evicted := make(chan error, 1)
+	go func() {
+		evicted <- a.commitEviction(context.Background(), Event{Kind: "audit.evicted", File: "audit-1.log", Reason: evictPressure})
+	}()
+	// Queued before the writer starts, so its first receive is this eviction
+	// while the log still has no space.
+	waitFor(t, time.Now().Add(5*time.Second), "the queued eviction", func() bool { return len(a.evictCh) == 1 })
+	release()
+	if err := <-evicted; err != nil {
+		t.Fatalf("eviction without space: %v", err)
+	}
+	if fileExists(a.evictReservePath) {
+		t.Fatal("the eviction reserve was not released")
+	}
+	waitFor(t, time.Now().Add(5*time.Second), "space recovery", func() bool { return !a.Failed() })
+	if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "seed"}); err != nil {
+		t.Fatalf("admission after recovery: %v", err)
+	}
+	if err := a.Close(context.Background()); err != nil {
+		t.Fatalf("closing a drained log: %v", err)
+	}
+	if events, lost := a.Unconfirmed(); events != 0 || lost != 0 {
+		t.Fatalf("unconfirmed: %d events, %d refused", events, lost)
+	}
+	got := records(t, a.path)
+	if len(got) != 3 || got[0].Kind != "audit.evicted" || got[1].Kind != "audit.recovered" || got[2].RequestID != "seed" {
+		t.Fatalf("records %+v", got)
+	}
+}
+
 // Only a refused write is a space error; a failed sync never is, so it
 // replaces the active file instead (recover.go).
 func TestSpaceErrorClassifies(t *testing.T) {

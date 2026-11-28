@@ -96,7 +96,6 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 		}
 		return err
 	}
-	a.written.Add(1)
 	a.finishBatch(buffer, head)
 	return nil
 }
