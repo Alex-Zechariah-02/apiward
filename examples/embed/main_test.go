@@ -18,15 +18,21 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/policy"
 )
+
+func TestMain(m *testing.M) {
+	gatewaytest.Main(m, gatewaytest.EmbedStart, gatewaytest.MaxPort)
+}
 
 func TestEmbedServes(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +50,28 @@ func TestEmbedServes(t *testing.T) {
 			{ID: "drop-items", API: "shop", Method: "DELETE", Target: "/items", Access: "deny", Auth: "none"},
 		},
 	})
+	data, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		Gateway struct {
+			Admin   string `json:"admin_listen"`
+			Metrics string `json:"metrics_listen"`
+		} `json:"gateway"`
+		Data struct {
+			Listen string `json:"listen"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range []string{settings.Gateway.Admin, settings.Gateway.Metrics, settings.Data.Listen} {
+		endpoint, err := netip.ParseAddrPort(address)
+		if err != nil || endpoint.Port() < gatewaytest.MinPort || endpoint.Port() > gatewaytest.MaxPort {
+			t.Fatalf("test listener %q is outside the owned port namespace: %v", address, err)
+		}
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -113,12 +141,12 @@ func writeDeployment(t *testing.T, dir string, p policy.Policy) string {
 		"gateway": map[string]any{
 			"database":       database,
 			"audit_log":      filepath.Join(dir, "audit.log"),
-			"admin_listen":   freeAddr(t),
-			"metrics_listen": freeAddr(t),
+			"admin_listen":   gatewaytest.FreeAddr(t),
+			"metrics_listen": gatewaytest.FreeAddr(t),
 			"jwt": map[string]any{"issuer": "https://issuer.example", "audience": "shop",
 				"keys": []any{map[string]any{"kid": "a", "public_key_file": keyFile}}},
 		},
-		"data": map[string]any{"listen": freeAddr(t)},
+		"data": map[string]any{"listen": gatewaytest.FreeAddr(t)},
 	}
 	document, err := json.Marshal(settings)
 	if err != nil {
@@ -171,16 +199,6 @@ func seed(t *testing.T, path string, p policy.Policy) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func freeAddr(t *testing.T) string {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().String()
 }
 
 func writeFile(t *testing.T, path string, content []byte) {

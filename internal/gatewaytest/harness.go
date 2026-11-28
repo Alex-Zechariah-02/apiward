@@ -50,8 +50,12 @@ const programs = "github.com/Alex-Zechariah-02/apiward/cmd/"
 var fetchFolder = filepath.Join("..", "fetch")
 
 const (
-	minPort = 20000
-	maxPort = 29999
+	// MinPort is the lower bound of the shared test listener namespace.
+	MinPort = 20000
+	// MaxPort is the upper bound of the shared test listener namespace.
+	MaxPort = 29999
+	// EmbedStart separates embedding tests from integration test listeners.
+	EmbedStart = 29000
 )
 
 // Main builds the binaries, runs the tests and removes the binaries.
@@ -59,8 +63,8 @@ const (
 // first-last within 20000-29999, apart from every other package's block;
 // the process draws from one share of it (claimPorts).
 func Main(m *testing.M, first, last int) {
-	if first < minPort || first > last || last > maxPort {
-		panic(fmt.Sprintf("test port block %d-%d is not within %d-%d", first, last, minPort, maxPort))
+	if first < MinPort || first > last || last > MaxPort {
+		panic(fmt.Sprintf("test port block %d-%d is not within %d-%d", first, last, MinPort, MaxPort))
 	}
 	if err := claimPorts(first, last); err != nil {
 		panic(err)
