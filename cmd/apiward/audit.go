@@ -51,7 +51,10 @@ func auditCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "apiward:", err)
 		return 1
 	}
-	fmt.Fprintln(stdout, string(data))
+	if _, err := fmt.Fprintln(stdout, string(data)); err != nil {
+		fmt.Fprintln(stderr, "apiward:", err)
+		return 1
+	}
 	if !report.Valid() {
 		return 1
 	}

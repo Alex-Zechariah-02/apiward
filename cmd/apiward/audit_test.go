@@ -63,6 +63,20 @@ func TestAuditVerify(t *testing.T) {
 	if code != 0 || json.Unmarshal([]byte(out), &report) != nil || report.Checkpoints == 0 {
 		t.Fatalf("untouched log: exit %d, %s %s", code, out, errs)
 	}
+	t.Run("closed report output", func(t *testing.T) {
+		output, err := os.CreateTemp(t.TempDir(), "report")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := output.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var diagnostic bytes.Buffer
+		code := auditCommand(append([]string{"verify", "--jwks", jwks}, files...), output, &diagnostic)
+		if code != 1 || !strings.Contains(diagnostic.String(), os.ErrClosed.Error()) {
+			t.Errorf("closed report output: exit %d, diagnostic %q", code, diagnostic.String())
+		}
+	})
 	secretKeys := filepath.Join(dir, "private.json")
 	secretSet, _ := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: private, KeyID: "k1"}}})
 	if err := os.WriteFile(secretKeys, secretSet, 0o600); err != nil {
