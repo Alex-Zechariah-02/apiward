@@ -4,6 +4,7 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -89,6 +90,18 @@ func TestAuditCloseReportsWriterFailure(t *testing.T) {
 	// The failed batch, plus the 3 records refused while the queue was full.
 	if !recovered || lost != auditBatchSize+3 {
 		t.Fatalf("new file: recovered %v, lost %d, want %d", recovered, lost, auditBatchSize+3)
+	}
+}
+
+func TestAuditCloseReportsFinalWriteFailure(t *testing.T) {
+	t.Parallel()
+	a, release := heldAudit(t)
+	if err := a.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if err := a.Close(context.Background()); !errors.Is(err, errDown) {
+		t.Fatalf("close after failed final write: %v, want %v", err, errDown)
 	}
 }
 

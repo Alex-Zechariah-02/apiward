@@ -40,9 +40,9 @@ func (a *AuditLog) run() {
 					stop = append(stop, &auditEntry{event: e, done: make(chan error, 1)})
 				}
 				stop = append(stop, &auditEntry{event: a.stamp(Event{Kind: closedKind}), done: make(chan error, 1)})
-				a.write(stop)
+				a.fileErr = a.write(stop)
 				if a.file != nil {
-					a.fileErr = a.closeFile()
+					a.fileErr = errors.Join(a.fileErr, a.closeFile())
 				}
 				return
 			}
