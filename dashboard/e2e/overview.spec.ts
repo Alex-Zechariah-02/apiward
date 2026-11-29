@@ -1,9 +1,9 @@
+// Overview, APIs, Versions, Accounts and Team, the Security Log account search and page addresses.
+// Each file starts its own gateway; setup.ts builds the state the tests read.
+
 import { expect, test } from '@playwright/test'
 import { go, record, revisions, shot, versionsPart } from './pages'
 import { admin, adminCall, adminRequests, finish, open, ready, status, strip, summary } from './setup'
-
-// Overview, APIs, Versions, Accounts and Team, the Security Log account search and page addresses.
-// Each file starts its own gateway; setup.ts builds the state the tests read.
 
 test.describe.serial('dashboard', () => {
   test.beforeAll(async ({ browser }) => {
@@ -237,6 +237,26 @@ test.describe.serial('dashboard', () => {
       record('tab-return', { rereadMs: reread })
     } finally {
       await admin.evaluate(() => delete (document as unknown as Record<string, unknown>).visibilityState)
+    }
+  })
+
+  test('policy timeline entries of kinds this Dashboard does not know are shown by the name the gateway sent', async () => {
+    await go(admin, 'Changes')
+    await admin.route((url) => url.pathname === '/admin/history', async (route) => {
+      const response = await route.fetch()
+      const page = (await response.json()) as { items: { kind: string }[] }
+      page.items.forEach((item, index) => {
+        if (index < 2) item.kind = index === 0 ? 'policy.future' : 'constructor'
+      })
+      await route.fulfill({ response, json: page })
+    })
+    try {
+      await go(admin, 'Overview')
+      const entries = admin.getByRole('main').getByRole('region', { name: 'Policy Timeline' }).getByRole('listitem')
+      await expect(entries.nth(0)).toContainText('policy.future')
+      await expect(entries.nth(1)).toContainText('constructor')
+    } finally {
+      await admin.unroute((url) => url.pathname === '/admin/history')
     }
   })
 

@@ -1,3 +1,5 @@
+// The Overview's live half: traffic, latest refusals, API figures and policy timeline.
+
 import { useState } from 'react'
 import type { Admin } from '../shared/http'
 import type { HistoryEntry, Page } from '../shared/api'
@@ -8,8 +10,6 @@ import { Time } from '../shared/time'
 import { EventRows, type RequestEvent } from './requests'
 import { type Traffic, TrafficCards } from './summary'
 import { apiName } from '../policy/catalog'
-
-// The Overview's live half: traffic, latest refusals, API figures and policy timeline.
 
 // OverviewLive is the Overview's live half: traffic in a chosen window, the
 // latest refusals, each API's figures and the policy timeline.
@@ -138,6 +138,12 @@ const timelineKinds: Record<string, { name: string; word: string; tone: Tone }> 
   'keys.reload': { name: 'Signing keys', word: 'Reloaded', tone: 'neutral' },
 }
 
+// timelineKind is the table's entry for kind; a kind the table lacks (one
+// added to the gateway later) is shown by the name the gateway sent.
+function timelineKind(kind: string): { name: string; word: string; tone: Tone } {
+  return Object.hasOwn(timelineKinds, kind) ? timelineKinds[kind] : { name: kind, word: '', tone: 'neutral' }
+}
+
 function timelineName(entry: HistoryEntry, kind: { name: string }): string {
   if (kind.name === 'revision') return entry.revision ? `Version ${entry.revision}` : 'Policy'
   if (kind.name === 'account') return entry.target || 'Account'
@@ -174,7 +180,7 @@ function PolicyTimeline({ admin }: { admin: Admin }) {
           return (
             <ol className="timeline">
               {items.map((e) => {
-                const kind = timelineKinds[e.kind]
+                const kind = timelineKind(e.kind)
                 return (
                   <li key={e.seq} className={`timeline-item tone-${kind.tone}`}>
                     <span className="timeline-dot" aria-hidden="true" />
