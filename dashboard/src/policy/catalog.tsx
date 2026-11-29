@@ -71,7 +71,7 @@ export function ApisView({ admin, can, open }: ViewProps) {
       {traffic.reply && traffic.reply.kind !== 'ok' ? <Problem reply={traffic.reply} /> : null}
       <ReplyView reply={policy.reply}>
         {(revision) => {
-          const doc = revision.document as Policy | undefined
+          const doc = revision.document
           if (!doc) return <Empty title="No policy is active yet." />
           const found = (o: (typeof doc.operations)[number]) =>
             matches(
@@ -193,7 +193,7 @@ export function ApisView({ admin, can, open }: ViewProps) {
                                   <td>
                                     {o.access !== 'allow' ? (
                                       <Badge tone="refused">Closed</Badge>
-                                    ) : o.auth !== 'required' ? (
+                                    ) : o.auth === 'none' ? (
                                       <span className="chip">Public</span>
                                     ) : roles.length ? (
                                       <span className="chips">

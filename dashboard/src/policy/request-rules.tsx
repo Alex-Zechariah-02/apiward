@@ -68,7 +68,7 @@ function rules(schema: unknown, place: Rule['place'], prefix = ''): Rule[] {
 
 // within lists what a member's own schema declares: its object members and,
 // when it may be an array, its elements, which may be arrays in turn.
-// No depth cap: the schema comes from the gateway, which refuses JSON nested more than 16 levels.
+// No depth cap: the schema comes from the gateway, which refuses one nested more than 32 levels (policy.MaxSchemaDepth).
 function within(node: Schema, place: Rule['place'], field: string): Rule[] {
   const list = rules(node, place, `${field}.`)
   if (hasType(node, 'array') && isSchema(node.items)) {
@@ -84,10 +84,8 @@ function within(node: Schema, place: Rule['place'], field: string): Rule[] {
 // the only validator.
 export function RequestRules({ operation: o }: { operation: Operation }) {
   const body = o.body
-  const bodySchema = body ? (body.schema as Schema) : undefined
-  const headers = o.headers as Schema | undefined
-  const list = [...rules(bodySchema, 'body'), ...rules(headers, 'header')]
-  const closed = (schema?: Schema) => (schema?.additionalProperties === false ? 'refused' : 'accepted')
+  const list = [...rules(body?.schema, 'body'), ...rules(o.headers, 'header')]
+  const closed = (schema: unknown) => (isSchema(schema) && schema.additionalProperties === false ? 'refused' : 'accepted')
   return (
     <div className="rule-block">
       <h3>
@@ -97,8 +95,8 @@ export function RequestRules({ operation: o }: { operation: Operation }) {
         </code>
       </h3>
       <p className="hint">
-        {body ? `JSON body (application/json), at most ${body.max_bytes} bytes, no repeated members; members not listed are ${closed(bodySchema)}.` : 'No body accepted.'}
-        {headers ? ' Each listed header may appear once; headers not listed are not checked by this rule.' : ''}
+        {body ? `JSON body (application/json), at most ${body.max_bytes} bytes, no repeated members; members not listed are ${closed(body.schema)}.` : 'No body accepted.'}
+        {o.headers ? ' Each listed header may appear once; headers not listed are not checked by this rule.' : ''}
       </p>
       <TableScroll label={`Request rules of ${o.id}`}>
         <table>
