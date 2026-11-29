@@ -161,7 +161,7 @@ func TestForwardFailureToAGoneClient(t *testing.T) {
 	}
 	_, records, recovered := exchange(t, setup{ops: []policy.Operation{public("GET", "/a/x")}, forward: failing, gone: true}, httptest.NewRequest(http.MethodGet, "/a/x", nil))
 	e := last(records)
-	if recovered != http.ErrAbortHandler || e["kind"] != "request.forwarded" || e["decision"] != "upstream_failure" {
+	if recovered != http.ErrAbortHandler || e["kind"] != "request.forwarded" || e["decision"] != "upstream_failure" || e["upstream_address"] != "127.0.0.1:9" {
 		t.Fatalf("panic %v, last record %v", recovered, e)
 	}
 }
