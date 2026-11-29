@@ -77,6 +77,17 @@ func TestRecentObservationsMatchSnapshotFiltering(t *testing.T) {
 		all = append(all, *e)
 		return true
 	})
+	// The written fixture is the walk's own oracle: the newest window of
+	// requests, newest first.
+	written := policy.DefaultWindow + 137
+	if len(all) != policy.DefaultWindow {
+		t.Fatalf("walk visited %d requests, want %d", len(all), policy.DefaultWindow)
+	}
+	for i, e := range all {
+		if want := fmt.Sprintf("req-%05d", written-1-i); e.RequestID != want {
+			t.Fatalf("walk position %d holds %s, want %s", i, e.RequestID, want)
+		}
+	}
 	cursor := all[500].Sequence()
 	for _, tc := range []struct {
 		name  string

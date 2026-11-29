@@ -270,4 +270,9 @@ func TestDecodeCursorBounds(t *testing.T) {
 	if DecodeCursor(EncodeCursor(Cursor{File: "audit.log", First: strings.Repeat("x", maxFirst+1)})) != nil {
 		t.Fatalf("cursor with %d-byte first ID accepted", maxFirst+1)
 	}
+	// A cursor far past the bound is refused before decoding allocates for it.
+	huge := strings.Repeat("A", 1<<20)
+	if n := testing.AllocsPerRun(1, func() { DecodeCursor(huge) }); n != 0 {
+		t.Fatalf("a 1 MiB cursor made %v allocations before it was refused", n)
+	}
 }

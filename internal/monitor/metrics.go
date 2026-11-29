@@ -113,7 +113,8 @@ func (m *requestMetrics) Record(event audit.Event) {
 	times.request.observe(requestBuckets, event.DurationMS/1000)
 	if event.UpstreamMS > 0 {
 		times.upstream.observe(splitBuckets, event.UpstreamMS/1000)
-		times.overhead.observe(splitBuckets, max(event.DurationMS-event.UpstreamMS, 0)/1000)
+		// The upstream time is measured inside the request's (forward RoundTrip), so this is never negative.
+		times.overhead.observe(splitBuckets, (event.DurationMS-event.UpstreamMS)/1000)
 	}
 }
 

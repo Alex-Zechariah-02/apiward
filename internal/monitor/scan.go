@@ -1,4 +1,4 @@
-// Security log file scanning and cursors.
+// Security log file scanning: reading records backward from a cursor's place.
 
 package monitor
 
@@ -6,18 +6,15 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
-	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 var ErrCursorGone = errors.New("the file the search stopped in is no longer present")
@@ -271,29 +268,4 @@ func firstRecord(path string) (headRecord, error) {
 		return headRecord{}, nil
 	}
 	return record, nil
-}
-
-func EncodeCursor(c Cursor) string {
-	data, _ := json.Marshal(c)
-	return base64.RawURLEncoding.EncodeToString(data)
-}
-
-const (
-	maxCursor = 512
-	maxFirst  = 128
-)
-
-func DecodeCursor(text string) *Cursor {
-	data, err := base64.RawURLEncoding.DecodeString(text)
-	var c Cursor
-	// A cursor (file name, record ID, offset) is under 200 bytes; a larger
-	// one is refused before it is decoded.
-	// The checks below keep the file a bare name, so a cursor cannot point outside the directory.
-	if err != nil || len(data) > maxCursor || policy.DecodeStrict(data, &c) != nil {
-		return nil
-	}
-	if c.File == "" || filepath.Base(c.File) != c.File || strings.ContainsAny(c.File, `/\`) || c.Offset < -1 || len(c.First) > maxFirst {
-		return nil
-	}
-	return &c
 }
