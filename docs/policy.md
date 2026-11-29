@@ -136,7 +136,7 @@ An API's `"response_headers": {"hsts": true, "nosniff": true, "frame": "deny", "
 ### Blocked addresses
 
 - A separate blocked address list in the gateway's database refuses a client address at once, before the policy is consulted, with `403 address_blocked`, and survives policy rollback.
-- The Admin API manages it like the blocked accounts: `GET /admin/blocked-addresses`, `PUT /admin/blocked-addresses/{range}` (`{"reason", "expires_at"?}`, an expiry 1 minute to 30 days ahead) and `DELETE /admin/blocked-addresses/{range}`, with `{range}` a URL-encoded canonical CIDR (a single address is `/32` or `/128`; an IPv4-mapped range is stored as IPv4), at most 1,024 entries, recorded in the history as `address.block` and `address.unblock`.
+- The Admin API manages it like the blocked accounts: `GET /admin/blocked-addresses`, `PUT /admin/blocked-addresses/{range}` (`{"reason", "expires_at"?}`, an expiry 1 minute to 30 days ahead; a retry with the same `Idempotency-Key` replays its first answer even after that window has moved) and `DELETE /admin/blocked-addresses/{range}`, with `{range}` a URL-encoded canonical CIDR (a single address is `/32` or `/128`; an IPv4-mapped range is stored as IPv4), at most 1,024 entries, recorded in the history as `address.block` and `address.unblock`.
 - The client address is the direct peer of the connection.
 
 ## Upstreams

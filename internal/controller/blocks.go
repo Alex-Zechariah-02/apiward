@@ -209,6 +209,10 @@ func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord
 	var result any
 	var change func(*sql.Tx) error
 	if t.Kind == "address.block" {
+		if !expiryAhead(entry, now) {
+			body, _ := json.Marshal(map[string]string{"error": "bad_request", "field": "expires_at"})
+			return body, http.StatusBadRequest
+		}
 		if !found && len(next) >= store.MaxBlockedAddresses {
 			return c.rejectControl(ctx, t, "LIMIT_EXCEEDED", now)
 		}
@@ -228,6 +232,16 @@ func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord
 		change = func(tx *sql.Tx) error { return store.DeleteBlockedAddress(ctx, tx, entry.Range, now) }
 	}
 	return c.finishControl(ctx, t, result, change, func() { c.publishAddresses(next) }, now)
+}
+
+// expiryAhead reports whether entry has no expiry or one a minute to 30 days
+// after now: a timed block is never already over and lapses within a month.
+func expiryAhead(entry store.BlockedAddress, now time.Time) bool {
+	if entry.ExpiresAt == nil {
+		return true
+	}
+	ahead := entry.ExpiresAt.Sub(now)
+	return ahead >= store.MinAddressExpiry && ahead <= store.MaxAddressExpiry
 }
 
 // expiry is an entry's expiry as a comparable list: empty when it has none.
