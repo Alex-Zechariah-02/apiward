@@ -209,6 +209,7 @@ func TestVerifyIgnoresUnchainedEviction(t *testing.T) {
 	}
 	lines := strings.SplitAfter(string(Content(data)), "\n")
 	var forged []string
+	inserted := false
 	for _, line := range lines {
 		if strings.Contains(line, `"kind":"audit.checkpoint"`) {
 			var r chainLine
@@ -217,9 +218,13 @@ func TestVerifyIgnoresUnchainedEviction(t *testing.T) {
 			}
 			boot, _, _ := strings.Cut(r.ID, "-")
 			forged = append(forged, fmt.Sprintf(`{"event_id":"%s-forged","kind":"audit.evicted","file":%q}`+"\n", boot, deleted), line)
+			inserted = true
 			break
 		}
 		forged = append(forged, line)
+	}
+	if !inserted {
+		t.Fatal("the active file holds no checkpoint to forge an eviction before")
 	}
 	if err := os.WriteFile(path, []byte(strings.Join(forged, "")), 0o600); err != nil {
 		t.Fatal(err)

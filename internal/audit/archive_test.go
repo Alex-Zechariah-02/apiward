@@ -93,7 +93,9 @@ func TestArchiveCompressesAndRecords(t *testing.T) {
 			t.Fatal(err)
 		}
 		content := digestOf(t, reader)
-		reader.Close()
+		if err := reader.Close(); err != nil {
+			t.Fatal(err)
+		}
 		e, ok := archived[f.Plain()]
 		if !ok || content != header.Digest || e.Digest != content || e.Archived != f.Bytes || e.Target != "archive" || e.First.IsZero() {
 			t.Fatalf("%s: record %+v, header %+v, content %s", f.Name, e, header, content)
@@ -103,7 +105,10 @@ func TestArchiveCompressesAndRecords(t *testing.T) {
 		}
 	}
 	paths := []string{}
-	files, _ := RotatedFiles(path, archive)
+	files, err := RotatedFiles(path, archive)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, f := range files {
 		paths = append(paths, f.Path())
 	}

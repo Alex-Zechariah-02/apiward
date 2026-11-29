@@ -71,3 +71,63 @@ func TestRotationFailureAfterRenameKeepsTheRotatedFile(t *testing.T) {
 		t.Errorf("next file marks the rotated file %v, records its recovery %v", marked, recovered)
 	}
 }
+
+func TestRotationFailureCountsTheUnwaitedEventsOfItsBatch(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "audit.log")
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var opens atomic.Int32
+	// The first rotation waits until both events are queued, so they share
+	// the next batch, whose rotation then fails.
+	opener := func(name string, flag int, perm os.FileMode) (*os.File, error) {
+		if flag&os.O_EXCL != 0 {
+			switch opens.Add(1) {
+			case 1:
+				close(entered)
+				<-release
+			case 2:
+				return nil, errors.New("injected open failure")
+			}
+		}
+		return os.OpenFile(name, flag, perm)
+	}
+	a := openAuditWith(path, Settings{MaxBytes: 600, MaxFiles: 8, Append: true}, withOpener(opener))
+	t.Cleanup(func() { a.Close(context.Background()) })
+	if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	a.Record(Event{Kind: "request.admitted", RequestID: "rotates", Path: strings.Repeat("p", 400)})
+	<-entered
+	a.Record(Event{Kind: "request.refused", RequestID: "unwaited"})
+	refused := make(chan error, 1)
+	go func() {
+		refused <- a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "second", Path: strings.Repeat("p", 400)})
+	}()
+	waitFor(t, time.Now().Add(5*time.Second), "both events to be queued", func() bool { return a.places.Load() == 2 })
+	close(release)
+	if err := <-refused; err == nil {
+		t.Fatal("a batch whose rotation failed was acknowledged")
+	}
+	waitFor(t, time.Now().Add(5*spaceRetry), "the replacement to finish", func() bool { return !a.Failed() })
+	if err := a.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := RotatedFiles(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []Event
+	for _, f := range rotated {
+		all = append(all, records(t, f.Path())...)
+	}
+	var recovered []uint64
+	for _, event := range append(all, records(t, path)...) {
+		if event.Kind == "audit.recovered" {
+			recovered = append(recovered, event.Lost)
+		}
+	}
+	if len(recovered) != 1 || recovered[0] != 1 {
+		t.Errorf("recovery records lost %v, want one record losing the unwaited event", recovered)
+	}
+}

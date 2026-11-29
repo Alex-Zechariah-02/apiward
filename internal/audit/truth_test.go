@@ -102,7 +102,12 @@ func TestExistingFileModeTightened(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := OpenAudit(path, Settings{MaxBytes: DefaultAuditBytes, MaxFiles: DefaultAuditFiles})
-	t.Cleanup(func() { a.Close(context.Background()) })
+	if err := a.OpenErr(); err != nil {
+		t.Fatalf("the narrowed file did not open: %v", err)
+	}
+	if err := a.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)

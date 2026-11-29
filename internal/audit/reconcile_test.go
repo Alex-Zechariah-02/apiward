@@ -214,6 +214,7 @@ func TestUncleanStopMarksUnknownOutcomes(t *testing.T) {
 // A clean-stopped active file ending in audit.closed (and its audit.chain)
 // skips decoding the whole file at startup.
 func TestCleanStopSkipsFullDecode(t *testing.T) {
+	// Serial: it samples process-wide allocation counters.
 	dir := t.TempDir()
 	seed := filepath.Join(dir, "seed.log")
 	a := OpenAudit(seed, Settings{MaxBytes: 1 << 20, MaxFiles: 4, Append: true})
@@ -248,7 +249,9 @@ func TestCleanStopSkipsFullDecode(t *testing.T) {
 		}
 		size += int64(n)
 	}
-	out.Close()
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	runtime.GC()
 	var before, after runtime.MemStats

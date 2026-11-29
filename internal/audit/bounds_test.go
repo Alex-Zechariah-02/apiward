@@ -85,7 +85,9 @@ func lastRecordBytes(t *testing.T, path string) int64 {
 func TestFirstBatchOverBoundStaysInEmptyFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
 	a := OpenAudit(path, Settings{MaxBytes: 1, MaxFiles: 64})
-	commitN(a, 3)
+	if acknowledged := commitN(a, 3); acknowledged != 3 {
+		t.Fatalf("%d of 3 commits over the bound acknowledged", acknowledged)
+	}
 	if err := a.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
