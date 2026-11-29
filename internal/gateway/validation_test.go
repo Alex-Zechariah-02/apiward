@@ -14,10 +14,13 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
+// bodyBytes is the body bound schemaPolicy gives orders.create.
+const bodyBytes = 1024
+
 // schemaPolicy is threeAPIPolicy with the given body schema on orders.create.
 func schemaPolicy(schema string) policy.Policy {
 	p := threeAPIPolicy()
-	p.Operations[2].Body = gatewaytest.JSONBody(1024, schema)
+	p.Operations[2].Body = gatewaytest.JSONBody(bodyBytes, schema)
 	return p
 }
 
@@ -41,7 +44,7 @@ func TestSchemaCompilation(t *testing.T) {
 			t.Errorf("schema %s rejected: %v", schema, err)
 			continue
 		}
-		if _, r := g.Match("/orders", "POST", compile.Inbound{}); r.Body() == nil || r.Body().Validate("not an object") == nil || r.Body().MaxBytes() != 1024 {
+		if _, r := g.Match("/orders", "POST", compile.Inbound{}); r.Body() == nil || r.Body().Validate("not an object") == nil || r.Body().MaxBytes() != bodyBytes {
 			t.Errorf("schema %s not bound to its operation", schema)
 		}
 		if _, r := g.Match("/orders", "GET", compile.Inbound{}); r.Body() != nil {
@@ -90,7 +93,7 @@ func TestSchemaCompilation(t *testing.T) {
 		{"required not a list", `{"type":"object","additionalProperties":true,"required":"a","properties":{"a":{"type":"string"}}}`, "INVALID_VALUE", field + ".required"},
 		{"negative length", `{"type":"object","additionalProperties":true,"properties":{"a":{"type":"string","minLength":-1}}}`, "INVALID_VALUE", field + ".properties.a.minLength"},
 		{"fractional length", `{"type":"object","additionalProperties":true,"properties":{"a":{"type":"string","maxLength":1.5}}}`, "INVALID_VALUE", field + ".properties.a.maxLength"},
-		{"length above the bound", `{"type":"object","additionalProperties":true,"properties":{"a":{"type":"string","maxLength":1048577}}}`, "INVALID_VALUE", field + ".properties.a.maxLength"},
+		{"length above the bound", `{"type":"object","additionalProperties":true,"properties":{"a":{"type":"string","maxLength":` + fmt.Sprint(policy.MaxSchemaLength+1) + `}}}`, "INVALID_VALUE", field + ".properties.a.maxLength"},
 		{"inverted lengths", `{"type":"object","additionalProperties":true,"properties":{"a":{"type":"string","minLength":5,"maxLength":4}}}`, "INVALID_VALUE", field + ".properties.a.minLength"},
 		{"inverted range", `{"type":"object","additionalProperties":true,"properties":{"a":{"type":"integer","minimum":5,"maximum":4.5}}}`, "INVALID_VALUE", field + ".properties.a.minimum"},
 		{"bound as text", `{"type":"object","additionalProperties":true,"properties":{"a":{"type":"integer","minimum":"1"}}}`, "INVALID_VALUE", field + ".properties.a.minimum"},
@@ -166,8 +169,8 @@ func TestSchemaCompilation(t *testing.T) {
 		{"upper-case member outside a schema", strings.Replace(document(gatewaytest.AnyObject), `"max_bytes"`, `"Max_bytes"`, 1), "UNKNOWN_FIELD"},
 		// nested(n) places its innermost schema at depth 1+2n within the
 		// schema value, which has its own budget of policy.MaxSchemaDepth.
-		{"nesting above the policy bound", document(nested(16)), "LIMIT_EXCEEDED"},
-		{"nesting within the bound", document(nested(15)), ""},
+		{"nesting above the policy bound", document(nested(policy.MaxSchemaDepth / 2)), "LIMIT_EXCEEDED"},
+		{"nesting within the bound", document(nested(policy.MaxSchemaDepth/2 - 1)), ""},
 	}
 	for _, tc := range documents {
 		if got := errorCode(compileJSON(t, tc.document)); got != tc.code {

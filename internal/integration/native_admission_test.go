@@ -249,6 +249,15 @@ func TestNativeAdmissionStatus(t *testing.T) {
 		if s.Provisional != 2 {
 			t.Fatalf("past the deadline %+v", s)
 		}
+		// Readiness follows the same admission decision.
+		reply, err := http.Get("http://" + e.Metrics + "/readyz")
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply.Body.Close()
+		if reply.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("readiness past the deadline: %d", reply.StatusCode)
+		}
 		unavailableAtCapture(e)
 		// The refused request ends the provisional base; the restored one is
 		// ready.

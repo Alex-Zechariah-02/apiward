@@ -91,6 +91,7 @@ The administrator Dashboard: a React and TypeScript single-page application that
 - Set the settings' `gateway.admin_ui` to the absolute path of `dist/`, or build the binary with `-tags embedui` ([development.md](development.md)).
 - The gateway serves `index.html` and the flat `assets/` directory, nothing else.
 - Each script and style sheet is stored only as a gzip copy (`.js.gz`, `.css.gz`), sent as is to a browser that accepts gzip and inflated for one that does not.
+- A gzip copy that cannot be opened as a file is answered `404`; the plain file is served only when no copy exists.
 - The page is never cached; `assets/` files are cached for a year, so each is named after its content (the build does this).
 - Content policy: `default-src 'none'`; scripts, styles, images, fonts and connections from its own origin only. The build puts no script or style into the page and calls only relative Admin API paths.
 - Fonts: Hanken Grotesk and Geist Mono, two files of the build, registered with the CSS Font Loading API before the page renders; SIL Open Font License 1.1 notices in `dashboard/src/fonts/`.

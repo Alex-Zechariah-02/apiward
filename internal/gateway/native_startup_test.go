@@ -73,8 +73,8 @@ func TestNativeStartAndStopRelease(t *testing.T) {
 }
 
 // assertNativeReleased fails unless no native gateway of e's deployment holds
-// anything: its goroutines ended, its listeners closed and its database lock
-// free.
+// anything: its goroutines ended, its listeners closed, its deployment lock
+// and database free.
 func assertNativeReleased(t *testing.T, e *gatewaytest.Env, writers, admins, servers int) {
 	t.Helper()
 	waitGoroutines(t, auditWriter, writers)
@@ -83,7 +83,19 @@ func assertNativeReleased(t *testing.T, e *gatewaytest.Env, writers, admins, ser
 	if gatewaytest.Dialable(e.DataAddr) || gatewaytest.Dialable(e.Admin) || gatewaytest.Dialable(e.Metrics) {
 		t.Fatal("a listener is still open")
 	}
-	st, err := store.OpenStore(e.Database)
+	assertDeploymentFree(t, e.Database)
+}
+
+// assertDeploymentFree fails unless the next owner of database can take its
+// deployment lock and open it.
+func assertDeploymentFree(t *testing.T, database string) {
+	t.Helper()
+	lock, err := store.LockDeployment(database)
+	if err != nil {
+		t.Fatalf("the deployment lock is still held: %v", err)
+	}
+	defer lock.Close()
+	st, err := store.OpenStore(database)
 	if err != nil {
 		t.Fatalf("the database is still held: %v", err)
 	}

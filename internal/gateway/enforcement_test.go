@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
@@ -162,16 +163,13 @@ func eventOf(e *gatewaytest.Env, requestID string, want int) map[string]any {
 	return events[want-1]
 }
 
-// The handler needs a controller and a forwarder.
+// The handler needs a forwarder.
 func TestNewHandlerRefusesIncompleteSetup(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
 	c, _ := own(e, controllerConfig(e))
 	forward := (&memoryForwarder{}).forward
-	if h, err := newHandler(nil, nil, pipeline.Limits{}, forward); h != nil || err == nil {
-		t.Fatalf("without a controller: %v, %v", h, err)
-	}
 	if h, err := newHandler(c, pipeline.NewLimiter(policy.DefaultRateCounters), pipeline.Limits{}, nil); h != nil || err == nil {
 		t.Fatalf("without a forwarder: %v, %v", h, err)
 	}
@@ -189,12 +187,14 @@ func TestEnforcementHandlerAdmits(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	c, _, f := serveEnforcement(e, e.ProtectedPolicy(), pipeline.Limits{})
 	g := c.Current()
-	admittedFirst := false
+	var admittedFirst atomic.Bool
 	f.setRespond(func(w http.ResponseWriter, r *http.Request) error {
 		// The admission record is durable before the forwarder runs.
 		id := r.Header.Get("X-Request-Id")
 		for _, ev := range e.AuditEvents() {
-			admittedFirst = admittedFirst || (ev["kind"] == "request.admitted" && ev["request_id"] == id)
+			if ev["kind"] == "request.admitted" && ev["request_id"] == id {
+				admittedFirst.Store(true)
+			}
 		}
 		w.Header().Set("X-Upstream", "memory")
 		w.WriteHeader(http.StatusCreated)
@@ -226,7 +226,7 @@ func TestEnforcementHandlerAdmits(t *testing.T) {
 		t.Fatalf("request identifier %q", h.header.Get("X-Request-Id"))
 	case h.header.Get("Authorization") != "":
 		t.Fatal("the credential was handed on")
-	case !admittedFirst:
+	case !admittedFirst.Load():
 		t.Fatal("the admission record was not durable before forwarding")
 	}
 	ev := eventOf(e, h.header.Get("X-Request-Id"), 2)

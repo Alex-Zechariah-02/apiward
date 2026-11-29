@@ -199,3 +199,23 @@ func escapingLink(t *testing.T, dir string) {
 		t.Errorf("link out of the directory: %d %q", w.Code, w.Body)
 	}
 }
+
+// A gzip copy that exists but cannot be opened as a file is refused, never
+// replaced by the plain file, which is served only when no copy exists.
+func TestBrokenCompressedCopyIsRefused(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{
+		"assets/app.js":      {Data: []byte("plain")},
+		"assets/app.js.gz/x": {Data: []byte("a directory in place of the copy")},
+		"assets/plain.js":    {Data: []byte("plain only")},
+	}
+	for file, want := range map[string]int{"app.js": http.StatusNotFound, "plain.js": http.StatusOK} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodGet, "/assets/"+file, nil)
+		r.SetPathValue("file", file)
+		dashboard(files).ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("GET /assets/%s: %d %q, want %d", file, w.Code, w.Body, want)
+		}
+	}
+}

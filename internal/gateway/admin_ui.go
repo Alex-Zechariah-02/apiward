@@ -99,12 +99,16 @@ func dashboard(files fs.FS) http.Handler {
 // -1 when it is inflated while it is read. A build may hold a gzip copy in
 // place of a file: that copy is returned as it is, with its encoding, for a
 // client that accepts gzip, and inflated as it is sent for one that does not,
-// so no file is held in memory whole.
+// so no file is held in memory whole. Only a missing copy selects the plain
+// file: one that cannot be opened is an error.
 func frontendFile(files fs.FS, name string, gzipAccepted bool) (io.ReadCloser, int64, string, error) {
 	packed, size, err := openRegular(files, name+compressedSuffix)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		plain, size, err := openRegular(files, name)
 		return plain, size, "", err
+	}
+	if err != nil {
+		return nil, 0, "", err
 	}
 	if gzipAccepted {
 		return packed, size, "gzip", nil

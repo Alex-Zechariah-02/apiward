@@ -225,13 +225,15 @@ func (q *calls) leave() {
 // wait returns once no call is in progress and no later call can enter, or
 // ctx's error. A call that entered after draining began is refused by the
 // pipeline; wait waits for it too, then closes the calls and waits again for
-// any that counted itself in before seeing them closed.
+// any that counted itself in before seeing them closed. When ctx ends first
+// the calls are closed all the same, as Stop goes on to close the audit log.
 func (q *calls) wait(ctx context.Context) error {
 	q.state.CompareAndSwap(int32(callsOpen), int32(callsDraining))
-	if err := q.drain(ctx); err != nil {
+	err := q.drain(ctx)
+	q.state.CompareAndSwap(int32(callsDraining), int32(callsClosed))
+	if err != nil {
 		return err
 	}
-	q.state.CompareAndSwap(int32(callsDraining), int32(callsClosed))
 	return q.drain(ctx)
 }
 

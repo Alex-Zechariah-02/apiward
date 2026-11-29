@@ -83,7 +83,7 @@ The JSON settings file that `apiward run --config <file>` reads. Upstream TLS pr
 
 ### Health endpoints
 
-- The metrics listener also answers `GET /livez` (`200 ok` while the process serves) and `GET /readyz` (`200 ok` only in normal mode with a published policy, when the security log has not failed and the certificate, if any, is valid; else `503 unavailable`); `apiward health --config <file>` asks `/readyz` and exits 0 only when ready.
+- The metrics listener also answers `GET /livez` (`200 ok` while the process serves) and `GET /readyz` (`200 ok` only in normal mode with a published policy within its deadline, when the security log has not failed and the certificate, if any, is valid; else `503 unavailable`); `apiward health --config <file>` asks `/readyz` and exits 0 only when ready.
 - Health and metrics share one listener, so moving it off loopback publishes `/metrics` too, without authentication or TLS, as Envoy's admin port, a Traefik entry point with metrics and Caddy's admin endpoint do. Allow only the scraper and the load balancer by firewall; the start log warns.
 
 ## Identity assertion for upstreams

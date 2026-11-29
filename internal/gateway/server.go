@@ -40,7 +40,10 @@ const (
 // Apply sets the limits and protocols on server, replacing its own values
 // for them, so a host never serves a protocol the gateway did not configure.
 // The header list of an HTTP/2 request is bounded by MaxHeaderBytes too.
+// "OPTIONS *" reaches the handler, which refuses every target that is not in
+// origin form, instead of being answered by net/http.
 func (s ServerSettings) Apply(server *http.Server) {
+	server.DisableGeneralOptionsHandler = true
 	server.MaxHeaderBytes = s.MaxHeaderBytes
 	server.ReadHeaderTimeout = s.ReadHeaderTimeout
 	server.ReadTimeout = s.ReadTimeout

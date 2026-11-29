@@ -18,9 +18,10 @@ err = gw.Stop(ctx)                             // waits for requests in progress
 ```
 
 - Import `github.com/Alex-Zechariah-02/apiward`. The deployment is installed and its first policy published as for the binary (`apiward install`, then the Dashboard). The configuration's `data.listen` is still required and checked, but an embedded gateway never binds it.
-- Before `Start`, every request is refused with `503 gateway_unavailable` and recorded; once `Stop` has waited for the requests in progress, later ones are refused `503` before the pipeline, since the audit log is closing. `Start` and `Stop` each run once.
+- Before `Start`, every request is refused with `503 gateway_unavailable` and recorded; once `Stop` has waited for the requests in progress, or its context ended first, later ones are refused `503` before the pipeline, since the audit log is closing. `Start` and `Stop` each run once.
 - Errors from `LoadConfig`, `New`, `Start` and `Stop` match exactly one of `ErrConfig`, `ErrLocked`, `ErrStorage`, `ErrListen`, `ErrStarted`, `ErrStopped` or `ErrIncomplete` with `errors.Is`. Refused requests are HTTP responses, never Go errors.
 - Serve with the server `Server(handler)` returns (`nil` serves the gateway itself): it already carries the configured header size, timeouts and protocols, so set only its address or listener and TLS. Its HTTP/2 protocol errors are counted in `gateway_http2_errors_total`.
+- `OPTIONS *` on that server reaches the gateway, which answers `400` and records it, as the binary's own server does.
 - The server's `ConnContext` is also set, so each connection reads one request body at a time; without it an HTTP/2 connection could hold a body per stream. A `ConnContext` of your own must call the one already set.
 - `New` refuses the settings only the gateway's own listener applies, naming them: `data.tls`, `data.redirect_http`, `data.max_connections`, `data.max_connections_per_address` and `data.listen_all_interfaces`. Your server owns its TLS, connection limit and addresses.
   - Body limits and every other check stay in the handler.

@@ -34,7 +34,8 @@ var layers = map[string][]string{
 	"controller":  {"fault", "policy", "compile", "forward", "store", "audit", "session", "monitor", "pipeline", "connections"},
 	"admin":       {"policy", "compile", "store", "audit", "session", "monitor", "pipeline", "controller"},
 	"operator":    {"fault", "filecheck", "policy", "store", "audit", "session"},
-	"gatewaytest": {"policy", "store", "audit", "session", "pipeline", "controller", "issuertest", "demoports"},
+	"gatewaytest": {"policy", "store", "audit", "session", "pipeline", "controller", "issuertest", "demoports", "testfixture"},
+	"testfixture": nil,
 	"demoports":   nil,
 	"openapi":     {"filecheck", "policy", "compile"},
 	"gateway":     {"fault", "filecheck", "policy", "compile", "forward", "store", "audit", "session", "monitor", "pipeline", "controller", "admin", "operator", "adminui", "connections"},
@@ -52,12 +53,9 @@ var exposed = map[string][]string{
 	"module":         nil,
 }
 
-// unlayered packages are not part of the gateway's layering.
-var unlayered = []string{"testfixture"}
-
 // support packages exist for tests: any package's tests may import them,
 // production code never.
-var support = []string{"issuertest", "storetest", "gatewaytest", "demoports"}
+var support = []string{"issuertest", "storetest", "gatewaytest", "demoports", "testfixture"}
 
 func TestPackageLayers(t *testing.T) {
 	t.Parallel()
@@ -86,9 +84,7 @@ func TestPackageLayers(t *testing.T) {
 	for _, name := range found {
 		allowed, listed := layers[name]
 		if !listed {
-			if !slices.Contains(unlayered, name) {
-				t.Errorf("internal/%s is not in the layer table", name)
-			}
+			t.Errorf("internal/%s is not in the layer table", name)
 			continue
 		}
 		for _, tags := range [][]string{nil, {"faultinject"}} {
@@ -100,14 +96,14 @@ func TestPackageLayers(t *testing.T) {
 			}
 			for _, imp := range pkg.Imports {
 				dep, ok := strings.CutPrefix(imp, module+"/internal/")
-				if ok && !slices.Contains(allowed, dep) && !slices.Contains(unlayered, dep) {
+				if ok && !slices.Contains(allowed, dep) {
 					t.Errorf("internal/%s imports internal/%s (tags %v)", name, dep, tags)
 				}
 			}
 			for _, imp := range slices.Concat(pkg.TestImports, pkg.XTestImports) {
 				dep, ok := strings.CutPrefix(imp, module+"/internal/")
 				// An external test package (package x_test) imports the package it tests.
-				if ok && dep != name && !slices.Contains(allowed, dep) && !slices.Contains(unlayered, dep) && !slices.Contains(support, dep) {
+				if ok && dep != name && !slices.Contains(allowed, dep) && !slices.Contains(support, dep) {
 					t.Errorf("internal/%s tests import internal/%s (tags %v)", name, dep, tags)
 				}
 			}

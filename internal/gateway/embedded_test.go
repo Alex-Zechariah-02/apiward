@@ -3,8 +3,13 @@
 package gateway
 
 import (
+	"bufio"
 	"context"
+	"io"
 	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -45,8 +50,8 @@ func TestCallsStateLifecycle(t *testing.T) {
 	if err := q.wait(cancelled); err == nil {
 		t.Fatal("wait succeeded with an active call and cancelled context")
 	}
-	if callsState(q.state.Load()) != callsDraining {
-		t.Fatalf("state after cancelled drain = %d, want callsDraining", q.state.Load())
+	if callsState(q.state.Load()) != callsClosed || q.enter() {
+		t.Fatalf("state after cancelled drain = %d, want callsClosed refusing new calls", q.state.Load())
 	}
 	done := make(chan error, 1)
 	go func() { done <- q.wait(context.Background()) }()
@@ -59,5 +64,35 @@ func TestCallsStateLifecycle(t *testing.T) {
 	}
 	if q.enter() || q.active.Load() != 0 {
 		t.Fatalf("enter after close succeeded or leaked active count %d", q.active.Load())
+	}
+}
+
+// The host's server hands "OPTIONS *" to the gateway, as the standalone
+// server does, instead of answering it itself.
+func TestHostServerHandsGeneralOptionsToGateway(t *testing.T) {
+	t.Parallel()
+	e := gatewaytest.NewEnv(t)
+	lib := openEmbedded(e)
+	host := httptest.NewUnstartedServer(nil)
+	host.Config = lib.Server(nil)
+	host.Start()
+	defer host.Close()
+	conn, err := net.Dial("tcp", host.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := io.WriteString(conn, "OPTIONS * HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	// The gateway refuses a target not in origin form; net/http would answer 200.
+	if err != nil || resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), `"bad_request"`) {
+		t.Fatalf("OPTIONS * on the host's server: %d %q %v", resp.StatusCode, body, err)
 	}
 }

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
-	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
 // openEmbedded opens e's seeded deployment as an embedded gateway.
@@ -123,11 +122,7 @@ func TestLibraryLifecycle(t *testing.T) {
 	if err := lib.Start(); !errors.Is(err, ErrStopped) {
 		t.Fatalf("Start after Stop: %v", err)
 	}
-	st, err := store.OpenStore(e.Database)
-	if err != nil {
-		t.Fatalf("the database is still held: %v", err)
-	}
-	st.Close()
+	assertDeploymentFree(t, e.Database)
 }
 
 // Mounted under a prefix, the path checked, recorded and forwarded is the
@@ -275,9 +270,5 @@ func TestLibraryErrors(t *testing.T) {
 	if gatewaytest.Dialable(e.Metrics) {
 		t.Fatal("the metrics listener stayed open")
 	}
-	st, err := store.OpenStore(e.Database)
-	if err != nil {
-		t.Fatalf("the database is still held: %v", err)
-	}
-	st.Close()
+	assertDeploymentFree(t, e.Database)
 }

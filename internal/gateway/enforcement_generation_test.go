@@ -47,15 +47,21 @@ func TestEnforcementUsesCapturedGeneration(t *testing.T) {
 	// The next generation sends API a to B and requires the member "x".
 	next := e.Policy(e.B, false)
 	next.Operations[1].Body = gatewaytest.JSONBody(1024, `{"type":"object","additionalProperties":true,"required":["x"],"properties":{"x":{"type":"integer"}}}`)
-	var published controller.Outcome
+	outcomes := make(chan controller.Outcome, 1)
 	f := serveAuthority(e, c, &publishOnCapture{Controller: c, publish: func() {
-		var status int
-		published, status = c.Publish(context.Background(), "test", controller.Change{ID: "during-request", Expected: 1, Policy: gatewaytest.MustJSON(next)})
+		published, status := c.Publish(context.Background(), "test", controller.Change{ID: "during-request", Expected: 1, Policy: gatewaytest.MustJSON(next)})
 		if status != http.StatusOK {
 			t.Errorf("publication during the request: %d %+v", status, published)
 		}
+		outcomes <- published
 	}})
 	resp, body := e.Exchange(http.MethodPost, "/a/item", "application/json", `{"n":1}`)
+	var published controller.Outcome
+	select {
+	case published = <-outcomes:
+	default:
+		t.Fatal("nothing was published while the request was in progress")
+	}
 	if resp.StatusCode != http.StatusOK || published.Revision != 2 || c.Current().ID != published.Generation {
 		t.Fatalf("request during publication: %d %s; published %+v", resp.StatusCode, body, published)
 	}

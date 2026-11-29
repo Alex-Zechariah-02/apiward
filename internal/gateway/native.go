@@ -150,11 +150,8 @@ func startNative(cfg nativeConfig, logger *slog.Logger) (*nativeGateway, error) 
 	}
 	// #nosec G112 -- server.Apply below sets the header and other timeouts
 	data := &http.Server{
-		Handler: d.enforcement,
-		// "OPTIONS *" reaches enforcement, which refuses every target that
-		// is not in origin form, instead of being answered by net/http.
-		DisableGeneralOptionsHandler: true,
-		ErrorLog:                     slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
+		Handler:  d.enforcement,
+		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	server.Apply(data)
 	g := &nativeGateway{controller: c, data: data, metrics: d.metrics, health: d.health, certificate: d.certificate, upstreams: d.upstreams, served: make(chan error, 1), done: make(chan struct{}),

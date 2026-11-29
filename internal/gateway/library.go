@@ -253,21 +253,25 @@ func (d *deployment) logAdmission(logger *slog.Logger) {
 // default). forward is called only for admitted requests, each carrying an
 // identity assertion when signer is set.
 func newHandler(c *controller.Controller, limiter *pipeline.Limiter, limits pipeline.Limits, forward pipeline.Forward) (*pipeline.Handler, error) {
-	d := pipeline.Deps{Limiter: limiter, Clock: pipeline.NewClock(), Limits: limits, Forward: forward}
-	// A nil controller leaves its dependencies unset, which pipeline.New refuses.
-	if c != nil {
-		d.Authority, d.Audit, d.Observations = c, c.Audit(), c.Observations()
-		d.AuditTimeout = c.Settings().AuditTimeout
-		d.Signer = c.Signer
-	}
-	return pipeline.New(d)
+	return pipeline.New(pipeline.Deps{
+		Authority:    c,
+		Audit:        c.Audit(),
+		Observations: c.Observations(),
+		AuditTimeout: c.Settings().AuditTimeout,
+		Signer:       c.Signer,
+		Limiter:      limiter,
+		Clock:        pipeline.NewClock(),
+		Limits:       limits,
+		Forward:      forward,
+	})
 }
 
-// ready reports whether the gateway can admit requests: the controller is in
-// normal mode with a published policy, the security log has not failed, and
-// the data listener's certificate, if any, is valid now.
+// ready reports whether the gateway can admit requests: the controller's
+// admission is ready (normal mode, a published generation within its
+// deadline, a security log that has not failed), and the data listener's
+// certificate, if any, is valid now.
 func ready(c *controller.Controller, certificate *servingCertificate) bool {
-	if c.State() != store.ModeNormal || c.Current() == nil || c.Audit().Failed() {
+	if c.Admission() != "ready" {
 		return false
 	}
 	return certificate == nil || certificate.valid(time.Now())
