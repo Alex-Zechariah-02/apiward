@@ -20,7 +20,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		observations: h.observations,
 		started:      time.Now(),
 		event:        audit.Event{RequestID: audit.NewRequestID(), Time: time.Now().UTC(), Method: r.Method, Path: r.URL.Path},
-		bodyPending:  r.ProtoMajor == 1 && (r.ContentLength != 0 || len(r.TransferEncoding) > 0),
+	}
+	if r.ProtoMajor == 1 && (r.ContentLength != 0 || len(r.TransferEncoding) > 0) {
+		q.unread = r.Body
 	}
 	defer q.recoverPanic()
 	w.Header().Set("X-Request-Id", q.event.RequestID)
@@ -60,7 +62,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		q.summarise(refused.reason, refused.status, refused.code)
 		return
 	}
-	q.bodyPending = false
+	q.unread = nil
 
 	// Overload: past maxInFlight requests, refuse before any token check, so
 	// excess load costs as little as possible.

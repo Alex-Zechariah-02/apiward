@@ -4,6 +4,7 @@ package pipeline
 
 import (
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -27,11 +28,11 @@ type request struct {
 	addr         netip.Addr
 	rateAddress  string
 	forwardedFor string
-	// bodyPending is true while a declared HTTP/1 request body has not been
-	// consumed by validation. HTTP/2 needs no connection close for it: the
-	// server resets the stream, and "Connection: close" would end every
-	// stream on the connection (a GOAWAY).
-	bodyPending bool
+	// unread is a declared HTTP/1 request body validation has not consumed,
+	// nil once it has. HTTP/2 needs no connection close for it: the server
+	// resets the stream, and "Connection: close" would end every stream on
+	// the connection (a GOAWAY).
+	unread io.Reader
 }
 
 func (q *request) pass(stage int) { q.event.Stages[stage] = audit.StagePass }
@@ -90,21 +91,47 @@ func (q *request) settle(stage int, result string, status int, recorded string) 
 	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
 }
 
+// lingerTime bounds how long a refusal discards an unread body before the
+// connection closes: net/http's own wait before closing on a body over its
+// limit (rstAvoidanceDelay, 500 ms); Envoy waits 1 s (delayed_close_timeout)
+// and nginx reads on while lingering_close lasts.
+const lingerTime = 500 * time.Millisecond
+
 // answer reports a refused request to monitoring and writes its error.
 func (q *request) answer(status int, code string) {
 	q.observations.Record(q.event)
-	if q.bodyPending {
-		// Closing the connection stops net/http from reading the unread body
-		// before it writes the rejection, which a client that declares a body
-		// and never sends it could otherwise hold open.
-		q.w.Header().Set("Connection", "close")
-		// After the handler net/http still reads up to 256 KiB of an unread
-		// chunked body, from a client that may have stalled; an expired read
-		// deadline ends that read at once, so the connection closes. A writer
-		// without deadlines (ErrNotSupported) leaves read_timeout to bound it.
-		_ = http.NewResponseController(q.w).SetReadDeadline(time.Now())
+	if q.unread == nil {
+		writeError(q.w, status, code, q.event.RequestID)
+		return
 	}
+	// Closing the connection stops net/http from reading the unread body
+	// before it writes the rejection, which a client that declares a body
+	// and never sends it could otherwise hold open.
+	q.w.Header().Set("Connection", "close")
+	control := http.NewResponseController(q.w)
+	duplex := control.EnableFullDuplex()
 	writeError(q.w, status, code, q.event.RequestID)
+	if duplex == nil {
+		q.linger(control)
+	}
+	// After the handler net/http still reads up to 256 KiB of an unread
+	// chunked body, from a client that may have stalled; an expired read
+	// deadline ends that read at once, so the connection closes. A writer
+	// without deadlines (ErrNotSupported) leaves read_timeout to bound it.
+	_ = control.SetReadDeadline(time.Now())
+}
+
+// linger sends the written refusal and then discards the unread body until
+// it ends or lingerTime passes. A close with the client's bytes still unread
+// resets the connection, and the reset discards the refusal the client has
+// not read yet.
+func (q *request) linger(control *http.ResponseController) {
+	if control.Flush() != nil || control.SetReadDeadline(time.Now().Add(lingerTime)) != nil {
+		return
+	}
+	// The discard ends at the body's end, the deadline or a failed read; the
+	// connection closes after it in every case, so the error changes nothing.
+	_, _ = io.Copy(io.Discard, q.unread)
 }
 
 // forwarded records the outcome of a request that was handed to the
