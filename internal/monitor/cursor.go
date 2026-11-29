@@ -31,7 +31,7 @@ func DecodeCursor(text string) *Cursor {
 	data, err := base64.RawURLEncoding.DecodeString(text)
 	var c Cursor
 	// The checks below keep the file a bare name, so a cursor cannot point outside the directory.
-	if err != nil || len(data) > maxCursor || policy.DecodeStrict(data, &c) != nil {
+	if err != nil || policy.DecodeStrict(data, &c) != nil {
 		return nil
 	}
 	if c.File == "" || filepath.Base(c.File) != c.File || strings.ContainsAny(c.File, `/\`) || c.Offset < -1 || len(c.First) > maxFirst {
