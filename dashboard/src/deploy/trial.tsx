@@ -1,4 +1,5 @@
-import type { ProvisionalView } from '../shared/api'
+import type { ProvisionalView, Status } from '../shared/api'
+import type { Admin } from '../shared/http'
 import { useResource } from '../shared/hooks'
 import { reasonOf } from '../monitor/requests'
 import type { Traffic } from '../monitor/summary'
@@ -185,4 +186,57 @@ export function KeepDialog(props: {
         ) : null}
     </Confirm>
   )
+}
+
+// What the administrator was looking at when they chose Confirm.
+export interface Seen {
+  revision: number
+  activatedAt: string
+  deadline: string
+  generation?: string
+  overrides: string
+  trafficAt: Date | null
+  failed: string[]
+}
+
+// readCheck reads the trial, the status and the trial's traffic again and
+// compares them with what the administrator was looking at. It never sends
+// anything: the administrator decides with the result in front of them.
+// refresh says the status must be reread, as the trial ended or changed.
+export async function readCheck(admin: Admin, before: Seen, whileOpen: boolean, last: { at: Date; date?: number } | null): Promise<{ check: Check; refresh: boolean }> {
+  const [trial, status, figures] = await Promise.all([
+    admin.get<ProvisionalView>('/admin/provisional'),
+    admin.get<Status>('/admin/status'),
+    admin.get<Traffic>(`/admin/traffic?window=${trafficWindow(before.activatedAt, gatewayNow(last))}`),
+  ])
+  if (trial.kind === 'refused' && trial.error === 'no_provisional') {
+    return { check: { phase: 'blocked', why: 'No change is on trial any more: it was kept or undone elsewhere, or its deadline passed. Nothing was sent.' }, refresh: true }
+  }
+  if (trial.kind !== 'ok') {
+    const why = trial.kind === 'unknown' ? trial.message : trial.kind === 'refused' ? `HTTP ${trial.status} ${trial.error}` : 'cancelled'
+    return {
+      check: {
+        phase: 'blocked',
+        why: `The trial could not be read again (${why}), so it cannot be kept from here. Undoing it stays possible, and the gateway undoes it by itself at the deadline.`,
+      },
+      refresh: false,
+    }
+  }
+  if (trial.body.activation.revision !== before.revision) {
+    return { check: { phase: 'blocked', why: `A different change is on trial now, version ${trial.body.activation.revision}. Nothing was sent.` }, refresh: true }
+  }
+  const reasons: string[] = []
+  if (whileOpen) reasons.push("The gateway's status changed while this dialog was open.")
+  if (trial.body.activation.deadline !== before.deadline) reasons.push('Its deadline is different from the one you were looking at.')
+  if (trial.body.generation !== before.generation) reasons.push('The policy that requests use changed (a new generation is active).')
+  if (status.kind === 'ok' && JSON.stringify(status.body.overrides ?? []) !== before.overrides) reasons.push('The active temporary rules changed.')
+  if (before.failed.length > 0) reasons.push(`An earlier read of ${before.failed.join(' and ')} had failed, so what you saw may not have been current.`)
+  if (status.kind !== 'ok') reasons.push("The gateway's status could not be read again.")
+  if (figures.kind !== 'ok') reasons.push("The trial's traffic could not be read again.")
+  if (before.trafficAt === null) reasons.push('No traffic figures for the trial were shown when you chose Keep change.')
+  else if (Date.now() - before.trafficAt.getTime() > staleAfterMs) reasons.push(`The traffic figures you were looking at were read ${age(before.trafficAt)}.`)
+  if (figures.kind === 'ok' && sinceStart(figures.body, before.activatedAt).total === 0) {
+    reasons.push('No request has been decided since the trial started, so nothing shows yet how the change behaves.')
+  }
+  return { check: { phase: 'ready', at: new Date(), view: trial.body, etag: trial.etag, traffic: figures.kind === 'ok' ? figures.body : undefined, reasons }, refresh: false }
 }

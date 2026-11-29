@@ -146,6 +146,31 @@ test.describe.serial('dashboard', () => {
     }
   })
 
+  test('an undo confirmation stays on the trial it was opened for', async ({ browser }) => {
+    const other = await signedInPage(browser, 'admin')
+    try {
+      await propose(admin, { role: 'CUSTOMER', operation: 'reports.summary' })
+      await activate(admin, 600)
+      await go(admin, 'Changes')
+      const target = (await status()).confirmed
+      await trial(admin).getByRole('button', { name: 'Undo Change', exact: true }).click()
+      await expect(admin.getByRole('dialog').getByRole('heading', { name: `Undo the change and return to version ${target}?` })).toBeVisible()
+      // Another administrator undoes it and puts another change on trial while the dialog is open.
+      await resolve(other.page, 'rollback')
+      await propose(other.page, { role: 'CUSTOMER', operation: 'reports.summary' })
+      const second = await activate(other.page, 600)
+      await expect(admin.locator('#trial-title')).toHaveText(`Version ${second} is on trial`, { timeout: 10_000 })
+      // The undo is sent for the trial the dialog was opened on, which has ended, so the gateway refuses it.
+      await dialogButton(admin, 'Undo Change').click()
+      const refusal = admin.getByRole('alert').filter({ has: admin.locator('.more-details dd code', { hasText: /^4\d\d$/ }) })
+      await expect(refusal).toBeVisible()
+      expect((await status()).provisional).toBe(second)
+      await resolve(admin, 'rollback')
+    } finally {
+      await other.context.close()
+    }
+  })
+
   test('a session ending during a trial says the gateway still enforces its deadline, and a trial that outlives the session is flagged', async () => {
     const confirmed = (await status()).confirmed
     await propose(admin, { role: 'CUSTOMER', operation: 'reports.summary' })

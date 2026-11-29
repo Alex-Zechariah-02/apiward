@@ -5,7 +5,6 @@ import { usePaged, type Mutation, type Resource } from '../shared/hooks'
 import { actorName, Problem, ShowMore } from '../shared/replies'
 import { Remaining, Time } from '../shared/time'
 import { Badge, Empty, TableScroll } from '../shared/ui'
-import type { Asking } from './trial'
 
 // A trial in place: the Overview tile, what it changed, its deadline bar, and the list of past trials.
 
@@ -179,12 +178,12 @@ export function TrialTile(props: {
   manage: boolean
   mutation: Mutation<unknown>
   refresh: () => void
-  setAsking: (value: Asking) => void
+  askRollback: () => void
   stale: ReactNode
   result: ReactNode
   dialogs: ReactNode
 }) {
-  const { view, current, none, manage, mutation, refresh, setAsking, stale, result, dialogs } = props
+  const { view, current, none, manage, mutation, refresh, askRollback, stale, result, dialogs } = props
   if (!view) {
     return (
       <div className="tile tile-empty">
@@ -224,7 +223,7 @@ export function TrialTile(props: {
         </p>
         <div className="actions">
           {manage ? (
-            <button type="button" className="btn btn-small" onClick={() => setAsking('rollback')} disabled={mutation.pending}>
+            <button type="button" className="btn btn-small" onClick={askRollback} disabled={mutation.pending}>
               Undo Change
             </button>
           ) : null}

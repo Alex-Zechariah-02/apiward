@@ -1,26 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { newKey, type Admin } from '../shared/http'
-import type { Outcome, ProvisionalView, Reply, Status } from '../shared/api'
+import type { Outcome, ProvisionalView, Reply } from '../shared/api'
 import { useGatewayState, useMutation, liveMs, usePoll, useRereadWhen, useResource } from '../shared/hooks'
 import type { Traffic } from '../monitor/summary'
 import { MutationResult, Problem, Receipt } from '../shared/replies'
-import { age, Remaining, staleAfterMs, Time } from '../shared/time'
+import { Remaining, Time } from '../shared/time'
 import { Confirm } from '../shared/dialogs'
-import { type Asking, type Check, gatewayNow, KeepDialog, sinceStart, trafficWindow, TrialTraffic } from './trial'
+import { type Asking, type Check, gatewayNow, KeepDialog, readCheck, type Seen, trafficWindow, TrialTraffic } from './trial'
 import { DeadlineBar, TrialSide, TrialTile } from './activation'
 
 // The change on trial: keep it or undo it, in full on Changes or as a tile on the Overview.
-
-// What the administrator was looking at when they chose Confirm.
-interface Seen {
-  revision: number
-  activatedAt: string
-  deadline: string
-  generation?: string
-  overrides: string
-  trafficAt: Date | null
-  failed: string[]
-}
 
 // TrialDecision shows the change on trial (the provisional policy) with the
 // server's deadline and its changed controls, and offers confirmation and
@@ -44,6 +33,9 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
   // The trial the open confirmation is about. The dialog stays open on it
   // when the trial ends meanwhile, to say why it can no longer be confirmed.
   const confirming = useRef<ProvisionalView | null>(null)
+  // The trial the open undo is about, with the ETag read with it: the undo is
+  // sent for this trial, and the gateway refuses it once another is on trial.
+  const [undoing, setUndoing] = useState<{ view: ProvisionalView; etag: string | null } | null>(null)
   const checks = useRef(0)
 
   const none = current.reply?.kind === 'refused' && current.reply.error === 'no_provisional'
@@ -59,59 +51,22 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
     (signal) =>
       activatedAt && variant === 'full'
         ? admin.get(`/admin/traffic?window=${trafficWindow(activatedAt, gatewayNow(current.last))}`, signal)
-        : Promise.resolve({ kind: 'aborted' } as Reply<Traffic>),
+        : Promise.resolve<Reply<Traffic>>({ kind: 'aborted' }),
     [activatedAt, variant],
   )
   usePoll(traffic.refresh, activatedAt && variant === 'full' ? liveMs : null, true)
 
-  // runCheck reads the trial, the status and the trial's traffic again and
-  // compares them with what the administrator was looking at. It never
-  // sends anything: the administrator decides with the result in front of
-  // them.
+  // runCheck runs readCheck and shows its result, unless a later check began.
   async function runCheck(whileOpen: boolean) {
     const before = seen.current
     if (!before) return
     const mine = ++checks.current
     setCheck({ phase: 'reading' })
     setReviewed(false)
-    const [trial, status, figures] = await Promise.all([
-      admin.get<ProvisionalView>('/admin/provisional'),
-      admin.get<Status>('/admin/status'),
-      admin.get<Traffic>(`/admin/traffic?window=${trafficWindow(before.activatedAt, gatewayNow(current.last))}`),
-    ])
+    const result = await readCheck(admin, before, whileOpen, current.last)
     if (mine !== checks.current) return
-    if (trial.kind === 'refused' && trial.error === 'no_provisional') {
-      setCheck({ phase: 'blocked', why: 'No change is on trial any more: it was kept or undone elsewhere, or its deadline passed. Nothing was sent.' })
-      state.refresh()
-      return
-    }
-    if (trial.kind !== 'ok') {
-      const why = trial.kind === 'unknown' ? trial.message : trial.kind === 'refused' ? `HTTP ${trial.status} ${trial.error}` : 'cancelled'
-      setCheck({
-        phase: 'blocked',
-        why: `The trial could not be read again (${why}), so it cannot be kept from here. Undoing it stays possible, and the gateway undoes it by itself at the deadline.`,
-      })
-      return
-    }
-    if (trial.body.activation.revision !== before.revision) {
-      setCheck({ phase: 'blocked', why: `A different change is on trial now, version ${trial.body.activation.revision}. Nothing was sent.` })
-      state.refresh()
-      return
-    }
-    const reasons: string[] = []
-    if (whileOpen) reasons.push("The gateway's status changed while this dialog was open.")
-    if (trial.body.activation.deadline !== before.deadline) reasons.push('Its deadline is different from the one you were looking at.')
-    if (trial.body.generation !== before.generation) reasons.push('The policy that requests use changed (a new generation is active).')
-    if (status.kind === 'ok' && JSON.stringify(status.body.overrides ?? []) !== before.overrides) reasons.push('The active temporary rules changed.')
-    if (before.failed.length > 0) reasons.push(`An earlier read of ${before.failed.join(' and ')} had failed, so what you saw may not have been current.`)
-    if (status.kind !== 'ok') reasons.push("The gateway's status could not be read again.")
-    if (figures.kind !== 'ok') reasons.push("The trial's traffic could not be read again.")
-    if (before.trafficAt === null) reasons.push('No traffic figures for the trial were shown when you chose Keep change.')
-    else if (Date.now() - before.trafficAt.getTime() > staleAfterMs) reasons.push(`The traffic figures you were looking at were read ${age(before.trafficAt)}.`)
-    if (figures.kind === 'ok' && sinceStart(figures.body, before.activatedAt).total === 0) {
-      reasons.push('No request has been decided since the trial started, so nothing shows yet how the change behaves.')
-    }
-    setCheck({ phase: 'ready', at: new Date(), view: trial.body, etag: trial.etag, traffic: figures.kind === 'ok' ? figures.body : undefined, reasons })
+    if (result.refresh) state.refresh()
+    setCheck(result.check)
   }
 
   function askConfirm() {
@@ -154,14 +109,21 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
     })
   }
 
+  function askRollback() {
+    if (!view) return
+    setUndoing({ view, etag })
+    setAsking('rollback')
+  }
+
   function rollback() {
     setAsking(null)
-    if (!view) return
+    setUndoing(null)
+    if (!undoing) return
     mutation.run({
       method: 'POST',
       path: '/admin/provisional/rollback',
-      body: { revision: view.activation.revision },
-      ifMatch: etag ?? undefined,
+      body: { revision: undoing.view.activation.revision },
+      ifMatch: undoing.etag ?? undefined,
       key: newKey(),
     })
   }
@@ -199,17 +161,21 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
   const dialogs = (
     <>
       {confirmDialog}
-      {view ? (
+      {undoing ? (
         <Confirm
           open={asking === 'rollback'}
-          title={`Undo the change and return to version ${view.activation.rollback_target}?`}
+          title={`Undo the change and return to version ${undoing.view.activation.rollback_target}?`}
           confirmLabel="Undo Change"
           danger
-          onCancel={() => setAsking(null)}
+          onCancel={() => {
+            setAsking(null)
+            setUndoing(null)
+          }}
           onConfirm={rollback}
         >
           <p>
-            Version {view.activation.rollback_target} is active again from the next request, and the trial of version {view.activation.revision} ends.
+            Version {undoing.view.activation.rollback_target} is active again from the next request, and the trial of version{' '}
+            {undoing.view.activation.revision} ends.
           </p>
           <p className="hint">The Admin API calls this “roll back”.</p>
         </Confirm>
@@ -233,7 +199,7 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
         manage={manage}
         mutation={mutation}
         refresh={refresh}
-        setAsking={setAsking}
+        askRollback={askRollback}
         stale={stale}
         result={result}
         dialogs={dialogs}
@@ -265,7 +231,7 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
             {stale}
             {manage ? (
               <div className="actions">
-                <button type="button" className="btn" onClick={() => setAsking('rollback')} disabled={mutation.pending}>
+                <button type="button" className="btn" onClick={askRollback} disabled={mutation.pending}>
                   Undo Change
                 </button>
                 <button type="button" className="btn btn-primary" onClick={askConfirm} disabled={mutation.pending}>
