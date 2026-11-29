@@ -229,3 +229,15 @@ func (u *KeyUse) Count() uint64 { return u.verified.Load() }
 // last returns when the key last verified a token, in Unix nanoseconds; zero
 // means never.
 func (u *KeyUse) Last() int64 { return u.lastNano.Load() }
+
+// seen records a verification at nano, keeping the latest time when
+// verifications finish out of order. A retry happens only when another
+// verification stored a time meanwhile.
+func (u *KeyUse) seen(nano int64) {
+	for {
+		last := u.lastNano.Load()
+		if nano <= last || u.lastNano.CompareAndSwap(last, nano) {
+			return
+		}
+	}
+}

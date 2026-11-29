@@ -103,7 +103,7 @@ func (v *Verifier) verify(token string, now time.Time) (verifiedToken, string) {
 	if reason == "" {
 		use := v.uses[kid]
 		use.verified.Add(1)
-		use.lastNano.Store(now.UnixNano())
+		use.seen(now.UnixNano())
 	}
 	return verified, reason
 }

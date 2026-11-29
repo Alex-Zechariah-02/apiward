@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
 )
@@ -133,5 +134,24 @@ func TestSignerFileSize(t *testing.T) {
 	}
 	if _, err := LoadSigner(path); err != nil {
 		t.Fatalf("valid key: %v", err)
+	}
+}
+
+// A key's last use never moves back: a verification that finishes after a
+// later one keeps the later time.
+func TestKeyLastUseOnlyMovesForward(t *testing.T) {
+	v, err := LoadVerifier(testTrust(issuertest.Name, issuertest.Audience, keyFile(t, issuer)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := issuer.Token(t, claimsAt(nil))
+	later := fixedNow.Add(time.Second)
+	for _, at := range []time.Time{later, fixedNow} {
+		if _, reason := v.verify(token, at); reason != "" {
+			t.Fatal(reason)
+		}
+	}
+	if got := v.Use("test-a").Last(); got != later.UnixNano() {
+		t.Fatalf("last use %d, want %d", got, later.UnixNano())
 	}
 }

@@ -106,8 +106,8 @@ func readBody(r *http.Request, body []byte, rule *compile.BodyRule, globalMaxByt
 
 // readLimited reads at most maxBytes+1 bytes, growing the buffer as bytes
 // arrive so a declared Content-Length never reserves memory before the
-// payload is sent. The policy compiler bounds the ceiling, so maxBytes+1
-// cannot overflow.
+// payload is sent. The configuration bounds the ceiling (data.max_body_bytes,
+// at most policy.MaxBodyLimit), so maxBytes+1 cannot overflow.
 func readLimited(body io.Reader, maxBytes int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(body, maxBytes+1))
 }

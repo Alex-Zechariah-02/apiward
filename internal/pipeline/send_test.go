@@ -10,6 +10,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -33,7 +34,14 @@ type setup struct {
 	limits  Limits
 	signer  *Signer
 	forward Forward
+	// gone makes every response body write fail, as for a client that went away.
+	gone bool
 }
+
+// goneWriter is the response to a client that went away: every body write fails.
+type goneWriter struct{ *httptest.ResponseRecorder }
+
+func (goneWriter) Write([]byte) (int, error) { return 0, errors.New("the client went away") }
 
 // public is a public operation of API "a".
 func public(method, target string) policy.Operation {
@@ -69,9 +77,13 @@ func exchange(t *testing.T, s setup, requests ...*http.Request) (*httptest.Respo
 	var recovered any
 	for _, r := range requests {
 		rec = httptest.NewRecorder()
+		var w http.ResponseWriter = rec
+		if s.gone {
+			w = goneWriter{rec}
+		}
 		func() {
 			defer func() { recovered = recover() }()
-			h.ServeHTTP(rec, r)
+			h.ServeHTTP(w, r)
 		}()
 	}
 	if err := log.Close(t.Context()); err != nil {
@@ -137,6 +149,20 @@ func TestForwarderPanic(t *testing.T) {
 		if !tc.aborted && rec.Body.String() != `{"error":"internal_error","request_id":"`+rec.Header().Get("X-Request-Id")+"\"}\n" {
 			t.Errorf("%s: body %q", tc.name, rec.Body)
 		}
+	}
+}
+
+// A forward that fails while its client is gone still records its outcome:
+// the answer is written only after it, and the failed write aborts the
+// connection.
+func TestForwardFailureToAGoneClient(t *testing.T) {
+	failing := func(http.ResponseWriter, *http.Request) error {
+		return errors.New("the upstream refused the connection")
+	}
+	_, records, recovered := exchange(t, setup{ops: []policy.Operation{public("GET", "/a/x")}, forward: failing, gone: true}, httptest.NewRequest(http.MethodGet, "/a/x", nil))
+	e := last(records)
+	if recovered != http.ErrAbortHandler || e["kind"] != "request.forwarded" || e["decision"] != "upstream_failure" {
+		t.Fatalf("panic %v, last record %v", recovered, e)
 	}
 }
 

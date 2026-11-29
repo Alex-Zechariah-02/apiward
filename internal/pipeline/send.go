@@ -79,14 +79,16 @@ func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule 
 	q.event.UpstreamMS = float64(forward.UpstreamTime(r.Context())) / float64(time.Millisecond)
 	if forwardErr != nil {
 		status, code := forward.ForwardFailure(forwardErr)
-		if !recorder.wrote {
-			writeError(w, status, code, q.event.RequestID)
-		}
 		q.event.Reason = forward.FailureReason(forwardErr)
 		if d, bound := forward.Bound(r.Context()); bound && d.Endpoint() != nil {
 			q.event.UpstreamAddress = d.Endpoint().Address()
 		}
+		// The outcome comes first: an answer to a client that is gone aborts
+		// the handler (writeError), which would leave the outcome unrecorded.
 		q.forwarded(status, "upstream_failure", code)
+		if !recorder.wrote {
+			writeError(w, status, code, q.event.RequestID)
+		}
 		return
 	}
 	q.forwarded(recorder.status, "forwarded", "")
