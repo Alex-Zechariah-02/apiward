@@ -180,7 +180,8 @@ func TestMigrateFromVersionThree(t *testing.T) {
 	for table, rows := range before {
 		after := gatewaytest.QueryRows(t, e.Database, `SELECT * FROM `+table+` ORDER BY rowid`)
 		if table == "transition" {
-			// The migration adds its own record and nothing else.
+			// The migration adds its own record and the field column, NULL in every row.
+			after = gatewaytest.QueryRows(t, e.Database, `SELECT id, kind, actor, target, expected, digest, outcome, reason, result_revision, result_candidate, committed_at, published_at, published_by, audited_at FROM transition ORDER BY rowid`)
 			if len(after) != len(rows)+1 || !slices.Equal(after[:len(rows)], rows) {
 				t.Fatalf("transitions after the migration:\n%v", after)
 			}
@@ -193,7 +194,8 @@ func TestMigrateFromVersionThree(t *testing.T) {
 	for query, want := range map[string]int{
 		`PRAGMA user_version`: store.DatabaseVersion,
 		`SELECT COUNT(*) FROM transition WHERE kind = 'operator.migrate' AND outcome = 'committed' AND audited_at IS NOT NULL`: 1,
-		`SELECT COUNT(*) FROM pragma_foreign_key_check`: 0,
+		`SELECT COUNT(*) FROM pragma_foreign_key_check`:           0,
+		`SELECT COUNT(*) FROM transition WHERE field IS NOT NULL`: 0,
 	} {
 		if n := gatewaytest.QueryInt(t, e.Database, query); n != want {
 			t.Fatalf("%s = %d, want %d", query, n, want)
