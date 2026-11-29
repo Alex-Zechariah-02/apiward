@@ -34,7 +34,8 @@ func (e *Env) AdminOrigin() string { return "http://" + e.Admin }
 
 // AdminSend sends one request to the admin listener exactly as given: a
 // non-empty body is sent as JSON, and header holds name/value pairs. A
-// transport failure, such as a gateway that exited, returns status 0.
+// transport failure, such as a gateway that exited, or a body that ends
+// early returns status 0 and the error.
 func (e *Env) AdminSend(method, path, body string, header ...string) (int, string, http.Header) {
 	e.T.Helper()
 	req, err := http.NewRequest(method, "http://"+e.Admin+path, strings.NewReader(body))
@@ -60,7 +61,10 @@ func (e *Env) AdminSend(method, path, body string, header ...string) (int, strin
 		return 0, err.Error(), nil
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, err.Error(), nil
+	}
 	return resp.StatusCode, string(data), resp.Header
 }
 

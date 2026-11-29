@@ -8,7 +8,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -110,7 +109,10 @@ func StartFixtureSet(t *testing.T, binary string, extraEnv ...string) map[string
 // bearer token when not empty, and returns the status and body.
 func (f *FixtureProcess) Call(method, path, secret string) (int, []byte) {
 	f.T.Helper()
-	req, _ := http.NewRequest(method, "http://"+f.Control+path, http.NoBody)
+	req, err := http.NewRequest(method, "http://"+f.Control+path, http.NoBody)
+	if err != nil {
+		f.T.Fatalf("fixture %s control %s: %v", f.Name, path, err)
+	}
 	if secret != "" {
 		req.Header.Set("Authorization", "Bearer "+secret)
 	}
@@ -120,8 +122,7 @@ func (f *FixtureProcess) Call(method, path, secret string) (int, []byte) {
 		f.T.Fatalf("fixture %s control %s: %v", f.Name, path, err)
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, data
+	return resp.StatusCode, []byte(readBody(f.T, resp.Body))
 }
 
 // Receipts reads every request the fixture has received.

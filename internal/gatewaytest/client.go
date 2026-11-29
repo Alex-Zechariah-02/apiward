@@ -57,8 +57,18 @@ func (e *Env) Exchange(method, path, contentType, body string, header ...string)
 		e.T.Fatalf("%s %s: %v", method, path, err)
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
-	return resp, string(data)
+	return resp, readBody(e.T, resp.Body)
+}
+
+// readBody reads a whole response body and fails the test when the body
+// ends early, so a cut body never reaches an assertion as a complete one.
+func readBody(t *testing.T, body io.Reader) string {
+	t.Helper()
+	data, err := io.ReadAll(body)
+	if err != nil {
+		t.Fatalf("reading the response body: %v", err)
+	}
+	return string(data)
 }
 
 // Raw sends bytes exactly as given, bypassing client-side normalisation.
@@ -88,8 +98,7 @@ func (e *Env) RawResponse(request string) (*http.Response, string) {
 		e.T.Fatalf("reading response to %q: %v", request, err)
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
-	return resp, string(data)
+	return resp, readBody(e.T, resp.Body)
 }
 
 // AnyObject is a body schema that accepts any JSON object.
@@ -191,7 +200,8 @@ func SizeRefusal(size, global int) (string, string) {
 
 // RawExchange sends a request exactly as given and returns the status and
 // body of the reply. With halfClose the client then closes its sending side,
-// so a body shorter than its declared length ends early.
+// so a body shorter than its declared length ends early. A reply that cannot
+// be read, or whose body ends early, returns status 0 and the error.
 func (e *Env) RawExchange(request string, halfClose bool) (int, string) {
 	e.T.Helper()
 	// A gateway that is not listening is given 5 s, so the test does not hang on the dial.
@@ -217,6 +227,9 @@ func (e *Env) RawExchange(request string, halfClose bool) (int, string) {
 		return 0, err.Error()
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, err.Error()
+	}
 	return resp.StatusCode, string(data)
 }
