@@ -88,16 +88,29 @@ func (a *AuditLog) enqueue(entry *auditEntry) error {
 	// accepted.
 	a.accepted.Add(1)
 	entry.event = a.stamp(entry.event)
-	if entry.done == nil && len(a.queue) >= RecordRoom(cap(a.queue)) {
+	limit := cap(a.queue)
+	if entry.done == nil {
+		limit = RecordRoom(limit)
+	}
+	if !a.claim(limit) {
 		a.accepted.Add(^uint64(0))
 		return errQueueFull
 	}
-	select {
-	case a.queue <- entry:
-		return nil
-	default:
-		a.accepted.Add(^uint64(0))
-		return errQueueFull
+	// Cannot block: the reserved place is free until the writer takes it.
+	a.queue <- entry
+	return nil
+}
+
+// claim takes one queue place while fewer than limit are taken.
+func (a *AuditLog) claim(limit int) bool {
+	for {
+		taken := a.places.Load()
+		if taken >= int64(limit) {
+			return false
+		}
+		if a.places.CompareAndSwap(taken, taken+1) {
+			return true
+		}
 	}
 }
 

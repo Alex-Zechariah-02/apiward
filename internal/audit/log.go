@@ -68,6 +68,9 @@ type AuditLog struct {
 	window  time.Duration
 	openErr error // why openAudit could not open the file; never changes
 	queue   chan *auditEntry
+	// places counts queue places reserved and not yet taken by the writer:
+	// the one authority for RecordRoom, so concurrent senders cannot pass it.
+	places atomic.Int64
 	// startup retains unsynced recovery work across storage outages.
 	startup []*auditEntry
 	evictCh chan *auditEntry

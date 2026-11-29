@@ -74,9 +74,10 @@ func (a *AuditLog) run() {
 	}
 }
 
-// take adds entry to batch unless its Commit withdrew it; a withdrawn entry
-// is no longer accepted and is never written.
+// take releases entry's queue place and adds it to batch unless its Commit
+// withdrew it; a withdrawn entry is no longer accepted and is never written.
 func (a *AuditLog) take(batch []*auditEntry, entry *auditEntry) []*auditEntry {
+	a.places.Add(-1)
 	if entry.done != nil && !entry.state.CompareAndSwap(entryQueued, entryTaken) {
 		a.accepted.Add(^uint64(0))
 		return batch

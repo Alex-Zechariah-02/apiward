@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -44,5 +45,51 @@ func TestAuditQueueKeepsRoomForAcknowledged(t *testing.T) {
 	defer cancel()
 	if err := a.Commit(ctx, Event{Kind: "request.admitted"}); err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Fatalf("an admission behind a flood of records was not queued: %v", err)
+	}
+}
+
+// Concurrent records cannot share the last free place before the reserved
+// quarter: exactly one of a burst arriving at that place is queued.
+func TestAuditQueueReserveHoldsUnderConcurrentRecords(t *testing.T) {
+	t.Parallel()
+	const capacity, burst = 1024, 256
+	room := RecordRoom(capacity)
+	for trial := range 50 {
+		a := &AuditLog{boot: "test", queue: make(chan *auditEntry, capacity), done: make(chan struct{})}
+		for range room - 1 {
+			a.Record(Event{Kind: "request.rejected"})
+		}
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for range burst {
+			wg.Go(func() {
+				<-start
+				a.Record(Event{Kind: "request.rejected"})
+			})
+		}
+		close(start)
+		wg.Wait()
+		if len(a.queue) != room || a.lost.Load() != burst-1 {
+			t.Fatalf("trial %d: queued %d, lost %d; want %d and %d", trial, len(a.queue), a.lost.Load(), room, burst-1)
+		}
+	}
+}
+
+// Places the writer has taken are free again: a stalled-then-drained queue
+// accepts as many records as before.
+func TestAuditQueueReusesTakenPlaces(t *testing.T) {
+	t.Parallel()
+	a := &AuditLog{boot: "test", queue: make(chan *auditEntry, 8), done: make(chan struct{})}
+	room := RecordRoom(cap(a.queue))
+	for round := range 3 {
+		for range room {
+			a.Record(Event{Kind: "request.rejected"})
+		}
+		if len(a.queue) != room || a.lost.Load() != 0 {
+			t.Fatalf("round %d: queued %d, lost %d; want %d and 0", round, len(a.queue), a.lost.Load(), room)
+		}
+		for range room {
+			a.take(nil, <-a.queue)
+		}
 	}
 }
