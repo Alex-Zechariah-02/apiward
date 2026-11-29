@@ -1,0 +1,44 @@
+// A checkpoint signer's failure is reported rather than read as disabled signing.
+
+package audit
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"path/filepath"
+	"testing"
+)
+
+func TestCheckpointSignerFailureIsLogged(t *testing.T) {
+	// Serial: temporarily owns the process-wide default logger.
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	failure := errors.New("signing key unavailable")
+	signer := func([]byte) (string, []byte, error) { return "", nil, failure }
+	a := OpenAudit(filepath.Join(t.TempDir(), "audit.log"), Settings{MaxBytes: DefaultAuditBytes, MaxFiles: 1, Append: true, Signer: signer})
+	if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: NewRequestID()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if cp := a.Checkpoint(); cp != nil {
+		t.Fatalf("failed signer published a checkpoint: %+v", cp)
+	}
+	for line := range bytes.Lines(output.Bytes()) {
+		var event struct {
+			Level   string `json:"level"`
+			Message string `json:"msg"`
+			Error   string `json:"error"`
+		}
+		if json.Unmarshal(line, &event) == nil && event.Level == slog.LevelError.String() && event.Message == "audit checkpoint not signed" && event.Error == failure.Error() {
+			return
+		}
+	}
+	t.Fatalf("checkpoint signing failure was not reported: %s", output.String())
+}

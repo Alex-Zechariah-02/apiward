@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"log/slog"
 	"time"
 )
 
@@ -41,7 +42,7 @@ func (a *AuditLog) chain(buffer []byte, head [sha256.Size]byte) ([]byte, [sha256
 }
 
 // checkpoint returns the signed checkpoint of head, or false without a
-// signer or when signing failed (logged by the caller's next checkpoint).
+// signer or when signing failed, which it logs: the chain goes on unsigned.
 func (a *AuditLog) checkpoint(head [sha256.Size]byte) (Event, bool) {
 	if a.signer == nil {
 		return Event{}, false
@@ -49,6 +50,7 @@ func (a *AuditLog) checkpoint(head [sha256.Size]byte) (Event, bool) {
 	digest := hex.EncodeToString(head[:])
 	kid, signature, err := a.signer(checkpointMessage(a.boot, digest))
 	if err != nil {
+		slog.Error("audit checkpoint not signed", "error", err)
 		return Event{}, false
 	}
 	return a.stamp(Event{Kind: "audit.checkpoint", Digest: digest, Target: kid, Signature: base64.RawURLEncoding.EncodeToString(signature)}), true
