@@ -149,16 +149,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, nil, "unavailable", monitor.FailAudit, err)
 		return
 	}
-	// Host-only, HTTPS-only for browsers, hidden from scripts, never sent
-	// cross-site; no Max-Age, as the session table decides the lifetime.
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
-		Value:    token,
-		Path:     "/",
-		Secure:   true,
-		HttpOnly: true,
-		SameSite: http.SameSiteStrictMode,
-	})
+	// No Max-Age, as the session table decides the lifetime.
+	http.SetCookie(w, newSessionCookie(token, 0))
 	pipeline.WriteJSON(w, http.StatusCreated, sessionView(admin, created))
 }
 
@@ -191,7 +183,14 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, who caller
 }
 
 func clearSessionCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, newSessionCookie("", -1))
+}
+
+// newSessionCookie is the session cookie holding value: host-only,
+// HTTPS-only for browsers, hidden from scripts and never sent cross-site,
+// whether it starts a session or clears one.
+func newSessionCookie(value string, maxAge int) *http.Cookie {
+	return &http.Cookie{Name: sessionCookie, Value: value, Path: "/", MaxAge: maxAge, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
 }
 
 // handlePassword changes the caller's own password after verifying the

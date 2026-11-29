@@ -48,6 +48,7 @@ Every key, certificate and secret the gateway uses: what it protects, its algori
 - The list is every password of that length in the SecLists "Pwdb top 1,000,000" list (MIT licence).
 - After 5 failed sign-ins, enrolments or password checks within 15 minutes, the name is locked for 15 minutes, also against the right password.
 - Unknown names lock in the same way, so the answers never show which names exist.
+- At most 10,000 name and address counters are held; when they are all in use, an attempt that needs a new counter is answered `429 too_many_attempts` (reason `throttled`).
 - After 50 failures within 15 minutes, the client address is refused for 15 minutes, whichever names it tried.
 - A successful sign-in, enrolment or password change clears the name's failures.
 - At most 2 passwords are checked at once; one more is answered `503 busy`.

@@ -106,7 +106,7 @@ func (s *Server) handlePostCandidate(w http.ResponseWriter, r *http.Request, who
 
 func (s *Server) handleWithdrawCandidate(w http.ResponseWriter, r *http.Request, who caller) {
 	id, ok := pathID(w, r)
-	if !ok {
+	if !ok || !noRequestBody(w, r) {
 		return
 	}
 	key, ok := idempotencyKey(w, r)

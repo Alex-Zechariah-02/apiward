@@ -34,13 +34,11 @@ func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request, who caller) 
 	v := s.control.Verifier()
 	items := make([]keyReport, 0, len(v.Keys()))
 	for _, info := range v.Keys() {
-		report := keyReport{KeyInfo: info}
-		if use := v.Use(info.Kid); use != nil {
-			report.Verified = use.Count()
-			if last := use.Last(); last != 0 {
-				at := time.Unix(0, last).UTC()
-				report.LastVerifiedAt = &at
-			}
+		use := v.Use(info.Kid)
+		report := keyReport{KeyInfo: info, Verified: use.Count()}
+		if last := use.Last(); last != 0 {
+			at := time.Unix(0, last).UTC()
+			report.LastVerifiedAt = &at
 		}
 		items = append(items, report)
 	}

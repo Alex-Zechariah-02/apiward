@@ -1,6 +1,7 @@
 // Admin API paging: one limit rule and default, refused empty
 // values, exports without a page limit, and a next cursor only when another
-// item exists; revocation takes no body; the password minimum counts code points.
+// item exists; revocation and withdrawal take no body; advice refuses a
+// candidate that is not an ID; the password minimum counts code points.
 
 package admin
 
@@ -175,6 +176,29 @@ func TestRevokeOverrideRefusesBody(t *testing.T) {
 	s.handleRevokeOverride(reply, request, caller{admin: store.Administrator{Name: "alice"}})
 	if reply.Code != http.StatusBadRequest || !strings.Contains(reply.Body.String(), `"bad_request"`) {
 		t.Fatalf("revocation with a body: %d %s", reply.Code, reply.Body)
+	}
+}
+
+func TestWithdrawCandidateRefusesBody(t *testing.T) {
+	s := testServer(openController(t))
+	request := httptest.NewRequest(http.MethodDelete, "/admin/candidates/1", strings.NewReader("{}"))
+	request.SetPathValue("id", "1")
+	request.Header.Set("Idempotency-Key", "0123456789abcdef0123456789abcdef")
+	reply := httptest.NewRecorder()
+	s.handleWithdrawCandidate(reply, request, caller{admin: store.Administrator{Name: "alice"}})
+	if reply.Code != http.StatusBadRequest || !strings.Contains(reply.Body.String(), `"bad_request"`) {
+		t.Fatalf("withdrawal with a body: %d %s", reply.Code, reply.Body)
+	}
+}
+
+// An empty or non-canonical candidate is refused, not read as no candidate
+// or as another ID.
+func TestAdviceRefusesBadCandidate(t *testing.T) {
+	s := testServer(openController(t))
+	for _, path := range []string{"/admin/advice?candidate=", "/admin/advice?candidate=%2B1", "/admin/advice?candidate=01"} {
+		if reply := listed(s.handleAdvice, path); reply.Code != http.StatusBadRequest || !strings.Contains(reply.Body.String(), `"field":"candidate"`) {
+			t.Errorf("%s: %d %s", path, reply.Code, reply.Body)
+		}
 	}
 }
 

@@ -12,14 +12,43 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 )
 
+// column is one export column: its heading and the cell it writes for a row.
+type column struct {
+	name string
+	cell func(v monitor.RequestView) string
+}
+
 // The names and order are fixed, because a spreadsheet or script reads the
-// export by column; a new column is added last.
-var securityLogColumns = []string{"time", "request_id", "decision", "status", "code", "stage", "method", "path", "operation", "api", "subject", "roles", "client_address", "generation", "duration_ms", "path_truncated"}
+// export by column; a new column is added last. Methods, paths, account IDs
+// and roles come from clients, so they pass through safeCell.
+var securityLogColumns = []column{
+	{"time", func(v monitor.RequestView) string { return v.Time.UTC().Format(time.RFC3339Nano) }},
+	{"request_id", func(v monitor.RequestView) string { return v.RequestID }},
+	{"decision", func(v monitor.RequestView) string { return v.Decision }},
+	{"status", func(v monitor.RequestView) string { return strconv.Itoa(v.Status) }},
+	{"code", func(v monitor.RequestView) string { return optional(v.Code) }},
+	{"stage", func(v monitor.RequestView) string { return v.Stage }},
+	{"method", func(v monitor.RequestView) string { return safeCell(v.Method) }},
+	{"path", func(v monitor.RequestView) string { return safeCell(v.Path) }},
+	{"operation", func(v monitor.RequestView) string { return optional(v.Operation) }},
+	{"api", func(v monitor.RequestView) string { return optional(v.API) }},
+	{"subject", func(v monitor.RequestView) string { return safeCell(optional(v.Subject)) }},
+	{"roles", func(v monitor.RequestView) string { return safeCell(strings.Join(v.Roles, " ")) }},
+	{"client_address", func(v monitor.RequestView) string { return v.ClientAddress }},
+	{"generation", func(v monitor.RequestView) string { return v.Generation }},
+	{"duration_ms", func(v monitor.RequestView) string { return strconv.FormatFloat(v.DurationMS, 'f', -1, 64) }},
+	{"path_truncated", func(v monitor.RequestView) string {
+		if v.Truncated {
+			return "true"
+		}
+		return ""
+	}},
+}
 
 // writeSecurityLogCSV writes the rows as CSV, with coverage in headers. A
-// value a spreadsheet would read as a formula is prefixed with an apostrophe:
-// methods, paths, account IDs and roles come from clients; the other columns
-// are the gateway's own values or IDs an administrator wrote in the policy.
+// client-chosen value a spreadsheet would read as a formula is prefixed with
+// an apostrophe; the other columns are the gateway's own values or IDs an
+// administrator wrote in the policy.
 func writeSecurityLogCSV(w http.ResponseWriter, result monitor.Result, next *string, missing []string) {
 	header := w.Header()
 	header.Set("Content-Type", "text/csv; charset=utf-8")
@@ -40,28 +69,29 @@ func writeSecurityLogCSV(w http.ResponseWriter, result monitor.Result, next *str
 			panic(http.ErrAbortHandler)
 		}
 	}
-	write(securityLogColumns)
-	text := func(value *string) string {
-		if value == nil {
-			return ""
-		}
-		return *value
+	row := make([]string, len(securityLogColumns))
+	for i, c := range securityLogColumns {
+		row[i] = c.name
 	}
+	write(row)
 	for _, v := range result.Items {
-		cut := ""
-		if v.Truncated {
-			cut = "true"
+		for i, c := range securityLogColumns {
+			row[i] = c.cell(v)
 		}
-		write([]string{
-			v.Time.UTC().Format(time.RFC3339Nano), v.RequestID, v.Decision, strconv.Itoa(v.Status), text(v.Code), v.Stage,
-			safeCell(v.Method), safeCell(v.Path), text(v.Operation), text(v.API), safeCell(text(v.Subject)), safeCell(strings.Join(v.Roles, " ")),
-			v.ClientAddress, v.Generation, strconv.FormatFloat(v.DurationMS, 'f', -1, 64), cut,
-		})
+		write(row)
 	}
 	out.Flush()
 	if out.Error() != nil {
 		panic(http.ErrAbortHandler)
 	}
+}
+
+// optional is the text of value, empty when it is absent.
+func optional(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 // safeCell keeps a spreadsheet from running a client-chosen value as a formula.

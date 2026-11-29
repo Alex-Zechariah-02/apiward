@@ -6,13 +6,16 @@ package admin
 import (
 	"bufio"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
@@ -61,6 +64,29 @@ func failures(t *testing.T, c *controller.Controller, reason string) string {
 	return ""
 }
 
+// signInRecord is the one admin.authenticated record in c's security log.
+func signInRecord(t *testing.T, c *controller.Controller) audit.Event {
+	t.Helper()
+	data, err := os.ReadFile(c.Audit().Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []audit.Event
+	for line := range strings.Lines(string(data)) {
+		var e audit.Event
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("record %q: %v", line, err)
+		}
+		if e.Kind == "admin.authenticated" {
+			found = append(found, e)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("%d sign-in records, want 1", len(found))
+	}
+	return found[0]
+}
+
 func TestSignIn(t *testing.T) {
 	const password = "a long and unusual test password"
 	login := `{"name":"alice","password":"` + password + `"}`
@@ -71,6 +97,9 @@ func TestSignIn(t *testing.T) {
 		s := testServer(c)
 		if w := post(s.handleLogin, "/admin/session", login); w.Code != http.StatusCreated || len(w.Result().Cookies()) != 1 {
 			t.Fatalf("sign-in: %d %s", w.Code, w.Body)
+		}
+		if e := signInRecord(t, c); e.Actor != "alice" || e.Method != http.MethodPost || e.Path != "/admin/session" || e.Session == "" {
+			t.Fatalf("sign-in record: %+v", e)
 		}
 		c.Audit().Fail(errors.New("test: the security log failed"))
 		w := post(s.handleLogin, "/admin/session", login)

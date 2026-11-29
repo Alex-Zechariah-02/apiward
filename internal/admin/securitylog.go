@@ -17,15 +17,15 @@ import (
 const maxLogScans = 1
 
 // scanLog takes the security log scan slot, or answers 503 busy with
-// Retry-After at once, as password hashing does: a waiting scan would hold
-// a goroutine and a connection with no sign to its client.
-func (s *Server) scanLog(w http.ResponseWriter) bool {
+// Retry-After at once and counts it, as password hashing does: a waiting
+// scan would hold a goroutine and a connection with no sign to its client.
+func (s *Server) scanLog(w http.ResponseWriter, r *http.Request, who caller) bool {
 	select {
 	case s.scans <- struct{}{}:
 		return true
 	default:
 		w.Header().Set("Retry-After", "1")
-		adminError(w, http.StatusServiceUnavailable, "busy", "")
+		s.fail(w, r, &who, "busy", monitor.FailBusy, nil)
 		return false
 	}
 }
@@ -84,7 +84,7 @@ func (s *Server) handleSecurityLog(w http.ResponseWriter, r *http.Request, who c
 			return
 		}
 	}
-	if !s.scanLog(w) {
+	if !s.scanLog(w, r, who) {
 		return
 	}
 	defer s.scanDone()

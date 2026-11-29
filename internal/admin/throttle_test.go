@@ -190,4 +190,23 @@ func TestThrottle(t *testing.T) {
 			t.Fatalf("a full table of idle counters refused: %q", reason)
 		}
 	})
+
+	// A full table still admits an attempt whose counters it already holds:
+	// that attempt adds no entry.
+	t.Run("a full table admits counters it holds", func(t *testing.T) {
+		th := newThrottle()
+		for i := range maxEntries - 2 {
+			try, reason := th.begin("", from(fmt.Sprintf("10.%d.%d.%d", i>>16&255, i>>8&255, i&255)), now)
+			if reason != "" {
+				t.Fatalf("entry %d refused while filling: %s", i, reason)
+			}
+			try.abandoned()
+		}
+		if _, reason := th.begin("", from("10.0.0.0"), now); reason != "" {
+			t.Fatalf("a full table refused an attempt on counters it holds: %q", reason)
+		}
+		if _, reason := th.begin("alice", from("192.0.2.1"), now); reason != "throttled" {
+			t.Fatalf("a full table admitted an attempt that needs a new counter: %q", reason)
+		}
+	})
 }

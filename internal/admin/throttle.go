@@ -24,7 +24,8 @@ const (
 	// worth of tries, so one person mistyping never meets it.
 	maxSourceFailures = 50
 	// maxEntries bounds the counters held in memory (about 100 bytes each);
-	// when it is reached and pruning frees none, every new attempt is refused.
+	// when it is reached and pruning frees none, an attempt that needs a new
+	// counter is refused.
 	maxEntries = 10_000
 	// maxHashing bounds concurrent argon2id hashing at 19 MiB each, so password
 	// checks hold at most 38 MiB on a small host.
@@ -67,7 +68,7 @@ func (c *counter) open(now time.Time, limit int) bool {
 // settle ends one attempt in progress: a failure is counted and locks the
 // counter at its limit; anything else leaves no trace.
 func (c *counter) settle(failed bool, limit int, now time.Time) {
-	c.pending = max(c.pending-1, 0)
+	c.pending--
 	if !failed {
 		return
 	}
@@ -91,16 +92,16 @@ type attempt struct {
 // returns the refusal reason: "throttled" for the address or a full table,
 // "locked" for the name.
 func (t *throttle) begin(name string, r *http.Request, now time.Time) (attempt, string) {
-	source := clientAddress(r)
+	key, source := nameKey(name), clientAddress(r)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if len(t.names)+len(t.sources) >= maxEntries-1 {
+	if !t.fits(key, source) {
 		t.prune(now)
 	}
-	if len(t.names)+len(t.sources) >= maxEntries-1 {
+	if !t.fits(key, source) {
 		return attempt{}, "throttled"
 	}
-	byName, bySource := t.entry(t.names, nameKey(name)), t.entry(t.sources, source)
+	byName, bySource := t.entry(t.names, key), t.entry(t.sources, source)
 	if !bySource.open(now, maxSourceFailures) {
 		return attempt{}, "throttled"
 	}
@@ -109,7 +110,20 @@ func (t *throttle) begin(name string, r *http.Request, now time.Time) (attempt, 
 	}
 	byName.pending++
 	bySource.pending++
-	return attempt{throttle: t, name: nameKey(name), source: source}, ""
+	return attempt{throttle: t, name: key, source: source}, ""
+}
+
+// fits reports whether the counters of key and source, those not yet held,
+// fit within maxEntries.
+func (t *throttle) fits(key, source string) bool {
+	size := len(t.names) + len(t.sources)
+	if _, held := t.names[key]; !held {
+		size++
+	}
+	if _, held := t.sources[source]; !held {
+		size++
+	}
+	return size <= maxEntries
 }
 
 // nameKey is the counter key for a name. Names no administrator can hold

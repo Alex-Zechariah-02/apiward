@@ -39,19 +39,37 @@ func TestSecurityLogMalformedQuery(t *testing.T) {
 // Security log scans run one at a time; a second is refused at once with
 // 503 busy and Retry-After instead of waiting.
 func TestLogScansQueue(t *testing.T) {
-	s := &Server{scans: make(chan struct{}, maxLogScans)}
-	if !s.scanLog(httptest.NewRecorder()) {
+	s := testServer(openController(t))
+	scan := func(w http.ResponseWriter) bool {
+		return s.scanLog(w, httptest.NewRequest(http.MethodGet, "/admin/security-log", nil), caller{})
+	}
+	if !scan(httptest.NewRecorder()) {
 		t.Fatal("the first scan did not start")
 	}
 	second := httptest.NewRecorder()
-	if s.scanLog(second) {
+	if scan(second) {
 		t.Fatal("a second scan ran beside the first")
 	}
 	if second.Code != http.StatusServiceUnavailable || second.Header().Get("Retry-After") != "1" || !strings.Contains(second.Body.String(), "busy") {
 		t.Fatalf("second scan answered %d %v %s", second.Code, second.Header(), second.Body)
 	}
 	s.scanDone()
-	if !s.scanLog(httptest.NewRecorder()) {
+	if !scan(httptest.NewRecorder()) {
 		t.Fatal("no scan started after the first ended")
+	}
+}
+
+// A scan refused for want of its slot is counted as busy, as a sign-in
+// refused for want of a hashing slot is.
+func TestBusyLogScanIsCounted(t *testing.T) {
+	c := openController(t)
+	s := testServer(c)
+	s.scans <- struct{}{}
+	reply := listed(s.handleSecurityLog, "/admin/security-log")
+	if reply.Code != http.StatusServiceUnavailable || reply.Header().Get("Retry-After") != "1" || !strings.Contains(reply.Body.String(), "busy") {
+		t.Fatalf("scan without a slot: %d %v %s", reply.Code, reply.Header(), reply.Body)
+	}
+	if got := failures(t, c, "busy"); got != "1" {
+		t.Fatalf("busy failures counted: %s", got)
 	}
 }
