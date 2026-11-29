@@ -8,12 +8,15 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 )
 
 func TestFetchStalledViewerCannotBlockEnforcement(t *testing.T) {
@@ -44,9 +47,19 @@ func TestFetchStalledViewerCannotBlockEnforcement(t *testing.T) {
 	if response.StatusCode != 200 {
 		t.Fatalf("stream: %d", response.StatusCode)
 	}
+	// Whether the viewer falls behind depends on how fast the stream writes
+	// and on the host's socket buffers, so events are recorded until the
+	// gateway counts a drop.
 	start := time.Now()
-	for i := range 2000 {
-		controller.Observations().Record(audit.Event{RequestID: fmt.Sprint(i), Time: time.Now().UTC(), Method: "GET", Path: "/a/" + strings.Repeat("x", 200), API: "a", Operation: "read-a", Decision: "forwarded", Stage: "FORWARD", Status: 200})
+	recorded := 0
+	for streamDrops(t, controller.Observations()) == 0 {
+		if recorded >= 100_000 {
+			t.Fatalf("no event dropped after %d recorded for a stalled viewer", recorded)
+		}
+		for range 1000 {
+			controller.Observations().Record(audit.Event{RequestID: fmt.Sprint(recorded), Time: time.Now().UTC(), Method: "GET", Path: "/a/" + strings.Repeat("x", 200), API: "a", Operation: "read-a", Decision: "forwarded", Stage: "FORWARD", Status: 200})
+			recorded++
+		}
 	}
 	if code, body := e.Get("/a/actual-probe"); code != 200 {
 		t.Fatalf("stalled viewer affected admission: %d %s", code, body)
@@ -77,4 +90,22 @@ func TestFetchStalledViewerCannotBlockEnforcement(t *testing.T) {
 		}
 	}
 	t.Fatalf("viewer loss was not disclosed: %v", scanner.Err())
+}
+
+// streamDrops reads gateway_event_stream_dropped_total from observed's metrics.
+func streamDrops(t *testing.T, observed *monitor.Observations) uint64 {
+	t.Helper()
+	reply := httptest.NewRecorder()
+	monitor.Metrics(observed, func() []monitor.Gauge { return nil }).ServeHTTP(reply, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	for line := range strings.Lines(reply.Body.String()) {
+		if value, found := strings.CutPrefix(strings.TrimSpace(line), "gateway_event_stream_dropped_total "); found {
+			count, err := strconv.ParseUint(value, 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return count
+		}
+	}
+	t.Fatal("no gateway_event_stream_dropped_total in the metrics")
+	return 0
 }
