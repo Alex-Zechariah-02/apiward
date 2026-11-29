@@ -78,7 +78,7 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 				}
 
 				stage, reason := gatewaytest.SizeRefusal(size, global)
-				want := gatewaytest.Public(gatewaytest.ExpectedStages(routed, "BODY", audit.StageReject))
+				want := gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(routed, "BODY", audit.StageReject)))
 				_, id := gatewaytest.RequestID(&http.Response{StatusCode: status}, reply)
 				if stage == "INGRESS" {
 					ingress[reason]++

@@ -15,13 +15,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
-// unrated marks rate limiting as not applicable, for an operation without a
-// rate rule.
-func unrated(stages map[string]any) map[string]any {
-	stages["RATE"] = audit.StageNotApplicable
-	return stages
-}
-
 // unvalidated marks schema validation as not applicable, for an operation
 // that declares neither a body nor a header schema.
 func unvalidated(stages map[string]any) map[string]any {
@@ -64,18 +57,18 @@ func TestEventEnvelopeReflectsStagesReached(t *testing.T) {
 			code, _ := e.Get("/a/x")
 			return code, e.A.Receipts()[len(e.A.Receipts())-1].RequestID
 		}, []expected{
-			{"request.admitted", "AUDIT", "admit", "", "read-a", 0, unvalidated(gatewaytest.Public(gatewaytest.ExpectedStages(audited(admitted), "", "")))},
+			{"request.admitted", "AUDIT", "admit", "", "read-a", 0, unvalidated(gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(audited(admitted), "", ""))))},
 			{"request.forwarded", "FORWARD", "forwarded", "", "read-a", 200, nil},
 		}},
 		{"validated body forwarded", func() (int, string) {
 			code, _ := e.Request(http.MethodPost, "/a/item", "application/json", `{"n":1}`)
 			return code, e.A.Receipts()[len(e.A.Receipts())-1].RequestID
 		}, []expected{
-			{"request.admitted", "AUDIT", "admit", "", "write-a", 0, gatewaytest.Public(gatewaytest.ExpectedStages(audited(validated), "", ""))},
+			{"request.admitted", "AUDIT", "admit", "", "write-a", 0, gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(audited(validated), "", "")))},
 			{"request.forwarded", "FORWARD", "forwarded", "", "write-a", 200, nil},
 		}},
 		{"upstream refused", func() (int, string) { return gatewaytest.RequestID(e.Exchange(http.MethodGet, "/z", "", "")) }, []expected{
-			{"request.admitted", "AUDIT", "admit", "", "read-z", 0, unvalidated(gatewaytest.Public(gatewaytest.ExpectedStages(audited(admitted), "", "")))},
+			{"request.admitted", "AUDIT", "admit", "", "read-z", 0, unvalidated(gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(audited(admitted), "", ""))))},
 			{"request.forwarded", "FORWARD", "upstream_failure", "upstream_unavailable", "read-z", 502, nil},
 		}},
 		{"protocol upgrade", func() (int, string) {
@@ -96,12 +89,12 @@ func TestEventEnvelopeReflectsStagesReached(t *testing.T) {
 		{"wrong media type", func() (int, string) {
 			return gatewaytest.RequestID(e.Exchange(http.MethodPost, "/a/item", "text/plain", "{}"))
 		}, []expected{
-			{"request.rejected", "BODY", "reject", "unsupported_media_type", "write-a", 415, gatewaytest.Public(gatewaytest.ExpectedStages(checked, "BODY", audit.StageReject))},
+			{"request.rejected", "BODY", "reject", "unsupported_media_type", "write-a", 415, gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(checked, "BODY", audit.StageReject)))},
 		}},
 		{"body against its schema", func() (int, string) {
 			return gatewaytest.RequestID(e.Exchange(http.MethodPost, "/a/item", "application/json", "[]"))
 		}, []expected{
-			{"request.rejected", "VALIDATION", "reject", "bad_request", "write-a", 400, gatewaytest.Public(gatewaytest.ExpectedStages(admitted, "VALIDATION", audit.StageReject))},
+			{"request.rejected", "VALIDATION", "reject", "bad_request", "write-a", 400, gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(admitted, "VALIDATION", audit.StageReject)))},
 		}},
 	}
 

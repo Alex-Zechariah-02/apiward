@@ -7,6 +7,16 @@ import (
 	"testing"
 )
 
+// A public operation may carry a per-address rate rule, so Public leaves the
+// rate stage as the caller set it.
+func TestPublicKeepsTheRateStage(t *testing.T) {
+	t.Parallel()
+	rated := Public(ExpectedStages([]string{"RATE"}, "", ""))
+	if rated["JWT"] != "NA" || rated["RBAC"] != "NA" || rated["RATE"] != "PASS" {
+		t.Fatalf("public rated stages: %v", rated)
+	}
+}
+
 func TestSameStagesRejectsUnencodableValues(t *testing.T) {
 	t.Parallel()
 	valid := map[string]any{"step": "pass"}

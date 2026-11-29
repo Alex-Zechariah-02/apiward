@@ -29,11 +29,18 @@ func ExpectedStages(passed []string, terminal, result string) map[string]any {
 	return stages
 }
 
-// Public marks the authentication and rate stages of a public operation as
-// not applicable: it reads no token and cannot carry a rate rule.
+// Public marks the authentication stages of a public operation as not
+// applicable: it reads no token. Its rate stage stays as given, since a public
+// operation may carry a per-address rate rule.
 func Public(stages map[string]any) map[string]any {
 	stages["JWT"] = audit.StageNotApplicable
 	stages["RBAC"] = audit.StageNotApplicable
+	return stages
+}
+
+// Unrated marks rate limiting as not applicable, for an operation without a
+// rate rule.
+func Unrated(stages map[string]any) map[string]any {
 	stages["RATE"] = audit.StageNotApplicable
 	return stages
 }

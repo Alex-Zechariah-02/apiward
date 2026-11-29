@@ -6,6 +6,7 @@ package integration
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -180,13 +181,25 @@ func (s *fetchStack) website() {
 // receiptCount is the number of receipts the service at index recorded.
 func (s *fetchStack) receiptCount(index int) int {
 	s.t.Helper()
+	count, err := countReceipts(s.control(index, "/receipts"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return count
+}
+
+// countReceipts is the number of receipts a service's receipt view lists.
+func countReceipts(data []byte) (int, error) {
 	var view struct {
-		Receipts []stackReceipt `json:"receipts"`
+		Receipts *[]stackReceipt `json:"receipts"`
 	}
-	if json.Unmarshal(s.control(index, "/receipts"), &view) != nil {
-		s.t.Fatal("invalid receipts")
+	if err := json.Unmarshal(data, &view); err != nil {
+		return 0, fmt.Errorf("invalid receipts: %w", err)
 	}
-	return len(view.Receipts)
+	if view.Receipts == nil {
+		return 0, errors.New("the receipt view lists no receipts field")
+	}
+	return len(*view.Receipts), nil
 }
 
 // refused proves a gateway refusal by the service's own receipts: the
@@ -197,5 +210,17 @@ func (s *fetchStack) refused(index int, method, path, body, token string, want i
 	response, _ := s.call(method, path, body, token, want)
 	if s.receiptCount(index) != count || response.Header.Get("X-Service") != "" {
 		s.t.Fatalf("%s %s reached the service", method, path)
+	}
+}
+
+// A receipt view without its receipts field is an invalid observation, not an
+// empty log: a renamed field must not read as "nothing reached the service".
+func TestCountReceiptsRequiresTheField(t *testing.T) {
+	t.Parallel()
+	if _, err := countReceipts([]byte(`{}`)); err == nil {
+		t.Fatal("a view without receipts was counted")
+	}
+	if n, err := countReceipts([]byte(`{"receipts":[]}`)); err != nil || n != 0 {
+		t.Fatalf("empty receipts: %d, %v", n, err)
 	}
 }

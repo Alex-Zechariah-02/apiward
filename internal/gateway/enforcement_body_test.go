@@ -68,7 +68,7 @@ func TestEnforcementBodyCeiling(t *testing.T) {
 						t.Errorf("%s: status %d (%s), want 413 at INGRESS", name, status, reply)
 					}
 				} else if ev, got := eventReason(e, id); status != http.StatusRequestEntityTooLarge || ev["stage"] != stage || got != reason ||
-					ev["error"] != "payload_too_large" || !gatewaytest.SameStages(ev["stages"], gatewaytest.Public(gatewaytest.ExpectedStages(routed, "BODY", audit.StageReject))) {
+					ev["error"] != "payload_too_large" || !gatewaytest.SameStages(ev["stages"], gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(routed, "BODY", audit.StageReject)))) {
 					t.Errorf("%s: status %d (%s), event %v, want 413 at %s", name, status, reply, ev, stage)
 				}
 				if n := len(f.handed()); n != handed {
