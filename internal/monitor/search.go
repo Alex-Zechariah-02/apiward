@@ -4,6 +4,8 @@ package monitor
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -123,7 +125,8 @@ func (q Query) matches(view RequestView) bool {
 // it, and a named file in neither folder, under either name, is missing
 // unless a tombstone says it was evicted. The oldest file's predecessor is
 // not checked: the oldest files are evicted, or moved away by an operator.
-// The list stays bounded by the files present.
+// A file gone since it was listed is skipped; any other failure to read a
+// first record is returned. The list stays bounded by the files present.
 func LogFiles(active, archive string) (files, missing []string, err error) {
 	rotated, err := audit.RotatedFiles(active, archive)
 	if err != nil {
@@ -142,7 +145,13 @@ func LogFiles(active, archive string) (files, missing []string, err error) {
 	missing = []string{}
 	for _, path := range files[:len(files)-1] {
 		head, err := firstRecord(path)
-		if err != nil || head.Kind != "audit.rotated" || head.File == "" || present[head.File] || evicted[head.File] {
+		if errors.Is(err, os.ErrNotExist) {
+			continue // archived since it was listed, as Search skips it
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if head.Kind != "audit.rotated" || head.File == "" || present[head.File] || evicted[head.File] {
 			continue
 		}
 		missing = append(missing, head.File)
