@@ -157,8 +157,8 @@ type Env struct {
 // ConfigOptions are the settings WriteConfig varies; a zero field takes the
 // default its comment names.
 type ConfigOptions struct {
-	HeaderTimeout string         // upstream response-header timeout; default 5s, the gateway's own default
-	MaxBodyBytes  int64          // global request body ceiling; default 16384, the gateway's own default
+	HeaderTimeout string         // upstream response-header timeout; empty leaves the gateway's default
+	MaxBodyBytes  int64          // global request body ceiling; zero leaves the gateway's default
 	JWT           any            // trust configuration; default the test issuer
 	Audit         map[string]any // extra gateway audit settings
 	Admin         map[string]any // extra gateway admin session settings

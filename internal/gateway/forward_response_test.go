@@ -96,6 +96,10 @@ func TestNativeForwardingResponses(t *testing.T) {
 		if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "http://"+e.C.Addr+"/a/x" || e.C.Count() != 0 {
 			t.Fatalf("redirect: %d, Location %q, receipts at C %d", resp.StatusCode, resp.Header.Get("Location"), e.C.Count())
 		}
+		// The harness client shows the gateway's answer too, not the page it points to.
+		if code, _ := e.Get("/a/x"); code != http.StatusFound || e.C.Count() != 0 {
+			t.Fatalf("test client: %d, receipts at C %d", code, e.C.Count())
+		}
 	})
 
 	t.Run("trailers", func(t *testing.T) {

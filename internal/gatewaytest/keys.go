@@ -4,8 +4,7 @@
 package gatewaytest
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
@@ -32,7 +31,7 @@ func writeKeys(t *testing.T, e *Env) {
 // creates it.
 func WriteIdentityKey(tb testing.TB, path string) {
 	tb.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		tb.Fatal(err)
 	}

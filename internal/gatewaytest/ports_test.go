@@ -70,10 +70,11 @@ func TestPortBlocksPerProcess(t *testing.T) {
 	for i, c := range started {
 		// Each child reports its block, then holds its ports until its input closes.
 		var block [2]int
-		held := false
+		held, reported := false, false
 		for c.lines.Scan() {
 			line := c.lines.Text()
 			if _, err := fmt.Sscanf(strings.TrimSpace(line), "block %d-%d", &block[0], &block[1]); err == nil {
+				reported = true
 				continue
 			}
 			if strings.HasPrefix(strings.TrimSpace(line), "holding") {
@@ -84,6 +85,10 @@ func TestPortBlocksPerProcess(t *testing.T) {
 		}
 		if !held {
 			t.Errorf("child %d ended before holding its ports (block %v)", i, block)
+		}
+		// A child that never reported a block would compare as the zero block.
+		if !reported || block[0] <= 0 || block[1] < block[0] {
+			t.Errorf("child %d reported no valid block (%v)", i, block)
 		}
 		blocks = append(blocks, block)
 	}

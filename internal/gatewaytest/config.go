@@ -21,32 +21,23 @@ import (
 // settings set their own.
 var testStorage = map[string]any{"audit_min_free_percent": 1, "audit_reserve_bytes": 1 << 20, "audit_timeout": "10s"}
 
-// WriteConfig writes the gateway configuration file for opts, filling the
-// defaults ConfigOptions names.
+// WriteConfig writes the gateway configuration file of NativeSettings with
+// opts applied.
 func (e *Env) WriteConfig(opts ConfigOptions) {
-	if opts.HeaderTimeout == "" {
-		opts.HeaderTimeout = "5s"
+	settings := e.NativeSettings()
+	gateway := Section(settings, "gateway")
+	if opts.JWT != nil {
+		gateway["jwt"] = opts.JWT
 	}
-	if opts.MaxBodyBytes == 0 {
-		opts.MaxBodyBytes = 16384
-	}
-	if opts.JWT == nil {
-		opts.JWT = TestTrust(issuertest.Name, issuertest.Audience, e.PublicKey)
-	}
-	gateway := map[string]any{
-		"database":       e.Database,
-		"audit_log":      e.AuditLog,
-		"admin_listen":   e.Admin,
-		"metrics_listen": e.Metrics,
-		"jwt":            opts.JWT,
-	}
-	maps.Copy(gateway, testStorage)
 	maps.Copy(gateway, opts.Audit)
 	maps.Copy(gateway, opts.Admin)
-	settings := e.NativeSettings()
-	settings["gateway"] = gateway
-	Section(settings, "data")["max_body_bytes"] = opts.MaxBodyBytes
-	Section(settings, "upstream")["response_header_timeout"] = opts.HeaderTimeout
+	// An unset option leaves the gateway's own default in force.
+	if opts.MaxBodyBytes != 0 {
+		Section(settings, "data")["max_body_bytes"] = opts.MaxBodyBytes
+	}
+	if opts.HeaderTimeout != "" {
+		Section(settings, "upstream")["response_header_timeout"] = opts.HeaderTimeout
+	}
 	e.WriteNative(settings)
 }
 

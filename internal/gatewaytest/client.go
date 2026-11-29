@@ -51,7 +51,13 @@ func (e *Env) Exchange(method, path, contentType, body string, header ...string)
 	}
 	// A new connection per request keeps pooled connection state out of a test.
 	// Thirty seconds for the whole exchange stops a gateway that never answers.
-	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 30 * time.Second}
+	// A redirect is returned as the gateway's answer, never followed, so a
+	// test never asserts on a response from another address.
+	client := &http.Client{
+		Transport:     &http.Transport{DisableKeepAlives: true},
+		Timeout:       30 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		e.T.Fatalf("%s %s: %v", method, path, err)
