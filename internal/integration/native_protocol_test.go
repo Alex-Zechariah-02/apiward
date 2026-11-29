@@ -84,7 +84,7 @@ func TestNativeDataPlaneProtocol(t *testing.T) {
 		"GET /a/x HTTP/1.1\r\nHost: gw\r\nX-Big: " + strings.Repeat("x", 16<<10) + "\r\n\r\n": http.StatusRequestHeaderFieldsTooLarge,
 		"GET /a/x HTTP/2.1\r\nHost: gw\r\n\r\n":                                               http.StatusHTTPVersionNotSupported,
 	} {
-		if code, _ := e.Raw(request); code != want {
+		if code := e.RawStatus(request); code != want {
 			t.Errorf("%q: %d, want %d", strings.SplitN(request, "\r\n", 2)[0], code, want)
 		}
 	}

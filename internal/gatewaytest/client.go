@@ -82,23 +82,47 @@ func (e *Env) Raw(request string) (int, string) {
 // into the returned string.
 func (e *Env) RawResponse(request string) (*http.Response, string) {
 	e.T.Helper()
+	resp, conn := e.rawReply(request)
+	defer conn.Close()
+	defer resp.Body.Close()
+	return resp, readBody(e.T, resp.Body)
+}
+
+// RawStatus sends bytes exactly as given and returns only the reply's status,
+// leaving its body unread: net/http answers a request it refused before
+// reading it whole and then closes, so the connection may be reset before
+// that body arrives.
+func (e *Env) RawStatus(request string) int {
+	e.T.Helper()
+	resp, conn := e.rawReply(request)
+	defer conn.Close()
+	return resp.StatusCode
+}
+
+// rawReply writes request on a new connection and reads the reply's status
+// and headers; the caller closes the connection.
+func (e *Env) rawReply(request string) (*http.Response, net.Conn) {
+	e.T.Helper()
 	// A gateway that is not listening is given 5 s, so the test does not hang on the dial.
 	conn, err := net.DialTimeout("tcp", e.DataAddr, 5*time.Second)
 	if err != nil {
 		e.T.Fatal(err)
 	}
-	defer conn.Close()
 	// A gateway that stalls mid-request cannot hold the test past 30 s.
 	conn.SetDeadline(time.Now().Add(30 * time.Second))
 	if _, err := io.WriteString(conn, request); err != nil {
+		conn.Close()
 		e.T.Fatal(err)
 	}
-	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	// The reply is read as an answer to the method sent, so a HEAD answer
+	// is read without a body.
+	method, _, _ := strings.Cut(request, " ")
+	resp, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: method})
 	if err != nil {
+		conn.Close()
 		e.T.Fatalf("reading response to %q: %v", request, err)
 	}
-	defer resp.Body.Close()
-	return resp, readBody(e.T, resp.Body)
+	return resp, conn
 }
 
 // AnyObject is a body schema that accepts any JSON object.
