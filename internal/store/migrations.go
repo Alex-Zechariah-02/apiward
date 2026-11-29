@@ -21,7 +21,8 @@ package store
 //   - permissions is a mask of the four permission bits, 1 to 15; 0 would be
 //     an administrator with no right at all.
 //   - A transition ID is 1 to 256 characters: the history key and the
-//     idempotency key, built from bounded parts.
+//     idempotency key, built from bounded parts. A refused transition's
+//     field is 1 to 65,536 characters, as it names a place in a document.
 //   - At most one activation is unresolved: the base row has one provisional
 //     revision and one deadline.
 //   - Override operation and role names are 1 to 64 characters, the policy
@@ -271,8 +272,13 @@ CREATE TABLE permit_use_window (
 	since INTEGER NOT NULL,
 	requests INTEGER NOT NULL
 ) STRICT;
+`,
+	// A refusal keeps the field it named, so a retry with its key answers
+	// the same field.
+	`
+ALTER TABLE transition ADD COLUMN field TEXT CHECK (field IS NULL OR (outcome = 'rejected' AND length(field) BETWEEN 1 AND 65536));
 `}
 
 // DatabaseVersion is the schema version this build reads and writes: the
 // number of migrations, which a test checks.
-const DatabaseVersion = 10
+const DatabaseVersion = 11

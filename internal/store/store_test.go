@@ -1,7 +1,8 @@
 // Store reads and writes: Load reads one consistent state while revisions
 // are committed, unused candidates are bounded, a snapshot stops when its
 // context ends, a payload that cannot be digested is an error, and an
-// administrator name is checked on read as on write.
+// administrator name is checked on read as on write, and a refusal keeps
+// the field it named.
 
 package store_test
 
@@ -88,6 +89,42 @@ func TestLoadConsistent(t *testing.T) {
 	}
 	if loads.Load() == 0 {
 		t.Fatal("no Load ran beside the commits")
+	}
+}
+
+// A stored refusal keeps its field for the retry's answer; a committed
+// transition can hold none.
+func TestRefusalKeepsItsField(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gateway.db")
+	storetest.Seed(t, path, storetest.Policy(false), storetest.Options{})
+	st, err := store.OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	refused := store.TransitionRecord{ID: "admin:alice:refused-key", Kind: "candidate.create", Actor: "alice", Target: "candidate", Digest: "d", Reason: "SCHEMA_INVALID", Field: "operations[2].rate"}
+	if err := st.RecordRejection(ctx, refused, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	plain := store.TransitionRecord{ID: "admin:alice:plain-key", Kind: "candidate.create", Actor: "alice", Target: "candidate", Digest: "d", Reason: "STALE"}
+	if err := st.RecordRejection(ctx, plain, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{refused.ID: refused.Field, plain.ID: ""} {
+		if got, found, err := st.Transition(ctx, id); err != nil || !found || got.Field != want {
+			t.Errorf("%s: field %q (found %t, %v), want %q", id, got.Field, found, err, want)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", store.DatabaseURI(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("INSERT INTO transition (id, kind, actor, target, digest, outcome, reason, field, committed_at) VALUES ('committed-with-field', 'k', 'a', 't', 'd', 'committed', '', 'x', 1)"); err == nil {
+		t.Fatal("the schema let a committed transition hold a field")
 	}
 }
 

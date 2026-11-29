@@ -125,7 +125,7 @@ func (c *Controller) replay(ctx context.Context, t store.TransitionRecord) (Outc
 	if previous.Digest != t.Digest {
 		return result, http.StatusUnprocessableEntity, true
 	}
-	result.Outcome, result.Reason = previous.Outcome, previous.Reason
+	result.Outcome, result.Reason, result.Field = previous.Outcome, previous.Reason, previous.Field
 	result.Revision, result.Candidate = previous.Revision, previous.Candidate
 	if previous.Outcome == "rejected" {
 		return result, rejectionStatus(previous.Reason), true

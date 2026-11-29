@@ -16,9 +16,9 @@ func (s *DB) Transition(ctx context.Context, id string) (TransitionRecord, bool,
 	var t TransitionRecord
 	var revision, candidate, audited sql.NullInt64
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, kind, actor, target, expected, digest, outcome, reason, result_revision, result_candidate, audited_at
+		SELECT id, kind, actor, target, expected, digest, outcome, reason, coalesce(field, ''), result_revision, result_candidate, audited_at
 		FROM transition WHERE id = ?`, id).
-		Scan(&t.ID, &t.Kind, &t.Actor, &t.Target, &t.Expected, &t.Digest, &t.Outcome, &t.Reason, &revision, &candidate, &audited)
+		Scan(&t.ID, &t.Kind, &t.Actor, &t.Target, &t.Expected, &t.Digest, &t.Outcome, &t.Reason, &t.Field, &revision, &candidate, &audited)
 	if errors.Is(err, sql.ErrNoRows) {
 		return TransitionRecord{}, false, nil
 	}
@@ -31,9 +31,9 @@ func (s *DB) Transition(ctx context.Context, id string) (TransitionRecord, bool,
 
 func (s *DB) RecordRejection(ctx context.Context, t TransitionRecord, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO transition (id, kind, actor, target, expected, digest, outcome, reason, committed_at)
-		VALUES (?, ?, ?, ?, ?, ?, 'rejected', ?, ?)`,
-		t.ID, t.Kind, t.Actor, t.Target, t.Expected, t.Digest, t.Reason, now.UnixMilli())
+		INSERT INTO transition (id, kind, actor, target, expected, digest, outcome, reason, field, committed_at)
+		VALUES (?, ?, ?, ?, ?, ?, 'rejected', ?, NULLIF(?, ''), ?)`,
+		t.ID, t.Kind, t.Actor, t.Target, t.Expected, t.Digest, t.Reason, t.Field, now.UnixMilli())
 	return err
 }
 

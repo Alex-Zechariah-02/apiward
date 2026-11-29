@@ -94,7 +94,7 @@ func auditUnavailable(id string) (Outcome, int) {
 // transition they name.
 func (c *Controller) reject(ctx context.Context, t store.TransitionRecord, reason, field string, now time.Time) (Outcome, int) {
 	if !serverIdentity(t.ID) {
-		t.Reason = reason
+		t.Reason, t.Field = reason, field
 		if err := c.store.RecordRejection(ctx, t, now); err != nil {
 			return c.storeFailure(t.ID, err)
 		}

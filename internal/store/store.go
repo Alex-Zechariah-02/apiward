@@ -94,9 +94,10 @@ type TransitionRecord struct {
 	Digest    string        // canonical request digest
 	Outcome   string
 	Reason    string
-	Revision  int64 // revision the mutation produced, if any
-	Candidate int64 // candidate the mutation produced, if any
-	Audited   bool  // the outcome event was durably recorded
+	Field     string // the field a refusal names, if any
+	Revision  int64  // revision the mutation produced, if any
+	Candidate int64  // candidate the mutation produced, if any
+	Audited   bool   // the outcome event was durably recorded
 	// Override is the override the mutation concerns, for its receipt and
 	// events. It is not a column: the override row names its transitions.
 	Override int64
