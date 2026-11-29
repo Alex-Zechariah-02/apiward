@@ -72,7 +72,7 @@ func signInRecord(t *testing.T, c *controller.Controller) audit.Event {
 		t.Fatal(err)
 	}
 	var found []audit.Event
-	for line := range strings.Lines(string(data)) {
+	for line := range strings.Lines(string(audit.Content(data))) {
 		var e audit.Event
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			t.Fatalf("record %q: %v", line, err)
