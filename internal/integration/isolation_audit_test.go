@@ -114,11 +114,7 @@ func TestAuditGateAndSecretSafety(t *testing.T) {
 				t.Fatal("a listener is open after the refused start")
 			}
 			e.AssertReceipts(0, 0, 0)
-			st, err := store.OpenStore(e.Database)
-			if err != nil {
-				t.Fatalf("the database is held: %v", err)
-			}
-			st.Close()
+			gatewaytest.AssertDeploymentFree(t, e.Database)
 		})
 	}
 

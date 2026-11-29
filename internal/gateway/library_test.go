@@ -122,7 +122,7 @@ func TestLibraryLifecycle(t *testing.T) {
 	if err := lib.Start(); !errors.Is(err, ErrStopped) {
 		t.Fatalf("Start after Stop: %v", err)
 	}
-	assertDeploymentFree(t, e.Database)
+	gatewaytest.AssertDeploymentFree(t, e.Database)
 }
 
 // Mounted under a prefix, the path checked, recorded and forwarded is the
@@ -270,5 +270,5 @@ func TestLibraryErrors(t *testing.T) {
 	if gatewaytest.Dialable(e.Metrics) {
 		t.Fatal("the metrics listener stayed open")
 	}
-	assertDeploymentFree(t, e.Database)
+	gatewaytest.AssertDeploymentFree(t, e.Database)
 }

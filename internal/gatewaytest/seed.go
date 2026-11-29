@@ -211,3 +211,20 @@ func randomID(n int) string {
 	rand.Read(b)
 	return hex.EncodeToString(b)
 }
+
+// AssertDeploymentFree fails unless the next owner of database can take its
+// deployment lock and open it: an open alone succeeds while another process
+// still holds the lock.
+func AssertDeploymentFree(t testing.TB, database string) {
+	t.Helper()
+	lock, err := store.LockDeployment(database)
+	if err != nil {
+		t.Fatalf("the deployment lock is still held: %v", err)
+	}
+	defer lock.Close()
+	st, err := store.OpenStore(database)
+	if err != nil {
+		t.Fatalf("the database is still held: %v", err)
+	}
+	st.Close()
+}

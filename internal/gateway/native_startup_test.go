@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
-	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
 // The native gateway owned in this process releases everything it acquired:
@@ -83,21 +82,5 @@ func assertNativeReleased(t *testing.T, e *gatewaytest.Env, writers, admins, ser
 	if gatewaytest.Dialable(e.DataAddr) || gatewaytest.Dialable(e.Admin) || gatewaytest.Dialable(e.Metrics) {
 		t.Fatal("a listener is still open")
 	}
-	assertDeploymentFree(t, e.Database)
-}
-
-// assertDeploymentFree fails unless the next owner of database can take its
-// deployment lock and open it.
-func assertDeploymentFree(t *testing.T, database string) {
-	t.Helper()
-	lock, err := store.LockDeployment(database)
-	if err != nil {
-		t.Fatalf("the deployment lock is still held: %v", err)
-	}
-	defer lock.Close()
-	st, err := store.OpenStore(database)
-	if err != nil {
-		t.Fatalf("the database is still held: %v", err)
-	}
-	st.Close()
+	gatewaytest.AssertDeploymentFree(t, e.Database)
 }

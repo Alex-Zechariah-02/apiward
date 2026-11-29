@@ -13,7 +13,6 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
-	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
 // legacyCaddyFile is e's deployment as the retired Caddy-hosted gateway was
@@ -130,13 +129,7 @@ func TestNativeStartupRefusesConfiguration(t *testing.T) {
 			if _, err := os.Stat(e.AuditLog); !os.IsNotExist(err) {
 				t.Fatalf("an audit file was created: %v", err)
 			}
-			st, err := store.OpenStore(e.Database)
-			if err != nil {
-				t.Fatalf("the database is held: %v", err)
-			}
-			if err := st.Close(); err != nil {
-				t.Fatal(err)
-			}
+			gatewaytest.AssertDeploymentFree(t, e.Database)
 		})
 	}
 

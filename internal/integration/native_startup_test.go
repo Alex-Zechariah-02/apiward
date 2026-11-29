@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
-	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
 // A resource the gateway cannot acquire stops its startup with status 1 and a
@@ -60,11 +59,7 @@ func TestNativeStartupResourceFailures(t *testing.T) {
 					t.Fatalf("%s is open after the failed start", addr)
 				}
 			}
-			st, err := store.OpenStore(e.Database)
-			if err != nil {
-				t.Fatalf("the database is held: %v", err)
-			}
-			st.Close()
+			gatewaytest.AssertDeploymentFree(t, e.Database)
 		})
 	}
 
