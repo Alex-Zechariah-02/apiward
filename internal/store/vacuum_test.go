@@ -20,6 +20,16 @@ func pragmaInt(t *testing.T, s *DB, pragma string) int {
 	return v
 }
 
+// A VACUUM writes a copy of the database and a rollback journal of about
+// its size (sqlite.org/lang_vacuum.html: "as much as twice the size of the
+// original database file"), so the free-space check asks for both.
+func TestVacuumSpaceCoversCopyAndJournal(t *testing.T) {
+	const size = 100 << 20
+	if got, want := vacuumSpace(size), int64(2*size+vacuumHeadroom); got != want {
+		t.Fatalf("vacuumSpace(%d) = %d, want %d", size, got, want)
+	}
+}
+
 func TestNewStoreUsesIncrementalVacuum(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

@@ -38,6 +38,12 @@ func OpenForMigration(path string) (*DB, int, error) {
 
 const vacuumHeadroom = 64 << 20
 
+// vacuumSpace is the free space a VACUUM of a size-byte database needs: a
+// copy of the database and a rollback journal of about its size
+// (sqlite.org/lang_vacuum.html: "as much as twice the size of the original
+// database file"), plus headroom.
+func vacuumSpace(size int64) int64 { return 2*size + vacuumHeadroom }
+
 // enableIncrementalVacuum converts an existing database to incremental
 // auto-vacuum outside any transaction when PRAGMA auto_vacuum is not 2.
 // Before VACUUM rewrites the file, it validates the migration in a rolled-back
@@ -62,7 +68,7 @@ func (s *DB) enableIncrementalVacuum(ctx context.Context, from int) error {
 		if err != nil {
 			return fmt.Errorf("sizing database for auto-vacuum conversion: %w", err)
 		}
-		need := info.Size() + vacuumHeadroom
+		need := vacuumSpace(info.Size())
 		space, err := disk.Of(filepath.Dir(realPath))
 		if err != nil {
 			return fmt.Errorf("checking free space for auto-vacuum conversion: %w", err)

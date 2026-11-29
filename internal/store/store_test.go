@@ -1,6 +1,7 @@
 // Store reads and writes: Load reads one consistent state while revisions
 // are committed, unused candidates are bounded, a snapshot stops when its
-// context ends, and a payload that cannot be digested is an error.
+// context ends, a payload that cannot be digested is an error, and an
+// administrator name is checked on read as on write.
 
 package store_test
 
@@ -11,6 +12,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,6 +40,7 @@ func TestLoadConsistent(t *testing.T) {
 	ctx := context.Background()
 	document := []byte(`{"schema_version":4,"profile":"core"}`)
 	var wg sync.WaitGroup
+	var loads atomic.Int64
 	done := make(chan struct{})
 	failures := make(chan error, 1)
 	wg.Go(func() {
@@ -54,8 +57,16 @@ func TestLoadConsistent(t *testing.T) {
 				}
 				return
 			}
+			loads.Add(1)
 		}
 	})
+	// Registered after open's Close, so it runs first: a Fatal below
+	// still stops the reader before the store closes.
+	stop := sync.OnceFunc(func() {
+		close(done)
+		wg.Wait()
+	})
+	t.Cleanup(stop)
 	parent := int64(1)
 	for i := range 300 {
 		id := fmt.Sprintf("test:publish:%d", i)
@@ -69,12 +80,42 @@ func TestLoadConsistent(t *testing.T) {
 		}
 		parent = revision
 	}
-	close(done)
-	wg.Wait()
+	stop()
 	select {
 	case err := <-failures:
 		t.Fatalf("Load during commits: %v", err)
 	default:
+	}
+	if loads.Load() == 0 {
+		t.Fatal("no Load ran beside the commits")
+	}
+}
+
+// An administrator name the store holds is checked on read as on write: a
+// row whose name IsAdminName refuses is an error, never an administrator.
+func TestAdministratorNameCheckedOnRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gateway.db")
+	storetest.Seed(t, path, storetest.Policy(false), storetest.Options{Administrator: "alice"})
+	db, err := sql.Open("sqlite", store.DatabaseURI(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE administrator SET name = 'bad name' WHERE name = 'alice'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	if a, found, err := st.Administrator(context.Background(), "bad name"); err == nil {
+		t.Fatalf("read an administrator with an invalid name: %+v found %t", a, found)
+	}
+	if list, err := st.Administrators(context.Background()); err == nil {
+		t.Fatalf("listed administrators with an invalid name: %+v", list)
 	}
 }
 

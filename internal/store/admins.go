@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -66,7 +67,22 @@ func (s *DB) Administrator(ctx context.Context, name string) (Administrator, boo
 	if errors.Is(err, sql.ErrNoRows) {
 		return Administrator{}, false, nil
 	}
-	return a, err == nil, err
+	if err != nil {
+		return Administrator{}, false, err
+	}
+	if err := storedName(a.Name); err != nil {
+		return Administrator{}, false, err
+	}
+	return a, true, nil
+}
+
+// storedName refuses an administrator name read from the database that no
+// write would have accepted (IsAdminName).
+func storedName(name string) error {
+	if !IsAdminName(name) {
+		return fmt.Errorf("%w: administrator name %q in the database is not valid", ErrUnavailable, name)
+	}
+	return nil
 }
 
 func (s *DB) Enrolment(ctx context.Context, secretHash string) (Enrolment, bool, error) {
@@ -194,6 +210,9 @@ func (s *DB) Administrators(ctx context.Context) ([]adminEntry, error) {
 	for rows.Next() {
 		var entry adminEntry
 		if err := rows.Scan(&entry.Name, &entry.Permissions, &entry.Status); err != nil {
+			return nil, err
+		}
+		if err := storedName(entry.Name); err != nil {
 			return nil, err
 		}
 		list = append(list, entry)
