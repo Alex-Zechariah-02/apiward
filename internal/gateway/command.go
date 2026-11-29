@@ -65,7 +65,7 @@ func Main(args []string) int {
 	case "restore":
 		options = append(options, "backup")
 	default:
-		logger.Error("unknown command", "command", command)
+		logger.Error("unknown command")
 		fmt.Fprintln(os.Stderr, nativeUsage)
 		return exitFailed
 	}
@@ -78,7 +78,7 @@ func Main(args []string) int {
 		set.Var(value, name, "required "+name)
 	}
 	if err := set.Parse(args[1:]); err != nil || set.NArg() != 0 {
-		logger.Error("invalid command line", "command", command, "error", fmt.Sprint(err), "arguments", set.Args())
+		logger.Error("invalid command line", "command", command, "argument_count", len(args)-1)
 		fmt.Fprintln(os.Stderr, nativeUsage)
 		return exitFailed
 	}
@@ -138,7 +138,7 @@ func (f *onceFlag) Set(value string) error {
 // configuration.
 func printVersion(args []string, logger *slog.Logger) int {
 	if len(args) != 0 {
-		logger.Error("version takes no options", "arguments", args)
+		logger.Error("version takes no options", "argument_count", len(args))
 		fmt.Fprintln(os.Stderr, nativeUsage)
 		return exitFailed
 	}
