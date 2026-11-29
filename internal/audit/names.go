@@ -88,7 +88,9 @@ func listRotated(dir, base string) ([]RotatedFile, error) {
 	var files []RotatedFile
 	for _, entry := range entries {
 		file, ok := parseRotated(entry.Name(), base, stem, ext)
-		if !ok {
+		// A directory or link named like a rotated file is not one: only
+		// regular files are counted, packed or evicted.
+		if !ok || !entry.Type().IsRegular() {
 			continue
 		}
 		info, err := entry.Info()
