@@ -100,6 +100,7 @@ func (m *mapper) parameters(item, object map[string]any, itemPointer, pointer st
 		if level.list != nil && !isList {
 			return refuse(CodeKeyword, level.pointer, "parameters must be a list.")
 		}
+		declared := map[string]bool{}
 		for i, raw := range list {
 			at := located(raw, level.pointer+"/"+strconv.Itoa(i))
 			node, refused := follow(m.root, raw, at)
@@ -115,6 +116,11 @@ func (m *mapper) parameters(item, object map[string]any, itemPointer, pointer st
 			if _, present := value["required"]; !nameOK || !inOK || present && !requiredOK {
 				return refuse(CodeKeyword, at, "A parameter needs a string name and in, and required must be true or false.")
 			}
+			// OpenAPI 3.1 allows one per name and location in a list; only an operation overrides its path.
+			if declared[in+" "+name] {
+				return refuse(CodeKeyword, at, "Parameter %q in %s is declared twice in one list.", policy.Clip(name), policy.Clip(in))
+			}
+			declared[in+" "+name] = true
 			if position, seen := index[in+" "+name]; seen {
 				merged[position] = parameter{value, at}
 				continue
