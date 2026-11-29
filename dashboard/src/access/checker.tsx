@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react'
 import type { Candidate, Operation, Page, Reply, Revision } from '../shared/api'
 import { useResource } from '../shared/hooks'
 import { Badge, Field } from '../shared/ui'
+import { uncheckedWords } from '../shared/checks'
 import { PageHeader } from '../app/header'
 import { Problem } from '../shared/replies'
 import type { ViewProps } from '../app/views'
@@ -40,12 +41,6 @@ function conditionsOf(operation: Operation): { host: string; headers: Record<str
   return { host, headers: Object.fromEntries((when.headers ?? []).map((h) => [h.name, h.value])) }
 }
 
-const uncheckedWords: Record<string, string> = {
-  address: 'the client address allow list, which depends on where the request comes from',
-  token: 'a valid sign-in token',
-  rate: 'the rate limit, which depends on live traffic',
-  body: 'the request body rules, which depend on the real body',
-}
 
 export function AccessCheckView({ admin }: ViewProps) {
   const id = useId()
@@ -71,6 +66,9 @@ export function AccessCheckView({ admin }: ViewProps) {
   const [pending, setPending] = useState(false)
   const document = policy.reply?.kind === 'ok' ? policy.reply.body.document : undefined
   const operations = document?.operations ?? []
+  // The role asked about is one the chosen policy defines: a role kept from
+  // another policy is neither shown nor sent.
+  const role = document?.roles.some((r) => r.id === form.role) ? form.role : ''
   const open = drafts.reply?.kind === 'ok' ? drafts.reply.body.items.filter((c) => c.status === 'validated') : []
 
   async function check(event: FormEvent) {
@@ -87,7 +85,7 @@ export function AccessCheckView({ admin }: ViewProps) {
         method: operation.method,
         // A prefix endpoint is checked with a sample path inside it.
         path: operation.target.endsWith('/*') ? operation.target.slice(0, -1) + 'example' : operation.target,
-        roles: form.role ? [form.role] : [],
+        roles: role ? [role] : [],
         subject: form.subject.trim() || null,
         candidate: form.candidate ? Number(form.candidate) : null,
         ...conditions,
@@ -114,7 +112,7 @@ export function AccessCheckView({ admin }: ViewProps) {
           </select>
         </Field>
         <Field id={`${id}-role`} label="Role">
-          <select id={`${id}-role`} className="input" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+          <select id={`${id}-role`} className="input" value={role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
             <option value="">No role</option>
             {document?.roles.map((role) => (
               <option key={role.id} value={role.id}>

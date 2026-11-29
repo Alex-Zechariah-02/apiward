@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { adminURL, deployment, raw, siteURL } from './env'
-import { dialogButton, enrol, go, nav, record, shot, signIn } from './pages'
+import { dialogButton, enrol, go, nav, record, shot, signIn, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
 import { admin, adminCall, adjust, finish, listAll, open, password, propose, ready, sales, status, token } from './setup'
 
@@ -213,6 +213,24 @@ test.describe.serial('dashboard', () => {
     await admin.getByRole('button', { name: 'Expand Sidebar' }).click()
     expect(await admin.evaluate(() => localStorage.getItem('gateway.sidebar'))).toBeNull()
     await expectLayoutOnlyStorage(admin, [password])
+  })
+
+  test('the Access Checker never sends a role the chosen policy does not define', async () => {
+    const active = (await adminCall('GET', '/admin/policy')).body.document
+    const without = {
+      ...active,
+      roles: active.roles.filter((role: { id: string }) => role.id !== 'CUSTOMER'),
+      permits: active.permits.filter((permit: { role: string }) => permit.role !== 'CUSTOMER'),
+    }
+    const draft = await stage(admin, { text: JSON.stringify(without) })
+    await go(admin, 'Access Checker')
+    await admin.getByLabel('Role', { exact: true }).selectOption('CUSTOMER')
+    await admin.getByLabel('Policy', { exact: true }).selectOption(String(draft))
+    await admin.getByLabel('Endpoint', { exact: true }).selectOption('reports.summary')
+    const sent = admin.waitForRequest((request) => new URL(request.url()).pathname === '/admin/access-check')
+    await admin.getByRole('button', { name: 'Check Access' }).click()
+    expect((await sent).postDataJSON()).toMatchObject({ roles: [], candidate: draft })
+    await expect(admin.getByLabel('Role', { exact: true })).toHaveValue('')
   })
 })
 

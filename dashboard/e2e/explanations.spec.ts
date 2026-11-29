@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { committedMessage, explain, message } from '../src/shared/api'
+import { uncheckedWords } from '../src/shared/checks'
 
 // Every error and refusal code the Admin API can send, read from the
 // gateway's source so a new code without a plain title fails here: the
@@ -23,6 +24,10 @@ const controllerReasons = [
   ]),
 ]
 
+// The checks an Access Checker answer can list as not made, from the
+// gateway's own Decide.
+const unchecked = found(source('compile'), /(?:NotChecked(?::| =) \[\]string\{|answer\.NotChecked, )((?:"[a-z]+"(?:, )?)+)/g).flatMap((list) => [...list.matchAll(/"([a-z]+)"/g)].map((m) => m[1]))
+
 const fallback = message('a_code_no_gateway_sends')
 
 test('every code the Admin API can send has its own plain title and next step, and an unknown code still gets one', () => {
@@ -40,4 +45,9 @@ test('every code the Admin API can send has its own plain title and next step, a
   for (const code of ['gateway_unavailable', 'STORE_ERROR', 'store_error']) expect(explain(code)).not.toMatch(/nothing (was )?changed/i)
   // A committed change whose answer reports a problem is always titled as applied.
   for (const code of ['OUTCOME_AUDIT_PENDING', 'PUBLICATION_FAILED', 'STORE_ERROR', 'unavailable']) expect(committedMessage(code).title).toMatch(/^Applied, but/)
+})
+
+test('every check an Access Checker answer can list as not made has its own words', () => {
+  expect(unchecked).toEqual(expect.arrayContaining(['address', 'token', 'rate', 'body']))
+  expect([...new Set(unchecked)].filter((name) => !uncheckedWords[name])).toEqual([])
 })

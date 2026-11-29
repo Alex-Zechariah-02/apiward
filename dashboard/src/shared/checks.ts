@@ -99,3 +99,13 @@ export const permissionWords: Record<string, string> = {
   manage_subjects: 'Block Accounts',
   manage_policy: 'Change Policy',
 }
+
+// uncheckedWords names each check the Access Checker cannot make, as the
+// gateway lists it in an answer's not_checked (compile/access.go Decide).
+export const uncheckedWords: Record<string, string> = {
+  address: 'the client address allow list, which depends on where the request comes from',
+  token: 'a valid sign-in token',
+  rate: 'the rate limit, which depends on live traffic',
+  body: 'the request body rules, which depend on the real body',
+  modules: "the endpoint's added checks, which run only on a real request",
+}
