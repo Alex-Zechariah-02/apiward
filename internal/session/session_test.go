@@ -79,3 +79,26 @@ func TestCountLive(t *testing.T) {
 		t.Fatal("an ended session counted out was not closed")
 	}
 }
+
+// A session ends at its idle bound after its last activity, and a session kept
+// busy still ends at its absolute lifetime; both bounds are exclusive.
+func TestIdleAndLifetimeBounds(t *testing.T) {
+	start := time.Unix(1000, 0)
+	s := New(time.Minute, 3*time.Minute, 8)
+	idle, _, _ := s.Create("alice", 1, start)
+	if _, reason := s.Lookup(idle, start.Add(59*time.Second)); reason != "" {
+		t.Fatalf("before the idle bound: %q", reason)
+	}
+	if _, reason := s.Lookup(idle, start.Add(59*time.Second+time.Minute)); reason != "expired" {
+		t.Fatalf("at the idle bound after the last activity: %q", reason)
+	}
+	busy, _, _ := s.Create("bob", 1, start)
+	for at := start.Add(50 * time.Second); at.Before(start.Add(3 * time.Minute)); at = at.Add(50 * time.Second) {
+		if _, reason := s.Lookup(busy, at); reason != "" {
+			t.Fatalf("busy session after %s: %q", at.Sub(start), reason)
+		}
+	}
+	if _, reason := s.Lookup(busy, start.Add(3*time.Minute)); reason != "expired" {
+		t.Fatalf("at the lifetime: %q", reason)
+	}
+}
