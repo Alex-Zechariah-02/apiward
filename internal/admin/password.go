@@ -28,13 +28,13 @@ const (
 	argonKeyBytes  = 32
 	// NIST SP 800-63B-4 requires at least 15 characters for a password used
 	// alone; 256 bytes allows long passphrases and bounds the hashing input.
-	minPasswordBytes = 15
+	minPasswordRunes = 15
 	maxPasswordBytes = 256
 )
 
 var argonPrefix = fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$", argon2.Version, argonMemory, argonTime, argonThreads)
 
-// passwordsText is every password of minPasswordBytes to maxPasswordBytes in
+// passwordsText is every password of 15 to maxPasswordBytes in
 // the SecLists "Pwdb top 1,000,000" list (MIT), one per line, most common
 // first: NIST SP 800-63B requires refusing commonly used passwords, and OWASP
 // ASVS 6.2.4 asks for at least the top 3,000 that fit the length rule.
@@ -49,10 +49,10 @@ var commonPasswords = sync.OnceValue(func() []string {
 	return slices.Compact(list)
 })
 
-// validPassword applies the password rule: 15 to 256 bytes of UTF-8, and not
-// a common password in any letter case.
+// validPassword applies the password rule: valid UTF-8 of at least 15 code
+// points and at most 256 bytes, and not a common password in any letter case.
 func validPassword(password string) bool {
-	if len(password) < minPasswordBytes || len(password) > maxPasswordBytes || !utf8.ValidString(password) {
+	if !utf8.ValidString(password) || utf8.RuneCountInString(password) < minPasswordRunes || len(password) > maxPasswordBytes {
 		return false
 	}
 	_, common := slices.BinarySearch(commonPasswords(), strings.ToLower(password))

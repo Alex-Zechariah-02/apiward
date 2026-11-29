@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
@@ -34,20 +33,17 @@ func (s *Server) handleCandidates(w http.ResponseWriter, r *http.Request, who ca
 	if !ok {
 		return
 	}
-	records, err := s.store.Candidates(r.Context(), cursor, limit)
+	rows, err := s.store.Candidates(r.Context(), cursor, limit+1)
 	if err != nil {
 		s.fail(w, r, &who, "unavailable", monitor.FailStore, err)
 		return
 	}
+	records, next := lookahead(rows, limit, func(c store.CandidateRecord) int64 { return c.ID })
 	items := make([]candidateView, 0, len(records))
 	for _, record := range records {
 		items = append(items, candidateView{CandidateRecord: record})
 	}
-	result := list{Items: items}
-	if len(records) == limit {
-		result.Next = strconv.FormatInt(records[len(records)-1].ID, 10)
-	}
-	pipeline.WriteJSON(w, http.StatusOK, result)
+	pipeline.WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
 }
 
 func (s *Server) handleCandidate(w http.ResponseWriter, r *http.Request, who caller) {
@@ -245,14 +241,11 @@ func (s *Server) handleActivations(w http.ResponseWriter, r *http.Request, who c
 	if !ok {
 		return
 	}
-	items, err := s.store.Activations(r.Context(), cursor, limit)
+	rows, err := s.store.Activations(r.Context(), cursor, limit+1)
 	if err != nil {
 		s.fail(w, r, &who, "unavailable", monitor.FailStore, err)
 		return
 	}
-	result := list{Items: items}
-	if len(items) == limit {
-		result.Next = strconv.FormatInt(items[len(items)-1].Revision, 10)
-	}
-	pipeline.WriteJSON(w, http.StatusOK, result)
+	items, next := lookahead(rows, limit, func(a store.ActivationRecord) int64 { return a.Revision })
+	pipeline.WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
 }

@@ -5,7 +5,6 @@ package admin
 import (
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -33,16 +32,13 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request, who calle
 		adminError(w, http.StatusBadRequest, "bad_request", "page")
 		return
 	}
-	items, err := s.store.History(r.Context(), filter, cursor, limit)
+	rows, err := s.store.History(r.Context(), filter, cursor, limit+1)
 	if err != nil {
 		s.fail(w, r, &who, "unavailable", monitor.FailStore, err)
 		return
 	}
-	result := list{Items: items}
-	if len(items) == limit {
-		result.Next = strconv.FormatInt(items[len(items)-1].Seq, 10)
-	}
-	pipeline.WriteJSON(w, http.StatusOK, result)
+	items, next := lookahead(rows, limit, func(e store.HistoryEntry) int64 { return e.Seq })
+	pipeline.WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
 }
 
 // maxHistoryKinds bounds the kinds one history listing may select.

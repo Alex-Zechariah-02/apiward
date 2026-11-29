@@ -100,18 +100,52 @@ func (s *Server) transition(w http.ResponseWriter, r *http.Request, who caller, 
 // and the listing would then answer for parameters the client never meant.
 func page(w http.ResponseWriter, r *http.Request, extra ...string) (string, int, bool) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
-	limit := defaultPageSize
 	valid := err == nil && knownQuery(query, append([]string{"limit", "after"}, extra...)...)
-	if text := query.Get("limit"); valid && text != "" {
-		n, err := strconv.Atoi(text)
-		valid = err == nil && n >= 1 && n <= maxPageSize && strconv.Itoa(n) == text
-		limit = n
+	limit, after := 0, ""
+	if valid {
+		limit, valid = pageLimit(query)
+	}
+	if valid {
+		after, valid = pageCursor(query)
 	}
 	if !valid {
 		adminError(w, http.StatusBadRequest, "bad_request", "page")
 		return "", 0, false
 	}
-	return query.Get("after"), limit, true
+	return after, limit, true
+}
+
+// pageLimit reads limit from query, whose names knownQuery has checked: a
+// canonical decimal from 1 to maxPageSize, defaultPageSize when omitted. A
+// present but empty or non-canonical value is refused.
+func pageLimit(query url.Values) (int, bool) {
+	values, present := query["limit"]
+	if !present {
+		return defaultPageSize, true
+	}
+	n, err := strconv.Atoi(values[0])
+	return n, err == nil && n >= 1 && n <= maxPageSize && strconv.Itoa(n) == values[0]
+}
+
+// pageCursor reads after from query, whose names knownQuery has checked:
+// empty when omitted; a present but empty value is refused.
+func pageCursor(query url.Values) (string, bool) {
+	values, present := query["after"]
+	if !present {
+		return "", true
+	}
+	return values[0], values[0] != ""
+}
+
+// lookahead trims rows, read with one row beyond limit, to the page, and
+// names the next cursor from the page's last item only when another row
+// exists.
+func lookahead[T any](rows []T, limit int, cursor func(T) int64) ([]T, string) {
+	if len(rows) <= limit {
+		return rows, ""
+	}
+	page := rows[:limit]
+	return page, strconv.FormatInt(cursor(page[limit-1]), 10)
 }
 
 // numericCursor reads an integer list cursor; absent means from the start.

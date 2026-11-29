@@ -17,9 +17,8 @@ import (
 )
 
 const (
-	defaultEventPage = 20
-	streamWriteWait  = 5 * time.Second
-	streamHeartbeat  = 15 * time.Second
+	streamWriteWait = 5 * time.Second
+	streamHeartbeat = 15 * time.Second
 )
 
 func knownQuery(query url.Values, names ...string) bool {
@@ -37,21 +36,20 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, who caller
 		adminError(w, http.StatusBadRequest, "bad_request", "")
 		return
 	}
-	limit := defaultEventPage
-	if text := query.Get("limit"); text != "" {
-		limit, err = strconv.Atoi(text)
-		if strconv.Itoa(limit) != text {
-			err = fmt.Errorf("invalid limit")
-		}
-	}
 	ref, subject, operation, decision := query.Get("ref"), query.Get("subject"), query.Get("operation"), query.Get("decision")
 	validDecision := decision == "" || slices.Contains(monitor.Decisions, decision)
-	if err != nil || !knownQuery(query, "ref", "subject", "operation", "decision", "limit", "after") || limit < 1 || limit > maxPageSize || !validDecision {
+	if !knownQuery(query, "ref", "subject", "operation", "decision", "limit", "after") || !validDecision {
+		adminError(w, http.StatusBadRequest, "bad_request", "")
+		return
+	}
+	limit, validLimit := pageLimit(query)
+	text, validCursor := pageCursor(query)
+	if !validLimit || !validCursor {
 		adminError(w, http.StatusBadRequest, "bad_request", "")
 		return
 	}
 	after := uint64(0)
-	if text := query.Get("after"); text != "" {
+	if text != "" {
 		after, err = strconv.ParseUint(text, 10, 64)
 		if err != nil || after == 0 || strconv.FormatUint(after, 10) != text {
 			adminError(w, http.StatusBadRequest, "bad_request", "")

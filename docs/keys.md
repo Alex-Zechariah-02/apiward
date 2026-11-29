@@ -44,7 +44,7 @@ Every key, certificate and secret the gateway uses: what it protects, its algori
 
 ## Sign-in rules
 
-- A password has 15 to 256 bytes of UTF-8 and is not on the bundled list of common passwords (any letter case).
+- A password is valid UTF-8 of at least 15 characters (Unicode code points) and at most 256 bytes, and is not on the bundled list of common passwords (any letter case).
 - The list is every password of that length in the SecLists "Pwdb top 1,000,000" list (MIT licence).
 - After 5 failed sign-ins, enrolments or password checks within 15 minutes, the name is locked for 15 minutes, also against the right password.
 - Unknown names lock in the same way, so the answers never show which names exist.

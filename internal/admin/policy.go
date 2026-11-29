@@ -5,7 +5,6 @@ package admin
 import (
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
@@ -104,16 +103,13 @@ func (s *Server) handleRevisions(w http.ResponseWriter, r *http.Request, who cal
 	if !ok {
 		return
 	}
-	items, err := s.store.Revisions(r.Context(), cursor, limit)
+	rows, err := s.store.Revisions(r.Context(), cursor, limit+1)
 	if err != nil {
 		s.fail(w, r, &who, "unavailable", monitor.FailStore, err)
 		return
 	}
-	result := list{Items: items}
-	if len(items) == limit {
-		result.Next = strconv.FormatInt(items[len(items)-1].ID, 10)
-	}
-	pipeline.WriteJSON(w, http.StatusOK, result)
+	items, next := lookahead(rows, limit, func(v store.RevisionInfo) int64 { return v.ID })
+	pipeline.WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
 }
 
 func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request, who caller) {

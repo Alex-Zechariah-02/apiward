@@ -68,7 +68,19 @@ type Result struct {
 	Unreadable int
 }
 
+// queryFilters are the filter names ParseQuery reads, in the order its
+// diagnostics name them.
+var queryFilters = []string{"ref", "subject", "operation", "decision", "from", "to"}
+
+// ParseQuery reads the security-log filters from values. It returns the name
+// of the first filter, in queryFilters order, that is repeated or invalid, or
+// "" when every filter is valid.
 func ParseQuery(values map[string][]string) (Query, string) {
+	for _, name := range queryFilters {
+		if len(values[name]) > 1 {
+			return Query{}, name
+		}
+	}
 	get := func(name string) string {
 		if v := values[name]; len(v) > 0 {
 			return v[0]
@@ -77,24 +89,28 @@ func ParseQuery(values map[string][]string) (Query, string) {
 	}
 	q := Query{ref: strings.ToLower(get("ref")), subject: get("subject"), operation: get("operation"), decision: get("decision")}
 	// No record holds a longer value, so a longer filter could match nothing.
-	for name, value := range map[string]string{"ref": q.ref, "operation": q.operation} {
-		if len(value) > policy.MaxIDLength {
-			return q, name
-		}
+	if len(q.ref) > policy.MaxIDLength {
+		return q, "ref"
 	}
 	if len(q.subject) > policy.MaxSubjectLength {
 		return q, "subject"
 	}
+	if len(q.operation) > policy.MaxIDLength {
+		return q, "operation"
+	}
 	if q.decision != "" && !slices.Contains(Decisions, q.decision) {
 		return q, "decision"
 	}
-	for name, at := range map[string]*time.Time{"from": &q.from, "to": &q.to} {
-		if text := get(name); text != "" {
+	for _, field := range []struct {
+		name string
+		at   *time.Time
+	}{{"from", &q.from}, {"to", &q.to}} {
+		if text := get(field.name); text != "" {
 			parsed, err := time.Parse(time.RFC3339Nano, text)
 			if err != nil {
-				return q, name
+				return q, field.name
 			}
-			*at = parsed
+			*field.at = parsed
 		}
 	}
 	if !q.from.IsZero() && !q.to.IsZero() && q.to.Before(q.from) {

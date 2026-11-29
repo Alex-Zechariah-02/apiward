@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
@@ -58,20 +57,27 @@ func (s *Server) handleSecurityLog(w http.ResponseWriter, r *http.Request, who c
 		adminError(w, http.StatusBadRequest, "bad_request", "format")
 		return
 	}
+	// An export has its own fixed row and byte limits, so a page limit is refused.
+	if _, limited := values["limit"]; format != "" && limited {
+		adminError(w, http.StatusBadRequest, "bad_request", "limit")
+		return
+	}
 	limit, scan := monitor.ExportRows, int64(monitor.ExportScan)
 	if format == "" {
-		limit, scan = defaultPageSize, monitor.PageScan
-		if text := values.Get("limit"); text != "" {
-			n, err := strconv.Atoi(text)
-			if err != nil || n < 1 || n > maxPageSize {
-				adminError(w, http.StatusBadRequest, "bad_request", "limit")
-				return
-			}
-			limit = n
+		n, ok := pageLimit(values)
+		if !ok {
+			adminError(w, http.StatusBadRequest, "bad_request", "limit")
+			return
 		}
+		limit, scan = n, monitor.PageScan
+	}
+	text, ok := pageCursor(values)
+	if !ok {
+		adminError(w, http.StatusBadRequest, "bad_request", "after")
+		return
 	}
 	var start *monitor.Cursor
-	if text := values.Get("after"); text != "" {
+	if text != "" {
 		start = monitor.DecodeCursor(text)
 		if start == nil {
 			adminError(w, http.StatusBadRequest, "bad_request", "after")

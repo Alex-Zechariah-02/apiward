@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
@@ -66,16 +65,13 @@ func (s *Server) handleOverrideHistory(w http.ResponseWriter, r *http.Request, w
 	if !ok {
 		return
 	}
-	items, err := s.store.Overrides(r.Context(), cursor, limit)
+	rows, err := s.store.Overrides(r.Context(), cursor, limit+1)
 	if err != nil {
 		s.fail(w, r, &who, "unavailable", monitor.FailStore, err)
 		return
 	}
-	result := list{Items: items}
-	if len(items) == limit {
-		result.Next = strconv.FormatInt(items[len(items)-1].ID, 10)
-	}
-	pipeline.WriteJSON(w, http.StatusOK, result)
+	items, next := lookahead(rows, limit, func(o store.Override) int64 { return o.ID })
+	pipeline.WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
 }
 
 // handleValidateOverride answers whether a proposed override would be
@@ -128,7 +124,7 @@ func (s *Server) handleCreateOverride(w http.ResponseWriter, r *http.Request, wh
 // handleRevokeOverride ends one active override.
 func (s *Server) handleRevokeOverride(w http.ResponseWriter, r *http.Request, who caller) {
 	id, ok := pathID(w, r)
-	if !ok {
+	if !ok || !noRequestBody(w, r) {
 		return
 	}
 	key, ok := idempotencyKey(w, r)
