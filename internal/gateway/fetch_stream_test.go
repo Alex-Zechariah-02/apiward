@@ -43,7 +43,8 @@ func TestFetchStalledViewerCannotBlockEnforcement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer response.Body.Close()
+	// The stream never ends, so closing its body would read until the deadline;
+	// the cleanup closes the connection instead.
 	if response.StatusCode != 200 {
 		t.Fatalf("stream: %d", response.StatusCode)
 	}
@@ -68,7 +69,14 @@ func TestFetchStalledViewerCannotBlockEnforcement(t *testing.T) {
 		t.Fatalf("viewer delayed observation/admission: %v", elapsed)
 	}
 	e.AssertReceipts(1, 0, 0)
-	if err := connection.SetReadDeadline(time.Now().Add(4 * time.Second)); err != nil {
+	// The backlog the stall left (megabytes of socket buffer on Linux) drains
+	// through the small buffer too slowly on a busy host, so the viewer now
+	// reads at a normal size. The gateway writes the drop notice with the next
+	// frame after the backlog; each write may wait streamWriteWait (5 s).
+	if err := connection.SetReadBuffer(1 << 20); err != nil {
+		t.Fatal(err)
+	}
+	if err := connection.SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	scanner := bufio.NewScanner(response.Body)
