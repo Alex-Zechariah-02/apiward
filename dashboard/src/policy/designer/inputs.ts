@@ -1,6 +1,7 @@
 import type { Policy, Upstream } from '../../shared/api'
 import type { NewEndpoint } from './edits'
 import { wholeNumber, withBody } from './wizards'
+import { startRate } from './model'
 
 // Connect an API's input: one endpoint row and the checks of each field's form.
 // Whether the policy is valid stays the gateway compiler's answer on saving.
@@ -23,9 +24,11 @@ export interface Row {
 // A body schema starts closed: an empty object, so nothing is accepted until members are declared.
 const starter = '{\n  "type": "object",\n  "properties": {},\n  "additionalProperties": false\n}'
 
-// A new row starts like an endpoint added elsewhere: GET, sign-in required, 100 a minute; 4 KiB for a body.
+// A new row starts like an endpoint added elsewhere: GET, sign-in required, the start rate; 4 KiB for a body.
 export function blank(key: number): Row {
-  return { key, method: 'GET', target: '', id: null, open: false, roles: [], count: '100', seconds: '60', checked: false, bytes: '4096', schema: starter }
+  const count = String(startRate.count)
+  const seconds = String(startRate.window_seconds)
+  return { key, method: 'GET', target: '', id: null, open: false, roles: [], count, seconds, checked: false, bytes: '4096', schema: starter }
 }
 
 // suggestedId names an endpoint after its API and the path's last fixed part.

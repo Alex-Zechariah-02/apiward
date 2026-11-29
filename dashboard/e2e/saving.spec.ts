@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { api, applyJson, baseline, designer, discard, finish, open, page, ready, stagedDraft } from './designer'
-import { dialogButton } from './pages'
+import { api, applyJson, baseline, currentPolicy, designer, discard, finish, formItem, open, page, ready, restoreBaseline, stagedDraft } from './designer'
+import { activate, dialogButton, resolve, stage } from './pages'
 
 // The saved state of the Policy page follows the gateway: a change withdrawn
 // elsewhere no longer blocks saving, and a change the gateway stored but could
@@ -47,6 +47,41 @@ test.describe.serial('Saved draft changes', () => {
     await expect(page.getByText('Saved as a draft change', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeDisabled()
     await page.unroute('**/admin/candidates')
+    await discard()
+  })
+
+  test('a saved draft rebased onto a newer version can be saved again', async () => {
+    const document = structuredClone(baseline)
+    document.operations.find((operation) => operation.id === 'reports.summary')!.rate!.count = 6
+    await applyJson(document)
+    const first = await stagedDraft()
+    // Another change becomes the active version; the first draft change still stands.
+    const other = structuredClone(baseline)
+    other.operations.find((operation) => operation.id === 'orders.all')!.access = 'deny'
+    await stage(page, { text: JSON.stringify(other) })
+    await activate(page, 300)
+    await resolve(page, 'confirm')
+    const newRevision = (await currentPolicy()).id
+    await designer()
+    await page.getByRole('button', { name: `Keep my draft and base it on r${newRevision}`, exact: true }).click()
+    await expect(page.getByText('Saved as a draft change', { exact: true })).toHaveCount(0)
+    const second = await stagedDraft()
+    expect(second).not.toBe(first)
+    expect((await api('GET', `/admin/candidates/${second}`)).body.document).toEqual(document)
+    await restoreBaseline()
+  })
+
+  test('an issue shown from the Form view opens its box there', async () => {
+    const document = structuredClone(baseline)
+    const upstream = document.upstreams[0]
+    upstream.dial = ''
+    delete upstream.url
+    await applyJson(document)
+    await page.getByRole('tab', { name: 'Form', exact: true }).click()
+    await formItem('Role CUSTOMER')
+    await page.getByRole('region', { name: 'Issues', exact: true }).getByRole('button', { name: 'Show', exact: true }).click()
+    await expect(page.getByRole('region', { name: `Service address ${upstream.id}`, exact: true })).toBeVisible()
+    await page.getByRole('tab', { name: 'Canvas', exact: true }).click()
     await discard()
   })
 })

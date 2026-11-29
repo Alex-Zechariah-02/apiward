@@ -5,20 +5,22 @@ import { sizeProblem, usePolicyLimit } from '../../shared/limits'
 import { DesignerCanvas } from './canvas'
 import type { TracePath } from './graph'
 import { FormView, Issues } from './form'
+import { canonical } from '../../shared/diff'
 import {
   add,
-  canonical,
+  boxKey,
   changes,
   copy,
   fieldBox,
   localIssues,
-  shapeIssue,
+  sections,
   splitKey,
   type BoxKey,
   type BoxKind,
   type GroupAction,
   type DesignerDraft,
 } from './model'
+import { shapeIssue } from './shape'
 import { Templates } from './templates'
 import { GuidedChange, type GuidedTask } from './wizards'
 import { trace } from './trace'
@@ -209,18 +211,13 @@ export function Designer({
   const linked = useFocus('select')
   const linkedReady = !!draft
   useEffect(() => {
-    if (!linked || !draft) return
-    const [kind, id] = splitKey(linked as BoxKey)
-    const known: Record<string, { id: string }[]> = {
-      role: draft.document.roles,
-      operation: draft.document.operations,
-      api: draft.document.apis,
-      upstream: draft.document.upstreams,
-    }
-    if (!known[kind]?.some((item) => item.id === id)) return
+    const key = linked ? boxKey(linked) : null
+    if (!key || !draft) return
+    const [kind, id] = splitKey(key)
+    if (!draft.document[sections[kind]].some((item) => item.id === id)) return
     setTab('canvas')
     setShowTrace(false)
-    select(linked as BoxKey)
+    select(key)
   }, [linked, linkedReady])
   // Another page asks for Connect an API once the draft can be edited.
   const memory = useContext(ViewMemory)

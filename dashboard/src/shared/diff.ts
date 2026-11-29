@@ -32,7 +32,7 @@ const sectionNames: Record<(typeof sections)[number], string> = {
 
 // canonical writes a JSON value with object members sorted, so the order in
 // which a document was written never shows as a difference.
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   return JSON.stringify(value, (_, v: unknown) =>
     v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v,
   )

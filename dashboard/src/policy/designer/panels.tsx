@@ -213,9 +213,11 @@ export function StaleNotice(props: {
         <button
           className="btn"
           type="button"
+          disabled={mutation.pending}
           onClick={() => {
             if (!confirmed) return
-            setDraft({ ...draft, base: copy(confirmed), baseRevision: current.id })
+            // A draft change saved earlier was checked against the older version, so the rebased draft is unsaved.
+            setDraft({ document: draft.document, base: copy(confirmed), baseRevision: current.id })
             mutation.clear()
             setShowChanges(false)
           }}

@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { addEndpoint } from './edits'
 import { Wizard } from '../../shared/dialogs'
 import { countProblem, idProblem, pathProblem, suggestedId } from './inputs'
+import { startRate } from './model'
 import { Entry } from './routes'
 import { Choice, methods, Review, Whole, wholeNumber, withBody, type WizardProps } from './wizards'
 
@@ -16,9 +17,8 @@ export function EndpointWizard({ policy, api: start, apply, close }: WizardProps
   const [name, setName] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [roles, setRoles] = useState<string[]>([])
-  // 100 a minute, the same start as an endpoint added from the canvas or the form.
-  const [count, setCount] = useState('100')
-  const [seconds, setSeconds] = useState('60')
+  const [count, setCount] = useState(String(startRate.count))
+  const [seconds, setSeconds] = useState(String(startRate.window_seconds))
   // shown lists the steps whose Next was pressed early; their fields say what to fix.
   const [shown, setShown] = useState<number[]>([])
   const reveal = (step: number) => () => setShown((list) => (list.includes(step) ? list : [...list, step]))

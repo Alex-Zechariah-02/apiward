@@ -1,5 +1,7 @@
 import type { MenuAction } from '../../shared/overlays'
 import type { ControlChange, Operation, Policy } from '../../shared/api'
+import { canonical } from '../../shared/diff'
+import { shapeIssue } from './shape'
 
 // The Designer's draft: box kinds and keys, its local checks, and rename, add and remove.
 
@@ -22,6 +24,10 @@ export interface Issue {
   box?: BoxKey
 }
 export const sections = { role: 'roles', operation: 'operations', api: 'apis', upstream: 'upstreams' } as const
+// boxKinds lists the kinds in the canvas's column order, left to right.
+export const boxKinds: BoxKind[] = ['role', 'operation', 'api', 'upstream']
+// startRate is the rate limit a new endpoint starts with: 100 requests a minute.
+export const startRate = { count: 100, window_seconds: 60 }
 // The words the Designer shows for each kind of box. The policy's own field
 // names (operation, upstream) stay in the JSON view.
 export const kindNames: Record<BoxKind, { one: string; many: string }> = {
@@ -37,112 +43,23 @@ export function capital(text: string): string {
 export function copy<T>(value: T): T {
   return structuredClone(value)
 }
-// canonical writes members sorted and arrays in order, so two documents that
-// differ only in member order compare equal.
-export function canonical(value: unknown): string {
-  return JSON.stringify(value, (_, item: unknown) =>
-    item && typeof item === 'object' && !Array.isArray(item)
-      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b, 'en')))
-      : item,
-  )
-}
 export function splitKey(key: BoxKey): [BoxKind, string] {
   const colon = key.indexOf(':')
   return [key.slice(0, colon) as BoxKind, key.slice(colon + 1)]
 }
-
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-function members(value: unknown, required: Record<string, string>, optional: Record<string, string> = {}): string | null {
-  if (!object(value)) return 'must be an object'
-  for (const [name, type] of Object.entries(required)) {
-    if (!(name in value)) return `${name} is required`
-    if (!primitive(value[name], type)) return `${name} must be ${type}`
-  }
-  for (const [name, item] of Object.entries(value)) {
-    const type = required[name] ?? optional[name]
-    if (!type) return `${name} is not a recognised member`
-    if (!primitive(item, type)) return `${name} must be ${type}`
-  }
-  return null
-}
-function primitive(value: unknown, type: string): boolean {
-  if (type === 'array') return Array.isArray(value)
-  if (type === 'object') return object(value)
-  return typeof value === type
-}
-
-// These checks only keep the document drawable. Formats, ranges, schema
-// keywords and security semantics are validated exclusively by the Gateway.
-export function shapeIssue(value: unknown): Issue | null {
-  const root = members(value, {
-    schema_version: 'number',
-    profile: 'string',
-    upstreams: 'array',
-    apis: 'array',
-    operations: 'array',
-    roles: 'array',
-    permits: 'array',
-  })
-  if (root) return { id: 'shape', field: '$', message: root }
-  if (!object(value)) return { id: 'shape', field: '$', message: 'must be an object' }
-  const definitions: Record<string, [Record<string, string>, Record<string, string>?]> = {
-    upstreams: [{ id: 'string' }, { dial: 'string', url: 'string', tls: 'string', host: 'string' }],
-    apis: [{ id: 'string', upstream: 'string' }, { forward: 'object', cors: 'object', response_headers: 'object', allow_addresses: 'array' }],
-    operations: [
-      { id: 'string', api: 'string', method: 'string', target: 'string', access: 'string', auth: 'string' },
-      { body: 'object', headers: 'object', rate: 'object', when: 'object' },
-    ],
-    roles: [{ id: 'string' }],
-    permits: [{ role: 'string', operation: 'string' }],
-  }
-  for (const [section, [required, optional]] of Object.entries(definitions)) {
-    const raw = value[section]
-    const items = Array.isArray(raw) ? raw : []
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index]
-      let error = members(item, required, optional)
-      let field = `${section}[${index}]`
-      if (!error && object(item)) {
-        if (section === 'operations') {
-          if (item.rate !== undefined) {
-            error = members(item.rate, { algorithm: 'string', count: 'number', window_seconds: 'number', key: 'string' })
-            if (error) field += '.rate'
-          }
-          if (!error && item.body !== undefined) {
-            error = members(item.body, { max_bytes: 'number', schema: 'object' })
-            if (error) field += '.body'
-          }
-          if (!error && item.when !== undefined) {
-            error = members(item.when, {}, { hosts: 'array', headers: 'array' })
-            if (error) field += '.when'
-          }
-        }
-        if (section === 'apis' && item.forward !== undefined) {
-          error = members(item.forward, {}, { strip_prefix: 'string', add_prefix: 'string' })
-          if (error) field += '.forward'
-        }
-        if (section === 'apis' && !error && item.cors !== undefined) {
-          error = members(item.cors, { origins: 'array', methods: 'array' }, { headers: 'array', expose: 'array', credentials: 'boolean', max_age_seconds: 'number' })
-          if (error) field += '.cors'
-        }
-        if (section === 'apis' && !error && item.response_headers !== undefined) {
-          error = members(item.response_headers, {}, { hsts: 'boolean', nosniff: 'boolean', frame: 'string', referrer: 'string', remove: 'array' })
-          if (error) field += '.response_headers'
-        }
-      }
-      if (error) return { id: 'shape', field, message: error }
-    }
-  }
-  return null
+// boxKey reads text from outside the draft, such as a link, as a box key; null
+// when it names no kind of box.
+export function boxKey(text: string): BoxKey | null {
+  const colon = text.indexOf(':')
+  const kind = boxKinds.find((item) => item === text.slice(0, colon))
+  return kind ? `${kind}:${text.slice(colon + 1)}` : null
 }
 
 export function localIssues(policy: Policy): Issue[] {
   const shape = shapeIssue(policy)
   if (shape) return [shape]
   const issues: Issue[] = []
-  for (const kind of Object.keys(sections) as BoxKind[]) {
+  for (const kind of boxKinds) {
     const seen = new Set<string>()
     policy[sections[kind]].forEach(({ id }, index) => {
       if (!id || seen.has(id))
@@ -191,7 +108,7 @@ export function localIssues(policy: Policy): Issue[] {
 
 function identities(policy: Policy): Map<string, unknown> {
   const items = new Map<string, unknown>()
-  for (const kind of Object.keys(sections) as BoxKind[]) {
+  for (const kind of boxKinds) {
     for (const item of policy[sections[kind]]) {
       if (kind === 'operation') {
         const { rate, ...operation } = item as Operation
@@ -277,17 +194,15 @@ export function add(policy: Policy, kind: BoxKind): { document: Policy; key: Box
       target: '/new-path',
       access: 'deny',
       auth: 'required',
-      rate: { algorithm: 'sliding-window', count: 100, window_seconds: 60, key: 'subject' },
+      rate: { algorithm: 'sliding-window', ...startRate, key: 'subject' },
     })
   return { document: next, key: `${kind}:${id}` }
 }
 export function fieldBox(policy: Policy, field: string): BoxKey | null {
   const match = /^(upstreams|apis|operations|roles)\[(\d+)\]/.exec(field)
-  if (!match) return null
-  const section = match[1] as (typeof sections)[BoxKind]
-  const kind = (Object.keys(sections) as BoxKind[]).find((key) => sections[key] === section)
-  if (!kind) return null
-  const item = policy[section][Number(match[2])]
+  const kind = match ? boxKinds.find((item) => sections[item] === match[1]) : undefined
+  if (!match || !kind) return null
+  const item = policy[sections[kind]][Number(match[2])]
   return item ? `${kind}:${item.id}` : null
 }
 

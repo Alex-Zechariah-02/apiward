@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Operation, Policy } from '../../shared/api'
 import {
+  boxKinds,
   capital,
   copy,
   kindNames,
@@ -141,14 +142,13 @@ function listed(policy: Policy, kind: BoxKind): { item: Policy[(typeof sections)
 export function FormView(
   props: FormProps & { actions: (kind: BoxKind) => GroupAction[]; selection: BoxKey | null; onSelect: (key: BoxKey) => void },
 ) {
-  // The canvas's column order, left to right, so both views list the boxes alike.
-  const kinds: BoxKind[] = ['role', 'operation', 'api', 'upstream']
-  const first = kinds.flatMap((kind) => props.policy[sections[kind]].map((item) => `${kind}:${item.id}` as BoxKey))[0]
-  const [picked, setPicked] = useState<BoxKey | 'permits' | undefined>(() =>
-    props.selection && exists(props.policy, props.selection) ? props.selection : first,
-  )
+  const first = boxKinds.flatMap((kind) => props.policy[sections[kind]].map((item): BoxKey => `${kind}:${item.id}`))[0]
+  // matrix shows the Permissions Matrix in place of the selected box; a box
+  // selected anywhere, such as from the issues list, replaces it.
+  const [matrix, setMatrix] = useState(false)
+  useEffect(() => setMatrix(false), [props.selection])
   function pick(key: BoxKey) {
-    setPicked(key)
+    setMatrix(false)
     props.onSelect(key)
   }
   const added = useRef<BoxKind | null>(null)
@@ -158,12 +158,9 @@ export function FormView(
       added.current = null
       const items = props.policy[sections[kind]]
       if (items.length) pick(`${kind}:${items[items.length - 1].id}`)
-      return
     }
-    if (picked === 'permits' || (picked && exists(props.policy, picked))) return
-    setPicked(first ?? 'permits')
   }, [props.policy])
-  const shown = picked === 'permits' || (picked && exists(props.policy, picked)) ? picked : first
+  const shown = matrix ? 'permits' : props.selection && exists(props.policy, props.selection) ? props.selection : first
   // Groups start closed, except the one holding the box being edited.
   const [open, setOpen] = useState<Set<BoxKind>>(() => new Set(first ? [splitKey(first)[0]] : []))
   const openKind = shown && shown !== 'permits' ? splitKey(shown)[0] : undefined
@@ -173,7 +170,7 @@ export function FormView(
   return (
     <div className="designer-form designer-form-split">
       <nav className="designer-form-list" aria-label="Policy objects">
-        {kinds.map((kind) => (
+        {boxKinds.map((kind) => (
           <section key={kind} className={`designer-form-group designer-kind-${kind}`} aria-label={groupTitles[kind]}>
             <div className="designer-form-group-head">
               <h2>
@@ -243,7 +240,7 @@ export function FormView(
             {kind === 'api' && !props.policy.upstreams.length ? <p className="hint">Add a service address first.</p> : null}
           </section>
         ))}
-        <button type="button" className="designer-form-item designer-form-matrix" aria-current={shown === 'permits' ? 'true' : undefined} onClick={() => setPicked('permits')}>
+        <button type="button" className="designer-form-item designer-form-matrix" aria-current={shown === 'permits' ? 'true' : undefined} onClick={() => setMatrix(true)}>
           Permissions Matrix
         </button>
       </nav>
@@ -255,14 +252,7 @@ export function FormView(
             <Permits {...props} />
           </section>
         ) : shown ? (
-          <ObjectForm
-            {...props}
-            selection={shown}
-            onRename={(before, after, policy) => {
-              setPicked(after)
-              props.onRename(before, after, policy)
-            }}
-          />
+          <ObjectForm {...props} selection={shown} />
         ) : (
           <p className="hint">This draft is empty. Add a service address, an API, an endpoint and a role.</p>
         )}
