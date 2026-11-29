@@ -195,9 +195,19 @@ func TestWithdrawCandidateRefusesBody(t *testing.T) {
 // or as another ID.
 func TestAdviceRefusesBadCandidate(t *testing.T) {
 	s := testServer(openController(t))
-	for _, path := range []string{"/admin/advice?candidate=", "/admin/advice?candidate=%2B1", "/admin/advice?candidate=01"} {
+	for _, path := range []string{"/admin/advice?candidate=", "/admin/advice?candidate=%2B1", "/admin/advice?candidate=01", "/admin/advice?candidate=0", "/admin/advice?candidate=x"} {
 		if reply := listed(s.handleAdvice, path); reply.Code != http.StatusBadRequest || !strings.Contains(reply.Body.String(), `"field":"candidate"`) {
 			t.Errorf("%s: %d %s", path, reply.Code, reply.Body)
+		}
+	}
+	for _, path := range []string{"/admin/advice?other=1", "/admin/advice?candidate=1&candidate=2"} {
+		if reply := listed(s.handleAdvice, path); reply.Code != http.StatusBadRequest || !strings.Contains(reply.Body.String(), `"field":"query"`) {
+			t.Errorf("%s: %d %s", path, reply.Code, reply.Body)
+		}
+	}
+	for _, path := range []string{"/admin/advice?candidate=1", "/admin/advice?candidate=999"} {
+		if reply := listed(s.handleAdvice, path); reply.Code != http.StatusNotFound {
+			t.Errorf("%s names no stored draft: %d %s", path, reply.Code, reply.Body)
 		}
 	}
 }

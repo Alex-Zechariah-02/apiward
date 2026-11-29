@@ -205,6 +205,9 @@ func TestThrottle(t *testing.T) {
 		if _, reason := th.begin("", from("10.0.0.0"), now); reason != "" {
 			t.Fatalf("a full table refused an attempt on counters it holds: %q", reason)
 		}
+		if _, reason := th.begin("alice", from("10.0.0.0"), now); reason != "" {
+			t.Fatalf("the last free counter was refused: %q", reason)
+		}
 		if _, reason := th.begin("alice", from("192.0.2.1"), now); reason != "throttled" {
 			t.Fatalf("a full table admitted an attempt that needs a new counter: %q", reason)
 		}

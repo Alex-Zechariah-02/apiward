@@ -111,6 +111,29 @@ func TestSignIn(t *testing.T) {
 		}
 	})
 
+	// Only the right password of an active administrator signs in: a wrong
+	// one, or the right one of a quarantined administrator, is refused.
+	t.Run("wrong password or quarantined name", func(t *testing.T) {
+		c := withPassword(t, password)
+		s := testServer(c)
+		if w := post(s.handleLogin, "/admin/session", `{"name":"alice","password":"not the password at all"}`); w.Code != http.StatusUnauthorized || len(w.Result().Cookies()) != 0 {
+			t.Fatalf("wrong password: %d %s", w.Code, w.Body)
+		}
+		quarantined := openSeeded(t, storetest.Options{Administrator: "alice"}, func(database string) {
+			db, err := sql.Open("sqlite", store.DatabaseURI(database))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if _, err := db.Exec("UPDATE administrator SET password = ?, status = 'quarantined' WHERE name = 'alice'", hashPassword(password)); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if w := post(testServer(quarantined).handleLogin, "/admin/session", login); w.Code != http.StatusUnauthorized || len(w.Result().Cookies()) != 0 {
+			t.Fatalf("quarantined administrator: %d %s", w.Code, w.Body)
+		}
+	})
+
 	// A sign-in shed for lack of a hashing slot is answered busy and counted.
 	t.Run("busy is counted", func(t *testing.T) {
 		c := withPassword(t, password)
