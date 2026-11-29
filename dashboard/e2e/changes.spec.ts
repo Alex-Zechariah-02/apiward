@@ -222,7 +222,16 @@ test.describe.serial('dashboard', () => {
     await advanced(admin)
     await admin.getByLabel('Complete Policy Document (JSON)').fill('{"schema_version": 4,')
     await expect(admin.getByText('This is not valid JSON.')).toBeVisible()
+    const saves: string[] = []
+    const onSave = (request: { method: () => string; url: () => string }) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/admin/candidates') saves.push(request.url())
+    }
+    admin.on('request', onSave)
     await admin.getByRole('button', { name: 'Save Draft and Check' }).click()
+    // A request started by the click is reported before this round trip returns.
+    await admin.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+    admin.off('request', onSave)
+    expect(saves).toEqual([])
 
     const upstream = JSON.parse(demo.file('baseline.json'))
     upstream.upstreams[0].dial = '10.0.0.5:80'

@@ -24,8 +24,10 @@ test.describe.serial('dashboard', () => {
     // returns once the page has received the outcome and run what follows
     // from it: those continuations are done two frames later.
     async function hold(subject: string, answer: 'lost' | 'definite') {
-      let release!: () => void
-      const gate = new Promise<void>((resolve) => (release = resolve))
+      let release = () => {}
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
       await admin.route(`**/admin/blocked-accounts/${subject}`, async (route) => {
         if (route.request().method() !== 'PUT') return route.continue()
         const response = await route.fetch()
@@ -54,9 +56,11 @@ test.describe.serial('dashboard', () => {
       await expect(admin.getByRole('heading', { name: 'Sign in' })).toBeVisible()
     }
 
-    const lost = await hold(lostSubject, 'lost')
-    const late = await hold(lateSubject, 'definite')
+    let lost = { release: () => {}, answered: async () => {} }
+    let late = lost
     try {
+      lost = await hold(lostSubject, 'lost')
+      late = await hold(lateSubject, 'definite')
       await block(lostSubject)
       await expect(admin.getByText("Sent; waiting for the gateway's answer…")).toBeVisible()
       await signOutHere()
@@ -263,7 +267,10 @@ test.describe.serial('dashboard', () => {
       let alive = true
       while (alive) {
         await page.waitForTimeout(1000)
-        alive = (await raw('GET', ShortSessions.url + '/admin/session', { Cookie: cookie })).status === 200
+        const answer = (await raw('GET', ShortSessions.url + '/admin/session', { Cookie: cookie })).status
+        // Only the gateway's "not signed in" ends the probe; any other failure fails the test.
+        if (answer !== 200) expect(answer).toBe(401)
+        alive = answer === 200
         expect(Date.now() - signedInAt, 'the session outlived its lifetime').toBeLessThan((sessions.lifetimeSeconds + 4) * 1000)
       }
       const lifetimeEnded = Date.now() - signedInAt
