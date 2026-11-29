@@ -1,6 +1,6 @@
 // Policy count checks against the deployment's capacity limits, the deny-all
-// test, publication warnings, repeated question headers and the preflight
-// rate rule's choice.
+// test, publication warnings, repeated question headers, the preflight
+// rate rule's choice and an access check's refusals.
 
 package compile
 
@@ -115,6 +115,41 @@ func TestPreflightRateFirstPublic(t *testing.T) {
 	for _, rule := range g.Rules() {
 		if limit := rule.PreflightRate(); limit == nil || limit.Count() != 4 {
 			t.Fatalf("%s: preflight rule %+v, want the 4 per 60 s rule", rule.Operation(), limit)
+		}
+	}
+}
+
+// An access check refuses as the request path does: a blocked account at the
+// blocked check, a role without a permit at the role check.
+func TestDecideRefusals(t *testing.T) {
+	g, err := Compile(policy.Policy{
+		SchemaVersion: policy.SchemaVersion, Profile: policy.ProfileCore,
+		Upstreams: []policy.Upstream{{ID: "A", Dial: "127.0.0.1:9"}}, APIs: []policy.API{{ID: "a", Upstream: "A"}},
+		Roles:      []policy.Role{{ID: "READER"}, {ID: "OTHER"}},
+		Operations: []policy.Operation{{ID: "read", API: "a", Method: "GET", Target: "/a/x", Access: "allow", Auth: "required"}},
+		Permits:    []policy.Permit{{Role: "READER", Operation: "read"}},
+	}, 1, time.Time{}, policy.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name        string
+		roles       []string
+		blocked     bool
+		allowed     bool
+		check, code string
+	}{
+		{"permitted", []string{"READER"}, false, true, "", ""},
+		{"no permit", []string{"OTHER"}, false, false, "role", "forbidden"},
+		{"blocked", []string{"READER"}, true, false, "blocked", "account_blocked"},
+	} {
+		q, field := NewQuestion("GET", "/a/x", "", nil, tc.roles)
+		if field != "" {
+			t.Fatalf("%s: question refused at %s", tc.name, field)
+		}
+		a := g.Decide(q, func() bool { return tc.blocked })
+		if a.Allowed != tc.allowed || a.Check != tc.check || a.Code != tc.code {
+			t.Errorf("%s: allowed %v at %q with %q, want %v at %q with %q", tc.name, a.Allowed, a.Check, a.Code, tc.allowed, tc.check, tc.code)
 		}
 	}
 }
