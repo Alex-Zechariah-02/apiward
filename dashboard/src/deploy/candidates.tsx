@@ -8,7 +8,7 @@ import { ReadStamp, Time } from '../shared/time'
 import { Problem, ShowMore } from '../shared/replies'
 import { PageHeader } from '../app/header'
 import { useFocus } from '../shared/links'
-import type { ViewProps } from '../app/views'
+import type { Handoff, ViewProps } from '../app/views'
 import { CandidateStatus, statusWords } from './draft'
 import { CandidateDetail } from './draft-detail'
 import { StageForm } from './stage'
@@ -20,16 +20,16 @@ import { StageForm } from './stage'
 // traffic, put on trial with a rollback deadline, then confirmed or rolled
 // back. A staged change (a "candidate" to the gateway) is never in force by
 // itself.
-export function Candidates({ admin, can, draft, candidate }: ViewProps & { draft?: string; candidate?: number }) {
+export function Candidates({ admin, can, handoff }: ViewProps & { handoff?: Handoff }) {
   const state = useGatewayState()
   const list = usePaged<Candidate>(admin, '/admin/candidates', [])
   const policy = useResource<Revision>((signal) => admin.get('/admin/policy', signal), [])
-  const [selected, setSelected] = useState<number | null>(candidate ?? null)
+  const [selected, setSelected] = useState<number | null>(handoff?.candidate ?? null)
   const [trials, setTrials] = useState(0)
   const [query, setQuery] = useState('')
   useEffect(() => {
-    if (candidate !== undefined) setSelected(candidate)
-  }, [candidate])
+    if (handoff?.candidate !== undefined) setSelected(handoff.candidate)
+  }, [handoff])
   // A link from another page, such as the history, opens one draft change.
   const linked = useFocus('candidate')
   useEffect(() => {
@@ -171,7 +171,7 @@ export function Candidates({ admin, can, draft, candidate }: ViewProps & { draft
         <CandidateDetail key={selected} id={selected} admin={admin} confirmed={confirmed} ifMatch={ifMatch} mode={status?.state} manage={manage} changed={refresh} />
       ) : null}
 
-      {manage ? <StageForm admin={admin} ifMatch={ifMatch} draft={draft} confirmed={confirmed} changed={refresh} review={setSelected} /> : null}
+      {manage ? <StageForm admin={admin} ifMatch={ifMatch} draft={handoff?.draft} confirmed={confirmed} changed={refresh} review={setSelected} /> : null}
 
       {can('read_history') ? <ActivationHistory admin={admin} reads={trials} /> : null}
     </>

@@ -104,6 +104,83 @@ test.describe.serial('dashboard', () => {
     }
   })
 
+  test('a session check answered before a sign-out does not sign the page in again', async () => {
+    await go(admin, 'Overview')
+    let release = () => {}
+    const held = new Promise<void>((done) => {
+      release = done
+    })
+    let reached = () => {}
+    const answered = new Promise<void>((done) => {
+      reached = done
+    })
+    // The gateway answers that the session is live; the answer reaches the page only after the sign-out.
+    await admin.route('**/admin/session', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const response = await route.fetch()
+      reached()
+      await held
+      await route.fulfill({ response })
+    })
+    try {
+      // A page restored from the back-forward cache asks again whether its session is live.
+      await admin.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+      await answered
+      await admin.getByRole('button', { name: 'Sign Out' }).click()
+      await expect(admin.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+      const delivered = admin.waitForEvent('requestfinished', (r) => r.method() === 'GET' && new URL(r.url()).pathname === '/admin/session')
+      release()
+      await delivered
+      await admin.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+      await expect(admin.getByText('Signed in as admin')).toHaveCount(0)
+      await expect(admin.getByText('Signed out.', { exact: true })).toBeVisible()
+    } finally {
+      release()
+      await admin.unroute('**/admin/session')
+    }
+    await signIn(admin, 'admin', password)
+  })
+
+  test('two changes looked up at once each show their own look-up until it ends', async () => {
+    const subjects = ['cust-009', 'cust-010']
+    const unresolved = admin.getByRole('region', { name: /unknown outcome|^Outcome found$/ })
+    let release = () => {}
+    const held = new Promise<void>((done) => {
+      release = done
+    })
+    await admin.route('**/admin/blocked-accounts/*', async (route) => {
+      if (route.request().method() !== 'PUT') return route.continue()
+      await route.fetch()
+      await route.abort('connectionreset')
+    })
+    await admin.route('**/admin/history/admin*', async (route) => {
+      await held
+      await route.continue()
+    })
+    try {
+      for (const subject of subjects) {
+        await go(admin, 'Blocking')
+        await admin.getByRole('main').getByRole('button', { name: 'Block an Account' }).click()
+        await admin.getByLabel('Account ID').fill(subject)
+        await admin.getByLabel('Reason').fill('look-up test')
+        await admin.getByRole('button', { name: 'Block Now' }).click()
+        await expect(unresolved).toContainText(`Block ${subject}`)
+      }
+      await expect(unresolved.getByText('Asking the gateway…')).toHaveCount(2)
+      release()
+      await expect(unresolved.getByText(/^Applied: the gateway recorded it at /)).toHaveCount(2)
+      for (const subject of subjects) await unresolved.getByRole('button', { name: `Dismiss Block ${subject}` }).click()
+      await expect(unresolved).toHaveCount(0)
+    } finally {
+      release()
+      await admin.unroute('**/admin/blocked-accounts/*')
+      await admin.unroute('**/admin/history/admin*')
+    }
+    for (const subject of subjects) {
+      expect((await adminCall('DELETE', `/admin/blocked-accounts/${subject}`, undefined, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
+    }
+  })
+
   test('background reads pause after ten minutes without input, resume at the next input, and go on while a temporary rule is active', async () => {
     // The fake clock runs about 24 minutes of one-second reads against the
     // real gateway, about 1,400 read rounds, which needs more than the

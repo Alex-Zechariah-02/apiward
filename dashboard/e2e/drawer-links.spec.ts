@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { adminURL } from './env'
 import { drawer, drawerFact, openLink, send, type RequestRecord } from './drawer'
-import { enrol, record, shot, signIn } from './pages'
+import { enrol, go, record, shot, signIn } from './pages'
 import { admin, adminCall, demo, finish, handedOut, newContext, open, password, ready } from './setup'
 
 // The request drawer's links to other pages, its Block action and who is
@@ -33,6 +33,20 @@ test.describe.serial('request drawer links', () => {
   })
 
   test.afterAll(finish)
+
+  test('the header search opens a draft change again after another one was reviewed', async () => {
+    await go(admin, 'Changes')
+    const search = admin.getByRole('searchbox', { name: 'Search', exact: true })
+    const heading = (id: number) => admin.getByRole('heading', { name: `Change ${id}`, exact: true })
+    await search.fill('change 1')
+    await search.press('Enter')
+    await expect(heading(1)).toBeVisible()
+    await admin.getByRole('button', { name: 'Review change 2', exact: true }).click()
+    await expect(heading(2)).toBeVisible()
+    await search.fill('change 1')
+    await search.press('Enter')
+    await expect(heading(1)).toBeVisible()
+  })
 
   test('the endpoint opens the Policy page, the version opens Versions, the account opens the Security Log, and the client address is text', async () => {
     const version = /^r(\d+)/.exec(refused.generation)![1]

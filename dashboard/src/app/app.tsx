@@ -12,7 +12,9 @@ import { Shell } from './shell'
 // The Dashboard's root: it resumes or starts a session, then shows sign-in or the signed-in shell.
 export function App() {
   const [session, setSession] = useState<SessionInfo | null>(null)
-  const [resumed, setResumed] = useState<Reply<SessionInfo> | null>(null)
+  // entry is the sign-in screen's state: checking for a session, done (the
+  // sign-in form), or the check's answer when it did not arrive.
+  const [entry, setEntry] = useState<'checking' | 'done' | Extract<Reply<SessionInfo>, { kind: 'unknown' }>>('checking')
   const [notice, setNotice] = useState('')
   // epoch changes on every sign-in and sign-out, which remounts the views and
   // so aborts their pending reads: nothing from an ended session can appear.
@@ -28,6 +30,9 @@ export function App() {
   // that its session ended must not replace the notice of a sign-out that
   // already happened (a password change), nor end a newer session.
   const live = useRef<SessionInfo | null>(null)
+  // attempt counts session checks, sign-ins and sign-outs: a check answered
+  // after a newer one of them changes nothing.
+  const attempt = useRef(0)
 
   const signedOut = useCallback(
     (message: string, explicit = false) => {
@@ -37,6 +42,8 @@ export function App() {
           ? ` Version ${facts.provisional} was on trial when this page last read the gateway: unless someone keeps it, the gateway undoes it and returns to version ${facts.confirmed} at ${time(facts.deadline)} by itself. Sign in again to see its current state.`
           : ''
       if (explicit) clearOutcomes()
+      attempt.current++
+      setEntry('done')
       lastStatus.current = undefined
       live.current = null
       setSession(null)
@@ -49,6 +56,7 @@ export function App() {
 
   const signedIn = useCallback((info: SessionInfo) => {
     setNotice('')
+    attempt.current++
     live.current = info
     setSession(info)
     setEpoch((e) => e + 1)
@@ -67,9 +75,11 @@ export function App() {
   // resume asks the gateway whether this browser still holds a live session;
   // the browser cannot read the HttpOnly cookie itself.
   const resume = useCallback(async () => {
-    setResumed(null)
+    const mine = ++attempt.current
+    setEntry('checking')
     const reply = await request<SessionInfo>('GET', '/admin/session')
-    setResumed(reply)
+    if (mine !== attempt.current) return
+    setEntry(reply.kind === 'unknown' ? reply : 'done')
     if (reply.kind === 'ok') {
       signedIn(reply.body)
     } else {
@@ -111,13 +121,13 @@ export function App() {
             {notice}
           </p>
         ) : null}
-        {resumed === null ? (
+        {entry === 'checking' ? (
           <p role="status" className="hint">
             Checking for a session…
           </p>
-        ) : resumed.kind === 'unknown' ? (
+        ) : entry !== 'done' ? (
           <section className="entry-card">
-            <Problem reply={resumed} />
+            <Problem reply={entry} />
             <button type="button" className="btn" onClick={resume}>
               Try Again
             </button>

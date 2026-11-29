@@ -84,8 +84,9 @@ export function Shell(props: {
 }) {
   const { admin, session, signedOut, onStatus } = props
   const [view, setView] = useState<View>(viewFromHash)
-  const [draft, setDraft] = useState<string | undefined>(undefined)
-  const [candidate, setCandidate] = useState<number | undefined>(undefined)
+  // handoff is what the latest open() handed to its view: a new object each
+  // time, so opening the same draft change twice selects it twice.
+  const [handoff, setHandoff] = useState<Handoff | undefined>(undefined)
   const [designerDraft, setDesignerDraft] = useState<DesignerDraft | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   // exit is the gateway's refusal of the latest sign-out, shown until the next attempt.
@@ -132,8 +133,7 @@ export function Shell(props: {
 
   useEffect(() => {
     const onHash = () => {
-      setDraft(pendingDraft.current?.draft)
-      setCandidate(pendingDraft.current?.candidate)
+      setHandoff(pendingDraft.current)
       pendingDraft.current = undefined
       setView(viewFromHash())
       setMenuOpen(false)
@@ -154,12 +154,10 @@ export function Shell(props: {
   }, [view])
 
   function open(next: View, handoff?: Handoff) {
-    pendingDraft.current = handoff
-    if (next === view) {
-      setDraft(handoff?.draft)
-      setCandidate(handoff?.candidate)
-      pendingDraft.current = undefined
-    }
+    // A copy, so each open is a new handoff even when a caller reuses its object.
+    const given = handoff && { ...handoff }
+    pendingDraft.current = next === view ? undefined : given
+    if (next === view) setHandoff(given)
     window.location.hash = `#/${next}`
   }
 
@@ -252,7 +250,7 @@ export function Shell(props: {
             </Suspense>
           ) : null}
           {view === 'versions' ? <PolicyView {...viewProps} /> : null}
-          {view === 'changes' ? <Candidates {...viewProps} draft={draft} candidate={candidate} /> : null}
+          {view === 'changes' ? <Candidates {...viewProps} handoff={handoff} /> : null}
           {view === 'temporary-rules' ? <Overrides {...viewProps} /> : null}
           {view === 'blocking' ? <BlockingView {...viewProps} /> : null}
           {view === 'history' ? <History {...viewProps} /> : null}

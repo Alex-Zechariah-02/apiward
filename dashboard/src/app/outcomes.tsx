@@ -76,7 +76,15 @@ export function UnresolvedChanges(props: { admin: Admin; name: string; register:
   const { admin, register, canReadHistory } = props
   const state = useGatewayState()
   const items = register.items.filter((item) => item.admin === props.name)
-  const [busy, setBusy] = useState<string | null>(null)
+  // busy holds the changes being looked up or sent again, each until its own answer.
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
+  const mark = (id: string, on: boolean) =>
+    setBusy((current) => {
+      const next = new Set(current)
+      if (on) next.add(id)
+      else next.delete(id)
+      return next
+    })
   const looked = useRef(new Set<string>())
 
   const check = useCallback(
@@ -87,9 +95,9 @@ export function UnresolvedChanges(props: { admin: Admin; name: string; register:
         })
         return
       }
-      setBusy(item.id)
+      mark(item.id, true)
       const reply = await admin.get<HistoryEntry>(`/admin/history/${encodeURIComponent(item.id)}`)
-      setBusy(null)
+      mark(item.id, false)
       if (reply.kind === 'ok') {
         const entry = reply.body
         const at = <Time value={entry.recorded_at} />
@@ -128,9 +136,9 @@ export function UnresolvedChanges(props: { admin: Admin; name: string; register:
   )
 
   async function resend(item: Unresolved) {
-    setBusy(item.id)
+    mark(item.id, true)
     const reply = await admin.send(item.request)
-    setBusy(null)
+    mark(item.id, false)
     if (reply.kind === 'unknown') {
       register.update(item.id, { checked: { at: new Date(), text: `Sent again, and again no answer came (${reply.message}).` } })
     } else if (reply.kind !== 'aborted') {
@@ -182,7 +190,7 @@ export function UnresolvedChanges(props: { admin: Admin; name: string; register:
               </p>
             ) : (
               <p className="hint" role="status">
-                {busy === item.id ? (
+                {busy.has(item.id) ? (
                   'Asking the gateway…'
                 ) : item.checked ? (
                   <>
@@ -200,13 +208,13 @@ export function UnresolvedChanges(props: { admin: Admin; name: string; register:
                 </button>
               ) : (
                 <>
-                  <button type="button" className="btn btn-small" onClick={() => void check(item)} disabled={busy !== null || !canReadHistory}>
+                  <button type="button" className="btn btn-small" onClick={() => void check(item)} disabled={busy.has(item.id) || !canReadHistory}>
                     Check Its Outcome<span className="visually-hidden"> ({item.label})</span>
                   </button>
-                  <button type="button" className="btn btn-small" onClick={() => void resend(item)} disabled={busy !== null}>
+                  <button type="button" className="btn btn-small" onClick={() => void resend(item)} disabled={busy.has(item.id)}>
                     Send the Identical Request Again<span className="visually-hidden"> ({item.label})</span>
                   </button>
-                  <button type="button" className="btn btn-small btn-danger-quiet" onClick={() => register.forget(item.id)} disabled={busy !== null}>
+                  <button type="button" className="btn btn-small btn-danger-quiet" onClick={() => register.forget(item.id)} disabled={busy.has(item.id)}>
                     Stop Tracking<span className="visually-hidden"> {item.label}</span>
                   </button>
                 </>
