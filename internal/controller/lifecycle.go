@@ -19,21 +19,69 @@ import (
 // together.
 const ShutdownWait = 5 * time.Second
 
+// phase is the controller's lifecycle, changed only under mu. Open moves
+// prepared to opening, then to open (or back to prepared when it fails);
+// Start moves open to started; BeginStop moves any earlier phase to
+// stopping and shutdown moves stopping to stopped. Every other change is
+// refused, so no phase is entered twice.
+type phase uint8
+
+const (
+	phasePrepared phase = iota
+	phaseOpening
+	phaseOpen
+	phaseStarted
+	phaseStopping
+	phaseStopped
+)
+
+// stopped reports whether the stop has begun, with mu held.
+func (c *Controller) stopped() bool { return c.phase >= phaseStopping }
+
+// beginOpen moves a prepared controller to opening.
+func (c *Controller) beginOpen() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case c.stopped():
+		return errors.New("controller stopped")
+	case c.phase != phasePrepared:
+		return errors.New("controller already opened")
+	}
+	c.phase = phaseOpening
+	return nil
+}
+
+// abandonOpen returns a controller whose Open failed before it held
+// anything to prepared, unless a stop began meanwhile, and returns err.
+func (c *Controller) abandonOpen(err error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.phase == phaseOpening {
+		c.phase = phasePrepared
+	}
+	return err
+}
+
 // Start serves admin, the Admin API, on its loopback listener. Protected
 // admission does not wait for it: it follows the generation published since
-// Open. Start succeeds at most once, and never once Stop has begun.
+// Open. Start succeeds at most once, only after Open, and never once Stop
+// has begun.
 func (c *Controller) Start(admin http.Handler) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch {
-	case c.stopping:
+	case c.stopped():
 		return errors.New("controller stopped")
-	case c.admin != nil:
+	case c.phase == phaseStarted:
 		return errors.New("controller already started")
+	case c.phase != phaseOpen:
+		return errors.New("controller not opened")
 	}
 	if err := c.startAdmin(admin); err != nil {
 		return err
 	}
+	c.phase = phaseStarted
 	c.startPermitUseSaver()
 	return nil
 }
@@ -104,10 +152,10 @@ func (c *Controller) StopWithin(ctx context.Context) error {
 func (c *Controller) BeginStop() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.stopping {
+	if c.stopped() {
 		return
 	}
-	c.stopping = true
+	c.phase = phaseStopping
 	c.observations.Close()
 	c.state.Store(stateStopping)
 	c.current.Store(nil)
@@ -134,19 +182,26 @@ func (c *Controller) shutdown(ctx context.Context) error {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.phase = phaseStopped
 	c.state.Store(stateStopped)
-	// Every producer of audit events has stopped by now: the admission and
-	// admin requests of the stopped listeners, mutations (the lock is held)
-	// and the deadline timer (no generation is published). What they queued is
-	// written before the database closes; an event arriving later anyway, from
-	// a request cut off by an incomplete listener shutdown, is counted as lost.
-	pending, _ := c.audit.Unconfirmed()
-	c.logger.Info("draining the audit log", "pending", pending)
-	// The drain has its own bound: a listener that used the whole stop
-	// bound must not leave the records unconfirmed.
-	drain, cancel := context.WithTimeout(context.Background(), audit.AuditDrainWait)
-	defer cancel()
-	errs := []error{err, c.audit.Close(drain)}
+	errs := []error{err}
+	// A controller stopped before Open finished holds no audit log; Open
+	// closes what it opened when it sees the stop.
+	if c.audit != nil {
+		// Every producer of audit events has stopped by now: the admission
+		// and admin requests of the stopped listeners, mutations (the lock is
+		// held) and the deadline timer (no generation is published). What they
+		// queued is written before the database closes; an event arriving
+		// later anyway, from a request cut off by an incomplete listener
+		// shutdown, is counted as lost.
+		pending, _ := c.audit.Unconfirmed()
+		c.logger.Info("draining the audit log", "pending", pending)
+		// The drain has its own bound: a listener that used the whole stop
+		// bound must not leave the records unconfirmed.
+		drain, cancel := context.WithTimeout(context.Background(), audit.AuditDrainWait)
+		defer cancel()
+		errs = append(errs, c.audit.Close(drain))
+	}
 	if c.store != nil {
 		errs = append(errs, c.store.Close())
 	}

@@ -29,7 +29,7 @@ var retryable = []string{"store_unavailable", "audit_reconcile_failed", "clock_r
 // scheduleRetry arms one retry for state, with mu held. A stop, a database
 // that never opened, or a state no retry clears schedules nothing.
 func (c *Controller) scheduleRetry(state string) {
-	if c.stopping || c.store == nil || !slices.Contains(retryable, state) || c.retry != nil {
+	if c.stopped() || c.store == nil || !slices.Contains(retryable, state) || c.retry != nil {
 		return
 	}
 	c.retryWait = min(max(2*c.retryWait, firstRetry), lastRetry)
@@ -43,7 +43,7 @@ func (c *Controller) retryAuthority() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.retry = nil
-	if c.stopping || !slices.Contains(retryable, c.mode()) {
+	if c.stopped() || !slices.Contains(retryable, c.mode()) {
 		return
 	}
 	c.logger.Info("retrying the stored authority", "after", c.mode())

@@ -1,5 +1,5 @@
-// Controller stop, the deadline timer and generations that expire without a
-// stored deadline.
+// Controller lifecycle (prepare, open, start, stop and their refused orders),
+// the deadline timer and generations that expire without a stored deadline.
 
 package controller
 
@@ -7,9 +7,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -119,6 +122,63 @@ func TestStateWithoutMutex(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("State waited for the controller's mutex")
+	}
+}
+
+// A controller stopped before it opened releases nothing it does not hold
+// and opens no more; Start before Open is refused.
+func TestLifecycleOrder(t *testing.T) {
+	e := newEnv(t)
+	storetest.Seed(t, e.database, storetest.Policy(false), storetest.Options{})
+	cfg := e.controllerConfig()
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.AdminListen = free.Addr().String()
+	if err := free.Close(); err != nil {
+		t.Fatal(err)
+	}
+	early, err := Prepare(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := early.Start(http.NotFoundHandler()); err == nil {
+		t.Error("Start before Open served the Admin API")
+	}
+	if err := early.Stop(); err != nil {
+		t.Fatalf("stopping a controller that never opened: %v", err)
+	}
+	if err := early.Open(); err == nil {
+		t.Fatal("a stopped controller opened")
+	}
+	c := e.own(e.controllerConfig())
+	if err := c.Open(); err == nil {
+		t.Fatal("an open controller opened again")
+	}
+}
+
+// A stop racing Open leaves nothing open: whichever ends first, the
+// deployment lock is free afterwards.
+func TestStopDuringOpenReleasesDeployment(t *testing.T) {
+	e := newEnv(t)
+	storetest.Seed(t, e.database, storetest.Policy(false), storetest.Options{})
+	for range 20 {
+		c, err := Prepare(e.controllerConfig(), slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		wg.Go(func() { c.Open() })
+		c.Stop()
+		wg.Wait()
+		lock, err := store.LockDeployment(e.database)
+		if err != nil {
+			t.Fatalf("the deployment stayed held after a stop during Open: %v", err)
+		}
+		if err := lock.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

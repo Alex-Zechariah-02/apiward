@@ -144,7 +144,7 @@ type Controller struct {
 	// state holds a string: a deployment mode, or the reason no authority
 	// is served. Written under mu, read without it (see State).
 	state     atomic.Value
-	stopping  bool // set when the stop begins; see BeginStop
+	phase     phase // the lifecycle; see phase
 	ownership *os.File
 	store     *store.DB
 	audit     *audit.AuditLog
@@ -215,11 +215,8 @@ func Prepare(cfg Config, logger *slog.Logger) (*Controller, error) {
 // request, and its health and audit log say why. Open after a stop has begun
 // is refused, so a stopped controller never publishes again.
 func (c *Controller) Open() error {
-	c.mu.Lock()
-	stopped := c.stopping
-	c.mu.Unlock()
-	if stopped {
-		return errors.New("controller stopped")
+	if err := c.beginOpen(); err != nil {
+		return err
 	}
 	cfg := c.config
 	// The database's exclusive lock is taken before the audit log is opened,
@@ -227,12 +224,12 @@ func (c *Controller) Open() error {
 	// becomes a second writer of its audit log.
 	ownership, err := store.LockDeployment(cfg.Database)
 	if err != nil {
-		return err
+		return c.abandonOpen(err)
 	}
 	st, err := store.OpenStore(cfg.Database)
 	if err != nil && !errors.Is(err, store.ErrUnavailable) {
 		ownership.Close()
-		return err
+		return c.abandonOpen(err)
 	}
 	auditSigner := cfg.AuditSigner
 	if auditSigner == nil && c.signer.Load() != nil {
@@ -247,8 +244,8 @@ func (c *Controller) Open() error {
 	// A stop that began while the files were opened wins: nothing is
 	// published. Its shutdown closes what Open opened, or Open closes it when
 	// that shutdown has already run.
-	if c.stopping {
-		if c.state.Load() != stateStopped {
+	if c.stopped() {
+		if c.phase != phaseStopped {
 			c.ownership, c.audit = ownership, log
 			if err == nil {
 				c.store = st
@@ -264,6 +261,7 @@ func (c *Controller) Open() error {
 		return errors.Join(closed...)
 	}
 	c.ownership, c.audit = ownership, log
+	c.phase = phaseOpen
 	if err != nil {
 		c.unavailable("store_unavailable", err.Error())
 		return nil
