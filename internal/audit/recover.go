@@ -30,14 +30,17 @@ import (
 var errDown = fmt.Errorf("%w: the audit file is being replaced", errAuditFailed)
 
 // failWrite refuses the batch whose write failed with err and replaces the
-// active file. A failure while the log is already down only leaves it down,
-// so a replacement never recurses.
+// active file. The suspect is the active file when it holds synced records;
+// otherwise it stays the one rotate or setAside named. A failure while the
+// log is already down only leaves it down, so a replacement never recurses.
 func (a *AuditLog) failWrite(err error, reason string) error {
 	if !a.moveHealth(a.currentHealth(), healthDown) {
 		return errDown
 	}
 	a.downSince, a.downReason = time.Now(), reason
-	a.suspect, a.suspectEnd = filepath.Base(a.path), a.size
+	if a.file != nil && !a.fresh {
+		a.suspect, a.suspectEnd = filepath.Base(a.path), a.size
+	}
 	slog.Error("audit file failed; replacing it, protected admission refused until the new file is written", "reason", reason, "error", err)
 	// A disk that keeps failing gets a new file once per spaceRetry, not
 	// one per failed batch.

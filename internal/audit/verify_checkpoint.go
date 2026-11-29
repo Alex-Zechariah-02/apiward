@@ -1,5 +1,6 @@
 // Checkpoint and anchor verification for VerifyChain: signature checks,
-// mid-run anchoring and per-run signed coverage accounting.
+// mid-run anchoring and per-run signed coverage accounting, through the
+// run's one phase.
 
 package audit
 
@@ -14,14 +15,35 @@ import (
 	"math/big"
 )
 
+// runPhase is where a run stands in being signed. A run starts empty, or
+// anchoring when it starts mid-run in a rotated file; its first record makes
+// an empty run unsigned. An anchoring run's first checkpoint either verifies
+// (signed) or not (refused); an anchoring or refused run that reaches a chain
+// record or its end is reported and becomes unanchored. A verified
+// checkpoint makes an unsigned or unanchored run signed. The run's end, or a
+// new run, empties it.
+type runPhase int
+
+const (
+	runEmpty      runPhase = iota // no record of the run read yet
+	runAnchoring                  // its first checkpoint, the anchor, not read yet
+	runRefused                    // that anchor did not verify; later checkpoints are not tried
+	runUnsigned                   // records read, no checkpoint verified
+	runSigned                     // a checkpoint verified
+	runUnanchored                 // reported as starting without a verifiable checkpoint
+)
+
+// anchoring reports whether the run still needs its anchor.
+func (p runPhase) anchoring() bool { return p == runAnchoring || p == runRefused }
+
 // anchor verifies the first checkpoint of a mid-run rotated file by signature
 // only so later chain records of the run can be checked from its digest.
 func (v *verifier) anchor(r chainLine) {
 	v.report.Checkpoints++
-	if v.anchorSeen {
+	if v.phase == runRefused {
 		return
 	}
-	v.anchorSeen = true
+	v.phase = runRefused
 	head, ok := parseDigest(r.Digest)
 	if !ok {
 		return
@@ -32,13 +54,12 @@ func (v *verifier) anchor(r chainLine) {
 		return
 	}
 	v.head = head
-	v.needAnchor = false
 	v.markVerified()
 	v.report.Anchored = append(v.report.Anchored, v.origin)
 }
 
 func (v *verifier) markVerified() {
-	v.runVerified = true
+	v.phase = runSigned
 	for _, name := range v.runChained {
 		v.evicted[name] = true
 	}
@@ -46,24 +67,22 @@ func (v *verifier) markVerified() {
 }
 
 func (v *verifier) finishRun() {
-	if v.needAnchor {
+	if v.phase.anchoring() {
 		v.reportUnanchored()
 	}
-	if len(v.keys) > 0 && v.runRecords && !v.runVerified && !v.runUnanchored {
+	if len(v.keys) > 0 && v.phase == runUnsigned {
 		name := v.boot
 		if name == "" {
 			name = "unknown"
 		}
 		v.report.Problems = append(v.report.Problems, fmt.Sprintf("%s: run %s has no verifiable checkpoint; its records are not signed by any given key", v.origin, name))
 	}
-	v.runRecords, v.runVerified, v.runUnanchored, v.runEvicted, v.runChained = false, false, false, nil, nil
+	v.phase, v.runEvicted, v.runChained = runEmpty, nil, nil
 }
 
 func (v *verifier) reportUnanchored() {
 	v.report.Problems = append(v.report.Problems, fmt.Sprintf("%s: run %s starts here without a verifiable checkpoint; earlier records of this run cannot be checked", v.origin, v.boot))
-	v.needAnchor = false
-	v.anchorSeen = false
-	v.runUnanchored = true
+	v.phase = runUnanchored
 }
 
 func parseDigest(text string) ([sha256.Size]byte, bool) {

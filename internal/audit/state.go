@@ -15,9 +15,10 @@ import (
 )
 
 // ArchiveState is the archiver's last measurement: the archive folder and
-// whether it took the last probe, its bytes and bound, the rotated files not
-// yet archived, the free bytes of the log's and the archive's disks (-1
-// unknown), the free-space threshold, the reserve bytes in place and the
+// whether it took the last probe, its bytes and bound and the rotated files
+// not yet archived (both from the last listing that succeeded), the free
+// bytes of the log's and the archive's disks (-1 unknown, measured each
+// pass), the free-space threshold, the reserve bytes in place and the
 // evictions made for disk pressure.
 type ArchiveState struct {
 	Folder                 string
@@ -50,8 +51,20 @@ func (a *AuditLog) Archive() (ArchiveState, bool) {
 		ReserveSize: r.reserve, Pressure: r.pressure.Load()}, true
 }
 
-// measure publishes the folders' and disks' state.
+// measure publishes the disks' state and, when the folders can be listed,
+// what they hold.
 func (r *archiver) measure() {
+	for _, side := range []struct {
+		dir         string
+		free, total *atomic.Int64
+	}{{r.live, &r.freeLog, &r.totalLog}, {r.dir, &r.freeArchive, &r.totalArchive}} {
+		d, err := disk.Of(side.dir)
+		if err != nil {
+			d.Free, d.Total = -1, -1
+		}
+		side.free.Store(d.Free)
+		side.total.Store(d.Total)
+	}
 	files, err := RotatedFiles(r.log.path, r.dir)
 	if err != nil {
 		return
@@ -67,17 +80,6 @@ func (r *archiver) measure() {
 	}
 	r.stored.Store(stored)
 	r.waiting.Store(waiting)
-	for _, side := range []struct {
-		dir         string
-		free, total *atomic.Int64
-	}{{r.live, &r.freeLog, &r.totalLog}, {r.dir, &r.freeArchive, &r.totalArchive}} {
-		d, err := disk.Of(side.dir)
-		if err != nil {
-			d.Free, d.Total = -1, -1
-		}
-		side.free.Store(d.Free)
-		side.total.Store(d.Total)
-	}
 }
 
 // keepReserve makes each reserve file when it is missing and the disk has

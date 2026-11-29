@@ -1,10 +1,12 @@
 // The record encoder writes exactly what encoding/json writes for the same
-// event, so the log's bytes did not change with it.
+// event, so the log's bytes did not change with it, and leaves out no field
+// of Event, whichever field a later change adds.
 
 package audit
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -43,5 +45,69 @@ func TestRecordMatchesEncodingJSON(t *testing.T) {
 	}
 	if strings.Contains(string(appendRecord(nil, &events[1])), "<a>") {
 		t.Error("HTML characters are written unescaped")
+	}
+}
+
+// TestRecordEncodesEveryField sets every field of Event, so a field the
+// encoder leaves out fails here even when no event above sets it.
+func TestRecordEncodesEveryField(t *testing.T) {
+	var e Event
+	fill(t, reflect.ValueOf(&e).Elem(), time.Date(2026, 11, 19, 8, 22, 33, 0, time.UTC))
+	value := reflect.ValueOf(e)
+	for i := range value.NumField() {
+		if value.Type().Field(i).IsExported() && value.Field(i).IsZero() {
+			t.Fatalf("field %s left unset", value.Type().Field(i).Name)
+		}
+	}
+	want, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(appendRecord(nil, &e)); got != string(want) {
+		t.Errorf("every field set:\n got %s\nwant %s", got, want)
+	}
+}
+
+// fill gives every field of v a value other than its zero, by kind; a kind
+// it does not know fails the test, so a new kind of field is filled here too.
+func fill(t *testing.T, v reflect.Value, at time.Time) {
+	t.Helper()
+	switch v.Kind() {
+	case reflect.String:
+		v.SetString("s")
+	case reflect.Int, reflect.Int64:
+		v.SetInt(7)
+	case reflect.Uint64:
+		v.SetUint(8)
+	case reflect.Float64:
+		v.SetFloat(1.5)
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.Struct:
+		if v.Type() == reflect.TypeFor[time.Time]() {
+			v.Set(reflect.ValueOf(at))
+			return
+		}
+		// Unexported fields are not part of the record encoding/json writes.
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() {
+				fill(t, v.Field(i), at)
+			}
+		}
+	case reflect.Array:
+		for i := range v.Len() {
+			fill(t, v.Index(i), at)
+		}
+	case reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		fill(t, v.Index(0), at)
+	case reflect.Map:
+		v.Set(reflect.MakeMap(v.Type()))
+		key, element := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
+		fill(t, key, at)
+		fill(t, element, at)
+		v.SetMapIndex(key, element)
+	default:
+		t.Fatalf("no value for a field of kind %s", v.Kind())
 	}
 }

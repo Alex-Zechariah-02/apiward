@@ -131,10 +131,11 @@ func (r *archiver) halt(ctx context.Context) {
 // pass archives what is waiting, then evicts and keeps the reserve.
 func (r *archiver) pass() {
 	r.note(r.probe())
+	// A failed listing skips only the archiving: eviction lists again, and
+	// the reserve and the disks need no list.
 	files, err := RotatedFiles(r.log.path, r.dir)
 	if err != nil {
-		slog.Error("listing security log files", "error", err)
-		return
+		slog.Error("listing security log files; archived at the next pass", "error", err)
 	}
 	for _, f := range files {
 		if r.ctx.Err() != nil {

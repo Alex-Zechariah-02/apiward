@@ -1,0 +1,73 @@
+// A rotation that fails after its rename: the renamed file stays a counted,
+// marked rotated file, and the recovery record names it, not the active
+// path that no longer holds it.
+
+package audit
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestRotationFailureAfterRenameKeepsTheRotatedFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	var armed atomic.Bool
+	opener := func(name string, flag int, perm os.FileMode) (*os.File, error) {
+		if flag&os.O_EXCL != 0 && armed.CompareAndSwap(true, false) {
+			return nil, errors.New("injected open failure")
+		}
+		return os.OpenFile(name, flag, perm)
+	}
+	a := openAuditWith(path, Settings{MaxBytes: 600, MaxFiles: 8, Append: true}, withOpener(opener))
+	t.Cleanup(func() { a.Close(context.Background()) })
+	if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	armed.Store(true)
+	// The second record does not fit: the rotation renames the file, then
+	// cannot open the next one, and the writer replaces it at once.
+	if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "second", Path: strings.Repeat("p", 400)}); err == nil {
+		t.Fatal("a batch whose rotation failed was acknowledged")
+	}
+	waitFor(t, time.Now().Add(5*spaceRetry), "the replacement to finish", func() bool { return !a.Failed() })
+	_, _, files, _ := a.Usage()
+	if err := a.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// The oldest rotated file is the renamed one; the replacement's records
+	// may fill and rotate the next file before Close ends.
+	rotated, err := RotatedFiles(path, "")
+	if err != nil || len(rotated) == 0 {
+		t.Fatalf("rotated files %v (%v), want the renamed one", rotated, err)
+	}
+	if files != 2 {
+		t.Errorf("files counted %d after the recovery, want the renamed file and the active one", files)
+	}
+	var later []Event
+	for _, f := range rotated[1:] {
+		later = append(later, records(t, f.Path())...)
+	}
+	var marked, recovered bool
+	for _, event := range append(later, records(t, path)...) {
+		switch event.Kind {
+		case "audit.rotated":
+			marked = marked || event.File == rotated[0].Name
+		case "audit.recovered":
+			recovered = event.File == rotated[0].Name && event.Offset == rotated[0].Bytes
+			if !recovered {
+				t.Errorf("recovery names %s at %d, want %s at %d", event.File, event.Offset, rotated[0].Name, rotated[0].Bytes)
+			}
+		}
+	}
+	if !marked || !recovered {
+		t.Errorf("next file marks the rotated file %v, records its recovery %v", marked, recovered)
+	}
+}

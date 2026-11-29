@@ -226,39 +226,45 @@ func incompleteRecord(file io.ReaderAt, end int64) (int64, error) {
 // makeRoom has checked there is room for it. Every batch was synced when written, so closing loses nothing,
 // and the trim is synced before the rename, so a rotated file never carries
 // a zero tail.
-func (a *AuditLog) rotate() (string, error) {
+func (a *AuditLog) rotate() error {
 	closed := a.size
 	if err := a.trim(closed); err != nil {
-		return "", err
+		return err
 	}
 	err := a.file.Close()
 	a.file = nil
 	if err != nil {
-		return "", err
+		return err
 	}
 	rotated, err := a.freeName(time.Now())
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err := os.Rename(a.path, rotated); err != nil {
-		return "", err
+		return err
 	}
 	fault.CrashPoint("audit-after-rename")
+	// From the rename on the closed file is rotated whatever follows: counted,
+	// named by the next file's marker and, should the next file fail, the
+	// file the recovery names, every batch in it synced.
+	name := filepath.Base(rotated)
+	a.rotated++
+	a.rotatedBytes += closed
+	a.marker = name
+	a.suspect, a.suspectEnd = name, closed
+	a.publishUsage()
 	// 0600 keeps a new audit file readable and writable only by the gateway's user.
 	file, err := a.openFile(a.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
-		return "", err
+		return err
 	}
-	a.file, a.size, a.filled = file, 0, 0
+	a.file, a.size, a.filled, a.fresh = file, 0, 0, true
 	// The rename and the new file are durable before any record goes in it.
 	if err := filecheck.SyncDir(filepath.Dir(a.path)); err != nil {
-		return "", err
+		return err
 	}
-	a.rotated++
-	a.rotatedBytes += closed
-	a.publishUsage()
 	a.archive.signal()
-	return filepath.Base(rotated), nil
+	return nil
 }
 
 // Usage reports the active file's size and the number of files, each with

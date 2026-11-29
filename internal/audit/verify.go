@@ -52,21 +52,17 @@ type chainLine struct {
 
 // verifier is the state carried from line to line, across files.
 type verifier struct {
-	keys          map[string]crypto.PublicKey
-	report        ChainReport
-	file          string
-	origin        string // the file where the current run starts
-	boot          string
-	head          [sha256.Size]byte
-	pending       []byte
-	lines         int
-	needAnchor    bool
-	anchorSeen    bool
-	runRecords    bool
-	runVerified   bool
-	runUnanchored bool
-	runEvicted    []string // audit.evicted files no chain record covers yet
-	runChained    []string // audit.evicted files chained but not yet signed
+	keys       map[string]crypto.PublicKey
+	report     ChainReport
+	file       string
+	origin     string // the file where the current run starts
+	boot       string
+	head       [sha256.Size]byte
+	pending    []byte
+	lines      int
+	phase      runPhase
+	runEvicted []string // audit.evicted files no chain record covers yet
+	runChained []string // audit.evicted files chained but not yet signed
 	// evicted names the files audit.evicted records name (with keys given,
 	// only once a verified checkpoint signs a chain head covering them);
 	// before names each file's predecessor from its first audit.rotated
@@ -173,13 +169,14 @@ func (v *verifier) line(line []byte, where string, head bool) {
 			// A new run: what the last one left unchained is not its.
 			v.report.Unchained += v.lines
 			v.boot, v.head, v.pending, v.lines = boot, [sha256.Size]byte{}, nil, 0
-			v.needAnchor = head && r.Kind == "audit.rotated"
 			v.origin = v.file
-			v.anchorSeen = false
+			if head && r.Kind == "audit.rotated" {
+				v.phase = runAnchoring
+			}
 		}
 	}
-	if !v.runRecords {
-		v.runRecords = true
+	if v.phase == runEmpty {
+		v.phase = runUnsigned
 		if v.origin == "" {
 			v.origin = v.file
 		}
@@ -192,7 +189,7 @@ func (v *verifier) line(line []byte, where string, head bool) {
 		}
 	}
 	if parsed && r.Kind == "audit.chain" {
-		if v.needAnchor {
+		if v.phase.anchoring() {
 			v.reportUnanchored()
 			head, ok := parseDigest(r.Digest)
 			if !ok {
@@ -220,7 +217,7 @@ func (v *verifier) line(line []byte, where string, head bool) {
 		return
 	}
 	if parsed && r.Kind == "audit.checkpoint" {
-		if v.needAnchor {
+		if v.phase.anchoring() {
 			v.anchor(r)
 		} else {
 			v.checkpoint(r, where)

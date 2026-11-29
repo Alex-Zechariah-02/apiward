@@ -33,12 +33,10 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 			a.lost.Add(lost + scope.refused(batch))
 			return a.failWrite(err, "rotation_failed")
 		}
-		rotated, err := a.rotate()
-		if err != nil {
+		if err := a.rotate(); err != nil {
 			a.lost.Add(lost + scope.refused(batch))
 			return a.failWrite(err, "rotation_failed")
 		}
-		a.marker = rotated
 		rotatedNow = true
 		a.moveHealth(healthFull, healthWriting)
 		mark = a.seq
