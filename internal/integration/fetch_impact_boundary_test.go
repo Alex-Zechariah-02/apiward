@@ -174,9 +174,11 @@ func TestFetchImpactAccessGrantHasKnownOutcome(t *testing.T) {
 func TestFetchImpactIdentityCoverage(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, credential       string
-		auth, afterAuth        policy.Auth
+		name                   string
+		auth                   policy.Auth
 		access                 policy.Access
+		credential             string
+		afterAuth              policy.Auth
 		unknown, flips, actual int
 	}{
 		{"absent-before-access", "required", "deny", "", "required", 0, 0, 401},
