@@ -42,7 +42,7 @@ func TestPolicyAgreesWithCatalogue(t *testing.T) {
 	for _, want := range c.Operations {
 		got, ok := operations[want.ID]
 		apiOK := ok && got.API == want.API && got.Method == want.Method && got.Target == want.Target
-		if !apiOK || got.Auth != want.Auth || (got.Body != nil) != want.Body {
+		if !apiOK || string(got.Auth) != want.Auth || (got.Body != nil) != want.Body {
 			t.Errorf("operation %s: policy %+v, catalogue %+v", want.ID, got, want)
 		}
 		gotRoles := slices.Sorted(slices.Values(roles[want.ID]))

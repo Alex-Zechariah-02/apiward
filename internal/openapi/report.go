@@ -75,12 +75,12 @@ const NoteDefaultSignIn = "no security stated; sign-in required by default"
 
 // Mapped is an imported operation; Note explains a default it relies on.
 type Mapped struct {
-	Method    string `json:"method"`
-	Path      string `json:"path"`
-	Operation string `json:"operation"`
-	Target    string `json:"target"`
-	Auth      string `json:"auth"`
-	Note      string `json:"note,omitempty"`
+	Method    string      `json:"method"`
+	Path      string      `json:"path"`
+	Operation string      `json:"operation"`
+	Target    string      `json:"target"`
+	Auth      policy.Auth `json:"auth"`
+	Note      string      `json:"note,omitempty"`
 }
 
 // Assumed is a value the description does not state and the import chose.

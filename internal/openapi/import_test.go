@@ -117,7 +117,7 @@ func TestImportOpenAPI(t *testing.T) {
 		}
 		for i, w := range want {
 			op := out.Operations[i]
-			if op.ID != w.id || op.Method != w.method || op.Target != w.target || op.Auth != w.auth || op.Access != "allow" || op.Rate != nil {
+			if op.ID != w.id || op.Method != w.method || op.Target != w.target || string(op.Auth) != w.auth || op.Access != "allow" || op.Rate != nil {
 				t.Fatalf("operation %d = %+v, want %+v", i, op, w)
 			}
 			sameJSON(t, w.id+" headers", op.Headers, w.headers)

@@ -34,7 +34,8 @@ func (m *mapper) extensions(object map[string]any, c *candidate) *refusal {
 		c.entry.Note = "matches deeper paths too, as x-apiward-target states"
 	}
 	if value, present := object["x-apiward-access"]; present {
-		access, _ := value.(string)
+		text, _ := value.(string)
+		access := policy.Access(text)
 		if access != "allow" && access != "deny" {
 			return refuse(CodeExtension, "x-apiward-access", "x-apiward-access must be allow or deny.")
 		}

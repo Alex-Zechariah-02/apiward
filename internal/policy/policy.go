@@ -69,6 +69,12 @@ type Upstream struct {
 	Host string `json:"host,omitempty"`
 }
 
+// Access is whether an operation may be called: "allow" or "deny".
+type Access string
+
+// Auth is whether an operation needs a verified token: "required" or "none".
+type Auth string
+
 // Operation binds a method and target of an API to an access decision and
 // the controls that apply to it.
 type Operation struct {
@@ -76,8 +82,8 @@ type Operation struct {
 	API     string          `json:"api"`
 	Method  string          `json:"method"`
 	Target  string          `json:"target"`
-	Access  string          `json:"access"`
-	Auth    string          `json:"auth"`
+	Access  Access          `json:"access"`
+	Auth    Auth            `json:"auth"`
 	Body    *BodyRule       `json:"body,omitempty"`
 	Headers json.RawMessage `json:"headers,omitempty"` // JSON Schema for declared request headers
 	Rate    *RateRule       `json:"rate,omitempty"`

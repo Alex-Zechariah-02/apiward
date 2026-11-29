@@ -46,13 +46,13 @@ const (
 	ProfileCore         = document.ProfileCore
 )
 
-// The vocabulary of an operation's access and auth and a rate rule's
-// algorithm and key. The types name the values a field takes; they are
-// strings, so the JSON form is unchanged and a field accepts the constants
-// directly.
+// Access and Auth are the named types of an operation's access and auth
+// fields, so a value of one cannot be passed where the other is meant; their
+// JSON form is the plain string. Algorithm and RateKey name the values of a
+// rate rule's algorithm and key; they are strings.
 type (
-	Access    = string
-	Auth      = string
+	Access    = document.Access
+	Auth      = document.Auth
 	Algorithm = string
 	RateKey   = string
 )
