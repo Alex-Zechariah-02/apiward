@@ -167,6 +167,7 @@ The JSON settings file that `apiward run --config <file>` reads. Upstream TLS pr
 - A path conflict in the settings or a command's files names both settings and both paths.
 - Keep the gateway stopped when running local operator commands; a deployment lock prevents two processes from sharing a database.
 - Successful operator commands exit 0; refusals and failures exit 1.
+- `restore` refuses a live database path whose state cannot be read, rather than treating it as absent.
 - Rejected command lines report safe command metadata and argument counts without echoing raw arguments or parser errors that may contain secrets.
-- `install` and `enrol` print a one-time secret intentionally: keep that output private.
+- `install` and `enrol` print a one-time secret intentionally: keep that output private. If it cannot be written they exit 1; enrol the administrator again for a new secret.
 - On Windows, file modes do not establish confidentiality: existing deployment and backup directories need operator-managed DACLs.

@@ -150,8 +150,9 @@ func runInstall(o *operatorContext, flags map[string]string) (int, error) {
 		return 1, err
 	}
 
-	fmt.Printf("installed %s (installation %s, mode %s)\n", o.config.Database, installation, store.ModeBootstrap)
-	fmt.Printf("enrolment secret for %s, valid until %s: %s\n", name, first.ExpiresAt.UTC().Format(time.RFC3339), secret)
+	if _, err := fmt.Printf("installed %s (installation %s, mode %s)\nenrolment secret for %s, valid until %s: %s\n", o.config.Database, installation, store.ModeBootstrap, name, first.ExpiresAt.UTC().Format(time.RFC3339), secret); err != nil {
+		return 1, fmt.Errorf("installed, but the enrolment secret was not written (%w); enrol %s for a new one", err, name)
+	}
 	return 0, nil
 }
 
