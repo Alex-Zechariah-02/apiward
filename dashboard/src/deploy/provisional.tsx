@@ -37,6 +37,9 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
   // sent for this trial, and the gateway refuses it once another is on trial.
   const [undoing, setUndoing] = useState<{ view: ProvisionalView; etag: string | null } | null>(null)
   const checks = useRef(0)
+  // The latest status version, so a check can tell that the status changed
+  // while its reads were in flight.
+  const latest = useRef(state.version)
 
   const none = current.reply?.kind === 'refused' && current.reply.error === 'no_provisional'
   // After a failed reread the last reading stays shown, marked as such.
@@ -61,10 +64,15 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
     const before = seen.current
     if (!before) return
     const mine = ++checks.current
+    const version = latest.current
     setCheck({ phase: 'reading' })
     setReviewed(false)
     const result = await readCheck(admin, before, whileOpen, current.last)
     if (mine !== checks.current) return
+    if (result.check.phase === 'ready' && latest.current !== version) {
+      void runCheck(true)
+      return
+    }
     if (result.refresh) state.refresh()
     setCheck(result.check)
   }
@@ -86,8 +94,10 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
   }
 
   // A status change while the confirmation is open is checked again, and
-  // the administrator reviews the result before anything can be sent.
+  // the administrator reviews the result before anything can be sent; one
+  // during a check's reads is caught when the reads return (runCheck).
   useEffect(() => {
+    latest.current = state.version
     if (asking === 'confirm' && check.phase === 'ready') void runCheck(true)
   }, [state.version])
 

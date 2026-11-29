@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { adminURL } from './env'
-import { activate, confirmTrial, dialogButton, go, moreDetail, record, resolve, shot, signIn, stage, trial, trialStep } from './pages'
+import { activate, confirmTrial, createOverride, dialogButton, go, moreDetail, nav, record, resolve, revokeOverride, shot, signIn, stage, trial, trialStep } from './pages'
 import { admin, adminContext, admitted, demo, finish, listAll, open, password, propose, ready, sales, signedInPage, status } from './setup'
 
 // Concurrent sessions, lost answers, the keep guard and sessions ending during a trial.
@@ -168,6 +168,71 @@ test.describe.serial('dashboard', () => {
       await resolve(admin, 'rollback')
     } finally {
       await other.context.close()
+    }
+  })
+
+  test('a status change while the keep check is reading is checked again', async ({ browser }) => {
+    const other = await signedInPage(browser, 'admin')
+    let release = () => {}
+    const held = new Promise<void>((done) => {
+      release = done
+    })
+    try {
+      const rule = await createOverride(other.page, { action: 'Restrict Temporarily: Stop a Role Calling an Endpoint', operation: 'inventory.stock.adjust', role: 'OPERATIONS', seconds: 600 })
+      await propose(admin, { role: 'CUSTOMER', operation: 'reports.summary' })
+      await activate(admin, 600)
+      await go(admin, 'Changes')
+      // The keep check's read of the trial is held until the status has changed.
+      await admin.route('**/admin/provisional', async (route) => {
+        await held
+        await route.continue()
+      })
+      await trial(admin).getByRole('button', { name: 'Keep Change', exact: true }).click()
+      const dialog = admin.getByRole('dialog')
+      await expect(dialog.getByText("Reading the gateway's current state…")).toBeVisible()
+      const seen = admin.waitForResponse(async (response) => {
+        if (new URL(response.url()).pathname !== '/admin/status') return false
+        const body: { overrides?: number[] } = await response.json()
+        return !(body.overrides ?? []).includes(rule)
+      })
+      await revokeOverride(other.page, rule)
+      await seen
+      release()
+      await expect(dialog).toContainText("The gateway's status changed while this dialog was open.")
+      await expect(dialogButton(admin, 'Keep Change')).toBeDisabled()
+      await dialog.getByLabel('I have reviewed the current facts above').check()
+      await expect(dialogButton(admin, 'Keep Change')).toBeEnabled()
+      await dialogButton(admin, 'Cancel').click()
+    } finally {
+      release()
+      await admin.unroute('**/admin/provisional')
+      await other.context.close()
+    }
+    await resolve(admin, 'rollback')
+  })
+
+  test('the Overview says the trial is being read until the gateway answers', async () => {
+    await go(admin, 'Changes')
+    let release = () => {}
+    const held = new Promise<void>((done) => {
+      release = done
+    })
+    await admin.route('**/admin/provisional', async (route) => {
+      await held
+      await route.continue()
+    })
+    try {
+      // go() waits for every read to finish, so the view is opened by hand.
+      await nav(admin, 'Overview').click()
+      await expect(admin.getByRole('heading', { level: 1, name: 'Overview', exact: true })).toBeVisible()
+      const tile = admin.locator('.tile', { has: admin.getByText('Change on Trial', { exact: true }) })
+      await expect(tile).toContainText('Reading…')
+      await expect(tile.getByText('None', { exact: true })).toHaveCount(0)
+      release()
+      await expect(tile.getByText('None', { exact: true })).toBeVisible()
+    } finally {
+      release()
+      await admin.unroute('**/admin/provisional')
     }
   })
 

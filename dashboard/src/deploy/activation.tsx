@@ -191,7 +191,7 @@ export function TrialTile(props: {
         {current.reply && current.reply.kind !== 'ok' && !none ? (
           <Problem reply={current.reply} />
         ) : (
-          <p className="tile-value tile-value-quiet">None</p>
+          <p className="tile-value tile-value-quiet">{none ? 'None' : 'Reading…'}</p>
         )}
         {mutation.phase.state === 'replied' ? null : (
           <p className="tile-foot">
