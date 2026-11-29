@@ -123,10 +123,12 @@ func (g *Generation) Decide(q Question, blocked func() bool) Answer {
 		}
 		roles, ignored, reason := g.Admit(q.roles, rule, blocked)
 		answer.Roles, answer.Ignored = nonNil(roles), nonNil(ignored)
+		// As the request handler reads it: any reason but a block is the role check's.
 		switch reason {
+		case "":
 		case "account_blocked":
 			return refuse("blocked", reason)
-		case "no_permit":
+		default:
 			return refuse("role", "forbidden")
 		}
 	}
