@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { createServer, type ViteDevServer } from 'vite'
 import { expect, test, type BrowserContext } from '@playwright/test'
 import { adminURL, deployment, type Demo } from './env'
-import { enrol, record, shot, signIn, stage } from './pages'
+import { enrol, go, record, shot, signIn, stage } from './pages'
 
 // Development observations do not establish production content-policy or
 // Admin API acceptance. This uses the actual Vite configuration and Gateway.
@@ -49,6 +49,16 @@ test.describe.serial('Dashboard development server observation', () => {
     expect(stored.status()).toBe(200)
     expect((await stored.json()).id).toBe(candidate)
     await shot(page, 'dashboard-dev-staged-1440')
+    // React replays each effect once in development: the last search still runs again on return.
+    await go(page, 'Security Log')
+    const form = page.getByRole('search', { name: 'Search the Security Log' })
+    await form.getByLabel('Decision').selectOption('refused')
+    await form.getByRole('button', { name: 'Search', exact: true }).click()
+    const results = page.getByRole('heading', { level: 2, name: /^\d+ requests?$/ })
+    await expect(results).toBeVisible()
+    await go(page, 'Overview')
+    await go(page, 'Security Log')
+    await expect(results).toBeVisible()
     record('dashboard-development-only', {
       signIn: true,
       candidate,

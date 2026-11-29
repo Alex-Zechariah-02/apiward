@@ -32,8 +32,9 @@ export function LiveTraffic({ admin }: ViewProps) {
   const [reconnected, setReconnected] = useState(false)
   const [stream, setStream] = useState<'connecting' | 'live' | 'closed'>('connecting')
   const [only, setOnly] = useState<'all' | 'changes' | 'refused'>('all')
+  // The stream's listener reads pause through this ref; the Pause button sets
+  // both together, so no request lands between them.
   const pausedRef = useRef(paused)
-  pausedRef.current = paused
   // Requests that arrive while paused wait here, newest first, and join the
   // list on Resume.
   const waiting = useRef<RequestEvent[]>([])
@@ -115,6 +116,7 @@ export function LiveTraffic({ admin }: ViewProps) {
                       waiting.current = []
                       setEvents((list) => [...arrived, ...list].slice(0, keptEvents))
                     }
+                    pausedRef.current = !paused
                     setPaused(!paused)
                     setHeld(0)
                   }}

@@ -3,7 +3,7 @@ import { adminURL } from './env'
 import { activate, confirmTrial, createOverride, dialogButton, go, moreDetail, nav, record, resolve, revokeOverride, shot, signIn, stage, trial, trialStep } from './pages'
 import { admin, adminContext, admitted, demo, finish, listAll, open, password, propose, ready, sales, signedInPage, status } from './setup'
 
-// Concurrent sessions, lost answers, the keep guard and sessions ending during a trial.
+// Concurrent sessions, lost answers, the keep guard, the Overview's trial and status tiles, and sessions ending during a trial.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 test.describe.serial('dashboard', () => {
@@ -234,6 +234,34 @@ test.describe.serial('dashboard', () => {
       release()
       await admin.unroute('**/admin/provisional')
     }
+  })
+
+  test('the Overview shows the policy and temporary rules only as read for the status it shows', async () => {
+    await go(admin, 'Changes')
+    await admin.route('**/admin/policy', async (route) => {
+      const response = await route.fetch()
+      const body: { id: number } = await response.json()
+      await route.fulfill({ response, json: { ...body, id: body.id + 1 } })
+    })
+    await admin.route('**/admin/overrides', async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...(await response.json()), generation: 'r0-000000000000' } })
+    })
+    const strip = admin.getByRole('region', { name: 'Policy Status' })
+    try {
+      const answered = Promise.all(['/admin/policy', '/admin/overrides'].map((path) => admin.waitForResponse((r) => new URL(r.url()).pathname === path)))
+      await go(admin, 'Overview')
+      await answered
+      await expect(strip.getByText(/^Since /)).toHaveCount(0)
+      await expect(strip.getByText('None active', { exact: true })).toHaveCount(0)
+    } finally {
+      await admin.unroute('**/admin/policy')
+      await admin.unroute('**/admin/overrides')
+    }
+    await go(admin, 'Changes')
+    await go(admin, 'Overview')
+    await expect(strip.getByText(/^Since /)).toBeVisible()
+    await expect(strip.getByText('None active', { exact: true })).toBeVisible()
   })
 
   test('a session ending during a trial says the gateway still enforces its deadline, and a trial that outlives the session is flagged', async () => {

@@ -45,8 +45,10 @@ export function Overview({ admin, can, open }: ViewProps) {
 function StatusStrip({ admin, can, status }: Pick<ViewProps, 'admin' | 'can'> & { status: Status }) {
   const policy = useResource<Revision>((signal) => admin.get('/admin/policy', signal), [status.confirmed])
   const overrides = useResource<OverridesView>((signal) => admin.get('/admin/overrides', signal), [status.generation])
-  const revision = policy.reply?.kind === 'ok' ? policy.reply.body : undefined
-  const rules = overrides.reply?.kind === 'ok' ? overrides.reply.body.overrides : undefined
+  // A read answered for another version or generation than the status shows
+  // (a change landed between the reads) is not shown until it is read again.
+  const revision = policy.reply?.kind === 'ok' && policy.reply.body.id === status.confirmed ? policy.reply.body : undefined
+  const rules = overrides.reply?.kind === 'ok' && overrides.reply.body.generation === status.generation ? overrides.reply.body.overrides : undefined
   return (
     <section className="section card strip" aria-label="Policy Status">
       <div className="tile">

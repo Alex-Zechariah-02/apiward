@@ -51,36 +51,40 @@ export function SecurityLogView({ admin }: ViewProps) {
   const [loading, setLoading] = useState(false)
   const asked = useFocus('search')
   const resumed = useRef(false)
+  // request is the read to run: a new search, or with more its next page.
+  const [request, setRequest] = useState<{ params: URLSearchParams; more: boolean } | null>(null)
 
-  // reading is the read in flight. A newer read or leaving the page aborts
-  // it, so an earlier search's answer never lands after a later one's.
-  const reading = useRef<AbortController | null>(null)
-  useEffect(() => () => reading.current?.abort(), [])
-
-  // read runs a new search, or with more reads its next page. A new search
-  // empties the list first: after a search that fails, no earlier search's
-  // rows or count stay on screen as if they answered it. No page size is
-  // sent, so each read is the gateway's default page (50 rows) and stays
-  // short; pages add up only as far as Show Older is pressed, until the next
-  // search.
-  async function read(next: URLSearchParams, more: boolean) {
-    reading.current?.abort()
+  // The effect owns the read of request: a newer read or leaving the page
+  // aborts it, so an earlier search's answer never lands after a later one's.
+  // No page size is sent, so each read is the gateway's default page (50
+  // rows) and stays short; pages add up only as far as Show Older is
+  // pressed, until the next search.
+  useEffect(() => {
+    if (!request) return
     const controller = new AbortController()
-    reading.current = controller
     setLoading(true)
-    if (!more) setPages([])
-    const answer = await admin.get<LogPage>(`/admin/security-log?${next}`, controller.signal)
-    if (controller.signal.aborted || answer.kind === 'aborted') return
-    setLoading(false)
-    setReply(answer)
-    if (answer.kind === 'ok') setPages((earlier) => (more ? [...earlier, answer.body] : [answer.body]))
+    void admin.get<LogPage>(`/admin/security-log?${request.params}`, controller.signal).then((answer) => {
+      if (controller.signal.aborted || answer.kind === 'aborted') return
+      setLoading(false)
+      setReply(answer)
+      if (answer.kind === 'ok') setPages((earlier) => (request.more ? [...earlier, answer.body] : [answer.body]))
+    })
+    return () => controller.abort()
+  }, [request])
+
+  // begin runs a new search. It empties the list first: after a search that
+  // fails, no earlier search's rows or count stay on screen as if they
+  // answered it.
+  function begin(params: URLSearchParams) {
+    setQuery(params)
+    setPages([])
+    setRequest({ params, more: false })
   }
   function start(next: typeof blankLogForm) {
     const params = logQuery(next, zone)
     setForm(next)
-    setQuery(params)
     remember({ form: next, query: params.toString() })
-    void read(params, false)
+    begin(params)
   }
   function search(event: FormEvent) {
     event.preventDefault()
@@ -94,9 +98,7 @@ export function SecurityLogView({ admin }: ViewProps) {
       memory?.delete(logSearch)
       start({ ...blankLogForm, ...handed })
     } else if (!resumed.current && saved.query) {
-      const params = new URLSearchParams(saved.query)
-      setQuery(params)
-      void read(params, false)
+      begin(new URLSearchParams(saved.query))
     }
     resumed.current = true
   }, [asked])
@@ -174,7 +176,7 @@ export function SecurityLogView({ admin }: ViewProps) {
                 className="btn btn-small"
                 disabled={loading}
                 onClick={() => {
-                  if (last.next) void read(new URLSearchParams([...(query ?? new URLSearchParams()), ['after', last.next]]), true)
+                  if (last.next) setRequest({ params: new URLSearchParams([...(query ?? new URLSearchParams()), ['after', last.next]]), more: true })
                 }}
               >
                 {loading ? 'Searching…' : 'Show Older'}
