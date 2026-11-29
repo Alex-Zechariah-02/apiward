@@ -113,10 +113,10 @@ func TestBodyCeilingAtFixtures(t *testing.T) {
 
 // A chunked body's trailer fields are not forwarded: the gateway reads the
 // whole body and forwards it with a declared length. A client that waits for
-// 100 Continue receives it once the gateway reads an admitted request's body.
-// The body then arrives intact with its Expect field, and the upstream's own
-// 100 Continue is passed back, so the client receives two before the final
-// response.
+// 100 Continue receives it once from the gateway, which reads an admitted
+// request's body; the expectation is then met, so the body arrives intact
+// without its Expect field and no second 100 Continue reaches the client
+// (RFC 9110 section 10.1.1; forward/proxy.go).
 func TestRequestTrailersAndExpectContinue(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)

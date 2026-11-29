@@ -28,6 +28,10 @@ func auditRecords(e *gatewaytest.Env) []map[string]any {
 	var records []map[string]any
 	for _, file := range files {
 		data := gatewaytest.ReadAudit(e.T, file)
+		// Splitting nothing yields one empty line, which is no record.
+		if len(data) == 0 {
+			continue
+		}
 		for line := range bytes.SplitSeq(bytes.TrimSuffix(data, []byte("\n")), []byte("\n")) {
 			var record map[string]any
 			if err := json.Unmarshal(line, &record); err != nil {
@@ -37,6 +41,19 @@ func auditRecords(e *gatewaytest.Env) []map[string]any {
 		}
 	}
 	return records
+}
+
+// An active audit file just made by rotation holds no record yet: it reads as
+// none, not as one line that is not a record.
+func TestAuditRecordsReadsAnEmptyActiveFile(t *testing.T) {
+	t.Parallel()
+	e := gatewaytest.NewEnv(t)
+	if err := os.WriteFile(e.AuditLog, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if records := auditRecords(e); len(records) != 0 {
+		t.Fatalf("%d records in an empty file", len(records))
+	}
 }
 
 // Every decision class produces its own event with trusted attribution:

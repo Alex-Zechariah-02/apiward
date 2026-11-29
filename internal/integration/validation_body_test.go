@@ -154,9 +154,15 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 			}
 			continue
 		}
+		// The answer and its request ID come first, so a missing record is told
+		// apart from a wrong answer.
+		if status != tc.status || id == "" {
+			t.Errorf("%s: status %d with request ID %q (%s), want %d", tc.name, status, id, reply, tc.status)
+			continue
+		}
 		events := e.RequestEvents(id, 1)
-		if status != tc.status || len(events) != 1 || events[0]["stage"] != tc.stage || events[0]["reason"] != tc.reason {
-			t.Errorf("%s: status %d (%s), events %v, want %d with reason %s", tc.name, status, reply, events, tc.status, tc.reason)
+		if len(events) != 1 || events[0]["stage"] != tc.stage || events[0]["reason"] != tc.reason {
+			t.Errorf("%s: events %v, want one at %s with reason %s", tc.name, events, tc.stage, tc.reason)
 		}
 	}
 	if n := e.A.Count(); n != forwarded {

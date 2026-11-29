@@ -19,17 +19,18 @@ func TestReserveKeepsAdmission(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-full-reserve")
+	const requests = 60
 	refused := 0
-	for range 60 {
+	for range requests {
 		if code, _ := e.Get("/a/x"); code != http.StatusOK {
 			refused++
 		}
 	}
 	if refused != 0 {
-		t.Fatalf("%d of 60 requests refused with a full disk and a reserve", refused)
+		t.Fatalf("%d of %d requests refused with a full disk and a reserve", refused, requests)
 	}
 	if !strings.Contains(e.Output.String(), "audit reserve released") {
 		t.Fatalf("the reserve was never released\n%s", e.Output)
 	}
-	e.AssertReceipts(60, 0, 0)
+	e.AssertReceipts(requests, 0, 0)
 }
