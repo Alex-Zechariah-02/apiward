@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -42,13 +43,14 @@ func TestPinnedRootsAtBound(t *testing.T) {
 		name string
 		data []byte
 		ok   bool
-	}{{"at-bound.pem", atBound, true}, {"over-bound.pem", full, false}} {
+		want string
+	}{{"at-bound.pem", atBound, true, ""}, {"over-bound.pem", full, false, fmt.Sprintf("1 to %d certificates", maxPinned)}} {
 		path := filepath.Join(dir, tc.name)
 		if err := os.WriteFile(path, tc.data, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := loadRoots(path); (err == nil) != tc.ok {
-			t.Errorf("%s: %v, want loaded %v", tc.name, err, tc.ok)
+		if _, err := loadRoots(path); (err == nil) != tc.ok || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want loaded %v, a refusal naming %q", tc.name, err, tc.ok, tc.want)
 		}
 	}
 }
@@ -73,13 +75,14 @@ func TestPEMFileAtBound(t *testing.T) {
 	for _, tc := range []struct {
 		size int
 		ok   bool
-	}{{maxPEMBytes, true}, {maxPEMBytes + 1, false}} {
+		want string
+	}{{maxPEMBytes, true, ""}, {maxPEMBytes + 1, false, fmt.Sprintf("larger than %d bytes", maxPEMBytes)}} {
 		path := filepath.Join(dir, fmt.Sprintf("%d.pem", tc.size))
 		if err := os.WriteFile(path, make([]byte, tc.size), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ReadPEM(path, nil); (err == nil) != tc.ok {
-			t.Errorf("%d bytes: %v, want read %v", tc.size, err, tc.ok)
+		if _, err := ReadPEM(path, nil); (err == nil) != tc.ok || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%d bytes: %v, want read %v, a refusal naming %q", tc.size, err, tc.ok, tc.want)
 		}
 	}
 }
