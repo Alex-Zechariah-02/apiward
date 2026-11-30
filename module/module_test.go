@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -19,9 +20,48 @@ func (named) Compile(Operation, json.RawMessage) (Check, error) { return nil, ni
 
 // A build with an invalid, reserved or repeated module ID never starts.
 func TestRegisterRefuses(t *testing.T) {
-	const child = "register-refusals"
+	inChild(t, "register-refusals", checkRegister)
+}
+
+// The registry answers with the identity Register checked: a module whose
+// Info later changes, or panics, changes nothing any reader sees.
+func TestRegisteredIdentityStays(t *testing.T) {
+	inChild(t, "registered-identity", func(t *testing.T) {
+		Register(shifting{calls: new(atomic.Int32)})
+		want := Info{ID: "shifting", Phase: Traffic}
+		for range 2 {
+			if got := Registered(); len(got) != 1 || got[0] != want {
+				t.Fatalf("registered: %v, want [%v]", got, want)
+			}
+			if got := Extensions(); len(got) != 1 || got[0].Info() != want {
+				t.Fatalf("extensions answer %v, want %v", got[0].Info(), want)
+			}
+		}
+	})
+}
+
+// shifting answers a valid identity once, a different one next, and then
+// panics.
+type shifting struct{ calls *atomic.Int32 }
+
+func (s shifting) Info() Info {
+	switch s.calls.Add(1) {
+	case 1:
+		return Info{ID: "shifting", Phase: Traffic}
+	case 2:
+		return Info{ID: "other", Phase: Validate}
+	}
+	panic("Info called again")
+}
+
+func (shifting) Compile(Operation, json.RawMessage) (Check, error) { return nil, nil }
+
+// inChild runs check in a new test process, whose registry starts empty, and
+// fails t when that process fails.
+func inChild(t *testing.T, child string, check func(*testing.T)) {
+	t.Helper()
 	if flag.Arg(0) == child {
-		checkRegister(t)
+		check(t)
 		return
 	}
 	exe, err := os.Executable()

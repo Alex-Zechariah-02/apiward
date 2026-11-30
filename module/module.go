@@ -71,6 +71,8 @@ type Operation struct {
 
 // Control is a module.
 type Control interface {
+	// Info is read once, by Register; the gateway uses that answer from then
+	// on.
 	Info() Info
 	// Compile runs inside the gateway's policy compiler, once per published
 	// policy and operation, never per request. raw is this module's member of
@@ -197,9 +199,19 @@ func Register(c Control) {
 	if _, ok := controls[info.ID]; ok {
 		panic(fmt.Sprintf("module %s: already registered", info.ID))
 	}
-	controls[info.ID] = c
+	controls[info.ID] = registered{Control: c, info: info}
 	extensions.Store(nil)
 }
+
+// registered is a module with the identity Register checked: its Info never
+// calls the module again, so every reader sees the validated ID and phase
+// even if the module would later answer differently or panic.
+type registered struct {
+	Control
+	info Info
+}
+
+func (r registered) Info() Info { return r.info }
 
 // Registered lists every registered module, built-ins included, sorted by
 // phase and then ID.

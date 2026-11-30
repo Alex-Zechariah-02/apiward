@@ -32,7 +32,7 @@ err = gw.Stop(ctx)                             // waits for requests in progress
 ## Compile-time modules
 
 - A module adds a check to the request pipeline at build time.
-- It implements `module.Control` from `github.com/Alex-Zechariah-02/apiward/module` and registers itself from `init` with `module.Register`; a custom binary is a copy of `cmd/apiward` with one blank import per module, built with plain `go build`.
+- It implements `module.Control` from `github.com/Alex-Zechariah-02/apiward/module` and registers itself from `init` with `module.Register`, which reads its `Info` once (the gateway keeps that answer); a custom binary is a copy of `cmd/apiward` with one blank import per module, built with plain `go build`.
 - There is no runtime loading.
 
 - Phases are fixed in code, never configured: `ingress` (after the ingress checks, before a policy is captured), `identity` (after token verification), `authorise` (after roles and blocked accounts), `traffic` (after the rate limit) and `validate` (after body and header validation).
@@ -40,7 +40,7 @@ err = gw.Stop(ctx)                             // waits for requests in progress
   - A module cannot skip a later stage and never forwards anything.
 - A module's settings are the operation member named by its ID.
   - They are compiled once with the policy; a `Compile` error or panic refuses the draft with `MODULE_FAILED`.
-  - A member no module in the build reads is refused with `UNKNOWN_FIELD` naming the member, so a policy written for another build never loses a check silently.
+  - A member no module in the build reads is refused with `UNKNOWN_FIELD` naming the member, also in a policy built in code (`Operation.Modules`), so a policy written for another build never loses a check silently.
   - A setting must pass the policy's JSON bounds (nesting, value count); it is stored with its object members sorted, so one meaning has one form.
   - Member names inside a setting may use any case and characters (`maxItems`, `$ref`), as inside a schema; repeated names are still refused.
   - Ingress modules take no settings.

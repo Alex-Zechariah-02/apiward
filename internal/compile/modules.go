@@ -5,6 +5,8 @@ package compile
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/module"
@@ -32,8 +34,15 @@ func (r *Rule) hasChecks() bool {
 
 // compileModules compiles for operation i the settings of extensions, the
 // modules other than the built-ins. Ingress modules take no settings, so a
-// member for one is unknown.
+// member for one is unknown, as is a member no extension owns, which only a
+// policy built in code can hold.
 func compileModules(op policy.Operation, i int, r *Rule, extensions []module.Control) error {
+	for _, id := range slices.Sorted(maps.Keys(op.Modules)) {
+		owned := slices.ContainsFunc(extensions, func(c module.Control) bool { return c.Info().ID == id })
+		if !owned {
+			return policy.Invalid("UNKNOWN_FIELD", "operations[%d].%s", i, id)
+		}
+	}
 	for _, c := range extensions {
 		info := c.Info()
 		raw, present := op.Modules[info.ID]
