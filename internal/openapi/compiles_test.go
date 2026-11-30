@@ -4,6 +4,7 @@ package openapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -44,7 +45,7 @@ func TestImportCompiles(t *testing.T) {
 		})
 	}
 	_, _, err := Import(fixture(t, "orders.json"), JSON, options)
-	if err == nil || !strings.Contains(err.Error(), "LIMIT_EXCEEDED at operations") {
+	if refused, ok := errors.AsType[*policy.PolicyError](err); !ok || refused.Code != "LIMIT_EXCEEDED" || refused.Field != "operations" {
 		t.Fatalf("error %v, want the compiler's LIMIT_EXCEEDED", err)
 	}
 }

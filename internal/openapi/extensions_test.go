@@ -3,6 +3,7 @@
 package openapi
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -64,7 +65,7 @@ func TestImportExtensions(t *testing.T) {
 		{"rate member", `, "x-apiward-rate": {"algorithm": "sliding-window", "count": 1, "window_seconds": 1, "key": "subject", "burst": 2}`, "x-apiward-rate"},
 		{"rate case", `, "x-apiward-rate": {"Count": 1, "algorithm": "sliding-window", "window_seconds": 1, "key": "subject"}`, "x-apiward-rate"},
 		{"rate value", `, "x-apiward-rate": {"algorithm": "fixed", "count": 1, "window_seconds": 1, "key": "subject"}`, "rate.algorithm"},
-		{"max bytes", `, "x-apiward-max-bytes": 1048577`, "x-apiward-max-bytes"},
+		{"max bytes", fmt.Sprintf(`, "x-apiward-max-bytes": %d`, policy.MaxBodyLimit+1), "x-apiward-max-bytes"},
 		{"max bytes fraction", `, "x-apiward-max-bytes": 1.5`, "x-apiward-max-bytes"},
 		{"roles type", `, "x-apiward-roles": "customer"`, "x-apiward-roles"},
 		{"roles repeated", `, "x-apiward-roles": ["a", "a"]`, "x-apiward-roles"},
@@ -94,15 +95,15 @@ func TestImportExtensions(t *testing.T) {
 			t.Fatal("a misspelt root member was ignored")
 		}
 	})
-	malformed := map[string]string{
-		"star path":         `{"openapi": "3.1.0", "paths": {"/a/*": {"get": {"operationId": "a", "security": []}}}}`,
-		"required mistyped": `{"openapi": "3.1.0", "paths": {"/a": {"get": {"operationId": "a", "security": [], "parameters": [{"name": "X-Tenant", "in": "header", "required": "true"}]}}}}`,
-		"in mistyped":       `{"openapi": "3.1.0", "paths": {"/a": {"get": {"operationId": "a", "security": [], "parameters": [{"name": "X-Tenant", "in": 1}]}}}}`,
+	malformed := []struct{ name, spec, field string }{
+		{"star path", `{"openapi": "3.1.0", "paths": {"/a/*": {"get": {"operationId": "a", "security": []}}}}`, ""},
+		{"required mistyped", `{"openapi": "3.1.0", "paths": {"/a": {"get": {"operationId": "a", "security": [], "parameters": [{"name": "X-Tenant", "in": "header", "required": "true"}]}}}}`, "#/paths/~1a/get/parameters/0"},
+		{"in mistyped", `{"openapi": "3.1.0", "paths": {"/a": {"get": {"operationId": "a", "security": [], "parameters": [{"name": "X-Tenant", "in": 1}]}}}}`, "#/paths/~1a/get/parameters/0"},
 	}
-	for name, spec := range malformed {
-		t.Run(name, func(t *testing.T) {
-			_, report, err := Import([]byte(spec), JSON, permitted)
-			if err != nil || len(report.Refused) != 1 || len(report.Mapped) != 0 {
+	for _, c := range malformed {
+		t.Run(c.name, func(t *testing.T) {
+			_, report, err := Import([]byte(c.spec), JSON, permitted)
+			if err != nil || len(report.Refused) != 1 || len(report.Mapped) != 0 || report.Refused[0].Field != c.field {
 				t.Fatalf("report %+v, error %v", report, err)
 			}
 		})

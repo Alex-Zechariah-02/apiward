@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -62,7 +63,7 @@ func testLimits(path string) (policy.Limits, error) {
 
 func exists(path string) bool {
 	_, err := os.Stat(path)
-	return err == nil
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 func TestImportCommand(t *testing.T) {
@@ -89,7 +90,7 @@ func TestImportCommand(t *testing.T) {
 	t.Run("everything mapped exits 0", func(t *testing.T) {
 		spec := `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{"/orders":{"get":{"operationId":"list","security":[{"b":[]}]}}},"components":{"securitySchemes":{"b":{"type":"http","scheme":"bearer"}}}}`
 		run := newRun(t, "spec.JSON", []byte(spec))
-		if code := Command(run.args("--max-body-bytes", "1048576"), new(bytes.Buffer), testLimits); code != ExitComplete {
+		if code := Command(run.args("--max-body-bytes", fmt.Sprintf("%d", policy.MaxBodyLimit)), new(bytes.Buffer), testLimits); code != ExitComplete {
 			t.Fatalf("exit %d", code)
 		}
 	})
@@ -114,7 +115,9 @@ func TestImportCommand(t *testing.T) {
 			{"missing spec", "s.json", nil, func(r commandRun) []string { a := r.args(); a[2] = filepath.Join(r.dir, "gone.json"); return a }, "spec"},
 			{"body limit zero", "s.json", nil, func(r commandRun) []string { return r.args("--max-body-bytes", "0") }, "max-body-bytes"},
 			{"body limit text", "s.json", nil, func(r commandRun) []string { return r.args("--max-body-bytes", "lots") }, "max-body-bytes"},
-			{"body limit high", "s.json", nil, func(r commandRun) []string { return r.args("--max-body-bytes", "1048577") }, "max-body-bytes"},
+			{"body limit high", "s.json", nil, func(r commandRun) []string {
+				return r.args("--max-body-bytes", fmt.Sprintf("%d", policy.MaxBodyLimit+1))
+			}, "max-body-bytes"},
 			{"bad base", "s.json", nil, func(r commandRun) []string { os.WriteFile(r.base, []byte("{}"), 0o600); return r.args() }, "base"},
 			{"bad spec", "s.json", []byte("{"), func(r commandRun) []string { return r.args() }, "malformed_json"},
 			{"report is the output", "s.json", nil, func(r commandRun) []string { a := r.args(); a[12] = r.out; return a }, "different files"},

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 func TestImportReportsGrants(t *testing.T) {
@@ -47,12 +49,12 @@ func TestImportReportsGrants(t *testing.T) {
 // against and how to check against the deployment's own.
 func TestImportNamesDefaultLimits(t *testing.T) {
 	var paths []string
-	for n := range 300 {
+	for n := range policy.DefaultOperations + 1 {
 		paths = append(paths, fmt.Sprintf(`"/p%d":{"get":{"operationId":"p%d"}}`, n, n))
 	}
 	spec := `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{` + strings.Join(paths, ",") + `}}`
 	_, _, err := Import([]byte(spec), JSON, testOptions())
-	if err == nil || !strings.Contains(err.Error(), "256 operations") || !strings.Contains(err.Error(), "--config") {
+	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%d operations", policy.DefaultOperations)) || !strings.Contains(err.Error(), "--config") {
 		t.Fatalf("error %v", err)
 	}
 }

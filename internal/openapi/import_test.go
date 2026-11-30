@@ -3,6 +3,7 @@
 package openapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -50,7 +51,9 @@ func generic(t *testing.T, value any) any {
 		t.Fatal(err)
 	}
 	var out any
-	if err := json.Unmarshal(raw, &out); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&out); err != nil {
 		t.Fatal(err)
 	}
 	return out
@@ -62,10 +65,7 @@ func TestImportOpenAPI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var want any
-		if err := json.Unmarshal(fixture(t, "orders.report.json"), &want); err != nil {
-			t.Fatal(err)
-		}
+		want := generic(t, json.RawMessage(fixture(t, "orders.report.json")))
 		if got := generic(t, report); !reflect.DeepEqual(got, want) {
 			gotJSON, _ := json.MarshalIndent(got, "", "  ")
 			t.Fatalf("report differs; got:\n%s", gotJSON)
@@ -183,8 +183,8 @@ func TestImportOpenAPI(t *testing.T) {
 				t.Errorf("%s %s has no message", r.Method, r.Path)
 			}
 		}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("refused:\n got %v\nwant %v", got, want)
+		if len(report.Refused) != len(want) || !reflect.DeepEqual(got, want) {
+			t.Fatalf("refused %d:\n got %v\nwant %v", len(report.Refused), got, want)
 		}
 		if len(report.Mapped)+len(report.Widened) != 0 || report.OperationsInSpec != len(want) {
 			t.Fatalf("mapped %d widened %d in spec %d", len(report.Mapped), len(report.Widened), report.OperationsInSpec)
@@ -232,7 +232,7 @@ func TestImportOpenAPI(t *testing.T) {
 			{"not an object", `[1]`, nil, "object"},
 			{"malformed", `{"openapi":`, nil, "malformed_json"},
 			{"duplicate member", `{"openapi":"3.1.0","openapi":"3.1.0"}`, nil, "duplicate_member"},
-			{"too deep", `{"openapi":"3.1.0","x":` + strings.Repeat(`[`, 16) + strings.Repeat(`]`, 16) + `}`, nil, "limit_exceeded"},
+			{"too deep", `{"openapi":"3.1.0","x":` + strings.Repeat(`[`, policy.MaxJSONDepth) + strings.Repeat(`]`, policy.MaxJSONDepth) + `}`, nil, "limit_exceeded"},
 			{"unknown upstream", valid, func(o *Options) { o.Upstream = "nowhere" }, "upstream"},
 			{"invalid api", valid, func(o *Options) { o.API = "bad api" }, "api"},
 			{"body limit", valid, func(o *Options) { o.MaxBodyBytes = policy.MaxBodyLimit + 1 }, "max-body-bytes"},
@@ -259,7 +259,11 @@ func sameJSON(t *testing.T, name string, got json.RawMessage, want string) {
 		return
 	}
 	var g, w any
-	if json.Unmarshal(got, &g) != nil || json.Unmarshal([]byte(want), &w) != nil || !reflect.DeepEqual(g, w) {
+	gotDecoder := json.NewDecoder(bytes.NewReader(got))
+	gotDecoder.UseNumber()
+	wantDecoder := json.NewDecoder(strings.NewReader(want))
+	wantDecoder.UseNumber()
+	if gotDecoder.Decode(&g) != nil || wantDecoder.Decode(&w) != nil || !reflect.DeepEqual(g, w) {
 		t.Fatalf("%s = %s, want %s", name, got, want)
 	}
 }

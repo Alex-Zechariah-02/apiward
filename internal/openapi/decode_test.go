@@ -3,14 +3,15 @@
 package openapi
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
 
 // TestDecodeLimit refuses a description over 1 MiB, naming the limit.
 func TestDecodeLimit(t *testing.T) {
-	data := []byte(`{"openapi": "3.1.0", "pad": "` + strings.Repeat("a", 2<<20) + `"}`)
-	if _, err := decode(data, JSON); err == nil || !strings.Contains(err.Error(), "larger than 1 MiB") {
+	data := []byte(`{"openapi": "3.1.0", "pad": "` + strings.Repeat("a", MaxSpecBytes) + `"}`)
+	if _, err := decode(data, JSON); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("larger than %d MiB", MaxSpecBytes>>20)) {
 		t.Fatalf("error %v", err)
 	}
 }

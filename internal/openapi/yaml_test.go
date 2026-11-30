@@ -5,9 +5,12 @@ package openapi
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 func TestImportYAML(t *testing.T) {
@@ -26,8 +29,14 @@ func TestImportYAML(t *testing.T) {
 			}
 			yamlReport.SourceFormat = jsonReport.SourceFormat
 			for _, pair := range [][2]any{{fromJSON, fromYAML}, {jsonReport, yamlReport}} {
-				a, _ := json.Marshal(pair[0])
-				b, _ := json.Marshal(pair[1])
+				a, err := json.Marshal(pair[0])
+				if err != nil {
+					t.Fatalf("%s: marshal JSON value: %v", name, err)
+				}
+				b, err := json.Marshal(pair[1])
+				if err != nil {
+					t.Fatalf("%s: marshal YAML value: %v", name, err)
+				}
 				if !bytes.Equal(a, b) {
 					t.Fatalf("%s: JSON and YAML differ:\n%s\n%s", name, a, b)
 				}
@@ -48,9 +57,9 @@ func TestImportYAML(t *testing.T) {
 			{"sequence key", "? [1]\n: z\n", "line 1: key is not a string"},
 			{"not a number", "a: 1\nb: .nan\n", "line 2: .nan is not representable in JSON"},
 			{"infinity", "b: -.Inf\n", "line 1: -.Inf is not representable in JSON"},
-			{"too deep", "a: " + strings.Repeat("[", 16) + strings.Repeat("]", 16) + "\n", "line 1: nested deeper than 16"},
-			{"long float", "a: ." + strings.Repeat("7", 32) + "\n", "line 1: number longer than 32 characters"},
-			{"long octal", "a: 0o" + strings.Repeat("7", 31) + "\n", "line 1: number longer than 32 characters"},
+			{"too deep", "a: " + strings.Repeat("[", policy.MaxJSONDepth) + strings.Repeat("]", policy.MaxJSONDepth) + "\n", fmt.Sprintf("line 1: nested deeper than %d", policy.MaxJSONDepth)},
+			{"long float", "a: ." + strings.Repeat("7", policy.MaxNumberLength) + "\n", fmt.Sprintf("line 1: number longer than %d characters", policy.MaxNumberLength)},
+			{"long octal", "a: 0o" + strings.Repeat("7", policy.MaxNumberLength-1) + "\n", fmt.Sprintf("line 1: number longer than %d characters", policy.MaxNumberLength)},
 			{"malformed", "a: [1\n", "not valid YAML"},
 			{"empty", "", "empty"},
 		}
