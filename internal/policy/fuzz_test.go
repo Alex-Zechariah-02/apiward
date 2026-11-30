@@ -11,8 +11,9 @@ import (
 )
 
 // FuzzDecodeJSON checks that the decoder never panics, refuses only with its
-// documented reasons, accepts nothing encoding/json would refuse, and reads
-// its own re-encoded value as the same value.
+// documented reasons, gives a syntax reason only to what encoding/json also
+// refuses, accepts nothing encoding/json would refuse, and reads its own
+// re-encoded value as the same value.
 func FuzzDecodeJSON(f *testing.F) {
 	for _, seed := range []string{
 		`{"a":1}`, `[1,2.5e3,"x",null,true]`, `{"a":1,"a":2}`, `{"a":{"a":[]}}`,
@@ -26,6 +27,9 @@ func FuzzDecodeJSON(f *testing.F) {
 		if reason != "" {
 			if value != nil || !slices.Contains(reasons, reason) {
 				t.Fatalf("refusal %q with value %v", reason, value)
+			}
+			if (reason == "malformed_json" || reason == "trailing_data") && json.Valid(data) {
+				t.Fatalf("refused valid JSON as %q", reason)
 			}
 			return
 		}
