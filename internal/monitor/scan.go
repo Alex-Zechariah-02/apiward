@@ -166,8 +166,8 @@ func scanLinesBackward(ctx context.Context, path string, end, floor int64, budge
 }
 
 var (
-	rejectedKind  = []byte(`"kind":"request.rejected"`)
-	forwardedKind = []byte(`"kind":"request.forwarded"`)
+	rejectedKind  = []byte(`"kind":"` + audit.RequestRejected + `"`)
+	forwardedKind = []byte(`"kind":"` + audit.RequestForwarded + `"`)
 )
 
 // securityLogRecord decodes a request's final record and applies the

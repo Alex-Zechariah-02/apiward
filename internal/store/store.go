@@ -26,6 +26,32 @@ const (
 	ModeRecovery  = "recovery_required"
 )
 
+// Transition kinds: the stored kind of a transition record, written by the
+// Admin API, the operator commands and the controller's timers and matched to
+// name each committed transition's outcome event. Each name is Kind plus its
+// action; the block and unblock kinds add their target as a third word.
+const (
+	KindGenesis        = "genesis"
+	KindRecovery       = "recovery_base"
+	KindActivate       = "cpa.activate"
+	KindConfirm        = "cpa.confirm"
+	KindRollback       = "cpa.rollback"
+	KindTimeout        = "cpa.timeout"
+	KindCreate         = "tpo.create"
+	KindRevoke         = "tpo.revoke"
+	KindExpire         = "tpo.expire"
+	KindAccountBlock   = "account.block"
+	KindAccountUnblock = "account.unblock"
+	KindAddressBlock   = "address.block"
+	KindAddressUnblock = "address.unblock"
+	KindReload         = "keys.reload"
+	KindClockReset     = "operator.clock_reset"
+)
+
+// ResetTarget is the target of the clock reset that clears the recorded
+// high-water time.
+const ResetTarget = "deployment.high_water"
+
 // ErrUnavailable marks state that must never be served: missing, empty,
 // corrupt or unrecognised authority.
 var ErrUnavailable = errors.New("authoritative state unavailable")

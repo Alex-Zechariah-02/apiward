@@ -67,7 +67,7 @@ func unfinished(path string, end int64, window time.Duration) ([]scanned, bool, 
 	}
 	// The chain record that seals the last batch follows audit.closed.
 	last := len(records) - 1
-	for last >= 0 && records[last].Kind == "audit.chain" {
+	for last >= 0 && records[last].Kind == KindChain {
 		last--
 	}
 	if last < 0 || records[last].Kind == closedKind {
@@ -81,10 +81,10 @@ func unfinished(path string, end int64, window time.Duration) ([]scanned, bool, 
 			continue
 		}
 		switch r.Kind {
-		case "request.admitted":
+		case RequestAdmitted:
 			open[r.RequestID] = len(admitted)
 			admitted = append(admitted, r)
-		case "request.forwarded", "request.rejected", "request.outcome_unknown":
+		case RequestForwarded, RequestRejected, RequestUnknown:
 			if i, ok := open[r.RequestID]; ok {
 				admitted[i].RequestID = ""
 				delete(open, r.RequestID)
@@ -136,7 +136,7 @@ func closedTail(file io.ReaderAt, end int64) (bool, error) {
 		if json.Unmarshal(bytes.TrimSpace(line), &r) != nil {
 			return false, nil
 		}
-		if r.Kind == "audit.chain" {
+		if r.Kind == KindChain {
 			continue
 		}
 		return r.Kind == closedKind, nil
@@ -148,7 +148,7 @@ func closedTail(file io.ReaderAt, end int64) (bool, error) {
 func (a *AuditLog) reconcile(incomplete int64) error {
 	end := a.size
 	if incomplete >= 0 {
-		entry := &auditEntry{event: a.stamp(Event{Kind: "audit.recovered", File: filepath.Base(a.path), Offset: incomplete})}
+		entry := &auditEntry{event: a.stamp(Event{Kind: KindRecovered, File: filepath.Base(a.path), Offset: incomplete})}
 		a.startup = append(a.startup, entry)
 	}
 	if a.outcomeWindow <= 0 {
@@ -160,7 +160,7 @@ func (a *AuditLog) reconcile(incomplete int64) error {
 	}
 	if !closed {
 		for _, r := range pending {
-			event := Event{Kind: "request.outcome_unknown", RequestID: r.RequestID, Decision: "unknown", Operation: r.Operation, API: r.API,
+			event := Event{Kind: RequestUnknown, RequestID: r.RequestID, Decision: "unknown", Operation: r.Operation, API: r.API,
 				Subject: r.Subject, Method: r.Method, Path: r.Path, ClientAddress: r.ClientAddress, Reason: "unclean_stop"}
 			a.startup = append(a.startup, &auditEntry{event: a.stamp(event)})
 		}

@@ -159,7 +159,7 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request, who call
 	if !decodeBody(w, r, maxAdminBody, &body) {
 		return
 	}
-	t, ok := s.transition(w, r, who, key, "cpa.activate", fmt.Sprintf("candidate %d", body.Candidate), expected, body)
+	t, ok := s.transition(w, r, who, key, store.KindActivate, fmt.Sprintf("candidate %d", body.Candidate), expected, body)
 	if !ok {
 		return
 	}

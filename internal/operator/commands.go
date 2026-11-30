@@ -147,7 +147,7 @@ func runInstall(o *operatorContext, flags map[string]string) (int, error) {
 	secret := session.NewToken()
 	first := store.Enrolment{Name: name, Secret: session.Hash(secret), Permissions: store.PermAll, ExpiresAt: now.Add(enrolmentLifetime)}
 	t := store.TransitionRecord{ID: "operator:install:" + installation, Kind: "operator.install", Actor: o.actor, Target: name, Digest: "operator"}
-	if err := o.record(audit.Event{Kind: "transition.intent", Transition: t.ID, Target: name}); err != nil {
+	if err := o.record(audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Target: name}); err != nil {
 		return 1, err
 	}
 	st, err := store.CreateStore(o.ctx, o.config.Database, installation, first, t, now)
@@ -155,7 +155,7 @@ func runInstall(o *operatorContext, flags map[string]string) (int, error) {
 		return 1, fmt.Errorf("installing: %w", err)
 	}
 	defer st.Close()
-	if err := o.record(audit.Event{Kind: "transition.committed", Transition: t.ID}); err != nil {
+	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
 		return 1, err
 	}
 	if err := st.MarkAudited(o.ctx, t.ID, time.Now()); err != nil {
@@ -185,13 +185,13 @@ func runMigrate(o *operatorContext) (int, error) {
 		Target: fmt.Sprintf("schema version %d", store.DatabaseVersion),
 		Digest: "operator",
 	}
-	if err := o.record(audit.Event{Kind: "transition.intent", Transition: t.ID, Target: t.Target}); err != nil {
+	if err := o.record(audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Target: t.Target}); err != nil {
 		return 1, err
 	}
 	if err := st.Migrate(o.ctx, from, t, time.Now()); err != nil {
 		return 1, fmt.Errorf("migrating: %w", err)
 	}
-	if err := o.record(audit.Event{Kind: "transition.committed", Transition: t.ID}); err != nil {
+	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
 		return 1, err
 	}
 	if err := st.MarkAudited(o.ctx, t.ID, time.Now()); err != nil {

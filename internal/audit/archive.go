@@ -181,7 +181,7 @@ func (r *archiver) archive(f RotatedFile) error {
 		}
 		return err
 	}
-	e.Kind, e.File, e.Target = "audit.archived", f.Plain(), where
+	e.Kind, e.File, e.Target = KindArchived, f.Plain(), where
 	if err := r.record(e); err != nil {
 		return err
 	}

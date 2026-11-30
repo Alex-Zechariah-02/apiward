@@ -81,7 +81,7 @@ func recordTime(line []byte) (time.Time, bool) {
 // returns its description with Bytes, the stored size, in Archived. An
 // earlier attempt's temporary file is replaced.
 func pack(src, dir string) (Event, error) {
-	e, err := describe(src, "audit.archived")
+	e, err := describe(src, KindArchived)
 	if err != nil {
 		return Event{}, err
 	}

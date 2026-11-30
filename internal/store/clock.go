@@ -23,7 +23,7 @@ func (s *DB) ResetClock(ctx context.Context, baseID, actor string, a Authority, 
 	for _, o := range a.Overrides {
 		ot := TransitionRecord{
 			ID:       fmt.Sprintf("%s:override:%d", baseID, o.ID),
-			Kind:     "tpo.expire",
+			Kind:     KindExpire,
 			Actor:    actor,
 			Target:   o.Target,
 			Digest:   "operator",
@@ -37,7 +37,7 @@ func (s *DB) ResetClock(ctx context.Context, baseID, actor string, a Authority, 
 	if a.Provisional != 0 {
 		pt := TransitionRecord{
 			ID:       baseID,
-			Kind:     "operator.clock_reset",
+			Kind:     KindClockReset,
 			Actor:    actor,
 			Target:   fmt.Sprintf("provisional revision %d", a.Provisional),
 			Digest:   "operator",
@@ -50,9 +50,9 @@ func (s *DB) ResetClock(ctx context.Context, baseID, actor string, a Authority, 
 	} else {
 		rt := TransitionRecord{
 			ID:     baseID,
-			Kind:   "operator.clock_reset",
+			Kind:   KindClockReset,
 			Actor:  actor,
-			Target: "deployment.high_water",
+			Target: ResetTarget,
 			Digest: "operator",
 		}
 		if err := insertCommitted(ctx, tx, rt, now); err != nil {

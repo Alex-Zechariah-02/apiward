@@ -44,7 +44,7 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 	}
 	var cp *Checkpoint
 	for _, entry := range batch {
-		if entry.event.Kind == "audit.checkpoint" {
+		if entry.event.Kind == KindCheckpoint {
 			cp = a.checkpointFrom(entry.event)
 		}
 	}

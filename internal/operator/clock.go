@@ -33,7 +33,7 @@ func runRecoverClock(o *operatorContext) (int, error) {
 	}
 
 	baseID := fmt.Sprintf("operator-clock-reset:%d", now.UnixMilli())
-	if err := o.record(audit.Event{Kind: "transition.intent", Transition: baseID, Target: "deployment.high_water"}); err != nil {
+	if err := o.record(audit.Event{Kind: audit.TransitionIntent, Transition: baseID, Target: store.ResetTarget}); err != nil {
 		return 1, err
 	}
 	ended, err := st.ResetClock(o.ctx, baseID, o.actor, a, now)
@@ -41,9 +41,9 @@ func runRecoverClock(o *operatorContext) (int, error) {
 		return 1, fmt.Errorf("resetting clock high-water mark: %w", err)
 	}
 	if err := o.record(audit.Event{
-		Kind:         "operator.clock_reset",
+		Kind:         store.KindClockReset,
 		Transition:   baseID,
-		Target:       "deployment.high_water",
+		Target:       store.ResetTarget,
 		OldHighWater: a.HighWater.UTC(),
 		NewHighWater: now.UTC(),
 		Ended:        ended,

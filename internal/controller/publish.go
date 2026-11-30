@@ -92,7 +92,7 @@ func (c *Controller) publish(ctx context.Context, t store.TransitionRecord, poli
 		code, field := policyRejection(err)
 		return c.reject(ctx, t, code, field, now)
 	}
-	if err := c.commitAudit(ctx, audit.Event{Kind: "transition.intent", Transition: t.ID, Actor: t.Actor}); err != nil {
+	if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: t.Actor}); err != nil {
 		return auditUnavailable(t.ID)
 	}
 	fault.CrashPoint("before-commit")
@@ -134,7 +134,7 @@ func (c *Controller) finish(ctx context.Context, result Outcome, event audit.Eve
 	fault.CancelPoint(ctx, "cancel-before-outcome")
 	if err := c.commitAudit(ctx, event); err != nil {
 		c.logger.Error("outcome event not recorded", "transition", result.Transition, "error", err)
-		c.unavailable("audit_reconcile_failed", fmt.Sprintf("outcome event for %s not recorded: %v", result.Transition, err))
+		c.unavailable(stateReconcile, fmt.Sprintf("outcome event for %s not recorded: %v", result.Transition, err))
 		result.Reason = "OUTCOME_AUDIT_PENDING"
 		return result, http.StatusServiceUnavailable
 	}

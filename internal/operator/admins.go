@@ -38,13 +38,13 @@ func runEnrol(o *operatorContext, flags map[string]string) (int, error) {
 	e := store.Enrolment{Name: name, Secret: session.Hash(secret), Permissions: permissions, ExpiresAt: now.Add(enrolmentLifetime)}
 	t := store.TransitionRecord{ID: fmt.Sprintf("operator:enrol:%s:%s", name, randomHex(8)), Kind: "operator.enrol", Actor: o.actor, Target: name, Digest: "operator"}
 	granted := name + " (" + strings.Join(permissions.Names(), ", ") + ")"
-	if err := o.record(audit.Event{Kind: "transition.intent", Transition: t.ID, Target: granted}); err != nil {
+	if err := o.record(audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Target: granted}); err != nil {
 		return 1, err
 	}
 	if err := st.IssueEnrolment(o.ctx, t, e, now); err != nil {
 		return 1, err
 	}
-	if err := o.record(audit.Event{Kind: "transition.committed", Transition: t.ID}); err != nil {
+	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
 		return 1, err
 	}
 	if err := st.MarkAudited(o.ctx, t.ID, time.Now()); err != nil {
@@ -76,7 +76,7 @@ func runDisable(o *operatorContext, flags map[string]string) (int, error) {
 	}
 
 	t := store.TransitionRecord{ID: fmt.Sprintf("operator:disable:%s:%s", name, randomHex(8)), Kind: "operator.disable", Actor: o.actor, Target: name, Digest: "operator"}
-	if err := o.record(audit.Event{Kind: "transition.intent", Transition: t.ID, Target: name}); err != nil {
+	if err := o.record(audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Target: name}); err != nil {
 		return 1, err
 	}
 	err = st.DisableAdministrator(o.ctx, t, name, time.Now())
@@ -86,7 +86,7 @@ func runDisable(o *operatorContext, flags map[string]string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	if err := o.record(audit.Event{Kind: "transition.committed", Transition: t.ID}); err != nil {
+	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
 		return 1, err
 	}
 	if err := st.MarkAudited(o.ctx, t.ID, time.Now()); err != nil {

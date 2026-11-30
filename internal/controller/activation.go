@@ -29,10 +29,10 @@ func (c *Controller) EstablishBase(ctx context.Context, kind, actor string, cand
 		return c.storeFailure(kind, err)
 	}
 
-	t := store.TransitionRecord{ID: "genesis:" + a.Installation, Kind: "genesis", Actor: actor, Target: fmt.Sprintf("candidate %d", candidate)}
+	t := store.TransitionRecord{ID: "genesis:" + a.Installation, Kind: store.KindGenesis, Actor: actor, Target: fmt.Sprintf("candidate %d", candidate)}
 	requiredMode := store.ModeBootstrap
-	if kind == "recovery_base" {
-		t.ID, t.Kind = "recovery:"+a.Episode, "recovery_base"
+	if kind == store.KindRecovery {
+		t.ID, t.Kind = "recovery:"+a.Episode, store.KindRecovery
 		requiredMode = store.ModeRecovery
 	}
 	if t.Digest, err = store.Digest(t.Kind, t.Target, sql.NullInt64{}, checksum); err != nil {
@@ -43,7 +43,7 @@ func (c *Controller) EstablishBase(ctx context.Context, kind, actor string, cand
 	}
 	// No override may be active when a base is established: none exists
 	// before genesis, and a declared restore quarantines every one.
-	if a.Mode != requiredMode || (kind == "recovery_base" && a.Episode == "") || len(a.Overrides) > 0 {
+	if a.Mode != requiredMode || (kind == store.KindRecovery && a.Episode == "") || len(a.Overrides) > 0 {
 		return c.reject(ctx, t, "INVALID_STATE", "", now)
 	}
 

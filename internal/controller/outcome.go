@@ -14,30 +14,33 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
+// overrideRejected is the audit kind of a refused temporary override change.
+const overrideRejected = "tpo.rejected"
+
 // outcomeKind names the outcome event of a committed transition.
 func outcomeKind(t store.TransitionRecord) string {
 	switch t.Kind {
-	case "account.block", "account.unblock", "address.block", "address.unblock", "keys.reload", "operator.clock_reset":
+	case store.KindAccountBlock, store.KindAccountUnblock, store.KindAddressBlock, store.KindAddressUnblock, store.KindReload, store.KindClockReset:
 		return t.Kind
-	case "cpa.activate":
+	case store.KindActivate:
 		return "cpa.activated"
-	case "cpa.confirm":
+	case store.KindConfirm:
 		return "cpa.confirmed"
-	case "cpa.rollback":
+	case store.KindRollback:
 		return "cpa.rolled_back"
-	case "cpa.timeout":
+	case store.KindTimeout:
 		return "cpa.timed_out"
-	case "tpo.create":
+	case store.KindCreate:
 		return "tpo.created"
-	case "tpo.revoke":
+	case store.KindRevoke:
 		return "tpo.revoked"
-	case "tpo.expire":
+	case store.KindExpire:
 		return "tpo.expired"
 	}
 	if t.Revision != 0 {
 		return "transition.published"
 	}
-	return "transition.committed"
+	return audit.TransitionCommitted
 }
 
 // commitAudit waits for e to be durable within the audit wait. The wait does
@@ -78,7 +81,7 @@ type Outcome struct {
 // administrator who asked; once the security log has closed, the record is
 // counted as lost.
 func (c *Controller) unavailableOutcome(id, actor string) (Outcome, int) {
-	c.audit.Record(audit.Event{Kind: "transition.rejected", Transition: id, Actor: actor, Reason: "UNAVAILABLE"})
+	c.audit.Record(audit.Event{Kind: audit.TransitionRejected, Transition: id, Actor: actor, Reason: "UNAVAILABLE"})
 	return Outcome{Transition: id, Outcome: "rejected", Reason: "UNAVAILABLE"}, http.StatusServiceUnavailable
 }
 
@@ -99,12 +102,12 @@ func (c *Controller) reject(ctx context.Context, t store.TransitionRecord, reaso
 			return c.storeFailure(t.ID, err)
 		}
 	}
-	kind := "transition.rejected"
+	kind := audit.TransitionRejected
 	switch {
 	case strings.HasPrefix(t.Kind, "cpa."):
 		kind = "cpa.rejected"
 	case strings.HasPrefix(t.Kind, "tpo."):
-		kind = "tpo.rejected"
+		kind = overrideRejected
 	}
 	c.audit.Record(audit.Event{Kind: kind, Transition: t.ID, Actor: t.Actor, Reason: reason, Candidate: t.Candidate, Override: t.Override})
 	return Outcome{Transition: t.ID, Outcome: "rejected", Reason: reason, Field: field, Override: t.Override}, rejectionStatus(reason)
@@ -147,7 +150,7 @@ func policyRejection(err error) (string, string) {
 // identity gets a transition.failed record and the failure is counted, so it is
 // visible beyond the log line.
 func (c *Controller) storeFailure(id string, err error) (Outcome, int) {
-	c.audit.Record(audit.Event{Kind: "transition.failed", Transition: id, Reason: "STORE_ERROR"})
+	c.audit.Record(audit.Event{Kind: audit.TransitionFailed, Transition: id, Reason: "STORE_ERROR"})
 	return c.countFailure(id, err)
 }
 
@@ -156,7 +159,7 @@ func (c *Controller) storeFailure(id string, err error) (Outcome, int) {
 // security log never holds that intent without an outcome while it accepts
 // records.
 func (c *Controller) commitFailure(ctx context.Context, id string, err error) (Outcome, int) {
-	if auditErr := c.commitAudit(ctx, audit.Event{Kind: "transition.failed", Transition: id, Reason: "STORE_ERROR"}); auditErr != nil {
+	if auditErr := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionFailed, Transition: id, Reason: "STORE_ERROR"}); auditErr != nil {
 		c.logger.Error("failure event not recorded", "transition", id, "error", auditErr)
 	}
 	return c.countFailure(id, err)

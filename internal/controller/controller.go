@@ -36,6 +36,11 @@ const (
 	// stateStopped the state after Stop.
 	stateStopping = "stopping"
 	stateStopped  = "stopped"
+	// Unavailable states set in more than one place; see retryable.
+	stateStore      = "store_unavailable"
+	stateReconcile  = "audit_reconcile_failed"
+	stateClock      = "clock_regression"
+	stateIncomplete = "transition_incomplete"
 )
 
 // Config is the controller's configuration. Zero limits take their defaults.
@@ -263,19 +268,19 @@ func (c *Controller) Open() error {
 	c.ownership, c.audit = ownership, log
 	c.phase = phaseOpen
 	if err != nil {
-		c.unavailable("store_unavailable", err.Error())
+		c.unavailable(stateStore, err.Error())
 		return nil
 	}
 	c.store = st
 	blocked, err := st.BlockedAccounts(context.Background())
 	if err != nil {
-		c.unavailable("store_unavailable", "reading blocked accounts: "+err.Error())
+		c.unavailable(stateStore, "reading blocked accounts: "+err.Error())
 		return nil
 	}
 	c.blocked.Store(&blocked)
 	addresses, err := st.BlockedAddresses(context.Background())
 	if err != nil {
-		c.unavailable("store_unavailable", "reading blocked addresses: "+err.Error())
+		c.unavailable(stateStore, "reading blocked addresses: "+err.Error())
 		return nil
 	}
 	c.publishAddresses(addresses)

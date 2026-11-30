@@ -85,7 +85,7 @@ func (q *request) summarise(reason string, status int, code string) {
 
 // settle completes the event of a refused request.
 func (q *request) settle(stage int, result string, status int, recorded string) {
-	q.event.Kind, q.event.Stage, q.event.Decision = "request.rejected", audit.StageNames[stage], "reject"
+	q.event.Kind, q.event.Stage, q.event.Decision = audit.RequestRejected, audit.StageNames[stage], "reject"
 	q.event.Stages[stage] = result
 	q.event.Status, q.event.Error = status, recorded
 	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
@@ -138,7 +138,7 @@ func (q *request) linger(control *http.ResponseController) {
 // forwarder. The durable record leaves the stage results out: the admission
 // record of the same request holds them, and the decision tells FORWARD's.
 func (q *request) forwarded(status int, decision, code string) {
-	q.event.Kind, q.event.Stage = "request.forwarded", audit.StageNames[audit.StageForward]
+	q.event.Kind, q.event.Stage = audit.RequestForwarded, audit.StageNames[audit.StageForward]
 	q.event.Decision, q.event.Status, q.event.Error = decision, status, code
 	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
 	outcome := q.event
@@ -193,7 +193,7 @@ func (q *request) recoverPanic() {
 	if q.event.Kind != "" {
 		panic(http.ErrAbortHandler)
 	}
-	q.event.Kind, q.event.Decision = "request.rejected", "failed"
+	q.event.Kind, q.event.Decision = audit.RequestRejected, "failed"
 	q.event.Status, q.event.Error, q.event.Reason = http.StatusInternalServerError, "internal_error", "internal_error"
 	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
 	q.audit.Record(q.event)

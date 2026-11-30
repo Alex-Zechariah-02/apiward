@@ -35,7 +35,7 @@ type due struct {
 func (c *Controller) settle(ctx context.Context, now time.Time, withProvisional bool) (store.Authority, bool) {
 	a, err := c.store.Load(ctx)
 	if err != nil {
-		c.unavailable("store_unavailable", err.Error())
+		c.unavailable(stateStore, err.Error())
 		return store.Authority{}, false
 	}
 	return c.endDue(ctx, a, now, withProvisional)
@@ -55,7 +55,7 @@ func dueAt(a store.Authority, now time.Time, withProvisional bool) due {
 	for _, o := range d.ended {
 		t := store.TransitionRecord{
 			ID:       fmt.Sprintf("auto-expire:%d", o.ID),
-			Kind:     "tpo.expire",
+			Kind:     store.KindExpire,
 			Actor:    "controller",
 			Target:   fmt.Sprintf("override %d", o.ID),
 			Override: o.ID,
@@ -66,7 +66,7 @@ func dueAt(a store.Authority, now time.Time, withProvisional bool) due {
 	if withProvisional && a.Provisional != 0 && !now.Before(a.Deadline) {
 		d.timeout = store.TransitionRecord{
 			ID:        fmt.Sprintf("auto-rollback:%d", a.Provisional),
-			Kind:      "cpa.timeout",
+			Kind:      store.KindTimeout,
 			Actor:     "controller",
 			Target:    fmt.Sprintf("revision %d", a.Provisional),
 			Candidate: a.Candidate,
@@ -103,7 +103,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 		ids = append(ids, t.ID)
 	}
 	failed := func(reason string) (store.Authority, bool) {
-		c.unavailable("transition_incomplete", fmt.Sprintf("%s not completed: %s", strings.Join(ids, ", "), reason))
+		c.unavailable(stateIncomplete, fmt.Sprintf("%s not completed: %s", strings.Join(ids, ", "), reason))
 		return store.Authority{}, false
 	}
 	stage := "tpo-expire"
@@ -122,15 +122,15 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 	// Sequential: the audit queue reserves room for one acknowledged record
 	// per request in flight, which a burst of concurrent intents could take.
 	for _, t := range records {
-		if err := c.commitAudit(ctx, audit.Event{Kind: "transition.intent", Transition: t.ID, Actor: t.Actor, Override: t.Override}); err != nil {
-			c.unavailable("audit_reconcile_failed", fmt.Sprintf("%s not completed: audit unavailable", strings.Join(ids, ", ")))
+		if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: t.Actor, Override: t.Override}); err != nil {
+			c.unavailable(stateReconcile, fmt.Sprintf("%s not completed: audit unavailable", strings.Join(ids, ", ")))
 			return store.Authority{}, false
 		}
 	}
 	fault.CrashPoint(stage + "-before-commit")
 	if err := c.store.CommitExpiries(ctx, a, d.expiries, d.timeout, now); err != nil {
 		for _, id := range ids {
-			if auditErr := c.commitAudit(ctx, audit.Event{Kind: "transition.failed", Transition: id, Reason: "STORE_ERROR"}); auditErr != nil {
+			if auditErr := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionFailed, Transition: id, Reason: "STORE_ERROR"}); auditErr != nil {
 				c.logger.Error("failure event not recorded", "transition", id, "error", auditErr)
 			}
 		}
@@ -165,7 +165,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 	// callers read from the stored authority.
 	a, err = c.store.Load(ctx)
 	if err != nil {
-		c.unavailable("store_unavailable", err.Error())
+		c.unavailable(stateStore, err.Error())
 		return store.Authority{}, false
 	}
 	return a, true

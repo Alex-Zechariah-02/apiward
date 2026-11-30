@@ -22,11 +22,11 @@ func (c *Controller) reconcile(now time.Time) {
 	ctx := context.Background()
 	a, err := c.store.Load(ctx)
 	if err != nil {
-		c.unavailable("store_unavailable", err.Error())
+		c.unavailable(stateStore, err.Error())
 		return
 	}
 	if err := c.reconcileAudit(ctx, now); err != nil {
-		c.unavailable("audit_reconcile_failed", fmt.Sprintf("recording missing outcome events: %v", err))
+		c.unavailable(stateReconcile, fmt.Sprintf("recording missing outcome events: %v", err))
 		return
 	}
 	if a.Mode != store.ModeNormal {
@@ -34,7 +34,7 @@ func (c *Controller) reconcile(now time.Time) {
 		return
 	}
 	if now.Before(a.HighWater.Add(-store.ClockTolerance)) {
-		c.unavailable("clock_regression", "")
+		c.unavailable(stateClock, "")
 		return
 	}
 	// A provisional base or an override whose time ran out while the gateway
@@ -58,17 +58,17 @@ func (c *Controller) reconcile(now time.Time) {
 	}
 	ids, err := c.store.Unpublished(ctx)
 	if err != nil {
-		c.unavailable("store_unavailable", fmt.Sprintf("reading publication receipts: %v", err))
+		c.unavailable(stateStore, fmt.Sprintf("reading publication receipts: %v", err))
 		return
 	}
 	for _, id := range ids {
 		if err := c.store.MarkPublished(ctx, id, "reconciliation", now); err != nil {
-			c.unavailable("store_unavailable", fmt.Sprintf("recording publication receipt: %v", err))
+			c.unavailable(stateStore, fmt.Sprintf("recording publication receipt: %v", err))
 			return
 		}
 	}
 	if err := c.store.RaiseHighWater(ctx, now); err != nil {
-		c.unavailable("store_unavailable", fmt.Sprintf("recording clock high-water mark: %v", err))
+		c.unavailable(stateStore, fmt.Sprintf("recording clock high-water mark: %v", err))
 		return
 	}
 	g := c.current.Load()

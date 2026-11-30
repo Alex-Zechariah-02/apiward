@@ -58,7 +58,7 @@ func (a *AuditLog) replace() {
 		slog.Error("audit file not replaced yet; retrying", "error", err)
 		return
 	}
-	e := Event{Kind: "audit.recovered", Reason: a.downReason, File: a.suspect, Offset: a.suspectEnd, Lost: a.lost.Load(),
+	e := Event{Kind: KindRecovered, Reason: a.downReason, File: a.suspect, Offset: a.suspectEnd, Lost: a.lost.Load(),
 		DurationMS: float64(time.Since(a.downSince)) / float64(time.Millisecond)}
 	// Waited for, so write counts it as nobody's loss if it fails again.
 	if err := a.writeBatch([]*auditEntry{{event: a.stamp(e)}}, internalBatch); err != nil {

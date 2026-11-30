@@ -105,7 +105,7 @@ func (s *Server) handleCreateOverride(w http.ResponseWriter, r *http.Request, wh
 	if !decodeBody(w, r, maxAdminBody, &request) {
 		return
 	}
-	t, ok := s.transition(w, r, who, key, "tpo.create", "override", expected, request)
+	t, ok := s.transition(w, r, who, key, store.KindCreate, "override", expected, request)
 	if !ok {
 		return
 	}
@@ -131,7 +131,7 @@ func (s *Server) handleRevokeOverride(w http.ResponseWriter, r *http.Request, wh
 	if !ok {
 		return
 	}
-	t, ok := s.transition(w, r, who, key, "tpo.revoke", fmt.Sprintf("override %d", id), sql.NullInt64{}, nil)
+	t, ok := s.transition(w, r, who, key, store.KindRevoke, fmt.Sprintf("override %d", id), sql.NullInt64{}, nil)
 	if !ok {
 		return
 	}

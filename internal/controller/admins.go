@@ -31,14 +31,14 @@ func (c *Controller) Enrol(ctx context.Context, e store.Enrolment, passwordHash 
 	if !c.ready() {
 		return c.unavailableOutcome(t.ID, t.Actor)
 	}
-	if err := c.commitAudit(ctx, audit.Event{Kind: "transition.intent", Transition: t.ID, Actor: e.Name}); err != nil {
+	if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: e.Name}); err != nil {
 		return auditUnavailable(t.ID)
 	}
 	fault.CrashPoint("enrol-before-commit")
 	err := c.store.CommitEnrolment(ctx, t, e, passwordHash, now)
 	if errors.Is(err, store.ErrNotUpdated) {
 		// Another request consumed the secret first.
-		c.audit.Record(audit.Event{Kind: "transition.rejected", Transition: t.ID, Actor: e.Name, Reason: "ENROLMENT_CONSUMED"})
+		c.audit.Record(audit.Event{Kind: audit.TransitionRejected, Transition: t.ID, Actor: e.Name, Reason: "ENROLMENT_CONSUMED"})
 		return Outcome{Transition: t.ID, Outcome: "rejected", Reason: "ENROLMENT_CONSUMED"}, http.StatusUnauthorized
 	}
 	if err != nil {
@@ -46,7 +46,7 @@ func (c *Controller) Enrol(ctx context.Context, e store.Enrolment, passwordHash 
 	}
 	c.sessions.RevokeAdmin(e.Name)
 	fault.CrashPoint("enrol-after-commit")
-	return c.finish(ctx, Outcome{Transition: t.ID, Outcome: "committed"}, audit.Event{Kind: "transition.committed", Transition: t.ID, Actor: e.Name})
+	return c.finish(ctx, Outcome{Transition: t.ID, Outcome: "committed"}, audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: e.Name})
 }
 
 // ChangePassword replaces an administrator's password, provided the
@@ -66,17 +66,17 @@ func (c *Controller) ChangePassword(ctx context.Context, admin store.Administrat
 	if !c.ready() {
 		return c.unavailableOutcome(t.ID, t.Actor)
 	}
-	if err := c.commitAudit(ctx, audit.Event{Kind: "transition.intent", Transition: t.ID, Actor: admin.Name}); err != nil {
+	if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: admin.Name}); err != nil {
 		return auditUnavailable(t.ID)
 	}
 	err := c.store.CommitPassword(ctx, t, admin.Name, admin.Credential, passwordHash, now)
 	if errors.Is(err, store.ErrNotUpdated) {
-		c.audit.Record(audit.Event{Kind: "transition.rejected", Transition: t.ID, Actor: admin.Name, Reason: "CREDENTIAL_CHANGED"})
+		c.audit.Record(audit.Event{Kind: audit.TransitionRejected, Transition: t.ID, Actor: admin.Name, Reason: "CREDENTIAL_CHANGED"})
 		return Outcome{Transition: t.ID, Outcome: "rejected", Reason: "CREDENTIAL_CHANGED"}, http.StatusConflict
 	}
 	if err != nil {
 		return c.commitFailure(ctx, t.ID, err)
 	}
 	c.sessions.RevokeAdmin(admin.Name)
-	return c.finish(ctx, Outcome{Transition: t.ID, Outcome: "committed"}, audit.Event{Kind: "transition.committed", Transition: t.ID, Actor: admin.Name})
+	return c.finish(ctx, Outcome{Transition: t.ID, Outcome: "committed"}, audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: admin.Name})
 }

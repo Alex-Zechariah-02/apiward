@@ -67,7 +67,7 @@ func (s *Server) handleBlockAddress(w http.ResponseWriter, r *http.Request, who 
 		at := request.ExpiresAt.UTC().Truncate(time.Millisecond)
 		request.ExpiresAt = &at
 	}
-	t, ok := s.transition(w, r, who, key, "address.block", prefix.String(), sql.NullInt64{}, request)
+	t, ok := s.transition(w, r, who, key, store.KindAddressBlock, prefix.String(), sql.NullInt64{}, request)
 	if !ok {
 		return
 	}
@@ -84,7 +84,7 @@ func (s *Server) handleUnblockAddress(w http.ResponseWriter, r *http.Request, wh
 	if !ok {
 		return
 	}
-	t, ok := s.transition(w, r, who, key, "address.unblock", prefix.String(), sql.NullInt64{}, nil)
+	t, ok := s.transition(w, r, who, key, store.KindAddressUnblock, prefix.String(), sql.NullInt64{}, nil)
 	if !ok {
 		return
 	}

@@ -167,7 +167,7 @@ func LogFiles(active, archive string) (files, missing []string, err error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		if head.Kind != "audit.rotated" || head.File == "" || present[head.File] || evicted[head.File] {
+		if head.Kind != audit.KindRotated || head.File == "" || present[head.File] || evicted[head.File] {
 			continue
 		}
 		missing = append(missing, head.File)

@@ -38,7 +38,7 @@ func (a *AuditLog) chain(buffer []byte, head [sha256.Size]byte) ([]byte, [sha256
 	sum.Write(head[:])
 	sum.Write(buffer)
 	copy(head[:], sum.Sum(nil))
-	return a.appendEvent(buffer, a.stamp(Event{Kind: "audit.chain", Digest: hex.EncodeToString(head[:])})), head
+	return a.appendEvent(buffer, a.stamp(Event{Kind: KindChain, Digest: hex.EncodeToString(head[:])})), head
 }
 
 // checkpoint returns the signed checkpoint of head, or false without a
@@ -53,7 +53,7 @@ func (a *AuditLog) checkpoint(head [sha256.Size]byte) (Event, bool) {
 		slog.Error("audit checkpoint not signed", "error", err)
 		return Event{}, false
 	}
-	return a.stamp(Event{Kind: "audit.checkpoint", Digest: digest, Target: kid, Signature: base64.RawURLEncoding.EncodeToString(signature)}), true
+	return a.stamp(Event{Kind: KindCheckpoint, Digest: digest, Target: kid, Signature: base64.RawURLEncoding.EncodeToString(signature)}), true
 }
 
 // Checkpoint is the last synced signed checkpoint, returned by GET /admin/status

@@ -148,7 +148,7 @@ func (r *archiver) evict(files []RotatedFile, at int, reason string) error {
 	if f.Dir == r.dir {
 		where = "archive"
 	}
-	e.Kind, e.File, e.Bytes, e.Digest, e.Reason, e.Target, e.Archived = "audit.evicted", f.Plain(), f.Bytes, digest, reason, where, 0
+	e.Kind, e.File, e.Bytes, e.Digest, e.Reason, e.Target, e.Archived = KindEvicted, f.Plain(), f.Bytes, digest, reason, where, 0
 	if err := r.recordEviction(e); err != nil {
 		return err
 	}

@@ -158,7 +158,7 @@ func (v *verifier) line(line []byte, where string, head bool) {
 	parsed := json.Unmarshal(bytes.TrimSpace(line), &r) == nil
 	if head {
 		before := ""
-		if parsed && r.Kind == "audit.rotated" {
+		if parsed && r.Kind == KindRotated {
 			before = r.File
 		}
 		v.before = append(v.before, before)
@@ -170,7 +170,7 @@ func (v *verifier) line(line []byte, where string, head bool) {
 			v.report.Unchained += v.lines
 			v.boot, v.head, v.pending, v.lines = boot, [sha256.Size]byte{}, nil, 0
 			v.origin = v.file
-			if head && r.Kind == "audit.rotated" {
+			if head && r.Kind == KindRotated {
 				v.phase = runAnchoring
 			}
 		}
@@ -181,14 +181,14 @@ func (v *verifier) line(line []byte, where string, head bool) {
 			v.origin = v.file
 		}
 	}
-	if parsed && r.Kind == "audit.evicted" {
+	if parsed && r.Kind == KindEvicted {
 		if len(v.keys) == 0 {
 			v.evicted[r.File] = true
 		} else {
 			v.runEvicted = append(v.runEvicted, r.File)
 		}
 	}
-	if parsed && r.Kind == "audit.chain" {
+	if parsed && r.Kind == KindChain {
 		if v.phase.anchoring() {
 			v.reportUnanchored()
 			head, ok := parseDigest(r.Digest)
@@ -216,7 +216,7 @@ func (v *verifier) line(line []byte, where string, head bool) {
 		v.report.Chains++
 		return
 	}
-	if parsed && r.Kind == "audit.checkpoint" {
+	if parsed && r.Kind == KindCheckpoint {
 		if v.phase.anchoring() {
 			v.anchor(r)
 		} else {

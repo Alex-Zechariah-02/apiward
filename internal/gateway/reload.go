@@ -46,7 +46,7 @@ func (cfg nativeConfig) reloadKeys() (pipeline.TrustConfig, *forward.Network, *p
 	if err != nil {
 		return pipeline.TrustConfig{}, nil, nil, nil, err
 	}
-	cfg.reloaded.Store(&audit.Event{Kind: "gateway.reloaded", File: reloaded.source.path, Digest: reloaded.source.digest, ResolvedDigest: resolvedDigest(reloaded.file)})
+	cfg.reloaded.Store(&audit.Event{Kind: reloadedKind, File: reloaded.source.path, Digest: reloaded.source.digest, ResolvedDigest: resolvedDigest(reloaded.file)})
 	var warnings []string
 	if len(changed) > 0 {
 		warnings = []string{"changed settings take effect only at a restart: " + strings.Join(changed, ", ")}
@@ -104,6 +104,9 @@ func settingValues(f nativeFile) (map[string]string, error) {
 	return values, nil
 }
 
+// reloadedKind is the audit kind of an applied reload.
+const reloadedKind = "gateway.reloaded"
+
 // reloadedRecord is the gateway.reloaded record of the settings the last
 // reload read; a reload that failed later records nothing (the controller
 // calls this only once a reload is applied).
@@ -111,5 +114,5 @@ func (cfg nativeConfig) reloadedRecord() audit.Event {
 	if e := cfg.reloaded.Load(); e != nil {
 		return *e
 	}
-	return audit.Event{Kind: "gateway.reloaded"}
+	return audit.Event{Kind: reloadedKind}
 }

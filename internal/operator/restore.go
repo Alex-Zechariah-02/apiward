@@ -66,7 +66,7 @@ func runRestore(o *operatorContext, flags map[string]string) (int, error) {
 	now := time.Now()
 	episode := randomHex(16)
 	t := store.TransitionRecord{ID: "operator:restore:" + episode, Kind: "operator.restore", Actor: o.actor, Target: filepath.Base(backup), Digest: manifest.SHA256}
-	if err := o.record(audit.Event{Kind: "transition.intent", Transition: t.ID, File: filepath.Base(backup)}); err != nil {
+	if err := o.record(audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, File: filepath.Base(backup)}); err != nil {
 		return 1, err
 	}
 	if err := markRecovery(o.ctx, staging, t, episode, now); err != nil {
@@ -100,7 +100,7 @@ func runRestore(o *operatorContext, flags map[string]string) (int, error) {
 
 	// target names the replaced database's kept copy, so the record says
 	// where the earlier state went.
-	if err := o.record(audit.Event{Kind: "transition.committed", Transition: t.ID, File: filepath.Base(backup), Target: filepath.Base(retired)}); err != nil {
+	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, File: filepath.Base(backup), Target: filepath.Base(retired)}); err != nil {
 		return 1, err
 	}
 	// The restore is complete. If its audit receipt cannot be recorded here,

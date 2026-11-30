@@ -107,7 +107,7 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 // no space again leaves the outage and its start as they were.
 func (a *AuditLog) retrySpace() {
 	off := time.Since(a.spaceSince)
-	e := Event{Kind: "audit.recovered", Reason: "storage_space", Lost: a.lost.Load(), DurationMS: float64(off) / float64(time.Millisecond)}
+	e := Event{Kind: KindRecovered, Reason: "storage_space", Lost: a.lost.Load(), DurationMS: float64(off) / float64(time.Millisecond)}
 	// Waited for, so write counts it as nobody's loss if it fails again.
 	if err := a.writeBatch([]*auditEntry{{event: a.stamp(e)}}, internalBatch); err != nil {
 		return

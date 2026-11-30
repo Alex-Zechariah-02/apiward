@@ -9,7 +9,7 @@ import "log/slog"
 // the events of batch to buffer, numbering each.
 func (a *AuditLog) encode(buffer []byte, lost uint64, batch []*auditEntry) []byte {
 	if a.marker != "" {
-		buffer = a.appendEvent(buffer, a.stamp(Event{Kind: "audit.rotated", File: a.marker}))
+		buffer = a.appendEvent(buffer, a.stamp(Event{Kind: KindRotated, File: a.marker}))
 	}
 	if lost > 0 {
 		buffer = a.appendEvent(buffer, a.stamp(Event{Kind: "audit.loss", Lost: lost}))

@@ -84,7 +84,7 @@ func (c *Controller) ValidateOverride(ctx context.Context, actor string, expecte
 		}
 	}
 	if code != "" {
-		c.audit.Record(audit.Event{Kind: "tpo.rejected", Actor: actor, Reason: code, Override: holder})
+		c.audit.Record(audit.Event{Kind: overrideRejected, Actor: actor, Reason: code, Override: holder})
 		return Outcome{Outcome: "rejected", Reason: code, Field: field, Override: holder}, rejectionStatus(code)
 	}
 	c.audit.Record(audit.Event{Kind: "tpo.validated", Actor: actor, Target: o.Target, Revision: a.Revision, Expires: o.ExpiresAt})
@@ -180,7 +180,7 @@ func (c *Controller) publishOverrides(ctx context.Context, t store.TransitionRec
 	stage := strings.ReplaceAll(t.Kind, ".", "-")
 	failed := func(reason string, result Outcome, code int) (Outcome, int) {
 		if status != store.OverrideActive {
-			c.unavailable("transition_incomplete", fmt.Sprintf("%s (%s of override %d) not completed: %s", t.ID, stage, o.ID, reason))
+			c.unavailable(stateIncomplete, fmt.Sprintf("%s (%s of override %d) not completed: %s", t.ID, stage, o.ID, reason))
 		}
 		return result, code
 	}
@@ -209,7 +209,7 @@ func (c *Controller) publishOverrides(ctx context.Context, t store.TransitionRec
 		return failed("effective policy invalid", result, code)
 	}
 
-	if err := c.commitAudit(ctx, audit.Event{Kind: "transition.intent", Transition: t.ID, Actor: t.Actor, Override: o.ID}); err != nil {
+	if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: t.Actor, Override: o.ID}); err != nil {
 		result, code := auditUnavailable(t.ID)
 		return failed("audit unavailable", result, code)
 	}

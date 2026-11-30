@@ -8,7 +8,6 @@ package controller
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
@@ -21,15 +20,22 @@ const (
 	lastRetry  = time.Minute
 )
 
-// retryable are the unavailable states a later read can clear. The others
-// (an invalid stored policy, a rollback target or deadline that does not
-// match, an incomplete transition) need an administrator or an operator.
-var retryable = []string{"store_unavailable", "audit_reconcile_failed", "clock_regression"}
+// retryable reports whether state is an unavailable state a later read can
+// clear. The others (an invalid stored policy, a rollback target or deadline
+// that does not match, an incomplete transition) need an administrator or an
+// operator.
+func retryable(state string) bool {
+	switch state {
+	case stateStore, stateReconcile, stateClock:
+		return true
+	}
+	return false
+}
 
 // scheduleRetry arms one retry for state, with mu held. A stop, a database
 // that never opened, or a state no retry clears schedules nothing.
 func (c *Controller) scheduleRetry(state string) {
-	if c.stopped() || c.store == nil || !slices.Contains(retryable, state) || c.retry != nil {
+	if c.stopped() || c.store == nil || !retryable(state) || c.retry != nil {
 		return
 	}
 	c.retryWait = min(max(2*c.retryWait, firstRetry), lastRetry)
@@ -43,25 +49,25 @@ func (c *Controller) retryAuthority() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.retry = nil
-	if c.stopped() || !slices.Contains(retryable, c.mode()) {
+	if c.stopped() || !retryable(c.mode()) {
 		return
 	}
 	c.logger.Info("retrying the stored authority", "after", c.mode())
 	ctx := context.Background()
 	blocked, err := c.store.BlockedAccounts(ctx)
 	if err != nil {
-		c.unavailable("store_unavailable", "reading blocked accounts: "+err.Error())
+		c.unavailable(stateStore, "reading blocked accounts: "+err.Error())
 		return
 	}
 	addresses, err := c.store.BlockedAddresses(ctx)
 	if err != nil {
-		c.unavailable("store_unavailable", "reading blocked addresses: "+err.Error())
+		c.unavailable(stateStore, "reading blocked addresses: "+err.Error())
 		return
 	}
 	c.blocked.Store(&blocked)
 	c.publishAddresses(addresses)
 	c.reconcile(compile.TrustedNow())
-	if !slices.Contains(retryable, c.mode()) {
+	if !retryable(c.mode()) {
 		c.retryWait = 0
 	}
 }

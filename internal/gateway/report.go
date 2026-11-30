@@ -73,6 +73,9 @@ func warnAudit(cfg controller.Config, logger *slog.Logger) {
 	}
 }
 
+// keyKind is the audit kind of each key recorded at start.
+const keyKind = "gateway.key"
+
 // recordStart writes what a start loaded to the security log, once every
 // listener is bound, so a start that failed to bind leaves no
 // gateway.started: the configuration file with its SHA-256 and the SHA-256
@@ -87,10 +90,10 @@ func recordStart(c *controller.Controller, cfg nativeConfig) {
 		log.Record(audit.Event{Kind: "gateway.weakened", Target: w.setting, Reason: w.message})
 	}
 	for _, key := range c.Verifier().Keys() {
-		log.Record(audit.Event{Kind: "gateway.key", Target: key.Kid, Digest: key.Fingerprint, Reason: "verification"})
+		log.Record(audit.Event{Kind: keyKind, Target: key.Kid, Digest: key.Fingerprint, Reason: "verification"})
 	}
 	if cfg.signer != nil {
-		log.Record(audit.Event{Kind: "gateway.key", Target: cfg.signer.KeyID(), Reason: "assertion"})
+		log.Record(audit.Event{Kind: keyKind, Target: cfg.signer.KeyID(), Reason: "assertion"})
 	}
 }
 

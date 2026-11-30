@@ -53,6 +53,26 @@ var (
 	errStorageFull = fmt.Errorf("%w: storage full", errAuditFailed)
 )
 
+// Event kinds written or matched in more than one place. The strings are the
+// security log's record format; the controller, the operator commands, the
+// pipeline and the monitor share them.
+const (
+	TransitionIntent    = "transition.intent"
+	TransitionCommitted = "transition.committed"
+	TransitionFailed    = "transition.failed"
+	TransitionRejected  = "transition.rejected"
+	RequestAdmitted     = "request.admitted"
+	RequestForwarded    = "request.forwarded"
+	RequestRejected     = "request.rejected"
+	RequestUnknown      = "request.outcome_unknown"
+	KindChain           = "audit.chain"
+	KindCheckpoint      = "audit.checkpoint"
+	KindRotated         = "audit.rotated"
+	KindRecovered       = "audit.recovered"
+	KindEvicted         = "audit.evicted"
+	KindArchived        = "audit.archived"
+)
+
 // Event is one security record. Client-controlled strings are bounded and
 // JSON-encoded, so they cannot forge additional records. Credentials, bodies
 // and query strings are never recorded. Subject is set only once a token has

@@ -63,7 +63,7 @@ func (s *Server) handleReloadKeys(w http.ResponseWriter, r *http.Request, who ca
 	if !ok {
 		return
 	}
-	t, ok := s.transition(w, r, who, key, "keys.reload", "keys", sql.NullInt64{}, nil)
+	t, ok := s.transition(w, r, who, key, store.KindReload, "keys", sql.NullInt64{}, nil)
 	if !ok {
 		return
 	}
@@ -121,7 +121,7 @@ func (s *Server) handleBlockAccount(w http.ResponseWriter, r *http.Request, who 
 		adminError(w, http.StatusBadRequest, "bad_request", "reason")
 		return
 	}
-	t, ok := s.transition(w, r, who, key, "account.block", subject, sql.NullInt64{}, request)
+	t, ok := s.transition(w, r, who, key, store.KindAccountBlock, subject, sql.NullInt64{}, request)
 	if !ok {
 		return
 	}
@@ -142,7 +142,7 @@ func (s *Server) handleUnblockAccount(w http.ResponseWriter, r *http.Request, wh
 	if !ok {
 		return
 	}
-	t, ok := s.transition(w, r, who, key, "account.unblock", subject, sql.NullInt64{}, nil)
+	t, ok := s.transition(w, r, who, key, store.KindAccountUnblock, subject, sql.NullInt64{}, nil)
 	if !ok {
 		return
 	}

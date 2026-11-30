@@ -97,7 +97,7 @@ func (c *Controller) endProvisional(ctx context.Context, t store.TransitionRecor
 	stage := strings.TrimPrefix(t.Kind, "cpa.")
 	failed := func(reason string, result Outcome, status int) (Outcome, int) {
 		if disposition != store.DispositionConfirmed {
-			c.unavailable("transition_incomplete", fmt.Sprintf("%s (%s of revision %d) not completed: %s", t.ID, stage, a.Provisional, reason))
+			c.unavailable(stateIncomplete, fmt.Sprintf("%s (%s of revision %d) not completed: %s", t.ID, stage, a.Provisional, reason))
 		}
 		return result, status
 	}
@@ -115,7 +115,7 @@ func (c *Controller) endProvisional(ctx context.Context, t store.TransitionRecor
 		return failed("target revision invalid", result, status)
 	}
 
-	if err := c.commitAudit(ctx, audit.Event{Kind: "transition.intent", Transition: t.ID, Actor: t.Actor}); err != nil {
+	if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: t.Actor}); err != nil {
 		result, status := auditUnavailable(t.ID)
 		return failed("audit unavailable", result, status)
 	}

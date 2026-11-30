@@ -64,7 +64,7 @@ func (c *Controller) finishControl(ctx context.Context, t store.TransitionRecord
 	if err != nil {
 		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
 	}
-	if err := c.commitAudit(ctx, audit.Event{Kind: "transition.intent", Transition: t.ID, Actor: t.Actor}); err != nil {
+	if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: t.Actor}); err != nil {
 		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
 	}
 	fault.CrashPoint("before-commit")
@@ -167,7 +167,7 @@ func (c *Controller) changeBlock(ctx context.Context, t store.TransitionRecord, 
 	next := maps.Clone(*current)
 	var result any
 	var change func(*sql.Tx) error
-	if t.Kind == "account.block" {
+	if t.Kind == store.KindAccountBlock {
 		if !found && len(next) >= store.MaxBlockedAccounts {
 			return c.rejectControl(ctx, t, "LIMIT_EXCEEDED", now)
 		}
@@ -208,7 +208,7 @@ func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord
 	previous, found := next[entry.Range]
 	var result any
 	var change func(*sql.Tx) error
-	if t.Kind == "address.block" {
+	if t.Kind == store.KindAddressBlock {
 		if !expiryAhead(entry, now) {
 			body, _ := json.Marshal(map[string]string{"error": "bad_request", "field": "expires_at"})
 			return body, http.StatusBadRequest
@@ -256,31 +256,31 @@ func expiry(entry store.BlockedAddress) []time.Time {
 // same reason, and records t's receipt. Each method here sets t's kind
 // itself, so a caller cannot run one change under another's name.
 func (c *Controller) Block(ctx context.Context, t store.TransitionRecord, reason string) (json.RawMessage, int) {
-	t.Kind = "account.block"
+	t.Kind = store.KindAccountBlock
 	return c.changeBlock(ctx, t, reason)
 }
 
 // Unblock removes t's subject from the blocked accounts.
 func (c *Controller) Unblock(ctx context.Context, t store.TransitionRecord) (json.RawMessage, int) {
-	t.Kind = "account.unblock"
+	t.Kind = store.KindAccountUnblock
 	return c.changeBlock(ctx, t, "")
 }
 
 // BlockAddress adds entry's range to the blocked address list.
 func (c *Controller) BlockAddress(ctx context.Context, t store.TransitionRecord, entry store.BlockedAddress) (json.RawMessage, int) {
-	t.Kind = "address.block"
+	t.Kind = store.KindAddressBlock
 	return c.changeAddress(ctx, t, entry)
 }
 
 // UnblockAddress removes entry's range from the blocked address list.
 func (c *Controller) UnblockAddress(ctx context.Context, t store.TransitionRecord, entry store.BlockedAddress) (json.RawMessage, int) {
-	t.Kind = "address.unblock"
+	t.Kind = store.KindAddressUnblock
 	return c.changeAddress(ctx, t, entry)
 }
 
 // ReloadKeys reads the verification keys again and publishes them when the
 // issuer and audience are unchanged.
 func (c *Controller) ReloadKeys(ctx context.Context, t store.TransitionRecord) (json.RawMessage, int) {
-	t.Kind = "keys.reload"
+	t.Kind = store.KindReload
 	return c.reloadKeys(ctx, t)
 }

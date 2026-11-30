@@ -33,7 +33,7 @@ type permitTracker struct {
 }
 
 func (p *permitTracker) record(event audit.Event) {
-	if event.Kind != "request.forwarded" {
+	if event.Kind != audit.RequestForwarded {
 		return
 	}
 	at := event.Time
