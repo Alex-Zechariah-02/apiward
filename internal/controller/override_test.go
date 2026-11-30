@@ -5,7 +5,6 @@ package controller
 import (
 	"context"
 	"database/sql"
-	"math/rand/v2"
 	"net/http"
 	"slices"
 	"strings"
@@ -167,9 +166,15 @@ func TestApplyOverrides(t *testing.T) {
 	if !strings.HasPrefix(first.ID, "r7+o1.2.3.4.5-") || !slices.Equal(first.Overrides, []int64{1, 2, 3, 4, 5}) {
 		t.Fatalf("generation %s overrides %v", first.ID, first.Overrides)
 	}
-	for range 50 {
+	// The factoradic digits of n pick each next override, so n covers every order.
+	for n := range 120 {
 		shuffled := slices.Clone(all)
-		rand.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
+		code := n
+		for i := range shuffled {
+			j := i + code%(len(shuffled)-i)
+			code /= len(shuffled) - i
+			shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
+		}
 		again, err := effectiveGeneration(closedNetwork(t), basePolicy, 7, deadline, shuffled, policy.Limits{})
 		if err != nil || again.ID != first.ID {
 			t.Fatalf("order %v gave %v %v, want %s", overrideIDs(shuffled), again, err, first.ID)

@@ -16,7 +16,7 @@ func TestPrepareBoundsAuditWait(t *testing.T) {
 	for _, tc := range []struct {
 		wait time.Duration
 		ok   bool
-	}{{0, true}, {MinAuditWait, true}, {MaxAuditWait, true}, {MinAuditWait - time.Millisecond, false}, {10 * time.Minute, false}} {
+	}{{0, true}, {MinAuditWait, true}, {MaxAuditWait, true}, {MinAuditWait - time.Millisecond, false}, {MaxAuditWait + time.Millisecond, false}, {10 * time.Minute, false}} {
 		cfg := e.controllerConfig()
 		cfg.AuditTimeout = tc.wait
 		if _, err := Prepare(cfg, slog.New(slog.DiscardHandler)); (err == nil) != tc.ok {

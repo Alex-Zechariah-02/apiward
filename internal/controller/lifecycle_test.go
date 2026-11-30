@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
+	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
@@ -32,7 +33,8 @@ func TestStopEndsDeadlineTimer(t *testing.T) {
 	storetest.Seed(t, e.database, storetest.Policy(false), storetest.Options{Provisional: &provisional, Deadline: deadline})
 
 	c := e.own(e.controllerConfig())
-	if g := c.Current(); g == nil || g.Revision != 2 || !g.NotAfter.Equal(deadline) {
+	g := c.Current()
+	if g == nil || g.Revision != 2 || !g.NotAfter.Equal(deadline) {
 		t.Fatalf("published %+v, want provisional revision 2 until %s", g, deadline)
 	}
 	if err := c.Stop(); err != nil {
@@ -41,7 +43,13 @@ func TestStopEndsDeadlineTimer(t *testing.T) {
 	if c.timer == nil || c.timer.Stop() {
 		t.Fatal("the deadline timer was still armed after Stop")
 	}
-	time.Sleep(time.Until(deadline.Add(700 * time.Millisecond)))
+	// The deadline's callback is driven and joined here, so no timer work can race the checks.
+	expired := make(chan struct{})
+	time.AfterFunc(time.Until(deadline), func() {
+		c.expire(g)
+		close(expired)
+	})
+	<-expired
 	if n := storetest.Int(t, e.database, `SELECT coalesce(provisional, 0) FROM base`); n != 2 {
 		t.Fatalf("provisional %d after the deadline passed while stopped, want 2", n)
 	}
@@ -91,7 +99,7 @@ func TestExpiredGenerationWithoutDeadlineIsWithdrawn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.current.Store(stale)
+	c.publishGeneration(stale)
 	c.Expired(stale)
 	stop := time.Now().Add(5 * time.Second)
 	for c.Current() != nil && time.Now().Before(stop) {
@@ -224,8 +232,16 @@ func TestPermitUseKeptThirtyDays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	window := monitor.PermitUseWindowDays * 24 * time.Hour
+	recent := [2]string{"READER", "read-a"}
+	inside := [2]string{"WRITER", "write-a"}
+	outside := [2]string{"READER", "read-b"}
 	used := store.PermitUseState{Since: now.Add(-72 * time.Hour), Requests: 1,
-		Used: []store.PermitUseRow{{Role: "READER", Operation: "read-a", LastUsed: now.Add(-48 * time.Hour)}}}
+		Used: []store.PermitUseRow{
+			{Role: recent[0], Operation: recent[1], LastUsed: now.Add(-48 * time.Hour)},
+			{Role: inside[0], Operation: inside[1], LastUsed: now.Add(time.Hour - window)},
+			{Role: outside[0], Operation: outside[1], LastUsed: now.Add(-time.Hour - window)},
+		}}
 	err = errors.Join(st.ReplacePermitUse(ctx, used, time.Time{}), st.Close())
 	if err != nil {
 		t.Fatal(err)
@@ -243,7 +259,14 @@ func TestPermitUseKeptThirtyDays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(kept.Used) != 1 || kept.Used[0].Role != "READER" || kept.Used[0].Operation != "read-a" {
-		t.Fatalf("after a stop: %+v, want READER on read-a kept", kept.Used)
+	pairs := make(map[[2]string]bool, len(kept.Used))
+	for _, r := range kept.Used {
+		pairs[[2]string{r.Role, r.Operation}] = true
+	}
+	if len(kept.Used) != 2 || !pairs[recent] || !pairs[inside] {
+		t.Fatalf("after a stop: %+v, want use within the %d-day window kept", kept.Used, monitor.PermitUseWindowDays)
+	}
+	if pairs[outside] {
+		t.Fatalf("after a stop: %+v kept use outside the %d-day window", kept.Used, monitor.PermitUseWindowDays)
 	}
 }

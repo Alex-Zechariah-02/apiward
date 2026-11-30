@@ -18,7 +18,21 @@ import (
 // place.
 func TestOverrideConflictWithCandidate(t *testing.T) {
 	before := storetest.Protected()
-	before.Operations[0].Rate = storetest.Rate(4, 60)
+	operation := func(p *policy.Policy, id string) int {
+		i := slices.IndexFunc(p.Operations, func(op policy.Operation) bool { return op.ID == id })
+		if i < 0 {
+			t.Fatalf("operation %s not in policy", id)
+		}
+		return i
+	}
+	role := func(p *policy.Policy, id string) int {
+		i := slices.IndexFunc(p.Roles, func(r policy.Role) bool { return r.ID == id })
+		if i < 0 {
+			t.Fatalf("role %s not in policy", id)
+		}
+		return i
+	}
+	before.Operations[operation(&before, "read-a")].Rate = storetest.Rate(4, 60)
 	overrides := []store.Override{
 		{ID: 3, Type: store.OverrideException, Control: store.ControlPermit, Role: "READER", Operation: "write-a", Target: "permit:READER:write-a"},
 		{ID: 4, Type: store.OverrideContainment, Control: store.ControlOperation, Operation: "read-b", Target: "operation:read-b"},
@@ -41,19 +55,23 @@ func TestOverrideConflictWithCandidate(t *testing.T) {
 			p.Permits = append(p.Permits, policy.Permit{Role: "READER", Operation: "write-a"})
 		}, 3},
 		{"role of a permit override removed", func(p *policy.Policy) {
-			p.Roles = p.Roles[1:] // READER
+			i := role(p, "READER")
+			p.Roles = slices.Delete(p.Roles, i, i+1)
 			p.Permits = slices.DeleteFunc(p.Permits, func(x policy.Permit) bool { return x.Role == "READER" })
 		}, 3},
-		{"operation of a permit override changed", func(p *policy.Policy) { p.Operations[1].Body = storetest.JSONBody(512, storetest.AnyObject) }, 3},
+		{"operation of a permit override changed", func(p *policy.Policy) {
+			p.Operations[operation(p, "write-a")].Body = storetest.JSONBody(512, storetest.AnyObject)
+		}, 3},
 		{"operation of a permit override removed", func(p *policy.Policy) {
-			p.Operations = slices.Delete(p.Operations, 1, 2)
+			i := operation(p, "write-a")
+			p.Operations = slices.Delete(p.Operations, i, i+1)
 			p.Permits = slices.DeleteFunc(p.Permits, func(x policy.Permit) bool { return x.Operation == "write-a" })
 		}, 3},
-		{"rate count changed", func(p *policy.Policy) { p.Operations[0].Rate = storetest.Rate(6, 60) }, 5},
-		{"rate rule removed", func(p *policy.Policy) { p.Operations[0].Rate = nil }, 5},
-		{"rate window changed", func(p *policy.Policy) { p.Operations[0].Rate = storetest.Rate(4, 120) }, 5},
-		{"contained operation re-routed", func(p *policy.Policy) { p.Operations[3].Target = "/c/*" }, 4},
-		{"contained operation denied permanently", func(p *policy.Policy) { p.Operations[3].Access = "deny" }, 4},
+		{"rate count changed", func(p *policy.Policy) { p.Operations[operation(p, "read-a")].Rate = storetest.Rate(6, 60) }, 5},
+		{"rate rule removed", func(p *policy.Policy) { p.Operations[operation(p, "read-a")].Rate = nil }, 5},
+		{"rate window changed", func(p *policy.Policy) { p.Operations[operation(p, "read-a")].Rate = storetest.Rate(4, 120) }, 5},
+		{"contained operation re-routed", func(p *policy.Policy) { p.Operations[operation(p, "read-b")].Target = "/c/*" }, 4},
+		{"contained operation denied permanently", func(p *policy.Policy) { p.Operations[operation(p, "read-b")].Access = "deny" }, 4},
 		{"more specific operation added inside a contained prefix", func(p *policy.Policy) {
 			p.Operations = append(p.Operations, policy.Operation{ID: "special-b", API: "b", Method: "GET", Target: "/b/special", Access: "allow", Auth: "none"})
 		}, 4},
@@ -66,9 +84,11 @@ func TestOverrideConflictWithCandidate(t *testing.T) {
 		{"unrelated permit removed", func(p *policy.Policy) {
 			p.Permits = slices.DeleteFunc(p.Permits, func(x policy.Permit) bool { return x == policy.Permit{Role: "WRITER", Operation: "read-a"} })
 		}, 0},
-		{"unrelated operation re-routed outside every prefix", func(p *policy.Policy) { p.Operations[2].Target = "/dd" }, 0},
-		{"unrelated operation re-routed into a contained prefix", func(p *policy.Policy) { p.Operations[2].Target = "/b/moved" }, 4},
-		{"rate rule added to an overridden operation, an independent control", func(p *policy.Policy) { p.Operations[1].Rate = storetest.Rate(9, 60) }, 0},
+		{"unrelated operation re-routed outside every prefix", func(p *policy.Policy) { p.Operations[operation(p, "denied")].Target = "/dd" }, 0},
+		{"unrelated operation re-routed into a contained prefix", func(p *policy.Policy) { p.Operations[operation(p, "denied")].Target = "/b/moved" }, 4},
+		{"rate rule added to an overridden operation, an independent control", func(p *policy.Policy) {
+			p.Operations[operation(p, "write-a")].Rate = storetest.Rate(9, 60)
+		}, 0},
 		{"less specific operation added above an overridden prefix", func(p *policy.Policy) {
 			p.Operations = append(p.Operations, policy.Operation{ID: "all", API: "d", Method: "GET", Target: "/*", Access: "allow", Auth: "none"})
 		}, 0},
