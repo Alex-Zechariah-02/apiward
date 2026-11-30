@@ -88,7 +88,7 @@ test.describe.serial('dashboard', () => {
     await expect(entry.getByText('Kind', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText(entries[0].kind)
     await shot(admin, '23-history-entry')
     const shown = await admin.locator('body').innerText()
-    for (const secret of [password, ...handedOut, demo.file('service.secret').trim()]) expect(shown).not.toContain(secret)
+    for (const [index, secret] of [password, ...handedOut, demo.file('service.secret').trim()].entries()) expect(shown.includes(secret), `History shows secret ${index}`).toBe(false)
     await admin.getByLabel('Newest First').check()
     record('history', { entries: entries.length, kinds, overrides: overrides.length, rejected: rejected.length })
   })

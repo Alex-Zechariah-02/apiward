@@ -52,9 +52,9 @@ func TestAuditGateAndSecretSafety(t *testing.T) {
 			return gatewaytest.CountKind(events, "request.rejected") >= 2 && gatewaytest.HasKinds(events, "request.admitted", "request.forwarded")
 		})
 		raw, _ := os.ReadFile(e.AuditLog)
-		for _, secret := range []string{"SECRET-TOKEN", "SECRET-QUERY-VALUE", "Bearer"} {
+		for i, secret := range []string{"SECRET-TOKEN", "SECRET-QUERY-VALUE", "Bearer"} {
 			if strings.Contains(string(raw), secret) {
-				t.Fatalf("audit log contains %q", secret)
+				t.Fatalf("audit log contains secret %d", i)
 			}
 		}
 		seen := map[string]bool{}

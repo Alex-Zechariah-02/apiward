@@ -117,12 +117,12 @@ func TestFixtureControlIsPrivileged(t *testing.T) {
 	}
 	changed := orders.State().SHA256
 
-	for _, secret := range []string{"", "wrong", fixtures["inventory"].Secret} {
+	for i, secret := range []string{"", "wrong", fixtures["inventory"].Secret} {
 		if code, _ := orders.Call(http.MethodPost, "/reset", secret); code != http.StatusUnauthorized {
-			t.Fatalf("reset with secret %q: %d", secret, code)
+			t.Fatalf("reset with secret %d: %d", i, code)
 		}
 		if code, _ := orders.Call(http.MethodGet, "/receipts", secret); code != http.StatusUnauthorized {
-			t.Fatalf("receipts with secret %q: %d", secret, code)
+			t.Fatalf("receipts with secret %d: %d", i, code)
 		}
 	}
 	if orders.State().SHA256 != changed || len(orders.Receipts()) != 1 {

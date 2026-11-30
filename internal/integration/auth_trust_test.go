@@ -70,7 +70,7 @@ func TestTrustMaterialAtStartup(t *testing.T) {
 				t.Fatal("a listener is open after the refused start")
 			}
 			if issuertest.Discloses(e.Output.String(), der) {
-				t.Fatalf("startup output discloses key material:\n%s", e.Output)
+				t.Fatal("startup output discloses the private key")
 			}
 		})
 	}

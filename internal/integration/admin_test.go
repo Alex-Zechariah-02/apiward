@@ -107,7 +107,7 @@ func fromJSON[T any](t *testing.T, body string) T {
 	t.Helper()
 	var value T
 	if err := json.Unmarshal([]byte(body), &value); err != nil {
-		t.Fatalf("decoding %q: %v", body, err)
+		t.Fatalf("decoding a %d-byte body: %v", len(body), err)
 	}
 	return value
 }
@@ -173,9 +173,9 @@ func TestBootstrapIsLocalAndOneTime(t *testing.T) {
 	attempts := []struct{ name, secret string }{
 		{"root", ""}, {"root", "wrong"}, {"root", session.NewToken()}, {"other", secret}, {"admin", secret},
 	}
-	for _, a := range attempts {
+	for i, a := range attempts {
 		if code, body := enrol(e, a.name, a.secret, password); code != http.StatusUnauthorized {
-			t.Errorf("enrol %s with secret %q: %d %s", a.name, a.secret, code, body)
+			t.Errorf("enrol attempt %d (%s): %d %s", i, a.name, code, body)
 		}
 	}
 	for _, name := range []string{"root", "admin", "harness"} {

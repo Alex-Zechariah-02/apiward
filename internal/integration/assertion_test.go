@@ -64,13 +64,13 @@ func TestGatewaySignsIdentityAssertion(t *testing.T) {
 	reply.Body.Close()
 	printed, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, "jwks")
 	if reply.StatusCode != http.StatusOK || code != 0 || strings.TrimSpace(printed) != string(published) {
-		t.Fatalf("key set: endpoint %d %s; command %d %s", reply.StatusCode, published, code, printed)
+		t.Fatalf("key set: endpoint %d, command %d", reply.StatusCode, code)
 	}
 	var set struct {
 		Keys []struct{ Kty, Crv, X, Y, Kid, D string }
 	}
 	if err := json.Unmarshal(published, &set); err != nil || len(set.Keys) != 1 || set.Keys[0].D != "" {
-		t.Fatalf("key set %s: %v", published, err)
+		t.Fatalf("key set: %d keys, private part %t: %v", len(set.Keys), len(set.Keys) > 0 && set.Keys[0].D != "", err)
 	}
 	decode := func(value string) []byte {
 		data, err := base64.RawURLEncoding.DecodeString(value)
@@ -96,11 +96,11 @@ func TestGatewaySignsIdentityAssertion(t *testing.T) {
 	receipt := e.A.Receipts()[0]
 	values := receipt.Headers.Values("X-Gateway-Assertion")
 	if len(values) != 1 {
-		t.Fatalf("upstream received assertions %q", values)
+		t.Fatalf("upstream received %d assertions, want 1", len(values))
 	}
 	parts := strings.Split(values[0], ".")
 	if len(parts) != 3 {
-		t.Fatalf("assertion %q is not a compact JWS", values[0])
+		t.Fatalf("an assertion of %d parts is not a compact JWS", len(parts))
 	}
 	var protected struct{ Alg, Kid, Typ string }
 	var claims struct {
@@ -109,13 +109,13 @@ func TestGatewaySignsIdentityAssertion(t *testing.T) {
 		Iat, Exp                         int64
 	}
 	if json.Unmarshal(decode(parts[0]), &protected) != nil || json.Unmarshal(decode(parts[1]), &claims) != nil {
-		t.Fatalf("assertion %q does not decode", values[0])
+		t.Fatal("the assertion does not decode")
 	}
 	signature := decode(parts[2])
 	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
 	if protected.Alg != "ES256" || protected.Kid != set.Keys[0].Kid || len(signature) != 64 ||
 		!ecdsa.Verify(&key.PublicKey, digest[:], new(big.Int).SetBytes(signature[:32]), new(big.Int).SetBytes(signature[32:])) {
-		t.Fatalf("assertion %q with header %+v does not verify with the configured key", values[0], protected)
+		t.Fatalf("the assertion with header %+v does not verify with the configured key", protected)
 	}
 	if receipt.Target != "/v1/x?q=1" || claims.Method != http.MethodGet || claims.Path != "/v1/x" {
 		t.Fatalf("upstream received %s %s with an assertion for %s %s", receipt.Method, receipt.Target, claims.Method, claims.Path)

@@ -126,7 +126,7 @@ func (e *Env) rawReply(request string) (*http.Response, net.Conn) {
 	resp, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: method})
 	if err != nil {
 		conn.Close()
-		e.T.Fatalf("reading response to %q: %v", request, err)
+		e.T.Fatalf("reading response to %q: %v", requestLine(request), err)
 	}
 	return resp, conn
 }
@@ -176,7 +176,7 @@ func (e *Env) OpenResponse(request string) (*http.Response, net.Conn) {
 	}
 	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {
-		e.T.Fatalf("reading the response to %q: %v", request, err)
+		e.T.Fatalf("reading the response to %q: %v", requestLine(request), err)
 	}
 	return resp, conn
 }
@@ -262,4 +262,11 @@ func (e *Env) RawExchange(request string, halfClose bool) (int, string) {
 		return 0, err.Error()
 	}
 	return resp.StatusCode, string(data)
+}
+
+// requestLine is the first line of a raw request, for failure messages: the
+// headers after it can carry the test's tokens and cookies.
+func requestLine(request string) string {
+	line, _, _ := strings.Cut(request, "\r\n")
+	return line
 }

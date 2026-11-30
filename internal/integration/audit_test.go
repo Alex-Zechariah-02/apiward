@@ -219,9 +219,9 @@ func TestBodiesAndHeaderValuesNeverRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range append(secrets, "BODY-SE", "password", "jsonschema", "minLength", "enum") {
+	for i, secret := range append(secrets, "BODY-SE", "password", "jsonschema", "minLength", "enum") {
 		if bytes.Contains(raw, []byte(secret)) {
-			t.Errorf("audit log contains %q", secret)
+			t.Errorf("audit log contains secret %d", i)
 		}
 	}
 	e.AssertReceipts(1, 0, 0)

@@ -258,7 +258,7 @@ func TestNativeStopReportsAuditFailure(t *testing.T) {
 				t.Fatalf("failed audit log not reported\n%s", output)
 			}
 			if strings.Contains(output, token[:40]) || strings.Contains(output, "Bearer") {
-				t.Fatalf("the output holds a credential\n%s", output)
+				t.Fatal("the output holds the token or a bearer credential")
 			}
 		})
 	}

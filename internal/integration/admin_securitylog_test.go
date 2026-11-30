@@ -43,7 +43,7 @@ func TestAdminSecurityLog(t *testing.T) {
 		t.Fatalf("search by ref: %d %s", code, body)
 	}
 	if strings.Contains(body, "Bearer") {
-		t.Fatalf("credential in the results: %s", body)
+		t.Fatal("the search results hold a bearer credential")
 	}
 	// The refused request's record is written asynchronously too.
 	var csvBody string

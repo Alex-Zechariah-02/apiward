@@ -199,9 +199,9 @@ func TestEventsResistInjectionAndLeakage(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw = audit.Content(raw)
-	for _, secret := range []string{token, "eyJ", "COOKIE-SECRET", "QWxhZGRpbjpvcGVuIHNlc2FtZQ", "Bearer", "Basic", "access_token"} {
+	for i, secret := range []string{token, "eyJ", "COOKIE-SECRET", "QWxhZGRpbjpvcGVuIHNlc2FtZQ", "Bearer", "Basic", "access_token"} {
 		if bytes.Contains(raw, []byte(secret)) {
-			t.Errorf("audit log contains %q", secret)
+			t.Errorf("audit log contains secret %d", i)
 		}
 	}
 	for i, line := range bytes.Split(bytes.TrimSuffix(raw, []byte("\n")), []byte("\n")) {

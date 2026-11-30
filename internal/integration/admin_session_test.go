@@ -29,7 +29,7 @@ func TestAdminSessions(t *testing.T) {
 		}
 		setCookie := header.Values("Set-Cookie")
 		if len(setCookie) != 1 {
-			t.Fatalf("Set-Cookie %v", setCookie)
+			t.Fatalf("%d Set-Cookie headers, want 1", len(setCookie))
 		}
 		for _, attribute := range []string{gatewaytest.AdminCookie + "=", "; Path=/", "; HttpOnly", "; Secure", "; SameSite=Strict"} {
 			if !strings.Contains(setCookie[0], attribute) {
@@ -98,10 +98,10 @@ func TestAdminSessions(t *testing.T) {
 		valid := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 		tampered := []byte(valid.Cookie)
 		tampered[len(tampered)-1] ^= 1
-		for _, token := range []string{"", "x", strings.Repeat("A", 43), string(tampered), valid.Cookie + "A", session.NewToken(), valid.CSRF} {
+		for i, token := range []string{"", "x", strings.Repeat("A", 43), string(tampered), valid.Cookie + "A", session.NewToken(), valid.CSRF} {
 			code, body, _ := e.AdminSend(http.MethodGet, "/admin/status", "", "Cookie", gatewaytest.AdminCookie+"="+token)
 			if code != http.StatusUnauthorized || strings.Contains(body, "revision") {
-				t.Fatalf("token %q: %d %s", token, code, body)
+				t.Fatalf("token %d: %d %s", i, code, body)
 			}
 		}
 		// A token chosen by the client is never adopted at login.

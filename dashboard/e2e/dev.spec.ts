@@ -40,8 +40,9 @@ test.describe.serial('Dashboard development server observation', () => {
     await page.goto(developmentURL + '/')
     await signIn(page, 'admin', password)
     const cookie = (await context.cookies(developmentURL)).find((entry) => entry.name === '__Host-gateway-admin')
-    expect(cookie).toMatchObject({ domain: 'localhost', secure: true, httpOnly: true, sameSite: 'Strict', path: '/' })
-    expect(await context.cookies(adminURL)).toEqual([])
+    const attributes = cookie && { domain: cookie.domain, secure: cookie.secure, httpOnly: cookie.httpOnly, sameSite: cookie.sameSite, path: cookie.path }
+    expect(attributes).toEqual({ domain: 'localhost', secure: true, httpOnly: true, sameSite: 'Strict', path: '/' })
+    expect((await context.cookies(adminURL)).length).toBe(0)
     const candidate = await stage(page, { file: demo.path('deny-all.json') })
     const session = await context.request.get(developmentURL + '/admin/session')
     expect(session.status()).toBe(200)

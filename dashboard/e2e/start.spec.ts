@@ -131,18 +131,19 @@ test.describe.serial('dashboard', () => {
     await expect(refusal).toContainText('Not signed in')
     await expect(refusal).toContainText('Your session has ended, or the name or password is wrong. Sign in again.')
     await shot(admin, '02-sign-in-refused')
-    expect(await adminContext.cookies(adminURL)).toHaveLength(0)
+    expect((await adminContext.cookies(adminURL)).length).toBe(0)
 
     await enrol(admin, 'admin', enrolmentSecret, password)
     await signIn(admin, 'admin', password)
 
     const cookies = await adminContext.cookies(adminURL)
-    expect(cookies).toHaveLength(1)
-    expect(cookies[0]).toMatchObject({ name: '__Host-gateway-admin', httpOnly: true, secure: true, sameSite: 'Strict', path: '/' })
+    expect(cookies.length).toBe(1)
+    const { name, httpOnly, secure, sameSite, path } = cookies[0]
+    expect({ name, httpOnly, secure, sameSite, path }).toEqual({ name: '__Host-gateway-admin', httpOnly: true, secure: true, sameSite: 'Strict', path: '/' })
     expect(await admin.evaluate(() => document.cookie)).toBe('')
     await expectLayoutOnlyStorage(admin, [password, ...handedOut, cookies[0].value, String((await adminCall('GET', '/admin/session')).body.csrf_token)])
     // The data-plane host never receives the administrator's cookie.
-    expect(await adminContext.cookies(siteURL)).toHaveLength(0)
+    expect((await adminContext.cookies(siteURL)).length).toBe(0)
 
     // A new installation says how to establish its first policy.
     await go(admin, 'Overview')

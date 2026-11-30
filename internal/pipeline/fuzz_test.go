@@ -31,7 +31,7 @@ func FuzzVerify(f *testing.F) {
 			return
 		}
 		if end := strings.LastIndex(token, "."); end < 0 || token[:end] != signed {
-			t.Fatalf("accepted a token the issuer did not sign: %q", token)
+			t.Fatal("accepted a token the issuer did not sign")
 		}
 	})
 }

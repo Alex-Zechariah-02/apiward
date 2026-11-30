@@ -196,7 +196,7 @@ func TestControlRequiresSecret(t *testing.T) {
 	defer control.Close()
 
 	s.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/orders", nil))
-	for _, token := range []string{"", "wrong", string(secret) + "x"} {
+	for i, token := range []string{"", "wrong", string(secret) + "x"} {
 		req, _ := http.NewRequest(http.MethodPost, control.URL+"/reset", nil)
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
@@ -207,7 +207,7 @@ func TestControlRequiresSecret(t *testing.T) {
 		}
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusUnauthorized {
-			t.Fatalf("reset with token %q: %d", token, resp.StatusCode)
+			t.Fatalf("reset with token %d: %d", i, resp.StatusCode)
 		}
 		if resp.Header.Get("X-Service") != "orders" {
 			t.Error("control refusal has no service identity")

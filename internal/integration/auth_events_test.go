@@ -148,16 +148,16 @@ func TestCredentialsNeverRecorded(t *testing.T) {
 		signatures = append(signatures, token[strings.LastIndex(token, ".")+1:])
 	}
 	secrets := append([]string{"eyJ", "Bearer", "Basic", "PRIVATE KEY", "MIIEvQ", valid[:40]}, signatures...)
-	for _, secret := range secrets {
+	for i, secret := range secrets {
 		if strings.Contains(logged, secret) {
-			t.Errorf("audit log contains %q", secret)
+			t.Errorf("audit log contains secret %d", i)
 		}
 		if strings.Contains(output, secret) {
-			t.Errorf("gateway output contains %q", secret)
+			t.Errorf("gateway output contains secret %d", i)
 		}
-		for _, reply := range replies {
+		for r, reply := range replies {
 			if strings.Contains(reply, secret) {
-				t.Errorf("client reply %q contains %q", reply, secret)
+				t.Errorf("client reply %d contains secret %d", r, i)
 			}
 		}
 	}

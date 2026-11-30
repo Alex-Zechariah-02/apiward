@@ -52,7 +52,7 @@ func jwtHeaderKid(t *testing.T, token string) string {
 	t.Helper()
 	head, _, ok := strings.Cut(token, ".")
 	if !ok {
-		t.Fatalf("not a JWT: %q", token)
+		t.Fatalf("not a JWT: %d bytes without a dot", len(token))
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(head)
 	if err != nil {

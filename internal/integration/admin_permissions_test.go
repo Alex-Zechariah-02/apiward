@@ -94,9 +94,9 @@ func TestPermissionsAreServerSide(t *testing.T) {
 	forbidden := []string{"$argon2id", gatewaytest.HarnessPassword, harness.Cookie, reader.Cookie, reader.CSRF, "BEGIN", "PRIVATE", "secret"}
 	for _, path := range sensitive {
 		_, body, _ := e.As(harness, http.MethodGet, path, "")
-		for _, value := range forbidden {
+		for i, value := range forbidden {
 			if strings.Contains(body, value) {
-				t.Errorf("GET %s returns %q", path, value)
+				t.Errorf("GET %s returns forbidden value %d", path, i)
 			}
 		}
 	}

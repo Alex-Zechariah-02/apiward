@@ -44,9 +44,9 @@ func TestFetchMetrics(t *testing.T) {
 			t.Errorf("missing %s in %s", text, body)
 		}
 	}
-	for _, secret := range []string{"alice", "secret-subject", "customer-order-identifier", "unknown-item-identifier", "127.0.0.1"} {
+	for i, secret := range []string{"alice", "secret-subject", "customer-order-identifier", "unknown-item-identifier", "127.0.0.1"} {
 		if strings.Contains(body, secret) {
-			t.Errorf("metric leaks %q", secret)
+			t.Errorf("metrics leak private value %d", i)
 		}
 	}
 	for _, path := range []string{"/admin/status", "/", "/metrics/"} {

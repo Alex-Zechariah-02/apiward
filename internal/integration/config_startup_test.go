@@ -121,7 +121,7 @@ func TestNativeStartupRefusesConfiguration(t *testing.T) {
 				t.Fatalf("refused for another reason, want %q:\n%s", tc.cause, e.Output)
 			}
 			if issuertest.Discloses(e.Output.String(), der) {
-				t.Fatalf("the output discloses key material:\n%s", e.Output)
+				t.Fatal("the output discloses the private key")
 			}
 			if gatewaytest.Dialable(e.DataAddr) || gatewaytest.Dialable(e.Admin) {
 				t.Fatal("a listener is open")
