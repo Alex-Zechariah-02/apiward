@@ -29,11 +29,29 @@ func usePorts(t *testing.T, first, last int) {
 }
 
 func TestFreeAddrReusesReleasedPorts(t *testing.T) {
-	usePorts(t, 30000, 30009)
+	const first, last = 30000, 30009
+	usePorts(t, first, last)
+	var ports []int
+	held := map[int]bool{}
 	for i := range 15 {
 		t.Run(fmt.Sprintf("draw-%d", i), func(t *testing.T) {
-			FreeAddr(t)
+			addr := FreeAddr(t)
+			ta, err := net.ResolveTCPAddr("tcp", addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ports = append(ports, ta.Port)
+			if held[ta.Port] {
+				t.Errorf("port %d issued while still held", ta.Port)
+			}
+			held[ta.Port] = true
+			t.Cleanup(func() { delete(held, ta.Port) })
 		})
+	}
+	for _, port := range ports {
+		if port < first || port > last {
+			t.Errorf("port %d outside the block %d-%d", port, first, last)
+		}
 	}
 }
 
@@ -49,7 +67,7 @@ func TestPortBlocksPerProcess(t *testing.T) {
 		lines *bufio.Scanner
 	}
 	var started []child
-	for range children {
+	for i := range children {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestPortBlockChild$", "-test.count=1", "-test.v")
 		cmd.Env = append(os.Environ(), childPorts+"=30100-30499")
 		stdin, err := cmd.StdinPipe()
@@ -64,7 +82,14 @@ func TestPortBlocksPerProcess(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		started = append(started, child{cmd, stdin, bufio.NewScanner(stdout)})
+		c := child{cmd, stdin, bufio.NewScanner(stdout)}
+		t.Cleanup(func() {
+			c.stdin.Close()
+			if err := c.cmd.Wait(); err != nil {
+				t.Errorf("child %d wait: %v", i, err)
+			}
+		})
+		started = append(started, c)
 	}
 	var blocks [][2]int
 	for i, c := range started {
@@ -83,6 +108,9 @@ func TestPortBlocksPerProcess(t *testing.T) {
 			}
 			t.Logf("child %d: %s", i, line)
 		}
+		if err := c.lines.Err(); err != nil {
+			t.Errorf("child %d read: %v", i, err)
+		}
 		if !held {
 			t.Errorf("child %d ended before holding its ports (block %v)", i, block)
 		}
@@ -91,10 +119,6 @@ func TestPortBlocksPerProcess(t *testing.T) {
 			t.Errorf("child %d reported no valid block (%v)", i, block)
 		}
 		blocks = append(blocks, block)
-	}
-	for _, c := range started {
-		c.stdin.Close()
-		c.cmd.Wait()
 	}
 	for i := range blocks {
 		for j := i + 1; j < len(blocks); j++ {
