@@ -55,10 +55,13 @@ func TestZeroFilledLog(t *testing.T) {
 			t.Fatal("a commit was refused")
 		}
 		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
 		active, _, _, _ := a.Usage()
 		filled := runtime.GOOS == "linux" && !appends
-		if err != nil || (info.Size() > active) != filled {
-			t.Fatalf("append %v: file %d bytes, content %d (%v)", appends, info.Size(), active, err)
+		if (info.Size() > active) != filled {
+			t.Fatalf("append %v: file %d bytes, content %d", appends, info.Size(), active)
 		}
 		commitUntil(t, a, func() bool { return len(rotated(t, path)) > 0 })
 		if err := a.Close(context.Background()); err != nil {

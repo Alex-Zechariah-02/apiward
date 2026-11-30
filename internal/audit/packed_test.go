@@ -70,10 +70,21 @@ func TestVerifyFindsChangedAndMissingArchives(t *testing.T) {
 	files := stored(t, path, archive, archive)
 	changed := files[1].Path()
 	// Rewrite the content with its header kept: one record altered.
-	reader, _ := OpenRecords(changed)
-	data, _ := io.ReadAll(reader)
-	reader.Close()
-	header, _ := ReadPacked(changed)
+	reader, err := OpenRecords(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	header, err := ReadPacked(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
 	altered := strings.Replace(string(data), "request.admitted", "request.admittex", 1)
 	var out bytes.Buffer
 	if _, err := writeBlocks(&out, strings.NewReader(altered), gzip.Header{Comment: headerComment(Event{First: header.First, Last: header.Last, Digest: header.Digest, Bytes: header.Bytes}), ModTime: time.Now()}); err != nil {

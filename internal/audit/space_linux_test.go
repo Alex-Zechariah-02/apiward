@@ -6,9 +6,11 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync/atomic"
+	"syscall"
 	"testing"
 )
 
@@ -22,8 +24,11 @@ func TestEvictionWriteMeetsFullDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	var opens atomic.Int32
+	var reserveHeld atomic.Bool
 	opener := func(name string, flag int, perm os.FileMode) (*os.File, error) {
 		if opens.Add(1) == 2 {
+			// The reserve must still be held when the write that fails opens its file.
+			reserveHeld.Store(fileExists(evictReserve))
 			return os.OpenFile("/dev/full", os.O_WRONLY, 0)
 		}
 		return os.OpenFile(name, flag, perm)
@@ -35,8 +40,15 @@ func TestEvictionWriteMeetsFullDisk(t *testing.T) {
 	}
 	// The next write rotates and opens /dev/full, so writeEviction hits ENOSPC
 	// from healthWriting and must release the eviction reserve.
-	if err := a.commitEviction(context.Background(), Event{Kind: "audit.evicted", File: "audit-1.log", Reason: evictPressure}); err == nil {
-		t.Fatal("eviction write to /dev/full succeeded")
+	err := a.commitEviction(context.Background(), Event{Kind: "audit.evicted", File: "audit-1.log", Reason: evictPressure})
+	if !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("eviction write to /dev/full: %v", err)
+	}
+	if a.currentHealth() != healthNoSpace {
+		t.Fatalf("health after ENOSPC: %d", a.currentHealth())
+	}
+	if !reserveHeld.Load() {
+		t.Fatal("eviction reserve was released before the write failed")
 	}
 	if fileExists(evictReserve) {
 		t.Fatal("eviction reserve was not released after writeBatch hit ENOSPC")

@@ -174,20 +174,26 @@ func TestAuditCloseDrainsAcceptedEvents(t *testing.T) {
 			if len(events) != n+1 || lossCounted(events) != 1 {
 				t.Fatalf("%d records (loss %d), want %d events and one loss count", len(events), lossCounted(events), n)
 			}
-			next, commitsSeen := 0, 0
+			next, written := 0, map[string]int{}
 			for _, e := range events {
 				switch {
 				case e.Kind == "audit.loss":
 				case strings.HasPrefix(e.RequestID, "commit-"):
-					commitsSeen++
+					written[e.RequestID]++
 				case e.RequestID != strconv.Itoa(next):
 					t.Fatalf("record %q where %d was due", e.RequestID, next)
 				default:
 					next++
 				}
 			}
-			if next != n-commits || commitsSeen != commits {
-				t.Fatalf("%d recorded and %d acknowledged events, want %d and %d", next, commitsSeen, n-commits, commits)
+			if next != n-commits || len(written) != commits {
+				t.Fatalf("%d recorded and %d acknowledged events, want %d and %d", next, len(written), n-commits, commits)
+			}
+			for i := range commits {
+				id := fmt.Sprintf("commit-%d", i)
+				if written[id] != 1 {
+					t.Fatalf("%s written %d times", id, written[id])
+				}
 			}
 		})
 	}
@@ -205,6 +211,10 @@ func TestAuditCloseAcceptanceBoundary(t *testing.T) {
 		var recordings atomic.Int64
 		acknowledged, refused := make([][]string, producers), make([][]string, producers)
 		var wg sync.WaitGroup
+		t.Cleanup(func() {
+			stopped.Store(true)
+			wg.Wait()
+		})
 		for p := range producers {
 			wg.Go(func() {
 				for i := 0; !stopped.Load(); i++ {

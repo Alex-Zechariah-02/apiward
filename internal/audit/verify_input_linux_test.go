@@ -6,6 +6,7 @@
 package audit
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -40,7 +41,11 @@ func TestVerifyRefusesIrregularAndHugeInput(t *testing.T) {
 		}()
 		select {
 		case err := <-done:
-			if err == nil {
+			if path == huge {
+				if want := fmt.Sprintf("the file is larger than %d bytes", MaxAuditBytes); err == nil || err.Error() != want {
+					t.Errorf("%s: got %v, want %q", filepath.Base(path), err, want)
+				}
+			} else if err == nil {
 				t.Errorf("%s: verified", filepath.Base(path))
 			}
 		case <-time.After(5 * time.Second):

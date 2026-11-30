@@ -11,6 +11,8 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -43,6 +45,11 @@ func TestChainFindsTampering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := map[string]string{
+		"altered":  "the records before this chain record were altered, added or removed",
+		"removed":  "the records before this chain record were altered, added or removed",
+		"inserted": "run unknown has no verifiable checkpoint; its records are not signed by any given key",
+	}
 	for name, altered := range map[string][]byte{
 		"altered":  bytes.Replace(data, []byte("cust-001"), []byte("cust-002"), 1),
 		"removed":  bytes.Replace(data, data[:bytes.IndexByte(data, '\n')+1], nil, 1),
@@ -54,7 +61,8 @@ func TestChainFindsTampering(t *testing.T) {
 		if err := os.WriteFile(target, altered, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if report, err := VerifyChain(files, keys); err != nil || report.Valid() {
+		if report, err := VerifyChain(files, keys); err != nil ||
+			!slices.ContainsFunc(report.Problems, func(p string) bool { return strings.Contains(p, want[name]) }) {
 			t.Errorf("%s record not found: %+v %v", name, report, err)
 		}
 	}
