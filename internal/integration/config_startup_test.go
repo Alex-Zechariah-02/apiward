@@ -120,7 +120,7 @@ func TestNativeStartupRefusesConfiguration(t *testing.T) {
 			if !strings.Contains(e.Output.String(), tc.cause) {
 				t.Fatalf("refused for another reason, want %q:\n%s", tc.cause, e.Output)
 			}
-			if strings.Contains(e.Output.String(), "PRIVATE KEY") || strings.Contains(e.Output.String(), "MII") {
+			if issuertest.Discloses(e.Output.String(), der) {
 				t.Fatalf("the output discloses key material:\n%s", e.Output)
 			}
 			if gatewaytest.Dialable(e.DataAddr) || gatewaytest.Dialable(e.Admin) {

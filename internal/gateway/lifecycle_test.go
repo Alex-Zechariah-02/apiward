@@ -244,7 +244,7 @@ func TestControllerRefusesInvalidConfiguration(t *testing.T) {
 			if c != nil || err == nil || !strings.Contains(err.Error(), tc.cause) {
 				t.Fatalf("openController = %v, %v; want an error with %q", c, err, tc.cause)
 			}
-			if strings.Contains(err.Error(), "PRIVATE KEY") || strings.Contains(err.Error(), "MII") {
+			if issuertest.Discloses(err.Error(), der) {
 				t.Fatalf("the error discloses key material: %v", err)
 			}
 			if _, err := os.Stat(e.AuditLog); !os.IsNotExist(err) {

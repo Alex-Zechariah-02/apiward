@@ -69,7 +69,7 @@ func TestTrustMaterialAtStartup(t *testing.T) {
 			if gatewaytest.Dialable(e.DataAddr) || gatewaytest.Dialable(e.Admin) {
 				t.Fatal("a listener is open after the refused start")
 			}
-			if strings.Contains(e.Output.String(), "PRIVATE KEY") || strings.Contains(e.Output.String(), "MII") {
+			if issuertest.Discloses(e.Output.String(), der) {
 				t.Fatalf("startup output discloses key material:\n%s", e.Output)
 			}
 		})

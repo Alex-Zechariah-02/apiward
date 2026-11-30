@@ -35,6 +35,7 @@ func TestTrustMaterialValidation(t *testing.T) {
 	ecKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	ecDER, _ := x509.MarshalPKIXPublicKey(&ecKey.PublicKey)
 	privateDER, _ := x509.MarshalPKCS8PrivateKey(issuer.Key())
+	pkcs1DER := x509.MarshalPKCS1PrivateKey(issuer.Key())
 	public := issuer.PublicPEM()
 
 	valid := write("valid.pem", public)
@@ -47,7 +48,7 @@ func TestTrustMaterialValidation(t *testing.T) {
 		{"not PEM", testTrust(issuertest.Name, issuertest.Audience, write("garbage.pem", []byte("not a key")))},
 		{"corrupted key", testTrust(issuertest.Name, issuertest.Audience, write("corrupt.pem", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: []byte("corrupt")})))},
 		{"PKCS#8 private key", testTrust(issuertest.Name, issuertest.Audience, write("private.pem", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privateDER})))},
-		{"PKCS#1 private key", testTrust(issuertest.Name, issuertest.Audience, write("rsa-private.pem", pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(issuer.Key())})))},
+		{"PKCS#1 private key", testTrust(issuertest.Name, issuertest.Audience, write("rsa-private.pem", pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: pkcs1DER})))},
 		{"PKCS#1 public key block", testTrust(issuertest.Name, issuertest.Audience, write("pkcs1.pem", pem.EncodeToMemory(&pem.Block{Type: "RSA PUBLIC KEY", Bytes: x509.MarshalPKCS1PublicKey(&issuer.Key().PublicKey)})))},
 		{"EC key", testTrust(issuertest.Name, issuertest.Audience, write("ec.pem", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: ecDER})))},
 		{"1024-bit RSA key", testTrust(issuertest.Name, issuertest.Audience, write("small.pem", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: smallDER})))},
@@ -66,7 +67,7 @@ func TestTrustMaterialValidation(t *testing.T) {
 	for _, tc := range cases {
 		if v, err := LoadVerifier(tc.config); err == nil {
 			t.Errorf("%s: accepted (key %s)", tc.name, v.fingerprint)
-		} else if strings.Contains(err.Error(), "PRIVATE") || strings.Contains(err.Error(), "MII") {
+		} else if strings.Contains(err.Error(), "PRIVATE") || issuertest.Discloses(err.Error(), privateDER) || issuertest.Discloses(err.Error(), pkcs1DER) {
 			t.Errorf("%s: error discloses key material: %v", tc.name, err)
 		}
 	}
