@@ -121,6 +121,26 @@ type Permit struct {
 	Operation string `json:"operation"`
 }
 
+// Policy error codes used in more than one place. The strings are the
+// codes the Admin API and the policy checks report; each name is Code plus
+// the code's subject.
+const (
+	CodeInvalidValue       = "INVALID_VALUE"
+	CodeSchemaInvalid      = "SCHEMA_INVALID"
+	CodeUnsupported        = "UNSUPPORTED_FEATURE"
+	CodeUnknownReference   = "UNKNOWN_REFERENCE"
+	CodeLimitExceeded      = "LIMIT_EXCEEDED"
+	CodeUnknownField       = "UNKNOWN_FIELD"
+	CodeInvalidUpstream    = "INVALID_UPSTREAM"
+	CodeDuplicateID        = "DUPLICATE_ID"
+	CodeSchemaVersion      = "SCHEMA_VERSION_UNSUPPORTED"
+	CodeRewriteInvalid     = "REWRITE_INVALID"
+	CodeTooLarge           = "POLICY_TOO_LARGE"
+	CodeUnsupportedControl = "UNSUPPORTED_CONTROL"
+	CodeLimitsInvalid      = "LIMITS_INVALID"
+	CodeDuplicateMember    = "DUPLICATE_MEMBER"
+)
+
 // PolicyError is a typed candidate rejection. Field is the JSON path of the
 // offending value when one applies.
 type PolicyError struct {
@@ -135,6 +155,8 @@ func (e *PolicyError) Error() string {
 	return e.Code + " at " + e.Field
 }
 
+// Invalid returns the rejection code at the field path that field and args
+// format.
 func Invalid(code, field string, args ...any) *PolicyError {
 	return &PolicyError{Code: code, Field: fmt.Sprintf(field, args...)}
 }
@@ -160,10 +182,10 @@ func IsMethod(method string) bool { return slices.Contains(methods[:], method) }
 func DecodePolicy(document []byte, limits Limits) (Policy, error) {
 	limits, err := limits.Resolve()
 	if err != nil {
-		return Policy{}, Invalid("LIMITS_INVALID", "")
+		return Policy{}, Invalid(CodeLimitsInvalid, "")
 	}
 	if len(document) > limits.PolicyBytes {
-		return Policy{}, Invalid("POLICY_TOO_LARGE", "policy_bytes")
+		return Policy{}, Invalid(CodeTooLarge, "policy_bytes")
 	}
 	modules := moduleIDs()
 	if err := checkMembers(document, MaxPolicyDepth, modules); err != nil {
@@ -180,7 +202,7 @@ func DecodePolicy(document []byte, limits Limits) (Policy, error) {
 		return Policy{}, decodeError(stripped, err)
 	}
 	if p.SchemaVersion != SchemaVersion && p.SchemaVersion != LatestSchemaVersion {
-		return Policy{}, Invalid("SCHEMA_VERSION_UNSUPPORTED", "schema_version")
+		return Policy{}, Invalid(CodeSchemaVersion, "schema_version")
 	}
 	for i, members := range taken {
 		if len(members) > 0 && i < len(p.Operations) {
@@ -198,12 +220,12 @@ func decodeError(document []byte, err error) error {
 		return refused
 	}
 	if typeErr, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
-		return Invalid("SCHEMA_INVALID", "%s", typeErr.Field)
+		return Invalid(CodeSchemaInvalid, "%s", typeErr.Field)
 	}
 	if name, found := unknownMember(document, reflect.TypeFor[Policy]()); found {
-		return Invalid("UNKNOWN_FIELD", "%s", Clip(name))
+		return Invalid(CodeUnknownField, "%s", Clip(name))
 	}
-	return Invalid("SCHEMA_INVALID", "")
+	return Invalid(CodeSchemaInvalid, "")
 }
 
 // versionError refuses a document whose version cannot be read or is not
@@ -213,10 +235,10 @@ func versionError(document []byte) error {
 		SchemaVersion int `json:"schema_version"`
 	}
 	if json.Unmarshal(document, &header) != nil {
-		return Invalid("SCHEMA_INVALID", "")
+		return Invalid(CodeSchemaInvalid, "")
 	}
 	if header.SchemaVersion != SchemaVersion && header.SchemaVersion != LatestSchemaVersion {
-		return Invalid("SCHEMA_VERSION_UNSUPPORTED", "schema_version")
+		return Invalid(CodeSchemaVersion, "schema_version")
 	}
 	return nil
 }

@@ -238,7 +238,7 @@ func compiles(result policy.Policy, limits policy.Limits) error {
 		return err
 	}
 	if len(document) > limits.PolicyBytes {
-		err = policy.Invalid("POLICY_TOO_LARGE", "policy_bytes")
+		err = policy.Invalid(policy.CodeTooLarge, "policy_bytes")
 	} else {
 		var decoded policy.Policy
 		if decoded, err = policy.DecodePolicy(document, limits); err == nil {
@@ -255,7 +255,7 @@ func compiles(result policy.Policy, limits policy.Limits) error {
 // was checked against; --config checks against a deployment's own.
 func checkedLimits(err error, limits policy.Limits) error {
 	invalid, ok := errors.AsType[*policy.PolicyError](err)
-	if !ok || invalid.Code != "LIMIT_EXCEEDED" && invalid.Code != "POLICY_TOO_LARGE" {
+	if !ok || invalid.Code != policy.CodeLimitExceeded && invalid.Code != policy.CodeTooLarge {
 		return err
 	}
 	return fmt.Errorf("%w (checked against %d APIs, %d operations, %d roles, %d permits and %d policy bytes; --config checks against a deployment's limits)",

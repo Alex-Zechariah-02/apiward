@@ -41,7 +41,7 @@ func compileCORS(c *policy.CORS, i int) (*CORS, error) {
 	field := "apis[" + strconv.Itoa(i) + "].cors"
 	out := &CORS{origins: map[string]bool{}, methods: map[string]bool{}, headers: map[string]bool{}, credentials: c.Credentials}
 	if len(c.Origins) < 1 || len(c.Origins) > policy.MaxCORSOrigins {
-		return nil, policy.Invalid("INVALID_VALUE", "%s.origins", field)
+		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.origins", field)
 	}
 	for j, origin := range c.Origins {
 		if origin == "*" && len(c.Origins) == 1 {
@@ -49,16 +49,16 @@ func compileCORS(c *policy.CORS, i int) (*CORS, error) {
 			continue
 		}
 		if !isOrigin(origin) || out.origins[origin] {
-			return nil, policy.Invalid("INVALID_VALUE", "%s.origins[%d]", field, j)
+			return nil, policy.Invalid(policy.CodeInvalidValue, "%s.origins[%d]", field, j)
 		}
 		out.origins[origin] = true
 	}
 	if len(c.Methods) < 1 || len(c.Methods) > policy.MethodCount {
-		return nil, policy.Invalid("INVALID_VALUE", "%s.methods", field)
+		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.methods", field)
 	}
 	for j, method := range c.Methods {
 		if !policy.IsMethod(method) || out.methods[method] {
-			return nil, policy.Invalid("INVALID_VALUE", "%s.methods[%d]", field, j)
+			return nil, policy.Invalid(policy.CodeInvalidValue, "%s.methods[%d]", field, j)
 		}
 		out.methods[method] = true
 	}
@@ -74,7 +74,7 @@ func compileCORS(c *policy.CORS, i int) (*CORS, error) {
 		maxAge = *c.MaxAgeSeconds
 	}
 	if maxAge < 0 || maxAge > policy.MaxCORSMaxAge {
-		return nil, policy.Invalid("INVALID_VALUE", "%s.max_age_seconds", field)
+		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.max_age_seconds", field)
 	}
 	out.maxAge = strconv.FormatInt(maxAge, 10)
 	out.allowed = strings.Join(slices.Sorted(maps.Keys(out.methods)), ", ")
@@ -85,12 +85,12 @@ func compileCORS(c *policy.CORS, i int) (*CORS, error) {
 // their lower-case forms to seen and returns them joined for a header value.
 func headerList(names []string, limit int, seen map[string]bool, field string) (string, error) {
 	if len(names) > limit {
-		return "", policy.Invalid("INVALID_VALUE", "%s", field)
+		return "", policy.Invalid(policy.CodeInvalidValue, "%s", field)
 	}
 	for j, name := range names {
 		lower := strings.ToLower(name)
 		if !isToken(name) || len(name) > policy.MaxHeaderName || seen[lower] {
-			return "", policy.Invalid("INVALID_VALUE", "%s[%d]", field, j)
+			return "", policy.Invalid(policy.CodeInvalidValue, "%s[%d]", field, j)
 		}
 		seen[lower] = true
 	}
@@ -197,10 +197,10 @@ func compileResponse(h *policy.ResponseHeaders, i int) (*ResponseRule, error) {
 	field := "apis[" + strconv.Itoa(i) + "].response_headers"
 	out := &ResponseRule{hsts: h.HSTS, nosniff: h.Nosniff, frame: frameValues[h.Frame], referrer: h.Referrer}
 	if h.Frame != "" && out.frame == "" {
-		return nil, policy.Invalid("INVALID_VALUE", "%s.frame", field)
+		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.frame", field)
 	}
 	if h.Referrer != "" && !referrerValues[h.Referrer] {
-		return nil, policy.Invalid("INVALID_VALUE", "%s.referrer", field)
+		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.referrer", field)
 	}
 	if _, err := headerList(h.Remove, policy.MaxRemoveHeaders, map[string]bool{}, field+".remove"); err != nil {
 		return nil, err
@@ -208,7 +208,7 @@ func compileResponse(h *policy.ResponseHeaders, i int) (*ResponseRule, error) {
 	for j, name := range h.Remove {
 		name = http.CanonicalHeaderKey(name)
 		if IsGatewayHeader(name) || keptHeaders[name] || strings.HasPrefix(name, "Access-Control-") {
-			return nil, policy.Invalid("INVALID_VALUE", "%s.remove[%d]", field, j)
+			return nil, policy.Invalid(policy.CodeInvalidValue, "%s.remove[%d]", field, j)
 		}
 		out.remove = append(out.remove, name)
 	}

@@ -67,7 +67,7 @@ func historyFilterOf(r *http.Request) (store.HistoryFilter, bool) {
 	}
 	if query.Has("outcome") {
 		filter.Outcome = query.Get("outcome")
-		if filter.Outcome != "committed" && filter.Outcome != "rejected" {
+		if filter.Outcome != store.OutcomeCommitted && filter.Outcome != store.OutcomeRejected {
 			return filter, false
 		}
 	}

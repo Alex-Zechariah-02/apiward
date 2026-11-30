@@ -118,7 +118,7 @@ func compileUpstreams(p policy.Policy) (map[string]*Endpoint, error) {
 			return nil, err
 		}
 		if _, exists := endpoints[u.ID]; exists {
-			return nil, policy.Invalid("DUPLICATE_ID", "upstreams[%d].id", i)
+			return nil, policy.Invalid(policy.CodeDuplicateID, "upstreams[%d].id", i)
 		}
 		e, err := compileUpstream(u, i, p.SchemaVersion)
 		if err != nil {
@@ -128,7 +128,7 @@ func compileUpstreams(p policy.Policy) (map[string]*Endpoint, error) {
 		// and events ambiguous about which service was reached.
 		destination := e.scheme + "://" + e.address
 		if destinations[destination] {
-			return nil, policy.Invalid("INVALID_UPSTREAM", "%s", e.field)
+			return nil, policy.Invalid(policy.CodeInvalidUpstream, "%s", e.field)
 		}
 		destinations[destination] = true
 		endpoints[u.ID] = e
@@ -143,7 +143,7 @@ func compileUpstream(u policy.Upstream, i, version int) (*Endpoint, error) {
 	if version < policy.LatestSchemaVersion {
 		for _, m := range []struct{ name, value string }{{"url", u.URL}, {"tls", u.TLS}, {"host", u.Host}} {
 			if m.value != "" {
-				return nil, policy.Invalid("INVALID_VALUE", "upstreams[%d].%s", i, m.name)
+				return nil, policy.Invalid(policy.CodeInvalidValue, "upstreams[%d].%s", i, m.name)
 			}
 		}
 	}
@@ -151,26 +151,26 @@ func compileUpstream(u policy.Upstream, i, version int) (*Endpoint, error) {
 		// The dial form has today's meaning: plain HTTP to a loopback address.
 		switch {
 		case u.TLS != "":
-			return nil, policy.Invalid("INVALID_VALUE", "upstreams[%d].tls", i)
+			return nil, policy.Invalid(policy.CodeInvalidValue, "upstreams[%d].tls", i)
 		case u.Host != "":
-			return nil, policy.Invalid("INVALID_VALUE", "upstreams[%d].host", i)
+			return nil, policy.Invalid(policy.CodeInvalidValue, "upstreams[%d].host", i)
 		case !isLoopbackDial(u.Dial):
-			return nil, policy.Invalid("INVALID_UPSTREAM", "upstreams[%d].dial", i)
+			return nil, policy.Invalid(policy.CodeInvalidUpstream, "upstreams[%d].dial", i)
 		}
 		dial := netip.MustParseAddrPort(u.Dial) // checked just above
 		return &Endpoint{field: fmt.Sprintf("upstreams[%d].dial", i), scheme: "http", address: u.Dial, name: dial.Addr().String(), ip: dial.Addr()}, nil
 	}
 	if u.Dial != "" {
-		return nil, policy.Invalid("INVALID_UPSTREAM", "upstreams[%d].dial", i)
+		return nil, policy.Invalid(policy.CodeInvalidUpstream, "upstreams[%d].dial", i)
 	}
 	e, ok := parseUpstreamURL(u.URL)
 	if !ok {
-		return nil, policy.Invalid("INVALID_UPSTREAM", "upstreams[%d].url", i)
+		return nil, policy.Invalid(policy.CodeInvalidUpstream, "upstreams[%d].url", i)
 	}
 	e.field = fmt.Sprintf("upstreams[%d].url", i)
 	if u.TLS != "" {
 		if e.scheme != "https" {
-			return nil, policy.Invalid("INVALID_VALUE", "upstreams[%d].tls", i)
+			return nil, policy.Invalid(policy.CodeInvalidValue, "upstreams[%d].tls", i)
 		}
 		if err := policy.CheckID(u.TLS, "upstreams[%d].tls", i); err != nil {
 			return nil, err
@@ -184,7 +184,7 @@ func compileUpstream(u policy.Upstream, i, version int) (*Endpoint, error) {
 		e.host = hostHeader(e)
 	case u.Host == "inbound", u.Host == "":
 	default:
-		return nil, policy.Invalid("INVALID_VALUE", "upstreams[%d].host", i)
+		return nil, policy.Invalid(policy.CodeInvalidValue, "upstreams[%d].host", i)
 	}
 	return e, nil
 }
@@ -270,7 +270,7 @@ func (g *Generation) CheckNetwork(n Network) error {
 			continue // a name is checked once resolved, before each connection
 		}
 		if !Allowed(e.ip, n.Public()) {
-			return policy.Invalid("INVALID_UPSTREAM", "%s", e.field)
+			return policy.Invalid(policy.CodeInvalidUpstream, "%s", e.field)
 		}
 	}
 	return nil

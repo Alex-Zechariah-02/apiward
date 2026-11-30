@@ -118,7 +118,7 @@ func (c *Controller) publish(ctx context.Context, t store.TransitionRecord, poli
 	fault.CrashPoint("after-receipt")
 
 	t.Revision = revision
-	result := Outcome{Transition: t.ID, Outcome: "committed", Revision: revision, Generation: g.ID, Candidate: change.Candidate}
+	result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Revision: revision, Generation: g.ID, Candidate: change.Candidate}
 	event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Revision: revision, Generation: g.ID, Candidate: change.Candidate}
 	if !change.Deadline.IsZero() {
 		result.Provisional, result.RollbackTarget, result.Deadline = revision, change.Parent, change.Deadline.UTC()
@@ -135,7 +135,7 @@ func (c *Controller) finish(ctx context.Context, result Outcome, event audit.Eve
 	if err := c.commitAudit(ctx, event); err != nil {
 		c.logger.Error("outcome event not recorded", "transition", result.Transition, "error", err)
 		c.unavailable(stateReconcile, fmt.Sprintf("outcome event for %s not recorded: %v", result.Transition, err))
-		result.Reason = "OUTCOME_AUDIT_PENDING"
+		result.Reason = reasonOutcomePending
 		return result, http.StatusServiceUnavailable
 	}
 	if err := c.store.MarkAudited(ctx, result.Transition, compile.TrustedNow()); err != nil {
@@ -163,7 +163,7 @@ func (c *Controller) Publish(ctx context.Context, actor string, change Change) (
 		len(change.ID) <= maxTransitionID &&
 		!strings.Contains(change.ID, ":")
 	if !validID {
-		return Outcome{Transition: change.ID, Outcome: "rejected", Reason: "SCHEMA_INVALID"}, http.StatusBadRequest
+		return Outcome{Transition: change.ID, Outcome: store.OutcomeRejected, Reason: policy.CodeSchemaInvalid}, http.StatusBadRequest
 	}
 
 	c.mu.Lock()
@@ -188,10 +188,10 @@ func (c *Controller) Publish(ctx context.Context, actor string, change Change) (
 		return c.unavailableOutcome(t.ID, t.Actor)
 	}
 	if a.Revision != change.Expected {
-		return c.reject(ctx, t, "STALE", "", now)
+		return c.reject(ctx, t, reasonStale, "", now)
 	}
 	if a.Provisional != 0 {
-		return c.reject(ctx, t, "PROVISIONAL_ACTIVE", "", now)
+		return c.reject(ctx, t, reasonProvisionalActive, "", now)
 	}
 	policy, err := policy.DecodePolicy(change.Policy, c.config.Limits)
 	if err != nil {
@@ -218,7 +218,7 @@ func (c *Controller) rejectConflict(ctx context.Context, t store.TransitionRecor
 		return Outcome{}, 0, false
 	}
 	t.Override = o.ID
-	result, status := c.reject(ctx, t, "OVERRIDE_CONFLICT", "", now)
+	result, status := c.reject(ctx, t, reasonOverrideConflict, "", now)
 	result.Target = o.Target
 	return result, status, true
 }

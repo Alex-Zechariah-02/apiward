@@ -121,13 +121,13 @@ func (c *Controller) replay(ctx context.Context, t store.TransitionRecord) (Outc
 	if !found {
 		return Outcome{}, 0, false
 	}
-	result := Outcome{Transition: t.ID, Outcome: "rejected", Reason: "TRANSITION_ID_REUSED"}
+	result := Outcome{Transition: t.ID, Outcome: store.OutcomeRejected, Reason: reasonIDReused}
 	if previous.Digest != t.Digest {
 		return result, http.StatusUnprocessableEntity, true
 	}
 	result.Outcome, result.Reason, result.Field = previous.Outcome, previous.Reason, previous.Field
 	result.Revision, result.Candidate = previous.Revision, previous.Candidate
-	if previous.Outcome == "rejected" {
+	if previous.Outcome == store.OutcomeRejected {
 		return result, rejectionStatus(previous.Reason), true
 	}
 	if strings.HasPrefix(previous.Kind, "cpa.") {
@@ -155,7 +155,7 @@ func (c *Controller) replay(ctx context.Context, t store.TransitionRecord) (Outc
 		}
 	}
 	if !previous.Audited {
-		result.Reason = "OUTCOME_AUDIT_PENDING"
+		result.Reason = reasonOutcomePending
 		return result, http.StatusServiceUnavailable, true
 	}
 	return result, http.StatusOK, true

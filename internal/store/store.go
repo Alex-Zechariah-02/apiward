@@ -48,6 +48,12 @@ const (
 	KindClockReset     = "operator.clock_reset"
 )
 
+// Outcomes of a recorded transition, as the transition table stores them.
+const (
+	OutcomeCommitted = "committed"
+	OutcomeRejected  = "rejected"
+)
+
 // ResetTarget is the target of the clock reset that clears the recorded
 // high-water time.
 const ResetTarget = "deployment.high_water"

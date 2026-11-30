@@ -160,11 +160,11 @@ func decodeNativeFile(data []byte) (nativeFile, error) {
 	if err := policy.CheckMembers(data, maxConfigDepth); err != nil {
 		policyErr, _ := errors.AsType[*policy.PolicyError](err)
 		switch {
-		case policyErr != nil && policyErr.Code == "DUPLICATE_MEMBER":
+		case policyErr != nil && policyErr.Code == policy.CodeDuplicateMember:
 			return nativeFile{}, fmt.Errorf("member %q is repeated in one object", policyErr.Field)
-		case policyErr != nil && policyErr.Code == "UNKNOWN_FIELD":
+		case policyErr != nil && policyErr.Code == policy.CodeUnknownField:
 			return nativeFile{}, errors.New("a member name is not made of lower-case letters, digits and underscores")
-		case policyErr != nil && policyErr.Code == "LIMIT_EXCEEDED":
+		case policyErr != nil && policyErr.Code == policy.CodeLimitExceeded:
 			return nativeFile{}, errors.New("the document is nested too deeply")
 		}
 		return nativeFile{}, errors.New("the file is not valid JSON")

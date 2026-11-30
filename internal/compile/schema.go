@@ -43,17 +43,17 @@ var schemaTypes = []string{"object", "array", "string", "integer", "number", "bo
 // also returns the decoded root object.
 func CompileSchema(raw json.RawMessage, kind schemaKind, field string) (*jsonschema.Schema, map[string]any, error) {
 	if len(raw) == 0 {
-		return nil, nil, policy.Invalid("INVALID_VALUE", "%s", field)
+		return nil, nil, policy.Invalid(policy.CodeInvalidValue, "%s", field)
 	}
 	// A schema has its own depth budget (policy.MaxSchemaDepth), as the
 	// policy's member scan gives it.
 	document, reason := policy.DecodeBounded(raw, policy.MaxSchemaDepth, policy.MaxJSONValues)
 	if reason != "" {
-		return nil, nil, policy.Invalid("SCHEMA_INVALID", "%s", field)
+		return nil, nil, policy.Invalid(policy.CodeSchemaInvalid, "%s", field)
 	}
 	root, ok := document.(map[string]any)
 	if !ok || (root["type"] != "object" && (kind == SchemaHeaders || root["type"] != "array")) {
-		return nil, nil, policy.Invalid("INVALID_VALUE", "%s.type", field)
+		return nil, nil, policy.Invalid(policy.CodeInvalidValue, "%s.type", field)
 	}
 	if err := checkSchema(root, field); err != nil {
 		return nil, nil, err
@@ -68,11 +68,11 @@ func CompileSchema(raw json.RawMessage, kind schemaKind, field string) (*jsonsch
 	compiler.DefaultDraft(jsonschema.Draft2020)
 	compiler.UseLoader(jsonschema.SchemeURLLoader{})
 	if err := compiler.AddResource(schemaURL, document); err != nil {
-		return nil, nil, policy.Invalid("SCHEMA_INVALID", "%s", field)
+		return nil, nil, policy.Invalid(policy.CodeSchemaInvalid, "%s", field)
 	}
 	schema, err := compiler.Compile(schemaURL)
 	if err != nil {
-		return nil, nil, policy.Invalid("SCHEMA_INVALID", "%s", field)
+		return nil, nil, policy.Invalid(policy.CodeSchemaInvalid, "%s", field)
 	}
 	return schema, root, nil
 }
@@ -153,10 +153,10 @@ func checkSchema(schema map[string]any, field string) error {
 		case "items", "minItems", "maxItems":
 			applies = types["array"]
 		default:
-			return policy.Invalid("UNSUPPORTED_FEATURE", "%s.%s", field, keyword)
+			return policy.Invalid(policy.CodeUnsupported, "%s.%s", field, keyword)
 		}
 		if !applies {
-			return policy.Invalid("INVALID_VALUE", "%s.%s", field, keyword)
+			return policy.Invalid(policy.CodeInvalidValue, "%s.%s", field, keyword)
 		}
 	}
 
@@ -207,10 +207,10 @@ func checkHeaderSchema(root map[string]any, field string) error {
 	for name, value := range properties {
 		path := field + ".properties." + name
 		if !isHeaderName(name) || IsGatewayHeader(name) || unforwardedHeaders[name] {
-			return policy.Invalid("INVALID_VALUE", "%s", path)
+			return policy.Invalid(policy.CodeInvalidValue, "%s", path)
 		}
 		if property, ok := value.(map[string]any); !ok || property["type"] != "string" {
-			return policy.Invalid("INVALID_VALUE", "%s.type", path)
+			return policy.Invalid(policy.CodeInvalidValue, "%s.type", path)
 		}
 	}
 	return nil

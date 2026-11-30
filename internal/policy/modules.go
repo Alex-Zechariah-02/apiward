@@ -25,7 +25,7 @@ func takeModules(document []byte, ids []string) ([]byte, []map[string]json.RawMe
 	}
 	var root map[string]json.RawMessage
 	if json.Unmarshal(document, &root) != nil {
-		return nil, nil, Invalid("SCHEMA_INVALID", "")
+		return nil, nil, Invalid(CodeSchemaInvalid, "")
 	}
 	var operations []map[string]json.RawMessage
 	// A malformed operations member is left for the strict decoding to refuse.
@@ -37,7 +37,7 @@ func takeModules(document []byte, ids []string) ([]byte, []map[string]json.RawMe
 		for _, id := range ids {
 			if raw, ok := op[id]; ok {
 				if _, reason := DecodeBounded(raw, MaxSchemaDepth, MaxJSONValues); reason != "" {
-					return nil, nil, Invalid("SCHEMA_INVALID", "operations[%d].%s", i, id)
+					return nil, nil, Invalid(CodeSchemaInvalid, "operations[%d].%s", i, id)
 				}
 				if taken[i] == nil {
 					taken[i] = map[string]json.RawMessage{}
@@ -49,11 +49,11 @@ func takeModules(document []byte, ids []string) ([]byte, []map[string]json.RawMe
 	}
 	var err error
 	if root["operations"], err = json.Marshal(operations); err != nil {
-		return nil, nil, Invalid("SCHEMA_INVALID", "")
+		return nil, nil, Invalid(CodeSchemaInvalid, "")
 	}
 	stripped, err := json.Marshal(root)
 	if err != nil {
-		return nil, nil, Invalid("SCHEMA_INVALID", "")
+		return nil, nil, Invalid(CodeSchemaInvalid, "")
 	}
 	return stripped, taken, nil
 }

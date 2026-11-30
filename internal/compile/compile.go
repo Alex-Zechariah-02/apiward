@@ -82,13 +82,13 @@ type Rule struct {
 // members: the defaults).
 func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.Limits) (*Generation, error) {
 	if p.SchemaVersion != policy.SchemaVersion && p.SchemaVersion != policy.LatestSchemaVersion {
-		return nil, policy.Invalid("SCHEMA_VERSION_UNSUPPORTED", "schema_version")
+		return nil, policy.Invalid(policy.CodeSchemaVersion, "schema_version")
 	}
 	if p.Profile == "" {
-		return nil, policy.Invalid("INVALID_VALUE", "profile")
+		return nil, policy.Invalid(policy.CodeInvalidValue, "profile")
 	}
 	if p.Profile != policy.ProfileCore {
-		return nil, policy.Invalid("UNSUPPORTED_FEATURE", "profile")
+		return nil, policy.Invalid(policy.CodeUnsupported, "profile")
 	}
 	if err := checkCounts(p, limits); err != nil {
 		return nil, err
@@ -120,11 +120,11 @@ func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.
 			return nil, err
 		}
 		if _, exists := rules[op.ID]; exists {
-			return nil, policy.Invalid("DUPLICATE_ID", "operations[%d].id", i)
+			return nil, policy.Invalid(policy.CodeDuplicateID, "operations[%d].id", i)
 		}
 		api, ok := apis[op.API]
 		if !ok {
-			return nil, policy.Invalid("UNKNOWN_REFERENCE", "operations[%d].api", i)
+			return nil, policy.Invalid(policy.CodeUnknownReference, "operations[%d].api", i)
 		}
 		if !policy.IsMethod(op.Method) {
 			return nil, policy.Invalid("INVALID_METHOD", "operations[%d].method", i)
@@ -134,13 +134,13 @@ func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.
 			return nil, policy.Invalid("INVALID_TARGET", "operations[%d].target", i)
 		}
 		if !api.forward.under(op.Target) {
-			return nil, policy.Invalid("REWRITE_INVALID", "operations[%d].target", i)
+			return nil, policy.Invalid(policy.CodeRewriteInvalid, "operations[%d].target", i)
 		}
 		if op.Access != "allow" && op.Access != "deny" {
-			return nil, policy.Invalid("INVALID_VALUE", "operations[%d].access", i)
+			return nil, policy.Invalid(policy.CodeInvalidValue, "operations[%d].access", i)
 		}
 		if op.Auth != "required" && op.Auth != "none" {
-			return nil, policy.Invalid("INVALID_VALUE", "operations[%d].auth", i)
+			return nil, policy.Invalid(policy.CodeInvalidValue, "operations[%d].auth", i)
 		}
 
 		t := targets[op.Target]
@@ -217,7 +217,7 @@ func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.
 	sort.Slice(g.prefixes, func(i, j int) bool { return len(g.prefixes[i].prefix) > len(g.prefixes[j].prefix) })
 
 	if g.document, err = json.Marshal(p); err != nil {
-		return nil, policy.Invalid("SCHEMA_INVALID", "")
+		return nil, policy.Invalid(policy.CodeSchemaInvalid, "")
 	}
 	g.ID = g.identify()
 	return g, nil
@@ -235,7 +235,7 @@ func compileControls(op policy.Operation, i int, r *Rule, schemas schemaSet) err
 	}
 	if op.Body != nil {
 		if op.Body.MaxBytes <= 0 || op.Body.MaxBytes > policy.MaxBodyLimit {
-			return policy.Invalid("INVALID_VALUE", "operations[%d].body.max_bytes", i)
+			return policy.Invalid(policy.CodeInvalidValue, "operations[%d].body.max_bytes", i)
 		}
 		schema, _, err := schemas.compile(op.Body.Schema, SchemaBody, fmt.Sprintf("operations[%d].body.schema", i))
 		if err != nil {
@@ -251,7 +251,7 @@ func compileControls(op policy.Operation, i int, r *Rule, schemas schemaSet) err
 	}
 	if op.Rate != nil {
 		if r.public && op.Rate.Key == RateKeySubject {
-			return policy.Invalid("INVALID_VALUE", "operations[%d].rate", i)
+			return policy.Invalid(policy.CodeInvalidValue, "operations[%d].rate", i)
 		}
 		r.rate, err = CompileRate(*op.Rate, fmt.Sprintf("operations[%d].rate", i))
 		if err != nil {

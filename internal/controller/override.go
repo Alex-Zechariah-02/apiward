@@ -41,7 +41,7 @@ func overrideTarget(control, operation, role string) string {
 // checked by applyOverrides.
 func (r OverrideRequest) check() (store.Override, error) {
 	if r.Type != store.OverrideException && r.Type != store.OverrideContainment {
-		return store.Override{}, policy.Invalid("INVALID_VALUE", "type")
+		return store.Override{}, policy.Invalid(policy.CodeInvalidValue, "type")
 	}
 	switch r.Control {
 	case store.ControlPermit, store.ControlRate:
@@ -51,7 +51,7 @@ func (r OverrideRequest) check() (store.Override, error) {
 			return store.Override{}, policy.Invalid("UNSUPPORTED_ACTION", "type")
 		}
 	default:
-		return store.Override{}, policy.Invalid("UNSUPPORTED_CONTROL", "control")
+		return store.Override{}, policy.Invalid(policy.CodeUnsupportedControl, "control")
 	}
 	if err := policy.CheckID(r.Operation, "operation"); err != nil {
 		return store.Override{}, err
@@ -59,7 +59,7 @@ func (r OverrideRequest) check() (store.Override, error) {
 
 	o := store.Override{Type: r.Type, Control: r.Control, Operation: r.Operation}
 	if (r.Role != nil) != (r.Control == store.ControlPermit) {
-		return store.Override{}, policy.Invalid("INVALID_VALUE", "role")
+		return store.Override{}, policy.Invalid(policy.CodeInvalidValue, "role")
 	}
 	if r.Role != nil {
 		if err := policy.CheckID(*r.Role, "role"); err != nil {
@@ -68,12 +68,12 @@ func (r OverrideRequest) check() (store.Override, error) {
 		o.Role = *r.Role
 	}
 	if (r.Count != nil) != (r.Control == store.ControlRate) {
-		return store.Override{}, policy.Invalid("INVALID_VALUE", "count")
+		return store.Override{}, policy.Invalid(policy.CodeInvalidValue, "count")
 	}
 	if r.Count != nil {
 		// The same count range a policy rate rule accepts.
 		if *r.Count < 1 || *r.Count > compile.MaxRateCount {
-			return store.Override{}, policy.Invalid("INVALID_VALUE", "count")
+			return store.Override{}, policy.Invalid(policy.CodeInvalidValue, "count")
 		}
 		o.Count = *r.Count
 	}

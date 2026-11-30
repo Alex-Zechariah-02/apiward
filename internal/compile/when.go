@@ -38,26 +38,26 @@ type Inbound struct {
 // could declare (checkHeaderSchema's rule), each with a visible value.
 func compileWhen(w *policy.When, i int) (*condition, error) {
 	if len(w.Hosts) == 0 && len(w.Headers) == 0 {
-		return nil, policy.Invalid("INVALID_VALUE", "operations[%d].when", i)
+		return nil, policy.Invalid(policy.CodeInvalidValue, "operations[%d].when", i)
 	}
 	// Every request walks every host pattern and header condition, so both stay short.
 	if len(w.Hosts) > policy.MaxWhenHosts || len(w.Headers) > policy.MaxWhenHeaders {
-		return nil, policy.Invalid("LIMIT_EXCEEDED", "operations[%d].when", i)
+		return nil, policy.Invalid(policy.CodeLimitExceeded, "operations[%d].when", i)
 	}
 	c := &condition{}
 	for j, host := range w.Hosts {
 		if !hostPattern(host) || slices.Contains(c.hosts, host) {
-			return nil, policy.Invalid("INVALID_VALUE", "operations[%d].when.hosts[%d]", i, j)
+			return nil, policy.Invalid(policy.CodeInvalidValue, "operations[%d].when.hosts[%d]", i, j)
 		}
 		c.hosts = append(c.hosts, host)
 	}
 	for j, h := range w.Headers {
 		name := http.CanonicalHeaderKey(h.Name)
 		if !isHeaderName(name) || IsGatewayHeader(name) || unforwardedHeaders[name] || slices.ContainsFunc(c.headers, func(o policy.HeaderCondition) bool { return o.Name == name }) {
-			return nil, policy.Invalid("INVALID_VALUE", "operations[%d].when.headers[%d].name", i, j)
+			return nil, policy.Invalid(policy.CodeInvalidValue, "operations[%d].when.headers[%d].name", i, j)
 		}
 		if !headerValue(h.Value) {
-			return nil, policy.Invalid("INVALID_VALUE", "operations[%d].when.headers[%d].value", i, j)
+			return nil, policy.Invalid(policy.CodeInvalidValue, "operations[%d].when.headers[%d].value", i, j)
 		}
 		c.headers = append(c.headers, policy.HeaderCondition{Name: name, Value: h.Value})
 	}

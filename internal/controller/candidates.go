@@ -37,7 +37,7 @@ func (c *Controller) StageCandidate(ctx context.Context, t store.TransitionRecor
 		parent = a.Confirmed
 	}
 	if t.Expected.Int64 != parent {
-		return c.reject(ctx, t, "PRECONDITION_FAILED", "", now)
+		return c.reject(ctx, t, reasonPrecondition, "", now)
 	}
 	policy, err := policy.DecodePolicy(document, c.config.Limits)
 	if err == nil {
@@ -61,7 +61,7 @@ func (c *Controller) StageCandidate(ctx context.Context, t store.TransitionRecor
 		return c.commitFailure(ctx, t.ID, err)
 	}
 	fault.CrashPoint("candidate-after-commit")
-	result := Outcome{Transition: t.ID, Outcome: "committed", Candidate: id}
+	result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Candidate: id}
 	return c.finish(ctx, result, audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: t.Actor})
 }
 
@@ -82,9 +82,9 @@ func (c *Controller) WithdrawCandidate(ctx context.Context, t store.TransitionRe
 	case err != nil:
 		return c.storeFailure(t.ID, err)
 	case !found:
-		return c.reject(ctx, t, "NOT_FOUND", "", now)
+		return c.reject(ctx, t, reasonNotFound, "", now)
 	case record.Status != "validated":
-		return c.reject(ctx, t, "CANDIDATE_UNAVAILABLE", "", now)
+		return c.reject(ctx, t, reasonCandidateUnavailable, "", now)
 	}
 	if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: t.Actor}); err != nil {
 		return auditUnavailable(t.ID)
@@ -92,6 +92,6 @@ func (c *Controller) WithdrawCandidate(ctx context.Context, t store.TransitionRe
 	if err := c.store.CommitWithdrawal(ctx, t, id, now); err != nil {
 		return c.commitFailure(ctx, t.ID, err)
 	}
-	result := Outcome{Transition: t.ID, Outcome: "committed", Candidate: id}
+	result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Candidate: id}
 	return c.finish(ctx, result, audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: t.Actor})
 }

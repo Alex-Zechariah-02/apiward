@@ -40,7 +40,7 @@ func compileModules(op policy.Operation, i int, r *Rule, extensions []module.Con
 	for _, id := range slices.Sorted(maps.Keys(op.Modules)) {
 		owned := slices.ContainsFunc(extensions, func(c module.Control) bool { return c.Info().ID == id })
 		if !owned {
-			return policy.Invalid("UNKNOWN_FIELD", "operations[%d].%s", i, id)
+			return policy.Invalid(policy.CodeUnknownField, "operations[%d].%s", i, id)
 		}
 	}
 	for _, c := range extensions {
@@ -48,7 +48,7 @@ func compileModules(op policy.Operation, i int, r *Rule, extensions []module.Con
 		raw, present := op.Modules[info.ID]
 		if info.Phase == module.Ingress {
 			if present {
-				return policy.Invalid("UNKNOWN_FIELD", "operations[%d].%s", i, info.ID)
+				return policy.Invalid(policy.CodeUnknownField, "operations[%d].%s", i, info.ID)
 			}
 			continue
 		}

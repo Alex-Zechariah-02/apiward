@@ -17,7 +17,7 @@ import (
 func checkCounts(p policy.Policy, limits policy.Limits) error {
 	limits, err := limits.Resolve()
 	if err != nil {
-		return policy.Invalid("LIMITS_INVALID", "")
+		return policy.Invalid(policy.CodeLimitsInvalid, "")
 	}
 	counts := []struct {
 		field string
@@ -32,7 +32,7 @@ func checkCounts(p policy.Policy, limits policy.Limits) error {
 	}
 	for _, l := range counts {
 		if l.count > l.limit {
-			return policy.Invalid("LIMIT_EXCEEDED", "%s", l.field)
+			return policy.Invalid(policy.CodeLimitExceeded, "%s", l.field)
 		}
 	}
 	return nil
@@ -49,26 +49,26 @@ func checkPermits(p policy.Policy, rules map[string]*Rule) (map[string]bool, err
 			return nil, err
 		}
 		if roles[r.ID] {
-			return nil, policy.Invalid("DUPLICATE_ID", "roles[%d].id", i)
+			return nil, policy.Invalid(policy.CodeDuplicateID, "roles[%d].id", i)
 		}
 		roles[r.ID] = true
 	}
 
 	for i, permit := range p.Permits {
 		if !roles[permit.Role] {
-			return nil, policy.Invalid("UNKNOWN_REFERENCE", "permits[%d].role", i)
+			return nil, policy.Invalid(policy.CodeUnknownReference, "permits[%d].role", i)
 		}
 		r, ok := rules[permit.Operation]
 		if !ok {
-			return nil, policy.Invalid("UNKNOWN_REFERENCE", "permits[%d].operation", i)
+			return nil, policy.Invalid(policy.CodeUnknownReference, "permits[%d].operation", i)
 		}
 		// A permit on an operation that needs no authentication could never
 		// apply, so the two declarations contradict each other.
 		if r.public {
-			return nil, policy.Invalid("INVALID_VALUE", "permits[%d].operation", i)
+			return nil, policy.Invalid(policy.CodeInvalidValue, "permits[%d].operation", i)
 		}
 		if r.roles[permit.Role] {
-			return nil, policy.Invalid("DUPLICATE_ID", "permits[%d]", i)
+			return nil, policy.Invalid(policy.CodeDuplicateID, "permits[%d]", i)
 		}
 		r.roles[permit.Role] = true
 	}

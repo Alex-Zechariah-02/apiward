@@ -29,7 +29,7 @@ func applyOverrides(base policy.Policy, overrides []store.Override) (policy.Poli
 	targets := map[string]bool{}
 	for _, o := range ordered {
 		if targets[o.Target] {
-			return policy.Policy{}, policy.Invalid("OVERRIDE_CONFLICT", "%s", o.Target)
+			return policy.Policy{}, policy.Invalid(reasonOverrideConflict, "%s", o.Target)
 		}
 		targets[o.Target] = true
 		if err := applyOverride(&p, o); err != nil {
@@ -44,7 +44,7 @@ func applyOverrides(base policy.Policy, overrides []store.Override) (policy.Poli
 func applyOverride(p *policy.Policy, o store.Override) error {
 	index := slices.IndexFunc(p.Operations, func(op policy.Operation) bool { return op.ID == o.Operation })
 	if index < 0 {
-		return policy.Invalid("UNKNOWN_REFERENCE", "operation")
+		return policy.Invalid(policy.CodeUnknownReference, "operation")
 	}
 	op := &p.Operations[index]
 	exception := o.Type == store.OverrideException
@@ -52,38 +52,38 @@ func applyOverride(p *policy.Policy, o store.Override) error {
 	switch o.Control {
 	case store.ControlPermit:
 		if !slices.ContainsFunc(p.Roles, func(r policy.Role) bool { return r.ID == o.Role }) {
-			return policy.Invalid("UNKNOWN_REFERENCE", "role")
+			return policy.Invalid(policy.CodeUnknownReference, "role")
 		}
 		// A public operation reads no token, so a permit on it means nothing.
 		if op.Auth != "required" {
-			return policy.Invalid("INVALID_VALUE", "operation")
+			return policy.Invalid(policy.CodeInvalidValue, "operation")
 		}
 		permit := policy.Permit{Role: o.Role, Operation: o.Operation}
 		held := slices.Index(p.Permits, permit)
 		switch {
 		case exception && held >= 0:
-			return policy.Invalid("INVALID_VALUE", "role")
+			return policy.Invalid(policy.CodeInvalidValue, "role")
 		case exception && op.Access != "allow":
 			// A permit cannot open an operation the base denies.
-			return policy.Invalid("INVALID_VALUE", "operation")
+			return policy.Invalid(policy.CodeInvalidValue, "operation")
 		case exception:
 			p.Permits = append(p.Permits, permit)
 		case held < 0:
-			return policy.Invalid("INVALID_VALUE", "role")
+			return policy.Invalid(policy.CodeInvalidValue, "role")
 		default:
 			p.Permits = slices.Delete(p.Permits, held, held+1)
 		}
 
 	case store.ControlRate:
 		if op.Rate == nil {
-			return policy.Invalid("INVALID_VALUE", "operation")
+			return policy.Invalid(policy.CodeInvalidValue, "operation")
 		}
 		// Only the count changes: the algorithm, window and counting key stay
 		// the base rule's, so the counters already accrued keep applying.
 		raises := o.Count > op.Rate.Count
 		lowers := o.Count < op.Rate.Count
 		if (exception && !raises) || (!exception && !lowers) {
-			return policy.Invalid("INVALID_VALUE", "count")
+			return policy.Invalid(policy.CodeInvalidValue, "count")
 		}
 		rule := *op.Rate
 		rule.Count = o.Count
@@ -91,12 +91,12 @@ func applyOverride(p *policy.Policy, o store.Override) error {
 
 	case store.ControlOperation:
 		if o.Type != store.OverrideContainment || op.Access != "allow" {
-			return policy.Invalid("INVALID_VALUE", "operation")
+			return policy.Invalid(policy.CodeInvalidValue, "operation")
 		}
 		op.Access = "deny"
 
 	default:
-		return policy.Invalid("UNSUPPORTED_CONTROL", "control")
+		return policy.Invalid(policy.CodeUnsupportedControl, "control")
 	}
 	return nil
 }
@@ -115,7 +115,7 @@ func CandidateGeneration(network compile.Network, p policy.Policy, parent int64,
 // exceeds limits.
 func effectiveGeneration(network compile.Network, base policy.Policy, revision int64, deadline time.Time, overrides []store.Override, limits policy.Limits) (*compile.Generation, error) {
 	if len(overrides) > store.MaxActiveOverrides {
-		return nil, policy.Invalid("LIMIT_EXCEEDED", "overrides")
+		return nil, policy.Invalid(policy.CodeLimitExceeded, "overrides")
 	}
 	p, err := applyOverrides(base, overrides)
 	if err != nil {

@@ -36,7 +36,7 @@ func compileForward(f *policy.Forward, i int) (*rewrite, error) {
 		return nil, nil
 	}
 	if f.StripPrefix == "" && f.AddPrefix == "" {
-		return nil, policy.Invalid("REWRITE_INVALID", "apis[%d].forward", i)
+		return nil, policy.Invalid(policy.CodeRewriteInvalid, "apis[%d].forward", i)
 	}
 	for _, p := range []struct{ name, value string }{{"strip_prefix", f.StripPrefix}, {"add_prefix", f.AddPrefix}} {
 		if p.value == "" {
@@ -44,7 +44,7 @@ func compileForward(f *policy.Forward, i int) (*rewrite, error) {
 		}
 		// A prefix shares the target bound: no admitted path is longer than a target.
 		if len(p.value) > policy.MaxTargetLength || !IsCanonical(p.value) || strings.HasSuffix(p.value, "/") || strings.Contains(p.value, "*") {
-			return nil, policy.Invalid("REWRITE_INVALID", "apis[%d].forward.%s", i, p.name)
+			return nil, policy.Invalid(policy.CodeRewriteInvalid, "apis[%d].forward.%s", i, p.name)
 		}
 	}
 	return &rewrite{strip: f.StripPrefix, add: f.AddPrefix}, nil

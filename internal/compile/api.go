@@ -30,10 +30,10 @@ func compileAPIs(p policy.Policy, endpoints map[string]*Endpoint) (map[string]*a
 			return nil, err
 		}
 		if _, exists := apis[a.ID]; exists {
-			return nil, policy.Invalid("DUPLICATE_ID", "apis[%d].id", i)
+			return nil, policy.Invalid(policy.CodeDuplicateID, "apis[%d].id", i)
 		}
 		if _, ok := endpoints[a.Upstream]; !ok {
-			return nil, policy.Invalid("UNKNOWN_REFERENCE", "apis[%d].upstream", i)
+			return nil, policy.Invalid(policy.CodeUnknownReference, "apis[%d].upstream", i)
 		}
 		api := &apiRule{upstream: a.Upstream, limited: a.AllowAddresses != nil}
 		var err error
@@ -64,14 +64,14 @@ func compileAddresses(ranges []string, i int) ([]netip.Prefix, error) {
 		return nil, nil
 	}
 	if len(ranges) < 1 || len(ranges) > policy.MaxAllowAddresses {
-		return nil, policy.Invalid("INVALID_VALUE", "apis[%d].allow_addresses", i)
+		return nil, policy.Invalid(policy.CodeInvalidValue, "apis[%d].allow_addresses", i)
 	}
 	out := make([]netip.Prefix, 0, len(ranges))
 	seen := map[netip.Prefix]bool{}
 	for j, text := range ranges {
 		prefix, ok := policy.ParseRange(text)
 		if !ok || prefix.String() != text || seen[prefix] {
-			return nil, policy.Invalid("INVALID_VALUE", "apis[%d].allow_addresses[%d]", i, j)
+			return nil, policy.Invalid(policy.CodeInvalidValue, "apis[%d].allow_addresses[%d]", i, j)
 		}
 		seen[prefix] = true
 		out = append(out, prefix)
@@ -115,7 +115,7 @@ func checkAPIs(p policy.Policy, apis map[string]*apiRule, rules map[string]*Rule
 		}
 		for j, method := range a.CORS.Methods {
 			if !methods[method] {
-				return policy.Invalid("INVALID_VALUE", "apis[%d].cors.methods[%d]", i, j)
+				return policy.Invalid(policy.CodeInvalidValue, "apis[%d].cors.methods[%d]", i, j)
 			}
 		}
 		if api.cors.any && (api.cors.credentials || !public) {

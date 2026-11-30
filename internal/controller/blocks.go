@@ -84,7 +84,7 @@ func (c *Controller) finishControl(ctx context.Context, t store.TransitionRecord
 	if err := c.store.PruneControls(ctx, c.config.HistoryKeep); err != nil {
 		c.logger.Error("pruning control history", "error", err)
 	}
-	outcome, status := c.finish(ctx, Outcome{Transition: t.ID, Outcome: "committed"}, audit.Event{Kind: t.Kind, Transition: t.ID, Actor: t.Actor, Target: t.Target})
+	outcome, status := c.finish(ctx, Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted}, audit.Event{Kind: t.Kind, Transition: t.ID, Actor: t.Actor, Target: t.Target})
 	if status != http.StatusOK {
 		// The change is committed and in force; only its outcome event is
 		// missing, which "gateway_unavailable" would deny.
@@ -107,7 +107,7 @@ func (c *Controller) reloadKeys(ctx context.Context, t store.TransitionRecord) (
 	if err != nil {
 		c.logger.Warn("keys not reloaded", "error", err)
 		c.observations.KeyReloadFailed()
-		return c.rejectControl(ctx, t, "KEYS_INVALID", now)
+		return c.rejectControl(ctx, t, reasonKeysInvalid, now)
 	}
 	for _, warning := range warnings {
 		c.logger.Warn("keys reloaded with settings left for a restart", "warning", warning)
@@ -169,7 +169,7 @@ func (c *Controller) changeBlock(ctx context.Context, t store.TransitionRecord, 
 	var change func(*sql.Tx) error
 	if t.Kind == store.KindAccountBlock {
 		if !found && len(next) >= store.MaxBlockedAccounts {
-			return c.rejectControl(ctx, t, "LIMIT_EXCEEDED", now)
+			return c.rejectControl(ctx, t, reasonLimitExceeded, now)
 		}
 		entry := store.BlockedAccount{Subject: t.Target, Reason: reason, BlockedBy: t.Actor, BlockedAt: now}
 		if found && previous.Reason == reason {
@@ -180,7 +180,7 @@ func (c *Controller) changeBlock(ctx context.Context, t store.TransitionRecord, 
 		change = func(tx *sql.Tx) error { return store.SaveBlockedAccount(ctx, tx, entry) }
 	} else {
 		if !found {
-			return c.rejectControl(ctx, t, "NOT_FOUND", now)
+			return c.rejectControl(ctx, t, reasonNotFound, now)
 		}
 		delete(next, t.Target)
 		result = map[string]any{"subject": t.Target, "unblocked": true}
@@ -214,7 +214,7 @@ func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord
 			return body, http.StatusBadRequest
 		}
 		if !found && len(next) >= store.MaxBlockedAddresses {
-			return c.rejectControl(ctx, t, "LIMIT_EXCEEDED", now)
+			return c.rejectControl(ctx, t, reasonLimitExceeded, now)
 		}
 		entry.BlockedBy, entry.BlockedAt = t.Actor, now
 		if found && previous.Reason == entry.Reason && slices.Equal(expiry(previous), expiry(entry)) {
@@ -225,7 +225,7 @@ func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord
 		change = func(tx *sql.Tx) error { return store.SaveBlockedAddress(ctx, tx, entry, now) }
 	} else {
 		if !found {
-			return c.rejectControl(ctx, t, "NOT_FOUND", now)
+			return c.rejectControl(ctx, t, reasonNotFound, now)
 		}
 		delete(next, entry.Range)
 		result = map[string]any{"range": entry.Range, "unblocked": true}

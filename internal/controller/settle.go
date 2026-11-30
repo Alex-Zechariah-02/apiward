@@ -115,7 +115,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 	if err != nil {
 		c.logger.Error("compiling the policy that follows the due endings", "transitions", ids, "error", err)
 		for _, t := range records {
-			c.reject(ctx, t, "TARGET_INVALID", "", now)
+			c.reject(ctx, t, reasonTargetInvalid, "", now)
 		}
 		return failed("effective policy invalid")
 	}
@@ -130,7 +130,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 	fault.CrashPoint(stage + "-before-commit")
 	if err := c.store.CommitExpiries(ctx, a, d.expiries, d.timeout, now); err != nil {
 		for _, id := range ids {
-			if auditErr := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionFailed, Transition: id, Reason: "STORE_ERROR"}); auditErr != nil {
+			if auditErr := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionFailed, Transition: id, Reason: reasonStoreError}); auditErr != nil {
 				c.logger.Error("failure event not recorded", "transition", id, "error", auditErr)
 			}
 		}
@@ -191,7 +191,7 @@ func (c *Controller) compileDue(ctx context.Context, a store.Authority, d due) (
 func (c *Controller) finishDue(ctx context.Context, a store.Authority, d due, g *compile.Generation) {
 	for i, o := range d.ended {
 		t := d.expiries[i]
-		result := Outcome{Transition: t.ID, Outcome: "committed", Revision: g.Revision, Generation: g.ID,
+		result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Revision: g.Revision, Generation: g.ID,
 			Override: o.ID, Target: o.Target, Expires: o.ExpiresAt, Disposition: store.OverrideExpired}
 		event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Revision: g.Revision, Generation: g.ID,
 			Override: o.ID, Target: o.Target, Expires: o.ExpiresAt}
@@ -204,7 +204,7 @@ func (c *Controller) finishDue(ctx context.Context, a store.Authority, d due, g 
 		return
 	}
 	t := d.timeout
-	result := Outcome{Transition: t.ID, Outcome: "committed", Revision: a.Confirmed, Generation: g.ID, Candidate: a.Candidate,
+	result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Revision: a.Confirmed, Generation: g.ID, Candidate: a.Candidate,
 		Provisional: a.Provisional, RollbackTarget: a.Confirmed, Disposition: store.DispositionTimedOut}
 	event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Revision: a.Confirmed, Generation: g.ID,
 		Candidate: a.Candidate, Provisional: a.Provisional, RollbackTarget: a.Confirmed, Deadline: a.Deadline.UTC()}

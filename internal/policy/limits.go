@@ -62,7 +62,7 @@ func IsSubjectID(id string) bool {
 // compare byte for byte.
 func CheckID(id, field string, args ...any) error {
 	if id == "" || len(id) > MaxIDLength {
-		return Invalid("INVALID_VALUE", field, args...)
+		return Invalid(CodeInvalidValue, field, args...)
 	}
 	for i := 0; i < len(id); i++ {
 		c := id[i]
@@ -71,7 +71,7 @@ func CheckID(id, field string, args ...any) error {
 			continue
 		}
 		if i == 0 || (c != '.' && c != '_' && c != '-') {
-			return Invalid("INVALID_VALUE", field, args...)
+			return Invalid(CodeInvalidValue, field, args...)
 		}
 	}
 	return nil

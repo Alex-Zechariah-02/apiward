@@ -40,16 +40,16 @@ func (r *RateRule) stricter(other *RateRule) bool {
 
 func CompileRate(rule policy.RateRule, field string) (*RateRule, error) {
 	if rule.Algorithm != RateAlgorithm {
-		return nil, policy.Invalid("UNSUPPORTED_FEATURE", "%s.algorithm", field)
+		return nil, policy.Invalid(policy.CodeUnsupported, "%s.algorithm", field)
 	}
 	if rule.Key != RateKeySubject && rule.Key != RateKeyAddress {
-		return nil, policy.Invalid("UNSUPPORTED_FEATURE", "%s.key", field)
+		return nil, policy.Invalid(policy.CodeUnsupported, "%s.key", field)
 	}
 	if rule.Count < 1 || rule.Count > MaxRateCount {
-		return nil, policy.Invalid("INVALID_VALUE", "%s.count", field)
+		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.count", field)
 	}
 	if rule.WindowSeconds < 1 || rule.WindowSeconds > MaxRateWindowSec {
-		return nil, policy.Invalid("INVALID_VALUE", "%s.window_seconds", field)
+		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.window_seconds", field)
 	}
 	return &RateRule{count: rule.Count, window: rule.WindowSeconds * 1000}, nil
 }

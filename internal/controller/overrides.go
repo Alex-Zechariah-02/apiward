@@ -26,11 +26,11 @@ import (
 func proposeOverride(a store.Authority, expected int64, request OverrideRequest, actor string, now time.Time) (store.Override, string, string, int64) {
 	switch {
 	case a.Mode != store.ModeNormal:
-		return store.Override{}, "INVALID_STATE", "", 0
+		return store.Override{}, reasonInvalidState, "", 0
 	case a.Provisional != 0:
-		return store.Override{}, "PROVISIONAL_ACTIVE", "", 0
+		return store.Override{}, reasonProvisionalActive, "", 0
 	case a.Confirmed != expected:
-		return store.Override{}, "PRECONDITION_FAILED", "", 0
+		return store.Override{}, reasonPrecondition, "", 0
 	}
 	o, err := request.check()
 	if err != nil {
@@ -38,11 +38,11 @@ func proposeOverride(a store.Authority, expected int64, request OverrideRequest,
 		return store.Override{}, code, field, 0
 	}
 	if len(a.Overrides) >= store.MaxActiveOverrides {
-		return store.Override{}, "OVERRIDE_LIMIT", "", 0
+		return store.Override{}, reasonOverrideLimit, "", 0
 	}
 	for _, active := range a.Overrides {
 		if active.Target == o.Target {
-			return store.Override{}, "OVERRIDE_CONFLICT", "", active.ID
+			return store.Override{}, reasonOverrideConflict, "", active.ID
 		}
 	}
 	// The database keeps milliseconds, so the running expiry and the one a
@@ -85,7 +85,7 @@ func (c *Controller) ValidateOverride(ctx context.Context, actor string, expecte
 	}
 	if code != "" {
 		c.audit.Record(audit.Event{Kind: overrideRejected, Actor: actor, Reason: code, Override: holder})
-		return Outcome{Outcome: "rejected", Reason: code, Field: field, Override: holder}, rejectionStatus(code)
+		return Outcome{Outcome: store.OutcomeRejected, Reason: code, Field: field, Override: holder}, rejectionStatus(code)
 	}
 	c.audit.Record(audit.Event{Kind: "tpo.validated", Actor: actor, Target: o.Target, Revision: a.Revision, Expires: o.ExpiresAt})
 	return Outcome{Outcome: "valid", Revision: a.Revision, Target: o.Target, Expires: o.ExpiresAt}, http.StatusOK
@@ -150,18 +150,18 @@ func (c *Controller) RevokeOverride(ctx context.Context, t store.TransitionRecor
 		return c.storeFailure(t.ID, err)
 	}
 	if a.Mode != store.ModeNormal {
-		return c.reject(ctx, t, "INVALID_STATE", "", now)
+		return c.reject(ctx, t, reasonInvalidState, "", now)
 	}
 	o, found, err := c.store.Override(ctx, id)
 	switch {
 	case err != nil:
 		return c.storeFailure(t.ID, err)
 	case !found:
-		return c.reject(ctx, t, "NOT_FOUND", "", now)
+		return c.reject(ctx, t, reasonNotFound, "", now)
 	}
 	t.Override = id
 	if o.Status != store.OverrideActive {
-		result, status := c.reject(ctx, t, "ALREADY_RESOLVED", "", now)
+		result, status := c.reject(ctx, t, reasonAlreadyResolved, "", now)
 		result.Disposition, result.Target = o.Status, o.Target
 		return result, status
 	}
@@ -205,7 +205,7 @@ func (c *Controller) publishOverrides(ctx context.Context, t store.TransitionRec
 			return c.reject(ctx, t, code, field, now)
 		}
 		c.logger.Error("compiling the policy without an override", "override", o.ID, "error", err)
-		result, code := c.reject(ctx, t, "TARGET_INVALID", "", now)
+		result, code := c.reject(ctx, t, reasonTargetInvalid, "", now)
 		return failed("effective policy invalid", result, code)
 	}
 
@@ -236,7 +236,7 @@ func (c *Controller) publishOverrides(ctx context.Context, t store.TransitionRec
 
 	result := Outcome{
 		Transition: t.ID,
-		Outcome:    "committed",
+		Outcome:    store.OutcomeCommitted,
 		Revision:   a.Revision,
 		Generation: g.ID,
 		Override:   o.ID,

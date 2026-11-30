@@ -38,15 +38,15 @@ func (c *Controller) Enrol(ctx context.Context, e store.Enrolment, passwordHash 
 	err := c.store.CommitEnrolment(ctx, t, e, passwordHash, now)
 	if errors.Is(err, store.ErrNotUpdated) {
 		// Another request consumed the secret first.
-		c.audit.Record(audit.Event{Kind: audit.TransitionRejected, Transition: t.ID, Actor: e.Name, Reason: "ENROLMENT_CONSUMED"})
-		return Outcome{Transition: t.ID, Outcome: "rejected", Reason: "ENROLMENT_CONSUMED"}, http.StatusUnauthorized
+		c.audit.Record(audit.Event{Kind: audit.TransitionRejected, Transition: t.ID, Actor: e.Name, Reason: reasonEnrolmentConsumed})
+		return Outcome{Transition: t.ID, Outcome: store.OutcomeRejected, Reason: reasonEnrolmentConsumed}, http.StatusUnauthorized
 	}
 	if err != nil {
 		return c.commitFailure(ctx, t.ID, err)
 	}
 	c.sessions.RevokeAdmin(e.Name)
 	fault.CrashPoint("enrol-after-commit")
-	return c.finish(ctx, Outcome{Transition: t.ID, Outcome: "committed"}, audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: e.Name})
+	return c.finish(ctx, Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted}, audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: e.Name})
 }
 
 // ChangePassword replaces an administrator's password, provided the
@@ -71,12 +71,12 @@ func (c *Controller) ChangePassword(ctx context.Context, admin store.Administrat
 	}
 	err := c.store.CommitPassword(ctx, t, admin.Name, admin.Credential, passwordHash, now)
 	if errors.Is(err, store.ErrNotUpdated) {
-		c.audit.Record(audit.Event{Kind: audit.TransitionRejected, Transition: t.ID, Actor: admin.Name, Reason: "CREDENTIAL_CHANGED"})
-		return Outcome{Transition: t.ID, Outcome: "rejected", Reason: "CREDENTIAL_CHANGED"}, http.StatusConflict
+		c.audit.Record(audit.Event{Kind: audit.TransitionRejected, Transition: t.ID, Actor: admin.Name, Reason: reasonCredentialChanged})
+		return Outcome{Transition: t.ID, Outcome: store.OutcomeRejected, Reason: reasonCredentialChanged}, http.StatusConflict
 	}
 	if err != nil {
 		return c.commitFailure(ctx, t.ID, err)
 	}
 	c.sessions.RevokeAdmin(admin.Name)
-	return c.finish(ctx, Outcome{Transition: t.ID, Outcome: "committed"}, audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: admin.Name})
+	return c.finish(ctx, Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted}, audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: admin.Name})
 }

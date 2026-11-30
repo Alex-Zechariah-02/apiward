@@ -49,7 +49,7 @@ func checkMembers(data []byte, maxDepth int, modules []string) error {
 	// encoding/json replaces malformed Unicode. Policy, operator and Admin
 	// inputs must retain the same unambiguous UTF-8 representation as bodies.
 	if !utf8.Valid(data) || hasLoneSurrogate(data) {
-		return Invalid("SCHEMA_INVALID", "")
+		return Invalid(CodeSchemaInvalid, "")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	var buffer [MaxPolicyDepth + 2]container
@@ -60,7 +60,7 @@ func checkMembers(data []byte, maxDepth int, modules []string) error {
 			return nil
 		}
 		if err != nil {
-			return Invalid("SCHEMA_INVALID", "")
+			return Invalid(CodeSchemaInvalid, "")
 		}
 
 		var parent *container
@@ -76,7 +76,7 @@ func checkMembers(data []byte, maxDepth int, modules []string) error {
 		if parent != nil && parent.object && parent.wantName {
 			name, ok := token.(string)
 			if !ok {
-				return Invalid("SCHEMA_INVALID", "")
+				return Invalid(CodeSchemaInvalid, "")
 			}
 			if err := parent.member(name); err != nil {
 				return err
@@ -102,7 +102,7 @@ func checkMembers(data []byte, maxDepth int, modules []string) error {
 			}
 		}
 		if depth > limit {
-			return Invalid("LIMIT_EXCEEDED", "")
+			return Invalid(CodeLimitExceeded, "")
 		}
 		name := ""
 		if parent != nil && parent.object {
@@ -115,10 +115,10 @@ func checkMembers(data []byte, maxDepth int, modules []string) error {
 // member checks and records the next member name of an object.
 func (c *container) member(name string) error {
 	if !c.free && !isMemberName(name) {
-		return Invalid("UNKNOWN_FIELD", "%s", Clip(name))
+		return Invalid(CodeUnknownField, "%s", Clip(name))
 	}
 	if c.names[name] {
-		return Invalid("DUPLICATE_MEMBER", "%s", name)
+		return Invalid(CodeDuplicateMember, "%s", name)
 	}
 	if c.names == nil {
 		c.names = map[string]bool{}

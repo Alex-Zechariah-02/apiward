@@ -111,7 +111,7 @@ func (c *Controller) endProvisional(ctx context.Context, t store.TransitionRecor
 	}
 	if err != nil {
 		c.logger.Error("compiling the base after the provisional revision", "revision", target, "error", err)
-		result, status := c.reject(ctx, t, "TARGET_INVALID", "", now)
+		result, status := c.reject(ctx, t, reasonTargetInvalid, "", now)
 		return failed("target revision invalid", result, status)
 	}
 
@@ -139,7 +139,7 @@ func (c *Controller) endProvisional(ctx context.Context, t store.TransitionRecor
 
 	result := Outcome{
 		Transition:     t.ID,
-		Outcome:        "committed",
+		Outcome:        store.OutcomeCommitted,
 		Revision:       target,
 		Generation:     g.ID,
 		Candidate:      a.Candidate,

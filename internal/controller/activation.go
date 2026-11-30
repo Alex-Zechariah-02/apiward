@@ -44,7 +44,7 @@ func (c *Controller) EstablishBase(ctx context.Context, kind, actor string, cand
 	// No override may be active when a base is established: none exists
 	// before genesis, and a declared restore quarantines every one.
 	if a.Mode != requiredMode || (kind == store.KindRecovery && a.Episode == "") || len(a.Overrides) > 0 {
-		return c.reject(ctx, t, "INVALID_STATE", "", now)
+		return c.reject(ctx, t, reasonInvalidState, "", now)
 	}
 
 	record, found, err := c.store.Candidate(ctx, candidate)
@@ -52,11 +52,11 @@ func (c *Controller) EstablishBase(ctx context.Context, kind, actor string, cand
 	case err != nil:
 		return c.storeFailure(t.ID, err)
 	case !found:
-		return c.reject(ctx, t, "NOT_FOUND", "", now)
+		return c.reject(ctx, t, reasonNotFound, "", now)
 	case record.Status != "validated":
-		return c.reject(ctx, t, "CANDIDATE_UNAVAILABLE", "", now)
+		return c.reject(ctx, t, reasonCandidateUnavailable, "", now)
 	case record.Checksum != checksum || store.DocumentChecksum(record.Document) != checksum:
-		return c.reject(ctx, t, "PRECONDITION_FAILED", "checksum", now)
+		return c.reject(ctx, t, reasonPrecondition, "checksum", now)
 	}
 	policy, err := policy.DecodePolicy(record.Document, c.config.Limits)
 	if err != nil {
@@ -97,11 +97,11 @@ func (c *Controller) Activate(ctx context.Context, t store.TransitionRecord, can
 	t.Candidate = candidate
 	switch {
 	case a.Mode != store.ModeNormal:
-		return c.reject(ctx, t, "INVALID_STATE", "", now)
+		return c.reject(ctx, t, reasonInvalidState, "", now)
 	case a.Provisional != 0:
-		return c.reject(ctx, t, "PROVISIONAL_ACTIVE", "", now)
+		return c.reject(ctx, t, reasonProvisionalActive, "", now)
 	case a.Confirmed != t.Expected.Int64:
-		return c.reject(ctx, t, "PRECONDITION_FAILED", "", now)
+		return c.reject(ctx, t, reasonPrecondition, "", now)
 	case seconds < minConfirmSeconds || seconds > maxConfirmSeconds:
 		return c.reject(ctx, t, "INVALID_DEADLINE", "confirm_within_seconds", now)
 	}
@@ -111,15 +111,15 @@ func (c *Controller) Activate(ctx context.Context, t store.TransitionRecord, can
 	case err != nil:
 		return c.storeFailure(t.ID, err)
 	case !found:
-		return c.reject(ctx, t, "NOT_FOUND", "", now)
+		return c.reject(ctx, t, reasonNotFound, "", now)
 	case record.Status != "validated":
-		return c.reject(ctx, t, "CANDIDATE_UNAVAILABLE", "", now)
+		return c.reject(ctx, t, reasonCandidateUnavailable, "", now)
 	case record.Parent != a.Confirmed:
-		return c.reject(ctx, t, "CANDIDATE_STALE", "", now)
+		return c.reject(ctx, t, reasonCandidateStale, "", now)
 	case record.Checksum != checksum:
-		return c.reject(ctx, t, "PRECONDITION_FAILED", "checksum", now)
+		return c.reject(ctx, t, reasonPrecondition, "checksum", now)
 	case store.DocumentChecksum(record.Document) != record.Checksum:
-		return c.reject(ctx, t, "CANDIDATE_INTEGRITY", "", now)
+		return c.reject(ctx, t, reasonCandidateIntegrity, "", now)
 	}
 	policy, err := policy.DecodePolicy(record.Document, c.config.Limits)
 	if err != nil {
@@ -164,7 +164,7 @@ func (c *Controller) Resolve(ctx context.Context, t store.TransitionRecord, prov
 		return c.storeFailure(t.ID, err)
 	}
 	if a.Mode != store.ModeNormal {
-		return c.reject(ctx, t, "INVALID_STATE", "", now)
+		return c.reject(ctx, t, reasonInvalidState, "", now)
 	}
 	// Revision 0 means "no provisional base", so a request naming it can never
 	// match one; without this, 0 equals the absent base and starts a rollback.
@@ -174,21 +174,21 @@ func (c *Controller) Resolve(ctx context.Context, t store.TransitionRecord, prov
 		case err != nil:
 			return c.storeFailure(t.ID, err)
 		case found:
-			result, status := c.reject(ctx, t, "ALREADY_RESOLVED", "", now)
+			result, status := c.reject(ctx, t, reasonAlreadyResolved, "", now)
 			result.Disposition = earlier.Disposition
 			return result, status
 		case a.Provisional == 0:
-			return c.reject(ctx, t, "NO_PROVISIONAL", "", now)
+			return c.reject(ctx, t, reasonNoProvisional, "", now)
 		default:
-			return c.reject(ctx, t, "PROVISIONAL_MISMATCH", "", now)
+			return c.reject(ctx, t, reasonProvisionalMismatch, "", now)
 		}
 	}
 	t.Candidate = a.Candidate
 	if a.Confirmed != t.Expected.Int64 {
-		return c.reject(ctx, t, "PRECONDITION_FAILED", "", now)
+		return c.reject(ctx, t, reasonPrecondition, "", now)
 	}
 	if !now.Before(a.Deadline) {
-		result, status := c.reject(ctx, t, "DEADLINE_PASSED", "", now)
+		result, status := c.reject(ctx, t, reasonDeadlinePassed, "", now)
 		c.endDue(ctx, a, now, true)
 		return result, status
 	}
