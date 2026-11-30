@@ -162,13 +162,28 @@ func TestWaitIsExact(t *testing.T) {
 		count := int64(1 + random.IntN(5))
 		c := counter{window: window, bucket: int64(random.IntN(100)), current: int64(random.IntN(int(count) + 2)), previous: int64(random.IntN(int(count) + 2))}
 		now := c.bucket*window + int64(random.IntN(int(window)))
+		// Independent of roll and usage, so a shared weighting error still fails.
 		admits := func(at int64) bool {
-			probe := c
-			probe.roll(at)
-			return probe.usage(at)+probe.window <= count*probe.window
+			bucket := at / window
+			current, previous := c.current, c.previous
+			switch {
+			case bucket == c.bucket+1:
+				current, previous = 0, c.current
+			case bucket > c.bucket+1:
+				current, previous = 0, 0
+			}
+			weighted := current*window + previous*(window-at%window)
+			return weighted+window <= count*window
 		}
 		wait := c.wait(now, count)
-		if !admits(now+wait) || (wait > 0 && admits(now+wait-1)) {
+		first := now + 2*window // usage is 0 two buckets out, so the scan stops
+		for at := now; at <= first; at++ {
+			if admits(at) {
+				first = at
+				break
+			}
+		}
+		if now+wait != first {
 			t.Fatalf("counter %+v at %d, limit %d: wait %d is not the first admitting time", c, now, count, wait)
 		}
 	}

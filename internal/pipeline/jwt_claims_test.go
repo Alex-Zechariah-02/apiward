@@ -119,30 +119,30 @@ func TestAmbiguousClaimEncodings(t *testing.T) {
 		name    string
 		payload string
 		reason  string
+		allocs  float64
 	}{
-		{"repeated sub", `{"sub":"cust-001","sub":"staff-01","exp":` + exp + `}`, "invalid_claims"},
-		{"repeated exp", `{"sub":"staff-01","exp":1,"exp":` + exp + `}`, "invalid_claims"},
-		{"repeated iss", `{"sub":"staff-01","exp":` + exp + `,"iss":"x","iss":"` + issuertest.Name + `"}`, "invalid_claims"},
-		{"repeated member inside an ignored claim", `{"sub":"staff-01","exp":` + exp + `,"x":{"a":1,"a":2}}`, "invalid_claims"},
-		{"sub only in another case", `{"SUB":"staff-01","exp":` + exp + `}`, "invalid_claims"},
-		{"case variant beside sub", `{"Sub":"mgr-01","sub":"staff-01","exp":` + exp + `}`, ""},
-		{"exp only in another case", `{"sub":"staff-01","EXP":` + exp + `}`, "invalid_claims"},
-		{"sub null", `{"sub":null,"exp":` + exp + `}`, "invalid_claims"},
-		{"exp null", `{"sub":"staff-01","exp":null}`, "invalid_claims"},
-		{"nbf null", `{"sub":"staff-01","exp":` + exp + `,"nbf":null}`, "invalid_claims"},
-		{"iss null", `{"sub":"staff-01","exp":` + exp + `,"iss":null}`, "invalid_claims"},
-		{"exp out of float range", `{"sub":"staff-01","exp":1e400}`, "invalid_claims"},
-		{"exp with exponent", `{"sub":"staff-01","exp":1.8000006e9}`, ""},
-		{"invalid UTF-8 in sub", "{\"sub\":\"staff-01\xff\",\"exp\":" + exp + "}", "invalid_claims"},
-		{"escaped control character in sub", `{"sub":"staff-01\u0000","exp":` + exp + `}`, "invalid_claims"},
-		{"payload an array", `[{"sub":"staff-01","exp":` + exp + `}]`, "invalid_claims"},
-		{"payload null", `null`, "invalid_claims"},
-		{"payload not JSON", `sub=staff-01`, "invalid_claims"},
-		{"trailing data after claims", `{"sub":"staff-01","exp":` + exp + `}{}`, "invalid_claims"},
-		{"deeply nested ignored claim", `{"sub":"staff-01","exp":` + exp + `,"x":` + deep + `}`, ""},
+		{"repeated sub", `{"sub":"cust-001","sub":"staff-01","exp":` + exp + `}`, "invalid_claims", 0},
+		{"repeated exp", `{"sub":"staff-01","exp":1,"exp":` + exp + `}`, "invalid_claims", 0},
+		{"repeated iss", `{"sub":"staff-01","exp":` + exp + `,"iss":"x","iss":"` + issuertest.Name + `"}`, "invalid_claims", 0},
+		{"repeated member inside an ignored claim", `{"sub":"staff-01","exp":` + exp + `,"x":{"a":1,"a":2}}`, "invalid_claims", 0},
+		{"sub only in another case", `{"SUB":"staff-01","exp":` + exp + `}`, "invalid_claims", 0},
+		{"case variant beside sub", `{"Sub":"mgr-01","sub":"staff-01","exp":` + exp + `}`, "", 0},
+		{"exp only in another case", `{"sub":"staff-01","EXP":` + exp + `}`, "invalid_claims", 0},
+		{"sub null", `{"sub":null,"exp":` + exp + `}`, "invalid_claims", 0},
+		{"exp null", `{"sub":"staff-01","exp":null}`, "invalid_claims", 0},
+		{"nbf null", `{"sub":"staff-01","exp":` + exp + `,"nbf":null}`, "invalid_claims", 0},
+		{"iss null", `{"sub":"staff-01","exp":` + exp + `,"iss":null}`, "invalid_claims", 0},
+		{"exp out of float range", `{"sub":"staff-01","exp":1e400}`, "invalid_claims", 0},
+		{"exp with exponent", `{"sub":"staff-01","exp":1.8000006e9}`, "", 0},
+		{"invalid UTF-8 in sub", "{\"sub\":\"staff-01\xff\",\"exp\":" + exp + "}", "invalid_claims", 0},
+		{"escaped control character in sub", `{"sub":"staff-01\u0000","exp":` + exp + `}`, "invalid_claims", 0},
+		{"payload an array", `[{"sub":"staff-01","exp":` + exp + `}]`, "invalid_claims", 0},
+		{"payload null", `null`, "invalid_claims", 0},
+		{"payload not JSON", `sub=staff-01`, "invalid_claims", 0},
+		{"trailing data after claims", `{"sub":"staff-01","exp":` + exp + `}{}`, "invalid_claims", 0},
+		{"deeply nested ignored claim", `{"sub":"staff-01","exp":` + exp + `,"x":` + deep + `}`, "", 10_000},
 	}
 	for _, tc := range cases {
-		started := time.Now()
 		// Add the now-mandatory trust claims without decoding away the exact
 		// malformed or duplicate representation this vector exercises.
 		payload := tc.payload
@@ -154,12 +154,15 @@ func TestAmbiguousClaimEncodings(t *testing.T) {
 				payload = `{"aud":"gateway.test",` + payload[1:]
 			}
 		}
-		_, reason := v.verify(issuer.SignRaw(`{"alg":"RS256","kid":"test-a"}`, payload), fixedNow)
+		token := issuer.SignRaw(`{"alg":"RS256","kid":"test-a"}`, payload)
+		_, reason := v.verify(token, fixedNow)
 		if reason != tc.reason {
 			t.Errorf("%s: reason %q, want %q", tc.name, reason, tc.reason)
 		}
-		if elapsed := time.Since(started); elapsed > time.Second {
-			t.Errorf("%s: took %v", tc.name, elapsed)
+		if tc.allocs > 0 {
+			if n := testing.AllocsPerRun(10, func() { v.verify(token, fixedNow) }); n > tc.allocs {
+				t.Errorf("%s: %v allocations per verify, bound %v", tc.name, n, tc.allocs)
+			}
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ func TestNearPreflightIsRouted(t *testing.T) {
 		{"no origin", "", http.MethodGet, false},
 		{"no requested method", "https://shop.example.com", "", false},
 	} {
-		_, events := serveRecorded(t, p, nil, 1, func() *http.Request {
+		recs, events := serveRecorded(t, p, nil, 1, func() *http.Request {
 			req := httptest.NewRequest(http.MethodOptions, "/a/items", nil)
 			if tc.origin != "" {
 				req.Header.Set("Origin", tc.origin)
@@ -49,6 +50,19 @@ func TestNearPreflightIsRouted(t *testing.T) {
 		})
 		if answered := len(kindOf(events, "request.preflight")) == 1; answered != tc.preflight {
 			t.Errorf("%s: answered as a preflight %v, want %v", tc.name, answered, tc.preflight)
+		}
+		rec := recs[0]
+		header := rec.Header()
+		if tc.preflight {
+			if rec.Code != http.StatusNoContent || header.Get("Access-Control-Allow-Origin") != tc.origin ||
+				header.Get("Access-Control-Allow-Methods") != tc.method || header.Get("Access-Control-Max-Age") != strconv.Itoa(policy.DefaultCORSMaxAge) {
+				t.Errorf("%s: preflight answer %d %v, want 204 with the allow headers", tc.name, rec.Code, header)
+			}
+			continue
+		}
+		if rec.Code != http.StatusMethodNotAllowed || header.Get("Access-Control-Allow-Origin") != "" ||
+			header.Get("Access-Control-Allow-Methods") != "" || header.Get("Access-Control-Max-Age") != "" {
+			t.Errorf("%s: routed answer %d %v, want 405 without CORS preflight headers", tc.name, rec.Code, header)
 		}
 	}
 }

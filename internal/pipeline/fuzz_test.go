@@ -4,6 +4,10 @@
 package pipeline
 
 import (
+	"crypto"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"strings"
 	"testing"
 )
@@ -30,8 +34,17 @@ func FuzzVerify(f *testing.F) {
 			}
 			return
 		}
-		if end := strings.LastIndex(token, "."); end < 0 || token[:end] != signed {
+		end := strings.LastIndex(token, ".")
+		if end < 0 || token[:end] != signed {
 			t.Fatal("accepted a token the issuer did not sign")
+		}
+		signature, err := base64.RawURLEncoding.DecodeString(token[end+1:])
+		if err != nil {
+			t.Fatal("accepted a token whose signature does not decode")
+		}
+		digest := sha256.Sum256([]byte(token[:end]))
+		if rsa.VerifyPKCS1v15(&issuer.Key().PublicKey, crypto.SHA256, digest[:], signature) != nil {
+			t.Fatal("accepted a token whose signature does not verify")
 		}
 	})
 }

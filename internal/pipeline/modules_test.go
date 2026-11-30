@@ -134,11 +134,18 @@ func serve(t *testing.T, members map[string]string, limits Limits) (int, bool, m
 	}
 	defer file.Close()
 	var last map[string]any
-	for lines := bufio.NewScanner(file); lines.Scan(); {
+	lines := bufio.NewScanner(file)
+	for lines.Scan() {
 		var e map[string]any
-		if json.Unmarshal(lines.Bytes(), &e) == nil && e["request_id"] != nil {
+		if err := json.Unmarshal(lines.Bytes(), &e); err != nil {
+			t.Fatal(err)
+		}
+		if e["request_id"] != nil {
 			last = e
 		}
+	}
+	if err := lines.Err(); err != nil {
+		t.Fatal(err)
 	}
 	return rec.Code, forwarded, last
 }

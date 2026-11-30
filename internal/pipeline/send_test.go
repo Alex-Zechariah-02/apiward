@@ -95,11 +95,18 @@ func exchange(t *testing.T, s setup, requests ...*http.Request) (*httptest.Respo
 	}
 	defer file.Close()
 	var records []map[string]any
-	for lines := bufio.NewScanner(file); lines.Scan(); {
+	lines := bufio.NewScanner(file)
+	for lines.Scan() {
 		var e map[string]any
-		if json.Unmarshal(lines.Bytes(), &e) == nil && e["request_id"] != nil {
+		if err := json.Unmarshal(lines.Bytes(), &e); err != nil {
+			t.Fatal(err)
+		}
+		if e["request_id"] != nil {
 			records = append(records, e)
 		}
+	}
+	if err := lines.Err(); err != nil {
+		t.Fatal(err)
 	}
 	return rec, records, recovered
 }

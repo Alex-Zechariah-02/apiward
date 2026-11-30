@@ -8,10 +8,12 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,14 +52,28 @@ func TestSignerFollowsKeyType(t *testing.T) {
 			t.Fatal(err)
 		}
 		parts := strings.Split(token, ".")
-		header, _ := base64.RawURLEncoding.DecodeString(parts[0])
-		signature, _ := base64.RawURLEncoding.DecodeString(parts[2])
+		header, err := base64.RawURLEncoding.DecodeString(parts[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+		if err != nil {
+			t.Fatal(err)
+		}
 		var fields map[string]string
 		if json.Unmarshal(header, &fields) != nil || fields["alg"] != tc.algorithm || fields["kid"] != s.KeyID() || len(signature) != 64 {
 			t.Fatalf("%s: header %s, signature %d bytes", tc.algorithm, header, len(signature))
 		}
 		if tc.algorithm == "EdDSA" && !ed25519.Verify(edKey.Public().(ed25519.PublicKey), []byte(parts[0]+"."+parts[1]), signature) {
 			t.Fatal("the EdDSA assertion does not verify")
+		}
+		if tc.algorithm == "ES256" {
+			digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+			r := new(big.Int).SetBytes(signature[:coordinateBytes])
+			v := new(big.Int).SetBytes(signature[coordinateBytes:])
+			if !ecdsa.Verify(&ecKey.PublicKey, digest[:], r, v) {
+				t.Fatal("the ES256 assertion does not verify")
+			}
 		}
 		var set struct {
 			Keys []map[string]string `json:"keys"`

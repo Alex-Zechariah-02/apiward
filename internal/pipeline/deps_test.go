@@ -3,11 +3,13 @@
 package pipeline
 
 import (
+	"encoding/json"
 	"math"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,11 +30,22 @@ func (noAuthority) AddressIndex() *store.AddressIndex { return nil }
 
 // A ceiling of zero or less selects the default.
 func TestNewSelectsDefaultCeiling(t *testing.T) {
-	forward := func(http.ResponseWriter, *http.Request) error { return nil }
+	op := public(http.MethodPost, "/a/x")
+	op.Body = &policy.BodyRule{MaxBytes: policy.MaxBodyLimit, Schema: json.RawMessage(`{"type":"object","additionalProperties":true}`)}
+	body := func(n int) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/a/x", strings.NewReader(`{"a":"`+strings.Repeat("x", n-8)+`"}`))
+		r.Header.Set("Content-Type", "application/json")
+		return r
+	}
 	for _, ceiling := range []int64{0, -1} {
-		h, err := New(Deps{Authority: noAuthority{}, Audit: &audit.AuditLog{}, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), Clock: NewClock(), AuditTimeout: time.Second, Limits: Limits{MaxBodyBytes: ceiling}, Forward: forward})
-		if err != nil || h.maxBodyBytes != DefaultMaxBody {
-			t.Fatalf("ceiling %d: %v, %v", ceiling, h, err)
+		s := setup{ops: []policy.Operation{op}, limits: Limits{MaxBodyBytes: ceiling}}
+		for _, tc := range []struct {
+			size int
+			want int
+		}{{DefaultMaxBody, http.StatusOK}, {DefaultMaxBody + 1, http.StatusRequestEntityTooLarge}} {
+			if rec, _, _ := exchange(t, s, body(tc.size)); rec.Code != tc.want {
+				t.Errorf("ceiling %d, body of %d bytes: %d, want %d", ceiling, tc.size, rec.Code, tc.want)
+			}
 		}
 	}
 }

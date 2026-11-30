@@ -159,7 +159,7 @@ func TestEncodedJSONBodyRefused415(t *testing.T) {
 		{"no body check", http.MethodGet, "/a/x", []string{"gzip"}, http.StatusOK},
 	}
 	for _, tc := range cases {
-		codes, events := serveRecorded(t, budgetPolicy(), v, 1, func() *http.Request {
+		recs, events := serveRecorded(t, budgetPolicy(), v, 1, func() *http.Request {
 			var body io.Reader
 			if tc.method == http.MethodPost {
 				body = strings.NewReader(`{"name":"a"}`)
@@ -174,8 +174,8 @@ func TestEncodedJSONBodyRefused415(t *testing.T) {
 			}
 			return req
 		})
-		if codes[0] != tc.want {
-			t.Errorf("%s: status %d, want %d", tc.name, codes[0], tc.want)
+		if recs[0].Code != tc.want {
+			t.Errorf("%s: status %d, want %d", tc.name, recs[0].Code, tc.want)
 		}
 		if rejected := kindOf(events, "request.rejected"); tc.want == http.StatusUnsupportedMediaType && (len(rejected) != 1 || rejected[0]["reason"] != "content_encoding") {
 			t.Errorf("%s: rejection records %v, want one with reason content_encoding", tc.name, rejected)

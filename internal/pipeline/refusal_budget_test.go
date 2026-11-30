@@ -59,7 +59,7 @@ func budgetPolicy() policy.Policy {
 
 // serveRecorded sends count requests from one client address through a
 // handler for p and returns their statuses and the security log's records.
-func serveRecorded(t *testing.T, p policy.Policy, v *Verifier, count int, makeReq func() *http.Request) ([]int, []map[string]any) {
+func serveRecorded(t *testing.T, p policy.Policy, v *Verifier, count int, makeReq func() *http.Request) ([]*httptest.ResponseRecorder, []map[string]any) {
 	t.Helper()
 	g, err := compile.Compile(p, 1, time.Time{}, policy.Limits{})
 	if err != nil {
@@ -82,13 +82,13 @@ func serveRecorded(t *testing.T, p policy.Policy, v *Verifier, count int, makeRe
 	if err != nil {
 		t.Fatal(err)
 	}
-	var codes []int
+	var recs []*httptest.ResponseRecorder
 	for range count {
 		rec := httptest.NewRecorder()
 		req := makeReq()
 		req.RemoteAddr = "203.0.113.10:12345"
 		h.ServeHTTP(rec, req)
-		codes = append(codes, rec.Code)
+		recs = append(recs, rec)
 	}
 	if err := log.Close(t.Context()); err != nil {
 		t.Fatal(err)
@@ -109,7 +109,7 @@ func serveRecorded(t *testing.T, p policy.Policy, v *Verifier, count int, makeRe
 	if err := scanner.Err(); err != nil {
 		t.Fatal(err)
 	}
-	return codes, events
+	return recs, events
 }
 
 // kindOf returns the records of one kind, in log order.
@@ -125,10 +125,10 @@ func kindOf(events []map[string]any, kind string) []map[string]any {
 
 func runBudgetRequests(t *testing.T, v *Verifier, count int, makeReq func() *http.Request, wantStatus int) ([]map[string]any, map[string]any) {
 	t.Helper()
-	codes, events := serveRecorded(t, budgetPolicy(), v, count, makeReq)
-	for i, code := range codes {
-		if code != wantStatus {
-			t.Fatalf("request %d: status = %d, want %d", i, code, wantStatus)
+	recs, events := serveRecorded(t, budgetPolicy(), v, count, makeReq)
+	for i, rec := range recs {
+		if rec.Code != wantStatus {
+			t.Fatalf("request %d: status = %d, want %d", i, rec.Code, wantStatus)
 		}
 	}
 	var summary map[string]any
@@ -241,15 +241,19 @@ func TestTokenAPIPreflightsRateLimitedAndBudgeted(t *testing.T) {
 		}
 	}
 
-	codes, _ := serveRecorded(t, p, nil, 5, preflight("/a/items", "https://shop.example.com"))
+	recs, _ := serveRecorded(t, p, nil, 5, preflight("/a/items", "https://shop.example.com"))
+	var codes []int
+	for _, rec := range recs {
+		codes = append(codes, rec.Code)
+	}
 	if want := []int{http.StatusNoContent, http.StatusNoContent, http.StatusNoContent, http.StatusTooManyRequests, http.StatusTooManyRequests}; !slices.Equal(codes, want) {
 		t.Errorf("preflights of a token API: %v, want %v", codes, want)
 	}
 
-	codes, events := serveRecorded(t, p, nil, 70, preflight("/b/tickets", "https://other.example.com"))
-	for i, code := range codes {
-		if code != http.StatusNoContent {
-			t.Fatalf("refused preflight %d: status %d, want 204", i, code)
+	recs, events := serveRecorded(t, p, nil, 70, preflight("/b/tickets", "https://other.example.com"))
+	for i, rec := range recs {
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("refused preflight %d: status %d, want 204", i, rec.Code)
 		}
 	}
 	if full := len(kindOf(events, "request.preflight")); full != 60 {

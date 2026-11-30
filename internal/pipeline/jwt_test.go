@@ -170,7 +170,9 @@ func TestHeaderMembers(t *testing.T) {
 	// A key file that a kid could name: it must never be read.
 	other := issuertest.New(2048)
 	otherKey := filepath.Join(t.TempDir(), "other.pem")
-	os.WriteFile(otherKey, other.PublicPEM(), 0o600)
+	if err := os.WriteFile(otherKey, other.PublicPEM(), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	cases := []struct {
 		name   string
