@@ -10,7 +10,6 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"database/sql"
 	"encoding/json"
 	"encoding/pem"
 	"io"
@@ -26,7 +25,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
-	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/policy"
 )
 
@@ -88,15 +86,22 @@ func TestEmbedServes(t *testing.T) {
 	t.Cleanup(func() { stop() })
 	base := "http://" + listener.Addr().String()
 
+	client := &http.Client{Timeout: 10 * time.Second}
 	expect := func(method, path string, status int, body string) {
 		t.Helper()
-		req, _ := http.NewRequest(method, base+path, nil)
-		resp, err := http.DefaultClient.Do(req)
+		req, err := http.NewRequestWithContext(ctx, method, base+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer resp.Body.Close()
-		got, _ := io.ReadAll(resp.Body)
+		got, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if resp.StatusCode != status || (body != "" && string(got) != body) {
 			t.Fatalf("%s %s: %d %q", method, path, resp.StatusCode, got)
 		}
@@ -125,7 +130,7 @@ func writeDeployment(t *testing.T, dir string, p policy.Policy) string {
 	keyFile := filepath.Join(dir, "issuer.pem")
 	writeFile(t, keyFile, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}))
 	database := filepath.Join(dir, "state.db")
-	seed(t, database, p)
+	gatewaytest.Seed(t, database, p, gatewaytest.SeedOptions{})
 	// The identity assertion key apiward install creates beside the database.
 	identity, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -155,50 +160,6 @@ func writeDeployment(t *testing.T, dir string, p policy.Policy) string {
 	config := filepath.Join(dir, "gateway.json")
 	writeFile(t, config, document)
 	return config
-}
-
-// seed creates the database with p as its confirmed revision 1.
-func seed(t *testing.T, path string, p policy.Policy) {
-	t.Helper()
-	document, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// As the gateway does, so the file and the log SQLite creates beside it
-	// are private (store.CheckPrivate).
-	if err := store.CreatePrivate(path); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", store.DatabaseURI(path)+"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	ctx := context.Background()
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	if err := store.ApplyMigrations(ctx, tx, 0, store.DatabaseVersion); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now().UnixMilli()
-	for _, statement := range []struct {
-		query string
-		args  []any
-	}{
-		{`INSERT INTO deployment (id, installation, mode, recovery_episode, high_water) VALUES (1, '00000000000000000000000000e3bed0', ?, NULL, ?)`, []any{store.ModeNormal, now}},
-		{`INSERT INTO revision VALUES (1, NULL, 'genesis', ?, ?, 'seed', ?)`, []any{document, store.DocumentChecksum(document), now}},
-		{`INSERT INTO base VALUES (1, 1, NULL, NULL)`, nil},
-	} {
-		if _, err := tx.ExecContext(ctx, statement.query, statement.args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func writeFile(t *testing.T, path string, content []byte) {
