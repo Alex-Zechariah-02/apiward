@@ -46,7 +46,7 @@ func TestAdminSessions(t *testing.T) {
 		}
 		view := fromJSON[map[string]any](t, body)
 		if view["name"] != gatewaytest.HarnessAdmin || view["csrf_token"] == cookie || len(view["csrf_token"].(string)) != 43 {
-			t.Fatalf("session view %v", view)
+			t.Fatalf("session view: name %v, CSRF token of %d characters, equal to the cookie %t", view["name"], len(view["csrf_token"].(string)), view["csrf_token"] == cookie)
 		}
 		if strings.Contains(body, "argon2") || strings.Contains(body, gatewaytest.HarnessPassword) {
 			t.Fatal("session view discloses the credential")
