@@ -47,11 +47,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Header.Del("Upgrade")
 	}
 
-	if reason := h.ingressRefusal(r); reason == "too_large" {
-		q.summarise(reason, http.StatusRequestEntityTooLarge, "payload_too_large")
+	if reason := h.ingressRefusal(r); reason == reasonTooLarge {
+		q.summarise(reason, http.StatusRequestEntityTooLarge, codeTooLarge)
 		return
 	} else if reason != "" {
-		q.summarise(reason, http.StatusBadRequest, "bad_request")
+		q.summarise(reason, http.StatusBadRequest, compile.CodeBadRequest)
 		return
 	}
 	// The body is read, within the global ceiling, before an in-flight slot
@@ -84,7 +84,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Capture: the single generation used for every later decision.
 	g := h.authority.Current()
 	if g == nil || h.held.Load() {
-		q.reject(audit.StageCapture, http.StatusServiceUnavailable, "gateway_unavailable")
+		q.reject(audit.StageCapture, http.StatusServiceUnavailable, compile.CodeUnavailable)
 		return
 	}
 	// A generation past its earliest deadline (a provisional base's or an
@@ -93,7 +93,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Lapsed reads the trusted clock only for a generation with a deadline.
 	if g.Lapsed() {
 		h.authority.Expired(g)
-		q.reject(audit.StageCapture, http.StatusServiceUnavailable, "gateway_unavailable")
+		q.reject(audit.StageCapture, http.StatusServiceUnavailable, compile.CodeUnavailable)
 		return
 	}
 	q.event.Generation, q.event.Profile = g.ID, g.Profile
@@ -102,7 +102,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	path, ok := compile.CanonicalPath(r)
 	if !ok {
-		q.reject(audit.StageCanonical, http.StatusBadRequest, "bad_request")
+		q.reject(audit.StageCanonical, http.StatusBadRequest, compile.CodeBadRequest)
 		return
 	}
 	q.pass(audit.StageCanonical)
@@ -114,7 +114,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The routing and permission order is the generation's, shared with the
 	// access checker (compile.Route, compile.Admit).
 	t, rule, code := g.Route(path, r.Method, inbound)
-	if code == "not_found" {
+	if code == compile.CodeNotFound {
 		q.reject(audit.StageRoute, http.StatusNotFound, code)
 		return
 	}
@@ -126,7 +126,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if code == "method_not_allowed" {
+	if code == compile.CodeMethod {
 		w.Header().Set("Allow", t.Allow())
 		q.reject(audit.StageRoute, http.StatusMethodNotAllowed, code)
 		return
@@ -137,13 +137,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	q.w = newAPIWriter(w, rule, r)
 	w = q.w
 	if !rule.Admits(q.addr) {
-		q.reject(audit.StageRoute, http.StatusForbidden, "address_not_allowed")
+		q.reject(audit.StageRoute, http.StatusForbidden, compile.CodeAddress)
 		return
 	}
 	q.pass(audit.StageRoute)
 
 	if !rule.Permitted() {
-		q.reject(audit.StageAccess, http.StatusForbidden, "forbidden")
+		q.reject(audit.StageAccess, http.StatusForbidden, compile.CodeForbidden)
 		return
 	}
 	q.pass(audit.StageAccess)
@@ -170,7 +170,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if reason != "" {
 			q.event.Reason = reason
 			w.Header().Set("WWW-Authenticate", "Bearer")
-			q.reject(audit.StageJWT, http.StatusUnauthorized, "unauthenticated")
+			q.reject(audit.StageJWT, http.StatusUnauthorized, compile.CodeUnauthenticated)
 			return
 		}
 		q.pass(audit.StageJWT)
@@ -179,7 +179,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		blocked := h.authority.Blocked()
 		if blocked == nil {
-			q.reject(audit.StageRBAC, http.StatusServiceUnavailable, "gateway_unavailable")
+			q.reject(audit.StageRBAC, http.StatusServiceUnavailable, compile.CodeUnavailable)
 			return
 		}
 		roles, q.event.IgnoredRoles, reason = g.Admit(verified.roles, rule, func() bool {
@@ -195,7 +195,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		default:
 			q.event.Reason = reason
-			q.reject(audit.StageRBAC, http.StatusForbidden, "forbidden")
+			q.reject(audit.StageRBAC, http.StatusForbidden, compile.CodeForbidden)
 			return
 		}
 		q.pass(audit.StageRBAC)
@@ -221,7 +221,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		if reason := ValidateRequest(r.Header, document, rule); reason != "" {
 			q.event.Reason = reason
-			q.reject(audit.StageValidation, http.StatusBadRequest, "bad_request")
+			q.reject(audit.StageValidation, http.StatusBadRequest, compile.CodeBadRequest)
 			return
 		}
 		q.pass(audit.StageValidation)

@@ -73,6 +73,16 @@ const (
 	KindArchived        = "audit.archived"
 )
 
+// Request decisions a record holds that more than one package writes or
+// reads: forwarded, a gateway failure, an upstream with no complete answer,
+// and a CORS preflight the gateway answered.
+const (
+	DecisionForwarded = "forwarded"
+	DecisionFailed    = "failed"
+	DecisionUpstream  = "upstream_failure"
+	DecisionAllowed   = "allowed"
+)
+
 // Event is one security record. Client-controlled strings are bounded and
 // JSON-encoded, so they cannot forge additional records. Credentials, bodies
 // and query strings are never recorded. Subject is set only once a token has

@@ -13,6 +13,20 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
+// Refusal codes the data plane answers and records, shared by the request
+// pipeline, the access checker and the monitor's replay of recorded requests.
+const (
+	CodeBadRequest      = "bad_request"
+	CodeUnavailable     = "gateway_unavailable"
+	CodeNotFound        = "not_found"
+	CodeMethod          = "method_not_allowed"
+	CodeAddress         = "address_not_allowed"
+	CodeForbidden       = "forbidden"
+	CodeUnauthenticated = "unauthenticated"
+	CodePreflight       = "cors_preflight"
+	CodeCORS            = "cors_refused"
+)
+
 // Bounds of the host and headers a question may give: a host name with a
 // port, and as many headers as conditions allow, each as long as one.
 const (
@@ -112,7 +126,7 @@ func (g *Generation) Decide(q Question, blocked func() bool) Answer {
 		answer.NotChecked = append(answer.NotChecked, "modules")
 	}
 	if !rule.Permitted() {
-		return refuse("access", "forbidden")
+		return refuse("access", CodeForbidden)
 	}
 	if !rule.Public() {
 		// A real request also needs a valid token from the trusted issuer;
@@ -129,7 +143,7 @@ func (g *Generation) Decide(q Question, blocked func() bool) Answer {
 		case "account_blocked":
 			return refuse("blocked", reason)
 		default:
-			return refuse("role", "forbidden")
+			return refuse("role", CodeForbidden)
 		}
 	}
 	destination, ok := rule.Destination(q.path)
@@ -148,9 +162,9 @@ func (g *Generation) Route(path, method string, in Inbound) (t *target, rule *Ru
 	t, rule = g.Match(path, method, in)
 	switch {
 	case t == nil:
-		return nil, nil, "not_found"
+		return nil, nil, CodeNotFound
 	case rule == nil:
-		return t, nil, "method_not_allowed"
+		return t, nil, CodeMethod
 	}
 	return t, rule, ""
 }

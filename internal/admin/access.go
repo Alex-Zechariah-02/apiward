@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
+	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
@@ -90,13 +91,13 @@ func (s *Server) handleAccessCheck(w http.ResponseWriter, r *http.Request, who c
 // newAccessAnswer puts a decision in the Admin API's answer form, where an
 // absent value is null.
 func newAccessAnswer(d compile.Answer, generation string, candidate *int64) accessAnswer {
-	answer := accessAnswer{Decision: "allowed", Generation: generation, Candidate: candidate, Public: d.Public,
+	answer := accessAnswer{Decision: monitor.Allowed, Generation: generation, Candidate: candidate, Public: d.Public,
 		Roles: d.Roles, IgnoredRoles: d.Ignored, NotChecked: d.NotChecked}
 	if d.Operation != "" {
 		answer.Operation, answer.API = &d.Operation, &d.API
 	}
 	if !d.Allowed {
-		answer.Decision, answer.Check, answer.Code = "refused", &d.Check, &d.Code
+		answer.Decision, answer.Check, answer.Code = monitor.Refused, &d.Check, &d.Code
 		return answer
 	}
 	answer.ForwardedPath = &d.Forwarded

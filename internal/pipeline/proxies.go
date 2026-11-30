@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
@@ -122,7 +123,7 @@ func parseMaxForwards(q *request, r *http.Request) (uint64, bool, bool) {
 	remaining, err := forwardsLeft(values)
 	if err != nil {
 		q.event.Reason = "max_forwards"
-		q.reject(audit.StageRoute, http.StatusBadRequest, "bad_request")
+		q.reject(audit.StageRoute, http.StatusBadRequest, compile.CodeBadRequest)
 		return 0, false, true
 	}
 	return remaining, true, false
@@ -137,7 +138,7 @@ func applyMaxForwards(q *request, r *http.Request, remaining uint64, allow strin
 		return false
 	}
 	q.w.Header().Set("Allow", allow)
-	q.answered("allowed", "max_forwards", audit.StagePass)
+	q.answered(audit.DecisionAllowed, "max_forwards", audit.StagePass)
 	return true
 }
 

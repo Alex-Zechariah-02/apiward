@@ -67,7 +67,7 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request, who caller
 		items = append(items, *spike)
 	}
 	if s.audit.Failed() {
-		items = append(items, monitor.Finding{ID: "A2", Severity: "critical", Object: "security_log", Message: "The security log cannot be written, so the gateway refuses requests it cannot record."})
+		items = append(items, monitor.Finding{ID: "A2", Severity: monitor.SeverityCritical, Object: "security_log", Message: "The security log cannot be written, so the gateway refuses requests it cannot record."})
 	}
 	used, budget := s.audit.Budget()
 	rate, err := s.writeRate(now)
@@ -84,7 +84,7 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request, who caller
 	items = append(items, storageAlerts(s.audit.Archive())...)
 	items = append(items, s.certAlerts(now)...)
 	if float64(s.limiter.Size()) >= monitor.NearlyFull*float64(s.limiter.Capacity()) {
-		items = append(items, monitor.Finding{ID: "A4", Severity: "medium", Object: "rate_counters", Message: "Rate limit counters are nearly full. When they run out, requests that need a new counter are refused."})
+		items = append(items, monitor.Finding{ID: "A4", Severity: monitor.SeverityMedium, Object: "rate_counters", Message: "Rate limit counters are nearly full. When they run out, requests that need a new counter are refused."})
 	}
 	monitor.SortFindings(items)
 	pipeline.WriteJSON(w, http.StatusOK, map[string]any{"rules": monitor.AdviceRules, "evaluated_at": now.UTC(), "alerts": items})
@@ -130,22 +130,22 @@ func logFilling(used, budget int64, rate float64, evicts bool) *monitor.Finding 
 		left = float64(max(budget-used, 0)) / rate
 	}
 	soon := func(limit time.Duration) bool { return left >= 0 && left < limit.Seconds() }
-	var message string
+	var message, severity string
 	switch {
 	case share >= monitor.NearlyFull:
+		severity = monitor.SeverityCritical
 		message = "The security log is nearly full. Move earlier log files to an archive now, or the gateway will stop accepting requests when it fills."
 	case soon(monitor.NearlyFullTime):
+		severity = monitor.SeverityCritical
 		message = "The security log will be full soon. Move earlier log files to an archive now, or the gateway will stop accepting requests when it fills."
 	case share >= monitor.Filling:
+		severity = monitor.SeverityMedium
 		message = "The security log has used most of its space. Move earlier log files to an archive before it fills."
 	case soon(monitor.FillingTime):
+		severity = monitor.SeverityMedium
 		message = "The security log is filling quickly. Move earlier log files to an archive before it fills."
 	default:
 		return nil
-	}
-	severity := "medium"
-	if share >= monitor.NearlyFull || soon(monitor.NearlyFullTime) {
-		severity = "critical"
 	}
 	if left >= 0 {
 		message += " At the current rate it is full in " + about(left) + "."

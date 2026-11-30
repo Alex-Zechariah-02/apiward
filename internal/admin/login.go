@@ -118,7 +118,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	// An unknown or quarantined name is verified against a dummy hash, so the
 	// answer and its timing are the same as for a wrong password.
-	active := found && admin.Status == "active"
+	active := found && admin.Status == store.AdminActive
 	encoded := dummyHash()
 	if active {
 		encoded = admin.Password
@@ -162,13 +162,17 @@ func (s *Server) commitAudit(ctx context.Context, e audit.Event) error {
 	return s.audit.Commit(ctx, e)
 }
 
-func sessionView(admin store.Administrator, s session.Session) map[string]any {
-	return map[string]any{
-		"name":        admin.Name,
-		"permissions": admin.Permissions.Names(),
-		"csrf_token":  s.CSRF,
-		"expires_at":  s.Expires.UTC(),
-	}
+// sessionAnswer is the Admin API's view of a signed-in session. Its fields
+// keep the sorted key order the earlier map encoding wrote.
+type sessionAnswer struct {
+	CSRF        string    `json:"csrf_token"`
+	Expires     time.Time `json:"expires_at"`
+	Name        string    `json:"name"`
+	Permissions []string  `json:"permissions"`
+}
+
+func sessionView(admin store.Administrator, s session.Session) sessionAnswer {
+	return sessionAnswer{CSRF: s.CSRF, Expires: s.Expires.UTC(), Name: admin.Name, Permissions: admin.Permissions.Names()}
 }
 
 func (s *Server) handleWhoAmI(w http.ResponseWriter, r *http.Request, who caller) {

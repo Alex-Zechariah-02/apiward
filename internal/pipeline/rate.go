@@ -212,8 +212,8 @@ func (h *Handler) limit(q *request, rule *compile.Rule) bool {
 // (every key type but the subject counts by client address).
 func (h *Handler) admitRate(q *request, stage int, key counterKey, rule *compile.RateRule) bool {
 	if key.keyType != compile.RateKeySubject && key.key == "" {
-		q.event.Reason = "invalid_peer_address"
-		q.reject(stage, http.StatusBadRequest, "bad_request")
+		q.event.Reason = reasonPeer
+		q.reject(stage, http.StatusBadRequest, compile.CodeBadRequest)
 		return false
 	}
 	decision, wait := h.limiter.admit(key, rule, h.clock.now())
@@ -225,7 +225,7 @@ func (h *Handler) admitRate(q *request, stage int, key counterKey, rule *compile
 		return false
 	case rateNoCapacity:
 		q.event.Reason = "rate_capacity"
-		q.reject(stage, http.StatusServiceUnavailable, "gateway_unavailable")
+		q.reject(stage, http.StatusServiceUnavailable, compile.CodeUnavailable)
 		return false
 	}
 	return true

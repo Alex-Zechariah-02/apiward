@@ -234,12 +234,12 @@ func (h *Handler) assert(q *request, rule *compile.Rule, roles []string, method,
 	}
 	assertion, err := signer.sign(c, time.Now())
 	if err != nil {
-		q.reject(audit.StageBind, http.StatusServiceUnavailable, "gateway_unavailable")
+		q.reject(audit.StageBind, http.StatusServiceUnavailable, compile.CodeUnavailable)
 		return "", false
 	}
 	if len(assertion) > MaxAssertionBytes {
 		q.event.Reason = "assertion_too_large"
-		q.reject(audit.StageBind, http.StatusBadRequest, "bad_request")
+		q.reject(audit.StageBind, http.StatusBadRequest, compile.CodeBadRequest)
 		return "", false
 	}
 	return assertion, true

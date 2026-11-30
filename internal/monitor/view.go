@@ -130,11 +130,11 @@ func method(text string) string {
 
 func decision(recorded string) string {
 	switch recorded {
-	case "forwarded", "allowed": // allowed: a CORS preflight the gateway answered
+	case audit.DecisionForwarded, audit.DecisionAllowed: // allowed: a CORS preflight the gateway answered
 		return Allowed
-	case "upstream_failure":
+	case audit.DecisionUpstream:
 		return UpstreamFailed
-	case "failed":
+	case audit.DecisionFailed:
 		return Failed
 	default:
 		return Refused

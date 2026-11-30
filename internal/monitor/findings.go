@@ -75,12 +75,37 @@ type Finding struct {
 	Message  string `json:"message"`
 }
 
-var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+// Finding severities, most severe first.
+const (
+	SeverityCritical = "critical"
+	SeverityHigh     = "high"
+	SeverityMedium   = "medium"
+	SeverityLow      = "low"
+	SeverityInfo     = "info"
+)
+
+// severityRank orders severities most severe first. A value outside the set
+// ranks after info, so it can never sort as critical.
+func severityRank(severity string) int {
+	switch severity {
+	case SeverityCritical:
+		return 0
+	case SeverityHigh:
+		return 1
+	case SeverityMedium:
+		return 2
+	case SeverityLow:
+		return 3
+	case SeverityInfo:
+		return 4
+	}
+	return 5
+}
 
 // SortFindings gives the fixed order: severity, rule, object.
 func SortFindings(items []Finding) {
 	slices.SortFunc(items, func(a, b Finding) int {
-		return cmp.Or(cmp.Compare(severityOrder[a.Severity], severityOrder[b.Severity]), cmp.Compare(a.ID, b.ID), cmp.Compare(a.Object, b.Object))
+		return cmp.Or(cmp.Compare(severityRank(a.Severity), severityRank(b.Severity)), cmp.Compare(a.ID, b.ID), cmp.Compare(a.Object, b.Object))
 	})
 }
 
@@ -98,23 +123,23 @@ func ConfigurationWarnings(g *compile.Generation, plain bool) []Finding {
 		}
 		if plain && r.Response() != nil && r.Response().HSTS() && !hstsAPIs[r.API()] {
 			hstsAPIs[r.API()] = true
-			items = append(items, Finding{"W5", "medium", r.API(), "The API tells browsers to use HTTPS only (HSTS), but the gateway receives plain HTTP, so the header is never sent. Set HSTS where TLS ends, such as on the proxy in front of the gateway."})
+			items = append(items, Finding{"W5", SeverityMedium, r.API(), "The API tells browsers to use HTTPS only (HSTS), but the gateway receives plain HTTP, so the header is never sent. Set HSTS where TLS ends, such as on the proxy in front of the gateway."})
 		}
 		if !r.Permitted() {
 			continue
 		}
 		switch {
 		case r.Public() && r.Rate() == nil:
-			items = append(items, Finding{"W1", "high", r.Operation(), "A public endpoint has no rate limit, so anyone can call it without limit."})
+			items = append(items, Finding{"W1", SeverityHigh, r.Operation(), "A public endpoint has no rate limit, so anyone can call it without limit."})
 		case !r.Public() && len(r.Roles()) == 0:
-			items = append(items, Finding{"W2", "medium", r.Operation(), "The endpoint is switched on and needs sign-in, but no role has permission, so no one can call it."})
+			items = append(items, Finding{"W2", SeverityMedium, r.Operation(), "The endpoint is switched on and needs sign-in, but no role has permission, so no one can call it."})
 		case !r.Public() && r.Rate() == nil:
-			items = append(items, Finding{"W4", "low", r.Operation(), "A signed-in endpoint has no rate limit."})
+			items = append(items, Finding{"W4", SeverityLow, r.Operation(), "A signed-in endpoint has no rate limit."})
 		}
 	}
 	for _, role := range g.Roles() {
 		if !usedRoles[role] {
-			items = append(items, Finding{"W3", "low", role, "The role has no permissions."})
+			items = append(items, Finding{"W3", SeverityLow, role, "The role has no permissions."})
 		}
 	}
 	SortFindings(items)
@@ -125,7 +150,7 @@ func ConfigurationWarnings(g *compile.Generation, plain bool) []Finding {
 // plane a host program serves: the host owns TLS, so the gateway cannot
 // tell whether requests arrive over HTTPS.
 func HostTransport() Finding {
-	return Finding{"W6", "info", "data_plane", "The host program serves the data plane, so the gateway cannot confirm that requests arrive over HTTPS. Make sure the host program uses TLS."}
+	return Finding{"W6", SeverityInfo, "data_plane", "The host program serves the data plane, so the gateway cannot confirm that requests arrive over HTTPS. Make sure the host program uses TLS."}
 }
 
 type UnusedReport struct {
@@ -163,7 +188,7 @@ func UnusedPermissions(g *compile.Generation, snap PermitSnapshot, now time.Time
 		for _, role := range r.Roles() {
 			last, ok := snap.Used[[2]string{role, r.Operation()}]
 			if !ok || last.Before(cutoff) {
-				report.Items = append(report.Items, Finding{"U1", "low", role + " → " + r.Operation(), "No admitted request in the last 30 days used this permission. Review whether the role still needs it."})
+				report.Items = append(report.Items, Finding{"U1", SeverityLow, role + " → " + r.Operation(), "No admitted request in the last 30 days used this permission. Review whether the role still needs it."})
 			}
 		}
 	}
@@ -210,5 +235,5 @@ func RefusalSpike(o *Observations, now time.Time) *Finding {
 	if !spiking {
 		return nil
 	}
-	return &Finding{"A1", "high", "refusals", strconv.Itoa(recentRefused) + " of " + strconv.Itoa(recent) + " requests were refused in the last minute, far more than before. Look up the refused requests to see who is sending them."}
+	return &Finding{"A1", SeverityHigh, "refusals", strconv.Itoa(recentRefused) + " of " + strconv.Itoa(recent) + " requests were refused in the last minute, far more than before. Look up the refused requests to see who is sending them."}
 }

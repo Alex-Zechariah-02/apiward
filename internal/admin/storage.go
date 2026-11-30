@@ -23,7 +23,7 @@ func storageAlerts(state audit.ArchiveState, archives bool) []monitor.Finding {
 	}
 	var items []monitor.Finding
 	if !state.Usable {
-		items = append(items, monitor.Finding{ID: "A3", Severity: "critical", Object: "security_log",
+		items = append(items, monitor.Finding{ID: "A3", Severity: monitor.SeverityCritical, Object: "security_log",
 			Message: "The security log archive folder " + state.Folder + " cannot be written. Rotated files are compressed in the log folder and the oldest are evicted there. Check the disk, mount and permissions."})
 	}
 	for _, disk := range []struct {
@@ -35,15 +35,15 @@ func storageAlerts(state audit.ArchiveState, archives bool) []monitor.Finding {
 		}
 		switch {
 		case disk.free < state.ReserveSize:
-			items = append(items, monitor.Finding{ID: "A3", Severity: "critical", Object: "security_log",
+			items = append(items, monitor.Finding{ID: "A3", Severity: monitor.SeverityCritical, Object: "security_log",
 				Message: fmt.Sprintf("The security log's %s disk has %s free, less than the reserve. Free space now: the gateway refuses requests once no record can be saved.", disk.name, size(disk.free))})
 		case float64(disk.free) < state.MinFree*float64(disk.total):
-			items = append(items, monitor.Finding{ID: "A3", Severity: "medium", Object: "security_log",
+			items = append(items, monitor.Finding{ID: "A3", Severity: monitor.SeverityMedium, Object: "security_log",
 				Message: fmt.Sprintf("The security log's %s disk has %s free, below its threshold; the oldest log files are being evicted early.", disk.name, size(disk.free))})
 		}
 	}
 	if state.Waiting > waitingLimit {
-		items = append(items, monitor.Finding{ID: "A3", Severity: "medium", Object: "security_log",
+		items = append(items, monitor.Finding{ID: "A3", Severity: monitor.SeverityMedium, Object: "security_log",
 			Message: fmt.Sprintf("%d rotated security log files are waiting to be archived; the archiver is falling behind or failing.", state.Waiting)})
 	}
 	return items
@@ -88,9 +88,9 @@ func certAlert(role, profile string, exp, now time.Time) *monitor.Finding {
 	if left >= monitor.CertWarnDays {
 		return nil
 	}
-	severity := "medium"
+	severity := monitor.SeverityMedium
 	if left < monitor.CertCriticalDays {
-		severity = "critical"
+		severity = monitor.SeverityCritical
 	}
 	object := "tls:" + role
 	subject := "The data listener TLS certificate"

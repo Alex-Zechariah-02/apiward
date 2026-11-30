@@ -174,7 +174,7 @@ func (c *Controller) Publish(ctx context.Context, actor string, change Change) (
 	}
 	t := store.TransitionRecord{
 		ID:       change.ID,
-		Kind:     "publish",
+		Kind:     store.KindPublish,
 		Actor:    actor,
 		Target:   "policy",
 		Expected: sql.NullInt64{Int64: change.Expected, Valid: true},
@@ -201,7 +201,7 @@ func (c *Controller) Publish(ctx context.Context, actor string, change Change) (
 	if result, status, conflict := c.rejectConflict(ctx, t, a, policy, now); conflict {
 		return result, status
 	}
-	return c.publish(ctx, t, policy, store.RevisionChange{Parent: a.Revision, Origin: "publish", Actor: actor, Mode: store.ModeNormal}, a.Overrides, now)
+	return c.publish(ctx, t, policy, store.RevisionChange{Parent: a.Revision, Origin: store.KindPublish, Actor: actor, Mode: store.ModeNormal}, a.Overrides, now)
 }
 
 // rejectConflict refuses, with the active override it conflicts with, a whole

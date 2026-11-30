@@ -126,3 +126,17 @@ func TestRefusalSpike(t *testing.T) {
 		}
 	}
 }
+
+func TestSortFindingsRanksAnUnknownSeverityLast(t *testing.T) {
+	t.Parallel()
+	items := []Finding{
+		{ID: "A1", Severity: "urgent"},
+		{ID: "B1", Severity: "info"},
+		{ID: "C1", Severity: "critical"},
+	}
+	SortFindings(items)
+	got := []string{items[0].ID, items[1].ID, items[2].ID}
+	if want := []string{"C1", "B1", "A1"}; !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v: a severity outside the set must not rank as critical", got, want)
+	}
+}

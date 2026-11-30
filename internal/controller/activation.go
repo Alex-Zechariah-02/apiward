@@ -135,7 +135,7 @@ func (c *Controller) Activate(ctx context.Context, t store.TransitionRecord, can
 	// The database keeps milliseconds, so the running deadline and the one a
 	// restart reads are the same instant.
 	deadline := time.UnixMilli(now.Add(time.Duration(seconds) * time.Second).UnixMilli())
-	change := store.RevisionChange{Parent: a.Confirmed, Origin: "publish", Actor: t.Actor, Deadline: deadline, Mode: store.ModeNormal, Candidate: candidate}
+	change := store.RevisionChange{Parent: a.Confirmed, Origin: store.KindPublish, Actor: t.Actor, Deadline: deadline, Mode: store.ModeNormal, Candidate: candidate}
 	return c.publish(ctx, t, policy, change, a.Overrides, now)
 }
 

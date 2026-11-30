@@ -46,6 +46,7 @@ const (
 	KindAddressUnblock = "address.unblock"
 	KindReload         = "keys.reload"
 	KindClockReset     = "operator.clock_reset"
+	KindPublish        = "publish"
 )
 
 // Outcomes of a recorded transition, as the transition table stores them.
@@ -53,6 +54,9 @@ const (
 	OutcomeCommitted = "committed"
 	OutcomeRejected  = "rejected"
 )
+
+// AdminActive is the status of an administrator who may sign in.
+const AdminActive = "active"
 
 // ResetTarget is the target of the clock reset that clears the recorded
 // high-water time.

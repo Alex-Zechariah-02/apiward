@@ -163,7 +163,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (caller, b
 			return caller{}, false
 		}
 		who.admin = admin
-		if !found || admin.Status != "active" || admin.Credential != who.session.Credential {
+		if !found || admin.Status != store.AdminActive || admin.Credential != who.session.Credential {
 			s.sessions.Revoke(who.token)
 			reason = "credential_changed"
 		}

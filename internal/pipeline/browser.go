@@ -37,7 +37,7 @@ func (h *Handler) preflight(q *request, g *compile.Generation, path string, in c
 	}
 	q.event.API, q.event.Upstream = api.API(), api.Upstream()
 	if !api.Admits(q.addr) {
-		q.reject(audit.StageRoute, http.StatusForbidden, "address_not_allowed")
+		q.reject(audit.StageRoute, http.StatusForbidden, compile.CodeAddress)
 		return true
 	}
 	if limit := api.PreflightRate(); limit != nil {

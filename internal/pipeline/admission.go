@@ -27,8 +27,8 @@ func (h *Handler) admitAddress(q *request) bool {
 	}
 	// The address parsed once at the start; the zero value did not parse.
 	if !q.addr.IsValid() {
-		q.event.Reason = "invalid_peer_address"
-		q.reject(audit.StageIngress, http.StatusBadRequest, "bad_request")
+		q.event.Reason = reasonPeer
+		q.reject(audit.StageIngress, http.StatusBadRequest, compile.CodeBadRequest)
 		return false
 	}
 	if list.Blocks(q.addr, compile.TrustedNow()) {
@@ -59,7 +59,7 @@ func (h *Handler) ingressRefusal(r *http.Request) string {
 	case slices.ContainsFunc(r.Header.Values("Content-Length"), func(v string) bool { return v != strconv.FormatInt(r.ContentLength, 10) }):
 		return "content_length"
 	case r.ContentLength > h.maxBodyBytes:
-		return "too_large"
+		return reasonTooLarge
 	}
 	return ""
 }

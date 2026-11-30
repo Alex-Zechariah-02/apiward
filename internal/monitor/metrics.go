@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 )
 
 // requestBuckets are the Prometheus client libraries' default buckets with
@@ -128,7 +129,7 @@ func codeLabel(code string) (label, module string) {
 		if !found || !token(id) {
 			id = "unknown"
 		}
-		return "gateway_unavailable", id
+		return compile.CodeUnavailable, id
 	}
 	if code == "" || token(code) {
 		return code, ""

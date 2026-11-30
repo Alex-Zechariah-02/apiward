@@ -11,10 +11,10 @@ import (
 // request pipeline. It deliberately does not touch counters or validate bodies.
 func PreviewDecision(g *compile.Generation, event Observed) (decision, code, operation string, known bool) {
 	if event.routingPath == "" {
-		return "refused", "bad_request", "", true
+		return Refused, compile.CodeBadRequest, "", true
 	}
 	// A preflight's event does not keep the method it asked about.
-	if event.Code != nil && (*event.Code == "cors_preflight" || *event.Code == "cors_refused") {
+	if event.Code != nil && (*event.Code == compile.CodePreflight || *event.Code == compile.CodeCORS) {
 		return "", "", "", false
 	}
 	// Events keep neither host nor headers, so conditions cannot be replayed.
@@ -23,30 +23,30 @@ func PreviewDecision(g *compile.Generation, event Observed) (decision, code, ope
 	}
 	target, rule := g.Match(event.routingPath, event.Method, compile.Inbound{})
 	if target == nil {
-		return "refused", "not_found", "", true
+		return Refused, compile.CodeNotFound, "", true
 	}
 	if rule == nil {
-		return "refused", "method_not_allowed", "", true
+		return Refused, compile.CodeMethod, "", true
 	}
 	if !rule.AddressAllowed(event.ClientAddress) {
-		return "refused", "address_not_allowed", rule.Operation(), true
+		return Refused, compile.CodeAddress, rule.Operation(), true
 	}
 	if !rule.Permitted() {
-		return "refused", "forbidden", rule.Operation(), true
+		return Refused, compile.CodeForbidden, rule.Operation(), true
 	}
 	if !rule.Public() {
 		if !event.identityKnown {
 			return "", "", rule.Operation(), false
 		}
 		if event.Subject == nil {
-			return "refused", "unauthenticated", rule.Operation(), true
+			return Refused, compile.CodeUnauthenticated, rule.Operation(), true
 		}
 		if event.Stage == "blocked" {
-			return "refused", "account_blocked", rule.Operation(), true
+			return Refused, "account_blocked", rule.Operation(), true
 		}
 		if _, _, reason := g.Authorise(event.assertedRoles, rule); reason != "" {
-			return "refused", "forbidden", rule.Operation(), true
+			return Refused, compile.CodeForbidden, rule.Operation(), true
 		}
 	}
-	return "allowed", "", rule.Operation(), true
+	return Allowed, "", rule.Operation(), true
 }

@@ -53,15 +53,15 @@ func bufferBody(r *http.Request, maxBytes int64) ([]byte, *rejection) {
 		case turn <- struct{}{}:
 			defer func() { <-turn }()
 		case <-r.Context().Done():
-			return nil, &rejection{http.StatusBadRequest, "bad_request", "read_failed"}
+			return nil, &rejection{http.StatusBadRequest, compile.CodeBadRequest, reasonRead}
 		}
 	}
 	body, err := readLimited(r.Body, maxBytes)
 	if err != nil {
-		return nil, &rejection{http.StatusBadRequest, "bad_request", "read_failed"}
+		return nil, &rejection{http.StatusBadRequest, compile.CodeBadRequest, reasonRead}
 	}
 	if int64(len(body)) > maxBytes {
-		return nil, &rejection{http.StatusRequestEntityTooLarge, "payload_too_large", "too_large"}
+		return nil, &rejection{http.StatusRequestEntityTooLarge, codeTooLarge, reasonTooLarge}
 	}
 	if body == nil {
 		body = []byte{}
@@ -79,12 +79,12 @@ func bufferBody(r *http.Request, maxBytes int64) ([]byte, *rejection) {
 func readBody(r *http.Request, body []byte, rule *compile.BodyRule, globalMaxBytes int64) (any, *rejection) {
 	if rule == nil {
 		if body != nil {
-			return nil, &rejection{http.StatusBadRequest, "bad_request", "unexpected_body"}
+			return nil, &rejection{http.StatusBadRequest, compile.CodeBadRequest, "unexpected_body"}
 		}
 		return nil, nil
 	}
 	if int64(len(body)) > min(rule.MaxBytes(), globalMaxBytes) {
-		return nil, &rejection{http.StatusRequestEntityTooLarge, "payload_too_large", "too_large"}
+		return nil, &rejection{http.StatusRequestEntityTooLarge, codeTooLarge, reasonTooLarge}
 	}
 	if !IsJSONMediaType(r.Header.Values("Content-Type")) {
 		return nil, &rejection{http.StatusUnsupportedMediaType, "unsupported_media_type", "media_type"}
@@ -94,7 +94,7 @@ func readBody(r *http.Request, body []byte, rule *compile.BodyRule, globalMaxByt
 	}
 	document, reason := policy.DecodeBounded(body, policy.MaxJSONDepth, policy.BodyValues(rule.MaxBytes()))
 	if reason != "" {
-		return nil, &rejection{http.StatusBadRequest, "bad_request", reason}
+		return nil, &rejection{http.StatusBadRequest, compile.CodeBadRequest, reason}
 	}
 
 	r.Body = io.NopCloser(bytes.NewReader(body))

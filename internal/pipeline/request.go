@@ -12,7 +12,17 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
+)
+
+// Codes and reasons the pipeline writes in more than one place.
+const (
+	codeInternal   = "internal_error"
+	codeTooLarge   = "payload_too_large"
+	reasonPeer     = "invalid_peer_address"
+	reasonTooLarge = "too_large"
+	reasonRead     = "read_failed"
 )
 
 // request tracks one request through the stages for its security event.
@@ -45,7 +55,7 @@ func (q *request) reject(stage int, status int, code string) {
 // module failed; reason names the module and says why, without request data,
 // and is what the record keeps as its error.
 func (q *request) fail(stage int, reason string) {
-	q.refuse(stage, audit.StageFail, http.StatusServiceUnavailable, "gateway_unavailable", reason)
+	q.refuse(stage, audit.StageFail, http.StatusServiceUnavailable, compile.CodeUnavailable, reason)
 }
 
 // refuse records the stage result and the refusal, then answers with code.
@@ -151,10 +161,10 @@ func (q *request) forwarded(status int, decision, code string) {
 // CORS headers the caller set. It is never forwarded.
 func (q *request) answerPreflight(allowed bool) {
 	if !allowed {
-		q.answered("refused", "cors_refused", audit.StageReject)
+		q.answered("refused", compile.CodeCORS, audit.StageReject)
 		return
 	}
-	q.answered("allowed", "cors_preflight", audit.StagePass)
+	q.answered(audit.DecisionAllowed, compile.CodePreflight, audit.StagePass)
 }
 
 // answered records and answers 204 an OPTIONS request the gateway answers
@@ -193,10 +203,10 @@ func (q *request) recoverPanic() {
 	if q.event.Kind != "" {
 		panic(http.ErrAbortHandler)
 	}
-	q.event.Kind, q.event.Decision = audit.RequestRejected, "failed"
-	q.event.Status, q.event.Error, q.event.Reason = http.StatusInternalServerError, "internal_error", "internal_error"
+	q.event.Kind, q.event.Decision = audit.RequestRejected, audit.DecisionFailed
+	q.event.Status, q.event.Error, q.event.Reason = http.StatusInternalServerError, codeInternal, codeInternal
 	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
 	q.audit.Record(q.event)
 	q.observations.Record(q.event)
-	writeError(q.w, http.StatusInternalServerError, "internal_error", q.event.RequestID)
+	writeError(q.w, http.StatusInternalServerError, codeInternal, q.event.RequestID)
 }
