@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"path/filepath"
@@ -23,15 +24,20 @@ func stderrOf(t *testing.T, args ...string) (int, string) {
 		writer.Close()
 		reader.Close()
 	})
+	var output bytes.Buffer
+	copied := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(&output, reader)
+		copied <- err
+	}()
 	os.Stderr = writer
 	code := run(args)
 	os.Stderr = saved
 	writer.Close()
-	output, err := io.ReadAll(reader)
-	if err != nil {
+	if err := <-copied; err != nil {
 		t.Fatal(err)
 	}
-	return code, string(output)
+	return code, output.String()
 }
 
 func TestRouting(t *testing.T) {
@@ -42,7 +48,7 @@ func TestRouting(t *testing.T) {
 	}{
 		{[]string{"migrate", "--config", missing}, "missing.json", "is required"},
 		{[]string{"policy", "export-openapi"}, "--policy is required\nusage: apiward policy export-openapi", ""},
-		{[]string{"policy", "validate", "--policy", writeInvalid(t)}, "policy refused", "is valid"},
+		{[]string{"policy", "validate", "--policy", writeInvalid(t)}, "policy refused: UNKNOWN_FIELD", "is valid"},
 	}
 	for _, c := range cases {
 		code, stderr := stderrOf(t, c.args...)
@@ -65,7 +71,7 @@ func writeInvalid(t *testing.T) string {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "invalid.json")
-	if err := os.WriteFile(path, []byte(strings.Replace(string(source), `"schema_version"`, `"schema_version": 1, "unused"`, 1)), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(strings.Replace(string(source), `"schema_version"`, `"unused": 1, "schema_version"`, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return path

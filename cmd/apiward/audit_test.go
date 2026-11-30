@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/go-jose/go-jose/v4"
@@ -26,8 +27,18 @@ func TestAuditVerify(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
 	signer := func(message []byte) (string, []byte, error) { return "k1", ed25519.Sign(private, message), nil }
+	closeLog := func(a *audit.AuditLog) {
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := a.Close(ctx); err != nil {
+				t.Errorf("closing the audit log: %v", err)
+			}
+		})
+	}
 	// Small files rotate, and each rotation writes a signed checkpoint.
 	log := audit.OpenAudit(path, audit.Settings{MaxBytes: 2 << 10, MaxFiles: 64, Append: true, Signer: signer})
+	closeLog(log)
 	for range 20 {
 		if err := log.Commit(context.Background(), audit.Event{Kind: "request.admitted", RequestID: "r", Subject: "cust-001"}); err != nil {
 			t.Fatal(err)
@@ -102,6 +113,7 @@ func TestAuditVerify(t *testing.T) {
 	young := filepath.Join(dir, "young.log")
 	youngSnap := filepath.Join(dir, "young-unclosed.log")
 	short := audit.OpenAudit(young, audit.Settings{MaxBytes: 1 << 20, MaxFiles: 4, Append: true, Signer: signer})
+	closeLog(short)
 	if err := short.Commit(context.Background(), audit.Event{Kind: "request.admitted", RequestID: "r-short", Subject: "cust-001"}); err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -29,6 +30,17 @@ func TestKeySetRefusesFIFO(t *testing.T) {
 			t.Fatal("a FIFO was read as a key set")
 		}
 	case <-time.After(5 * time.Second):
+		release, err := os.OpenFile(fifo, os.O_RDWR, 0)
+		if err == nil {
+			err = release.Close()
+		}
+		if err != nil {
+			t.Fatalf("releasing the FIFO after the read blocked: %v", err)
+		}
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
 		t.Fatal("the key set read still waiting on a FIFO after 5 s")
 	}
 }
