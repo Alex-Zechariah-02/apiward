@@ -21,7 +21,7 @@ func (owner) Compile(module.Operation, json.RawMessage) (module.Check, error) { 
 // being ignored.
 func TestCompileModulesRefusesUnownedMember(t *testing.T) {
 	op := policy.Operation{ID: "x", Modules: map[string]json.RawMessage{"unowned": json.RawMessage("true")}}
-	if got := refusal(compileModules(op, 3, &Rule{}, nil)); got != "UNKNOWN_FIELD@operations[3].unowned" {
+	if got := refusal(t, compileModules(op, 3, &Rule{}, nil)); got != "UNKNOWN_FIELD@operations[3].unowned" {
 		t.Fatalf("an unowned module member: %s, want UNKNOWN_FIELD@operations[3].unowned", got)
 	}
 	op.Modules = map[string]json.RawMessage{"owned": json.RawMessage("true")}

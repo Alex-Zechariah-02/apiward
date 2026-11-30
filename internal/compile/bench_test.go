@@ -14,6 +14,8 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
+const benchOperations = 200
+
 // benchPolicy has operations operations with body schemas, rates and
 // permits on API a, and on API b browser access, a 256-range allow list and
 // a host-conditioned operation beside its unconditioned sibling.
@@ -46,7 +48,7 @@ func benchPolicy(operations int) policy.Policy {
 
 func benchGeneration(b *testing.B) *Generation {
 	b.Helper()
-	g, err := Compile(benchPolicy(200), 1, time.Time{}, policy.Limits{})
+	g, err := Compile(benchPolicy(benchOperations), 1, time.Time{}, policy.Limits{})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -54,7 +56,7 @@ func benchGeneration(b *testing.B) *Generation {
 }
 
 func BenchmarkCompile(b *testing.B) {
-	p := benchPolicy(200)
+	p := benchPolicy(benchOperations)
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := Compile(p, 1, time.Time{}, policy.Limits{}); err != nil {
@@ -129,7 +131,7 @@ func BenchmarkExpired(b *testing.B) {
 }
 
 func BenchmarkRelabel(b *testing.B) {
-	p := benchPolicy(200)
+	p := benchPolicy(benchOperations)
 	g, err := Compile(p, 0, time.Time{}, policy.Limits{})
 	if err != nil {
 		b.Fatal(err)

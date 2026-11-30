@@ -3,6 +3,7 @@
 package compile
 
 import (
+	"errors"
 	"net/netip"
 	"testing"
 	"time"
@@ -23,11 +24,16 @@ func upstreams(version int, us ...policy.Upstream) policy.Policy {
 	return policy.Policy{SchemaVersion: version, Profile: policy.ProfileCore, Upstreams: us}
 }
 
-func refusal(err error) string {
-	if e, ok := err.(*policy.PolicyError); ok {
+func refusal(t *testing.T, err error) string {
+	t.Helper()
+	if err == nil {
+		return "accepted"
+	}
+	if e, ok := errors.AsType[*policy.PolicyError](err); ok {
 		return e.Code + "@" + e.Field
 	}
-	return "accepted"
+	t.Fatalf("unexpected error: %v", err)
+	return ""
 }
 
 // Version 4 keeps only the loopback dial form; version 5 adds URLs, and
@@ -60,7 +66,7 @@ func TestUpstreamSchema5(t *testing.T) {
 			policy.Upstream{ID: "b", URL: "http://127.0.0.1"}), "INVALID_UPSTREAM@upstreams[1].url"},
 	} {
 		_, err := Compile(tc.p, 1, time.Time{}, policy.Limits{})
-		if got := refusal(err); got != tc.want {
+		if got := refusal(t, err); got != tc.want {
 			t.Errorf("%s: %s, want %s", name, got, tc.want)
 		}
 	}
@@ -79,7 +85,7 @@ func TestUpstreamSchema5(t *testing.T) {
 		{network{profiles: map[string]bool{"fetch": true}}, "INVALID_UPSTREAM@upstreams[1].url"},
 		{network{public: true, profiles: map[string]bool{"fetch": true}}, "accepted"},
 	} {
-		if got := refusal(g.CheckNetwork(tc.n)); got != tc.want {
+		if got := refusal(t, g.CheckNetwork(tc.n)); got != tc.want {
 			t.Errorf("network %+v: %s, want %s", tc.n, got, tc.want)
 		}
 	}

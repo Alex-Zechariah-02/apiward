@@ -113,7 +113,7 @@ func TestPreflightRateFirstPublic(t *testing.T) {
 	// public operation has none: an API's preflights are never looser than
 	// the requests they announce.
 	for _, rule := range g.Rules() {
-		if limit := rule.PreflightRate(); limit == nil || limit.Count() != 4 {
+		if limit := rule.PreflightRate(); limit == nil || limit.Count() != counted.Count || limit.Window() != counted.WindowSeconds*1000 {
 			t.Fatalf("%s: preflight rule %+v, want the 4 per 60 s rule", rule.Operation(), limit)
 		}
 	}
