@@ -23,7 +23,7 @@ func openEventStream(t *testing.T, e *gatewaytest.Env, admin gatewaytest.AdminSe
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.StatusCode != 200 {
+	if response.StatusCode != http.StatusOK {
 		response.Body.Close()
 		t.Fatalf("stream: %d", response.StatusCode)
 	}

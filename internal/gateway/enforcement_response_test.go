@@ -60,7 +60,7 @@ func TestEnforcementResponses(t *testing.T) {
 			t.Fatalf("informational responses received: %q", early)
 		}
 		id := f.handed()[len(f.handed())-1].header.Get("X-Request-Id")
-		if ev := forwardedEvent(id); resp.StatusCode != http.StatusAccepted || string(body) != "accepted" || ev["status"] != float64(202) || ev["decision"] != "forwarded" {
+		if ev := forwardedEvent(id); resp.StatusCode != http.StatusAccepted || string(body) != "accepted" || ev["status"] != float64(http.StatusAccepted) || ev["decision"] != "forwarded" {
 			t.Fatalf("%d %q, event %v", resp.StatusCode, body, ev)
 		}
 	})
@@ -114,7 +114,7 @@ func TestEnforcementResponses(t *testing.T) {
 			t.Fatalf("aborted response: %d %q %v", resp.StatusCode, data, err)
 		}
 		id := f.handed()[len(f.handed())-1].header.Get("X-Request-Id")
-		if ev := forwardedEvent(id); ev["decision"] != "upstream_failure" || ev["error"] != "upstream_incomplete" || ev["status"] != float64(200) {
+		if ev := forwardedEvent(id); ev["decision"] != "upstream_failure" || ev["error"] != "upstream_incomplete" || ev["status"] != float64(http.StatusOK) {
 			t.Fatalf("event %v", ev)
 		}
 	})

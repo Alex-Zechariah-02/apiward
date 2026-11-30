@@ -85,12 +85,12 @@ func TestEventsCoverEveryDecisionClass(t *testing.T) {
 		stage, reason, subject   string
 		evaluated                []string // stages expected PASS before the terminal one
 	}{
-		{"authentication", "GET", "/orders", "", nil, 401, "JWT", "missing_credential", "", nil},
-		{"authorisation", "GET", "/reports/sales", "", staff, 403, "RBAC", "no_permit", "staff-01", []string{"JWT"}},
-		{"admitted under quota", "GET", "/orders", "", staff, 200, "", "", "staff-01", nil},
-		{"rate", "GET", "/orders", "", staff, 429, "RATE", "quota_exceeded", "staff-01", []string{"JWT", "RBAC"}},
-		{"validation", "PATCH", "/inventory/items/ITM-001", `{"delta":"x"}`, staff, 400, "VALIDATION", "schema_mismatch", "staff-01", []string{"JWT", "RBAC", "RATE", "BODY"}},
-		{"routing", "GET", "/billing", "", staff, 404, "ROUTE", "", "", nil},
+		{"authentication", "GET", "/orders", "", nil, http.StatusUnauthorized, "JWT", "missing_credential", "", nil},
+		{"authorisation", "GET", "/reports/sales", "", staff, http.StatusForbidden, "RBAC", "no_permit", "staff-01", []string{"JWT"}},
+		{"admitted under quota", "GET", "/orders", "", staff, http.StatusOK, "", "", "staff-01", nil},
+		{"rate", "GET", "/orders", "", staff, http.StatusTooManyRequests, "RATE", "quota_exceeded", "staff-01", []string{"JWT", "RBAC"}},
+		{"validation", "PATCH", "/inventory/items/ITM-001", `{"delta":"x"}`, staff, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "staff-01", []string{"JWT", "RBAC", "RATE", "BODY"}},
+		{"routing", "GET", "/billing", "", staff, http.StatusNotFound, "ROUTE", "", "", nil},
 	}
 	for _, tc := range cases {
 		contentType := ""
@@ -101,7 +101,7 @@ func TestEventsCoverEveryDecisionClass(t *testing.T) {
 		if resp.StatusCode != tc.status {
 			t.Fatalf("%s: %d %s", tc.name, resp.StatusCode, body)
 		}
-		if tc.status == 200 {
+		if tc.status == http.StatusOK {
 			continue
 		}
 		_, id := gatewaytest.RequestID(resp, body)

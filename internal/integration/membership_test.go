@@ -5,6 +5,7 @@ package integration
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -39,19 +40,19 @@ func TestMembershipChangePublishes(t *testing.T) {
 	admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 	before := e.Status()
 	code, entry, body := blockAccount(e, admin, "alice", "contain account", "account-publish-block")
-	if code != 200 || entry.Subject != "alice" || entry.BlockedBy != gatewaytest.HarnessAdmin || entry.BlockedAt.IsZero() {
+	if code != http.StatusOK || entry.Subject != "alice" || entry.BlockedBy != gatewaytest.HarnessAdmin || entry.BlockedAt.IsZero() {
 		t.Fatalf("block: %d %s", code, body)
 	}
-	if code, body := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != 403 || !strings.Contains(body, "account_blocked") {
+	if code, body := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != http.StatusForbidden || !strings.Contains(body, "account_blocked") {
 		t.Fatalf("blocked: %d %s", code, body)
 	}
-	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "bob")...); code != 200 {
+	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "bob")...); code != http.StatusOK {
 		t.Fatal("unrelated account was changed")
 	}
-	if code, body := unblockAccount(e, admin, "alice", "account-publish-unblock"); code != 200 {
+	if code, body := unblockAccount(e, admin, "alice", "account-publish-unblock"); code != http.StatusOK {
 		t.Fatalf("unblock: %d %s", code, body)
 	}
-	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != 200 {
+	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != http.StatusOK {
 		t.Fatal("unblock was not published")
 	}
 	e.AssertReceipts(2, 0, 0)
@@ -61,7 +62,7 @@ func TestMembershipChangePublishes(t *testing.T) {
 	for _, tc := range []struct{ key, kind string }{{"account-publish-block", "account.block"}, {"account-publish-unblock", "account.unblock"}} {
 		code, body, _ := e.As(admin, "GET", "/admin/history/admin:"+gatewaytest.HarnessAdmin+":"+tc.key, "")
 		history := fromJSON[store.HistoryEntry](t, body)
-		if code != 200 || history.Actor != gatewaytest.HarnessAdmin || history.Kind != tc.kind || history.Target != "alice" || history.Revision != 0 || history.AuditedAt == nil {
+		if code != http.StatusOK || history.Actor != gatewaytest.HarnessAdmin || history.Kind != tc.kind || history.Target != "alice" || history.Revision != 0 || history.AuditedAt == nil {
 			t.Fatalf("history: %d %s", code, body)
 		}
 	}
@@ -93,27 +94,27 @@ func TestMembershipRefusals(t *testing.T) {
 		`{"reason":"x","id":"bob"}`, `{"reason":"x","operations":[]}`,
 		`{"status":"active","roles":["READER"]}`, `{"reason":"` + strings.Repeat("x", 201) + `"}`,
 	} {
-		if code, data, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", body, "Idempotency-Key", fmt.Sprintf("account-refused-%02d", i)); code != 400 {
+		if code, data, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", body, "Idempotency-Key", fmt.Sprintf("account-refused-%02d", i)); code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", body, code, data)
 		}
 	}
-	if code, body := unblockAccount(e, admin, "nobody", "account-refused-absent"); code != 404 || !strings.Contains(body, "not_found") {
+	if code, body := unblockAccount(e, admin, "nobody", "account-refused-absent"); code != http.StatusNotFound || !strings.Contains(body, "not_found") {
 		t.Fatalf("absent unblock: %d %s", code, body)
 	}
 	for _, id := range []string{"has%20space", "tab%09x", "%C3%A9", strings.Repeat("x", 129)} {
-		if code, _, _ := blockAccount(e, admin, id, "reason", "account-invalid-subject"); code != 400 && code != 404 {
+		if code, _, _ := blockAccount(e, admin, id, "reason", "account-invalid-subject"); code != http.StatusBadRequest && code != http.StatusNotFound {
 			t.Errorf("id %q: %d", id, code)
 		}
 	}
 	for _, path := range []string{"/admin/roles/WRITER", "/admin/permits", "/admin/subjects/alice", "/admin/subjects/alice/roles"} {
-		if code, _, _ := e.As(admin, "PUT", path, `{}`, "Idempotency-Key", "account-removed-routes"); code != 404 {
+		if code, _, _ := e.As(admin, "PUT", path, `{}`, "Idempotency-Key", "account-removed-routes"); code != http.StatusNotFound {
 			t.Errorf("removed route %s: %d", path, code)
 		}
 	}
 	if after := e.Status(); after.Generation != before.Generation || after.Revision != before.Revision {
 		t.Fatal("refused mutations changed policy")
 	}
-	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != 200 {
+	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != http.StatusOK {
 		t.Fatal("refused block contained alice")
 	}
 	e.Stop()
@@ -142,14 +143,14 @@ func TestConcurrentMembershipEdits(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		if codes[0] != 200 || codes[1] != 200 {
+		if codes[0] != http.StatusOK || codes[1] != http.StatusOK {
 			t.Fatalf("concurrent updates: %v", codes)
 		}
 		code, body, _ := e.As(admins[0], "GET", "/admin/blocked-accounts", "")
 		got := fromJSON[struct {
 			Items []store.BlockedAccount `json:"items"`
 		}](t, body)
-		if code != 200 || len(got.Items) != 1 || !slices.Contains(entries, got.Items[0]) {
+		if code != http.StatusOK || len(got.Items) != 1 || !slices.Contains(entries, got.Items[0]) {
 			t.Fatalf("torn concurrent result: %d %s %+v", code, body, entries)
 		}
 	}
@@ -169,28 +170,28 @@ func TestMembershipRetryIsIdempotent(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Plain)
 	admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 	code, _, first := blockAccount(e, admin, "alice", "first reason", "account-idempotent-key")
-	if code != 200 {
+	if code != http.StatusOK {
 		t.Fatalf("block: %d %s", code, first)
 	}
 	for range 3 {
-		if code, _, again := blockAccount(e, admin, "alice", "first reason", "account-idempotent-key"); code != 200 || again != first {
+		if code, _, again := blockAccount(e, admin, "alice", "first reason", "account-idempotent-key"); code != http.StatusOK || again != first {
 			t.Fatalf("replay: %d %s", code, again)
 		}
 	}
-	if code, _, body := blockAccount(e, admin, "alice", "different reason", "account-idempotent-key"); code != 422 || !strings.Contains(body, "transition_id_reused") {
+	if code, _, body := blockAccount(e, admin, "alice", "different reason", "account-idempotent-key"); code != http.StatusUnprocessableEntity || !strings.Contains(body, "transition_id_reused") {
 		t.Fatalf("body conflict: %d %s", code, body)
 	}
-	if code, body := unblockAccount(e, admin, "alice", "account-idempotent-key"); code != 422 {
+	if code, body := unblockAccount(e, admin, "alice", "account-idempotent-key"); code != http.StatusUnprocessableEntity {
 		t.Fatalf("kind conflict: %d %s", code, body)
 	}
-	if code, body := unblockAccount(e, admin, "alice", "account-idempotent-delete"); code != 200 {
+	if code, body := unblockAccount(e, admin, "alice", "account-idempotent-delete"); code != http.StatusOK {
 		t.Fatalf("unblock: %d %s", code, body)
 	}
 	// Replaying the earlier block returns its original receipt without reblocking.
-	if code, _, again := blockAccount(e, admin, "alice", "first reason", "account-idempotent-key"); code != 200 || again != first {
+	if code, _, again := blockAccount(e, admin, "alice", "first reason", "account-idempotent-key"); code != http.StatusOK || again != first {
 		t.Fatalf("old replay: %d %s", code, again)
 	}
-	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != 200 {
+	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != http.StatusOK {
 		t.Fatal("replay reapplied an old block")
 	}
 	e.Stop()

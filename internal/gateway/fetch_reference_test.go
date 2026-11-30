@@ -4,6 +4,7 @@
 package gateway
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -26,7 +27,7 @@ func TestFetchIngressDiscardsClientIdentityHeaders(t *testing.T) {
 		request.Header.Set("X-Gateway-Extra", "forged")
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
-		if response.Code != 400 && response.Code != 413 {
+		if response.Code != http.StatusBadRequest && response.Code != http.StatusRequestEntityTooLarge {
 			t.Fatalf("ingress status: %d", response.Code)
 		}
 		for _, name := range []string{"X-Request-Id", "X-Gateway-Subject", "X-Gateway-Extra"} {

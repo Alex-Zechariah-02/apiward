@@ -33,7 +33,7 @@ func BenchmarkTraffic(b *testing.B) {
 	now := time.Now()
 	for i := range s.observations.Window() {
 		s.observations.Record(audit.Event{RequestID: fmt.Sprint(i), Time: now.Add(-time.Duration(s.observations.Window()-i) * 10 * time.Millisecond),
-			Method: "GET", Path: "/a", Operation: "a.read", API: "a", Decision: "forwarded", Stage: "FORWARD", Status: 200, DurationMS: float64(i % 7)})
+			Method: "GET", Path: "/a", Operation: "a.read", API: "a", Decision: "forwarded", Stage: "FORWARD", Status: http.StatusOK, DurationMS: float64(i % 7)})
 	}
 	benchRead(b, s.handleTraffic, "/admin/traffic?window=60")
 }

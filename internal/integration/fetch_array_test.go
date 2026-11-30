@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -20,22 +21,22 @@ func TestFetchArrayBodiesReachOnlyValidatedUpstream(t *testing.T) {
 		body, contentType string
 		status            int
 	}{
-		{`[ {"item":"ITM-001", "quantity":2} ]`, "application/json", 200},
-		{`[]`, "application/json", 400},
-		{`[null]`, "application/json", 400},
-		{`[{"item":"ITM-001","quantity":51}]`, "application/json", 400},
-		{`[{"item":"ITM-001","quantity":2,"price_sen":1}]`, "application/json", 400},
-		{`[{"item":"ITM-001","quantity":2,"quantity":1}]`, "application/json", 400},
-		{`[{"item":"ITM-001","quantity":1},{"item":"ITM-002","quantity":1},{"item":"ITM-003","quantity":1}]`, "application/json", 400},
-		{strings.Repeat(" ", 257), "application/json", 413},
-		{`[]`, "text/plain", 415},
+		{`[ {"item":"ITM-001", "quantity":2} ]`, "application/json", http.StatusOK},
+		{`[]`, "application/json", http.StatusBadRequest},
+		{`[null]`, "application/json", http.StatusBadRequest},
+		{`[{"item":"ITM-001","quantity":51}]`, "application/json", http.StatusBadRequest},
+		{`[{"item":"ITM-001","quantity":2,"price_sen":1}]`, "application/json", http.StatusBadRequest},
+		{`[{"item":"ITM-001","quantity":2,"quantity":1}]`, "application/json", http.StatusBadRequest},
+		{`[{"item":"ITM-001","quantity":1},{"item":"ITM-002","quantity":1},{"item":"ITM-003","quantity":1}]`, "application/json", http.StatusBadRequest},
+		{strings.Repeat(" ", 257), "application/json", http.StatusRequestEntityTooLarge},
+		{`[]`, "text/plain", http.StatusUnsupportedMediaType},
 	} {
 		before := len(e.A.Receipts())
 		code, body := e.Request("POST", "/a/item", tc.contentType, tc.body, gatewaytest.Bearer(t, "alice")...)
 		if code != tc.status {
 			t.Errorf("array %s: %d %s", tc.body, code, body)
 		}
-		if tc.status == 200 {
+		if tc.status == http.StatusOK {
 			receipts := e.A.Receipts()
 			if len(receipts) != before+1 || receipts[len(receipts)-1].Body != tc.body {
 				t.Errorf("validated representation changed: %+v", receipts)

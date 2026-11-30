@@ -93,7 +93,7 @@ func TestRateLimitThroughGateway(t *testing.T) {
 	gatewaytest.Seed(t, e.Database, ratePolicy(e, gatewaytest.Rate(3, compile.MaxRateWindowSec), gatewaytest.Rate(2, compile.MaxRateWindowSec)), gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 4); !statusesAre(got, 200, 200, 200, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 4); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("alice reads: %v, want 200 200 200 429", got)
 	}
 	e.AssertReceipts(3, 0, 0)
@@ -111,11 +111,11 @@ func TestRateLimitThroughGateway(t *testing.T) {
 	}
 
 	// Another subject has its own quota on the same operation.
-	if got := sendAs(e, "bob", http.MethodGet, "/a/x", "", 4); !statusesAre(got, 200, 200, 200, 429) {
+	if got := sendAs(e, "bob", http.MethodGet, "/a/x", "", 4); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("bob reads: %v", got)
 	}
 	// Another operation has its own quota for the same subject.
-	if got := sendAs(e, "alice", http.MethodPost, "/a/item", `{"n":1}`, 3); !statusesAre(got, 200, 200, 429) {
+	if got := sendAs(e, "alice", http.MethodPost, "/a/item", `{"n":1}`, 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("alice writes: %v", got)
 	}
 	e.AssertReceipts(3+3+2, 0, 0)
@@ -125,13 +125,13 @@ func TestRateLimitThroughGateway(t *testing.T) {
 		"X-Gateway-Subject", "carol", "X-Forwarded-For", "203.0.113.9", "Forwarded", "for=203.0.113.9",
 		"X-Real-Ip", "203.0.113.9", "X-Rate-Key", "carol", "X-Gateway-Rate", "reset", "X-Gateway-Validated", "true",
 	}
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 2, forged...); !statusesAre(got, 429, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 2, forged...); !statusesAre(got, http.StatusTooManyRequests, http.StatusTooManyRequests) {
 		t.Fatalf("alice with forged headers: %v", got)
 	}
 	// Carol, claiming to be alice, is counted as carol and forwarded as carol.
 	e.ResetReceivers()
 	claim := []string{"X-Gateway-Subject", "alice", "X-Forwarded-For", "198.51.100.1"}
-	if got := sendAs(e, "carol", http.MethodGet, "/a/x", "", 4, claim...); !statusesAre(got, 200, 200, 200, 429) {
+	if got := sendAs(e, "carol", http.MethodGet, "/a/x", "", 4, claim...); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("carol: %v", got)
 	}
 	for _, r := range e.A.Receipts() {
@@ -162,30 +162,30 @@ func TestWeightedWindowThroughGateway(t *testing.T) {
 	t.Parallel()
 	e, clock := newRateEnv(t, func(e *gatewaytest.Env) policy.Policy { return ratePolicy(e, gatewaytest.Rate(4, 10), nil) }, base+1000)
 
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 6); !statusesAre(got, 200, 200, 200, 200, 429, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 6); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests, http.StatusTooManyRequests) {
 		t.Fatalf("first bucket: %v", got)
 	}
 	// Refused requests are not counted: d=5 s in the next bucket, P=4,
 	// E = C + 2, admitted while C+2+1 <= 4, so twice.
 	clock.set(base + 15000)
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 3); !statusesAre(got, 200, 200, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("half-way through the next bucket: %v", got)
 	}
 	// d=7.5 s: P=4 weighs 1, C=2: 2+1+1 = 4 <= 4, admitted once (equality).
 	clock.set(base + 17500)
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 2); !statusesAre(got, 200, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 2); !statusesAre(got, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("three quarters through: %v", got)
 	}
 	// Two buckets later every count has expired.
 	clock.set(base + 30000)
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 5); !statusesAre(got, 200, 200, 200, 200, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 5); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("after expiry: %v", got)
 	}
 	e.AssertReceipts(4+2+1+4, 0, 0)
 
 	// A clock moved backwards forgives nothing.
 	clock.set(base)
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 2); !statusesAre(got, 429, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 2); !statusesAre(got, http.StatusTooManyRequests, http.StatusTooManyRequests) {
 		t.Fatalf("clock moved backwards: %v", got)
 	}
 	e.AssertReceipts(11, 0, 0)
@@ -206,10 +206,10 @@ func TestEarlierRejectionsConsumeNoQuota(t *testing.T) {
 		}
 	}
 	// Carol holds TRIAL, which has no permit for write-a: refused by RBAC.
-	if got := sendAs(e, "carol", http.MethodPost, "/a/item", `{"n":1}`, 5); !statusesAre(got, times(5, 403)...) {
+	if got := sendAs(e, "carol", http.MethodPost, "/a/item", `{"n":1}`, 5); !statusesAre(got, times(5, http.StatusForbidden)...) {
 		t.Fatalf("carol before the permit: %v", got)
 	}
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 3); !statusesAre(got, 200, 200, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("alice after refused tokens: %v", got)
 	}
 	// Grant TRIAL write-a; carol's quota is untouched by the refusals.
@@ -218,7 +218,7 @@ func TestEarlierRejectionsConsumeNoQuota(t *testing.T) {
 	if outcome, code := e.Publish(controller.Change{ID: "grant", Expected: 1, Policy: gatewaytest.MustJSON(p)}); code != http.StatusOK {
 		t.Fatalf("publish: %d %+v", code, outcome)
 	}
-	if got := sendAs(e, "carol", http.MethodPost, "/a/item", `{"n":1}`, 3); !statusesAre(got, 200, 200, 429) {
+	if got := sendAs(e, "carol", http.MethodPost, "/a/item", `{"n":1}`, 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("carol after the permit: %v", got)
 	}
 	e.AssertReceipts(4, 0, 0)

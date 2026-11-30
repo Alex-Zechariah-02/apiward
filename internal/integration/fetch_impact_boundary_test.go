@@ -6,6 +6,7 @@ package integration
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -23,8 +24,8 @@ func TestFetchImpactPreservesRequestTarget(t *testing.T) {
 		name, path string
 		status     int
 	}{
-		{"long-path", truncated + "/tail", 200},
-		{"encoded-separator", "/a/part%2Ftail", 400},
+		{"long-path", truncated + "/tail", http.StatusOK},
+		{"encoded-separator", "/a/part%2Ftail", http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
@@ -44,24 +45,24 @@ func TestFetchImpactPreservesRequestTarget(t *testing.T) {
 				draft.Operations[0].Access = "deny"
 			}
 			code, staged, body := e.Stage(admin, draft, `"r1"`, "impact-target-candidate")
-			if code != 201 {
+			if code != http.StatusCreated {
 				t.Fatalf("stage: %d %s", code, body)
 			}
 			code, body, _ = e.As(admin, "POST", fmt.Sprintf("/admin/candidates/%d/impact", staged.Candidate.ID), "")
 			var impact struct {
 				Flips []json.RawMessage `json:"flips"`
 			}
-			if code != 200 || json.Unmarshal([]byte(body), &impact) != nil || len(impact.Flips) != 0 {
+			if code != http.StatusOK || json.Unmarshal([]byte(body), &impact) != nil || len(impact.Flips) != 0 {
 				t.Errorf("preview changed the request target's meaning: %d %s", code, body)
 			}
-			if code, _, body = e.Activate(admin, staged.Candidate.CandidateRecord, 60, `"r1"`, "impact-target-activate"); code != 200 {
+			if code, _, body = e.Activate(admin, staged.Candidate.CandidateRecord, 60, `"r1"`, "impact-target-activate"); code != http.StatusOK {
 				t.Fatalf("activate: %d %s", code, body)
 			}
 			if code, _ := e.Get(tc.path); code != tc.status {
 				t.Fatalf("actual request after activation: %d, want %d", code, tc.status)
 			}
 			arrivals := 0
-			if tc.status == 200 {
+			if tc.status == http.StatusOK {
 				arrivals = 2
 			}
 			e.AssertReceipts(arrivals, 0, 0)
@@ -79,22 +80,22 @@ func TestFetchImpactPreservesIndependentControls(t *testing.T) {
 			e.Start(gatewaytest.Binaries.Plain)
 			admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 			if blocked {
-				if code, _, body := blockAccount(e, admin, "alice", "independent containment", "impact-independent-block"); code != 200 {
+				if code, _, body := blockAccount(e, admin, "alice", "independent containment", "impact-independent-block"); code != http.StatusOK {
 					t.Fatalf("block: %d %s", code, body)
 				}
-				if code, _ := e.Get("/a/independent", gatewaytest.Bearer(t, "alice")...); code != 403 {
+				if code, _ := e.Get("/a/independent", gatewaytest.Bearer(t, "alice")...); code != http.StatusForbidden {
 					t.Fatalf("blocked probe: %d", code)
 				}
 				draft = withoutRole(draft, "WRITER")
 			} else {
 				e.MustOverride(admin, permitOverride(store.OverrideException, "READER", "write-a", 60), `"r1"`, "impact-independent-override")
-				if code, _ := e.Request("POST", "/a/item", "application/json", `{"n":1}`, gatewaytest.Bearer(t, "bob")...); code != 200 {
+				if code, _ := e.Request("POST", "/a/item", "application/json", `{"n":1}`, gatewaytest.Bearer(t, "bob")...); code != http.StatusOK {
 					t.Fatalf("override probe: %d", code)
 				}
 				draft.Roles = append(draft.Roles, policy.Role{ID: "OTHER"})
 			}
 			code, staged, body := e.Stage(admin, draft, `"r1"`, "impact-independent-candidate")
-			if code != 201 {
+			if code != http.StatusCreated {
 				t.Fatalf("stage: %d %s", code, body)
 			}
 			before := e.Status()
@@ -102,22 +103,22 @@ func TestFetchImpactPreservesIndependentControls(t *testing.T) {
 			var impact struct {
 				Flips []json.RawMessage `json:"flips"`
 			}
-			if code != 200 || json.Unmarshal([]byte(body), &impact) != nil || len(impact.Flips) != 0 {
+			if code != http.StatusOK || json.Unmarshal([]byte(body), &impact) != nil || len(impact.Flips) != 0 {
 				t.Errorf("preview lost an independent control: %d %s", code, body)
 			}
 			if after := e.Status(); after.Generation != before.Generation || after.Revision != before.Revision {
 				t.Fatal("preview changed authority")
 			}
 			code, _, body = e.Activate(admin, staged.Candidate.CandidateRecord, 60, `"r1"`, "impact-independent-activate")
-			if code != 200 {
+			if code != http.StatusOK {
 				t.Fatalf("actual activation: %d %s", code, body)
 			}
 			if blocked {
-				if code, _ := e.Get("/a/independent", gatewaytest.Bearer(t, "alice")...); code != 403 {
+				if code, _ := e.Get("/a/independent", gatewaytest.Bearer(t, "alice")...); code != http.StatusForbidden {
 					t.Fatalf("actual blocked decision: %d", code)
 				}
 			} else {
-				if code, _ := e.Request("POST", "/a/item", "application/json", `{"n":1}`, gatewaytest.Bearer(t, "bob")...); code != 200 {
+				if code, _ := e.Request("POST", "/a/item", "application/json", `{"n":1}`, gatewaytest.Bearer(t, "bob")...); code != http.StatusOK {
 					t.Fatalf("actual overridden decision: %d", code)
 				}
 			}
@@ -133,12 +134,12 @@ func TestFetchImpactAccessGrantHasKnownOutcome(t *testing.T) {
 	gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 	admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
-	if code, _ := e.Get("/a/access-preview", gatewaytest.Bearer(t, "alice")...); code != 403 {
+	if code, _ := e.Get("/a/access-preview", gatewaytest.Bearer(t, "alice")...); code != http.StatusForbidden {
 		t.Fatalf("denied baseline: %d", code)
 	}
 	p.Operations[0].Access = "allow"
 	code, staged, body := e.Stage(admin, p, `"r1"`, "impact-access-candidate")
-	if code != 201 {
+	if code != http.StatusCreated {
 		t.Fatalf("stage: %d %s", code, body)
 	}
 	code, body, _ = e.As(admin, "POST", fmt.Sprintf("/admin/candidates/%d/impact", staged.Candidate.ID), "")
@@ -155,17 +156,17 @@ func TestFetchImpactAccessGrantHasKnownOutcome(t *testing.T) {
 	}
 	// The token was not evaluated before the access refusal. The preview must
 	// disclose that uncertainty rather than guess an authentication result.
-	if code != 200 || json.Unmarshal([]byte(body), &impact) != nil || impact.Window.Requests != 1 || impact.Window.Previewed != 0 || impact.Window.IdentityUnknown != 1 || len(impact.Flips) != 0 || !slices.Equal(impact.NotPreviewed, []string{"rate", "body", "unobserved_identity"}) {
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &impact) != nil || impact.Window.Requests != 1 || impact.Window.Previewed != 0 || impact.Window.IdentityUnknown != 1 || len(impact.Flips) != 0 || !slices.Equal(impact.NotPreviewed, []string{"rate", "body", "unobserved_identity"}) {
 		t.Errorf("preview did not disclose unobserved identity: %d %s", code, body)
 	}
 	code, activation, body := e.Activate(admin, staged.Candidate.CandidateRecord, 60, `"r1"`, "impact-access-activate")
-	if code != 200 {
+	if code != http.StatusOK {
 		t.Fatalf("activate: %d %s", code, body)
 	}
-	if code, _, body := e.Resolve(admin, "confirm", activation.Provisional, `"r1"`, "impact-access-confirm"); code != 200 {
+	if code, _, body := e.Resolve(admin, "confirm", activation.Provisional, `"r1"`, "impact-access-confirm"); code != http.StatusOK {
 		t.Fatalf("confirm: %d %s", code, body)
 	}
-	if code, _ := e.Get("/a/access-preview", gatewaytest.Bearer(t, "alice")...); code != 200 {
+	if code, _ := e.Get("/a/access-preview", gatewaytest.Bearer(t, "alice")...); code != http.StatusOK {
 		t.Fatalf("actual decision after grant: %d", code)
 	}
 	e.AssertReceipts(1, 0, 0)
@@ -181,11 +182,11 @@ func TestFetchImpactIdentityCoverage(t *testing.T) {
 		afterAuth              policy.Auth
 		unknown, flips, actual int
 	}{
-		{"absent-before-access", "required", "deny", "", "required", 0, 0, 401},
-		{"unread-public-token", "none", "allow", "valid", "required", 1, 0, 200},
-		{"anonymous-public", "none", "allow", "", "required", 0, 1, 401},
-		{"no-identity-needed", "required", "deny", "valid", "none", 0, 1, 200},
-		{"invalid-identity-observed", "required", "allow", "invalid", "none", 0, 1, 200},
+		{"absent-before-access", "required", "deny", "", "required", 0, 0, http.StatusUnauthorized},
+		{"unread-public-token", "none", "allow", "valid", "required", 1, 0, http.StatusOK},
+		{"anonymous-public", "none", "allow", "", "required", 0, 1, http.StatusUnauthorized},
+		{"no-identity-needed", "required", "deny", "valid", "none", 0, 1, http.StatusOK},
+		{"invalid-identity-observed", "required", "allow", "invalid", "none", 0, 1, http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
@@ -210,7 +211,7 @@ func TestFetchImpactIdentityCoverage(t *testing.T) {
 				candidate.Permits = slices.DeleteFunc(candidate.Permits, func(p policy.Permit) bool { return p.Operation == "read-a" })
 			}
 			code, staged, body := e.Stage(admin, candidate, `"r1"`, "impact-coverage-candidate")
-			if code != 201 {
+			if code != http.StatusCreated {
 				t.Fatalf("stage: %d %s", code, body)
 			}
 			code, body, _ = e.As(admin, "POST", fmt.Sprintf("/admin/candidates/%d/impact", staged.Candidate.ID), "")
@@ -222,11 +223,11 @@ func TestFetchImpactIdentityCoverage(t *testing.T) {
 				Flips        []json.RawMessage `json:"flips"`
 				NotPreviewed []string          `json:"not_previewed"`
 			}
-			if code != 200 || json.Unmarshal([]byte(body), &result) != nil || result.Window.Requests != 1 || result.Window.IdentityUnknown != tc.unknown || result.Window.Previewed != 1-tc.unknown || len(result.Flips) != tc.flips || slices.Contains(result.NotPreviewed, "unobserved_identity") != (tc.unknown > 0) {
+			if code != http.StatusOK || json.Unmarshal([]byte(body), &result) != nil || result.Window.Requests != 1 || result.Window.IdentityUnknown != tc.unknown || result.Window.Previewed != 1-tc.unknown || len(result.Flips) != tc.flips || slices.Contains(result.NotPreviewed, "unobserved_identity") != (tc.unknown > 0) {
 				t.Errorf("coverage: %d %s", code, body)
 			}
 			code, _, body = e.Activate(admin, staged.Candidate.CandidateRecord, 60, `"r1"`, "impact-coverage-activate")
-			if code != 200 {
+			if code != http.StatusOK {
 				t.Fatalf("activate: %d %s", code, body)
 			}
 			if code, _ := e.Get("/a/identity-coverage", headers...); code != tc.actual {

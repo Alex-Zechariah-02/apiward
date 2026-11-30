@@ -101,31 +101,31 @@ func TestRateCountersAcrossPublication(t *testing.T) {
 		}
 	}
 
-	expect("first generation", 4, 200, 200, 200, 429)
+	expect("first generation", 4, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests)
 	publish("same-rule", gatewaytest.Rate(3, 60))
-	expect("equivalent republication", 1, 429)
+	expect("equivalent republication", 1, http.StatusTooManyRequests)
 	publish("count-5", gatewaytest.Rate(5, 60))
-	expect("count raised to 5", 3, 200, 200, 429)
+	expect("count raised to 5", 3, http.StatusOK, http.StatusOK, http.StatusTooManyRequests)
 	publish("count-2", gatewaytest.Rate(2, 60))
-	expect("count lowered to 2", 1, 429)
+	expect("count lowered to 2", 1, http.StatusTooManyRequests)
 	publish("window-120", gatewaytest.Rate(5, 120))
-	expect("window changed, usage 5 carried", 1, 429)
+	expect("window changed, usage 5 carried", 1, http.StatusTooManyRequests)
 	publish("disabled", nil)
-	expect("rule removed", 2, 200, 200)
+	expect("rule removed", 2, http.StatusOK, http.StatusOK)
 	publish("enabled", gatewaytest.Rate(5, 120))
-	expect("rule restored, earlier usage kept", 1, 429)
+	expect("rule restored, earlier usage kept", 1, http.StatusTooManyRequests)
 	// Representative temporary override: raise the quota, then publish the
 	// previous rule back, as an expiry or rollback would.
 	publish("override", gatewaytest.Rate(7, 120))
-	expect("override", 3, 200, 200, 429)
+	expect("override", 3, http.StatusOK, http.StatusOK, http.StatusTooManyRequests)
 	publish("override-ended", gatewaytest.Rate(5, 120))
-	expect("override ended", 1, 429)
+	expect("override ended", 1, http.StatusTooManyRequests)
 	// Representative rollback to the first document.
 	publish("rollback", gatewaytest.Rate(3, 60))
-	expect("rolled back to the first rule", 1, 429)
+	expect("rolled back to the first rule", 1, http.StatusTooManyRequests)
 	// Real time passing is the only thing that restores quota.
 	clock.set(base + 3*60000)
-	expect("two windows later", 4, 200, 200, 200, 429)
+	expect("two windows later", 4, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests)
 	e.AssertReceipts(3+2+2+2+3, 0, 0)
 }
 
@@ -140,7 +140,7 @@ func TestInFlightRequestKeepsCapturedRateRule(t *testing.T) {
 	holdFile, release := filepath.Join(dir, "captured"), filepath.Join(dir, "release")
 	e.Start(gatewaytest.Binaries.Fault, clock.env(), "GATEWAY_HOLD_PATH=/a/held", "GATEWAY_HOLD_FILE="+holdFile, "GATEWAY_HOLD_RELEASE="+release)
 
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, 200) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, http.StatusOK) {
 		t.Fatalf("first request: %v", got)
 	}
 	result := make(chan int, 1)
@@ -156,7 +156,7 @@ func TestInFlightRequestKeepsCapturedRateRule(t *testing.T) {
 	if code := <-result; code != http.StatusTooManyRequests {
 		t.Fatalf("held request under the count-1 generation: %d, want 429", code)
 	}
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, 200) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, http.StatusOK) {
 		t.Fatalf("new request under the count-10 generation: %v", got)
 	}
 	e.AssertReceipts(2, 0, 0)
@@ -179,7 +179,7 @@ func waitForFile(t *testing.T, path string) {
 func TestRateCountersAndRestart(t *testing.T) {
 	t.Parallel()
 	e, _ := newRateEnv(t, func(e *gatewaytest.Env) policy.Policy { return ratePolicy(e, gatewaytest.Rate(2, 60), nil) }, base)
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 3); !statusesAre(got, 200, 200, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("before reset attempts: %v", got)
 	}
 	for _, path := range []string{"/reset", "/rate/reset", "/counters"} {
@@ -192,13 +192,13 @@ func TestRateCountersAndRestart(t *testing.T) {
 			}
 		}
 	}
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, http.StatusTooManyRequests) {
 		t.Fatalf("after reset attempts: %v", got)
 	}
 
 	clock := newControlledClock(t, base)
 	e.Start(gatewaytest.Binaries.Fault, clock.env())
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 3); !statusesAre(got, 200, 200, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("after restart: %v", got)
 	}
 	e.AssertReceipts(4, 0, 0)

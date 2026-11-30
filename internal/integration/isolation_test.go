@@ -86,7 +86,7 @@ func TestNativeAdministrationIsAbsent(t *testing.T) {
 	if after := e.Status(); after.Revision != before.Revision || after.Generation != before.Generation {
 		t.Fatalf("account containment changed policy: %+v", after)
 	}
-	if code, body, _ := e.HarnessCall("GET", "/admin/blocked-accounts", ""); code != 200 || !strings.Contains(body, "probe-01") {
+	if code, body, _ := e.HarnessCall("GET", "/admin/blocked-accounts", ""); code != http.StatusOK || !strings.Contains(body, "probe-01") {
 		t.Fatalf("containment not published: %d %s", code, body)
 	}
 }

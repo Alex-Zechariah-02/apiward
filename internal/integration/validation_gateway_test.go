@@ -51,40 +51,40 @@ func TestValidationThroughGateway(t *testing.T) {
 		status        int
 		stage, reason string
 	}{
-		{"malformed JSON", create(jsonType, `{"cu`), false, 400, "BODY", "malformed_json"},
-		{"empty body", create(jsonType, ``), false, 400, "BODY", "malformed_json"},
-		{"truncated body", strings.Replace(create(jsonType, `{"customer":"cust-001"`), "Content-Length: 22", "Content-Length: 60", 1), true, 400, "INGRESS", "read_failed"},
-		{"second JSON value", order(`"quantity":1}{"quantity":40`), false, 400, "BODY", "trailing_data"},
-		{"trailing text", create(jsonType, `{"customer":"cust-001","item":"ITM-001","quantity":1} x`), false, 400, "BODY", "trailing_data"},
-		{"invalid UTF-8", create(jsonType, "{\"customer\":\"cust-001\xff\",\"item\":\"ITM-001\",\"quantity\":1}"), false, 400, "BODY", "invalid_encoding"},
-		{"lone surrogate", order(`"quantity":1,"x":"\ud800"`), false, 400, "BODY", "invalid_encoding"},
-		{"repeated member", order(`"quantity":1,"quantity":40`), false, 400, "BODY", "duplicate_member"},
-		{"nesting above the bound", create(jsonType, strings.Repeat(`{"a":`, 17)+"1"+strings.Repeat("}", 17)), false, 400, "BODY", "limit_exceeded"},
-		{"unbounded number", order(`"quantity":1e1000`), false, 400, "BODY", "number_not_comparable"},
-		{"no media type", create("", `{"customer":"cust-001","item":"ITM-001","quantity":1}`), false, 415, "BODY", "media_type"},
-		{"text media type", create("Content-Type: text/plain\r\n", `{}`), false, 415, "BODY", "media_type"},
-		{"other charset", create("Content-Type: application/json; charset=iso-8859-1\r\n", `{}`), false, 415, "BODY", "media_type"},
-		{"unknown parameter", create("Content-Type: application/json; v=2\r\n", `{}`), false, 415, "BODY", "media_type"},
-		{"malformed media type", create("Content-Type: application/json;;\r\n", `{}`), false, 415, "BODY", "media_type"},
-		{"two media types", create(jsonType+jsonType, `{}`), false, 415, "BODY", "media_type"},
-		{"declared length above the limit", create(jsonType, strings.Repeat(" ", 1025)), false, 413, "BODY", "too_large"},
+		{"malformed JSON", create(jsonType, `{"cu`), false, http.StatusBadRequest, "BODY", "malformed_json"},
+		{"empty body", create(jsonType, ``), false, http.StatusBadRequest, "BODY", "malformed_json"},
+		{"truncated body", strings.Replace(create(jsonType, `{"customer":"cust-001"`), "Content-Length: 22", "Content-Length: 60", 1), true, http.StatusBadRequest, "INGRESS", "read_failed"},
+		{"second JSON value", order(`"quantity":1}{"quantity":40`), false, http.StatusBadRequest, "BODY", "trailing_data"},
+		{"trailing text", create(jsonType, `{"customer":"cust-001","item":"ITM-001","quantity":1} x`), false, http.StatusBadRequest, "BODY", "trailing_data"},
+		{"invalid UTF-8", create(jsonType, "{\"customer\":\"cust-001\xff\",\"item\":\"ITM-001\",\"quantity\":1}"), false, http.StatusBadRequest, "BODY", "invalid_encoding"},
+		{"lone surrogate", order(`"quantity":1,"x":"\ud800"`), false, http.StatusBadRequest, "BODY", "invalid_encoding"},
+		{"repeated member", order(`"quantity":1,"quantity":40`), false, http.StatusBadRequest, "BODY", "duplicate_member"},
+		{"nesting above the bound", create(jsonType, strings.Repeat(`{"a":`, 17)+"1"+strings.Repeat("}", 17)), false, http.StatusBadRequest, "BODY", "limit_exceeded"},
+		{"unbounded number", order(`"quantity":1e1000`), false, http.StatusBadRequest, "BODY", "number_not_comparable"},
+		{"no media type", create("", `{"customer":"cust-001","item":"ITM-001","quantity":1}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type"},
+		{"text media type", create("Content-Type: text/plain\r\n", `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type"},
+		{"other charset", create("Content-Type: application/json; charset=iso-8859-1\r\n", `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type"},
+		{"unknown parameter", create("Content-Type: application/json; v=2\r\n", `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type"},
+		{"malformed media type", create("Content-Type: application/json;;\r\n", `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type"},
+		{"two media types", create(jsonType+jsonType, `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type"},
+		{"declared length above the limit", create(jsonType, strings.Repeat(" ", 1025)), false, http.StatusRequestEntityTooLarge, "BODY", "too_large"},
 		{"chunked body above the limit", "POST /orders HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n" + customer + jsonType +
-			"Transfer-Encoding: chunked\r\n\r\n401\r\n" + strings.Repeat(" ", 1025) + "\r\n0\r\n\r\n", false, 413, "BODY", "too_large"},
-		{"missing field", create(jsonType, `{"customer":"cust-001","quantity":1}`), false, 400, "VALIDATION", "schema_mismatch"},
-		{"extra field", order(`"quantity":1,"price":0`), false, 400, "VALIDATION", "schema_mismatch"},
-		{"quantity as text", order(`"quantity":"1"`), false, 400, "VALIDATION", "schema_mismatch"},
-		{"fractional quantity", order(`"quantity":1.5`), false, 400, "VALIDATION", "schema_mismatch"},
-		{"null quantity", order(`"quantity":null`), false, 400, "VALIDATION", "schema_mismatch"},
-		{"object as customer", create(jsonType, `{"customer":{"id":"cust-001"},"item":"ITM-001","quantity":1}`), false, 400, "VALIDATION", "schema_mismatch"},
-		{"empty customer", create(jsonType, `{"customer":"","item":"ITM-001","quantity":1}`), false, 400, "VALIDATION", "schema_mismatch"},
-		{"customer above the length bound", create(jsonType, `{"customer":"`+strings.Repeat("c", 65)+`","item":"ITM-001","quantity":1}`), false, 400, "VALIDATION", "schema_mismatch"},
-		{"array root", create(jsonType, `[{"customer":"cust-001","item":"ITM-001","quantity":1}]`), false, 400, "VALIDATION", "schema_mismatch"},
-		{"null root", create(jsonType, `null`), false, 400, "VALIDATION", "schema_mismatch"},
-		{"string root", create(jsonType, `"order"`), false, 400, "VALIDATION", "schema_mismatch"},
-		{"empty object", create(jsonType, `{}`), false, 400, "VALIDATION", "schema_mismatch"},
-		{"delta above the range", adjust(`{"delta":101}`), false, 400, "VALIDATION", "schema_mismatch"},
-		{"delta below the range", adjust(`{"delta":-101}`), false, 400, "VALIDATION", "schema_mismatch"},
-		{"body on a bodyless operation", request("GET", "/orders", staff, jsonType, `{}`), false, 400, "BODY", "unexpected_body"},
+			"Transfer-Encoding: chunked\r\n\r\n401\r\n" + strings.Repeat(" ", 1025) + "\r\n0\r\n\r\n", false, http.StatusRequestEntityTooLarge, "BODY", "too_large"},
+		{"missing field", create(jsonType, `{"customer":"cust-001","quantity":1}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
+		{"extra field", order(`"quantity":1,"price":0`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
+		{"quantity as text", order(`"quantity":"1"`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
+		{"fractional quantity", order(`"quantity":1.5`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
+		{"null quantity", order(`"quantity":null`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
+		{"object as customer", create(jsonType, `{"customer":{"id":"cust-001"},"item":"ITM-001","quantity":1}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
+		{"empty customer", create(jsonType, `{"customer":"","item":"ITM-001","quantity":1}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
+		{"customer above the length bound", create(jsonType, `{"customer":"`+strings.Repeat("c", 65)+`","item":"ITM-001","quantity":1}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
+		{"array root", create(jsonType, `[{"customer":"cust-001","item":"ITM-001","quantity":1}]`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
+		{"null root", create(jsonType, `null`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
+		{"string root", create(jsonType, `"order"`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
+		{"empty object", create(jsonType, `{}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
+		{"delta above the range", adjust(`{"delta":101}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
+		{"delta below the range", adjust(`{"delta":-101}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
+		{"body on a bodyless operation", request("GET", "/orders", staff, jsonType, `{}`), false, http.StatusBadRequest, "BODY", "unexpected_body"},
 	}
 	states := map[string]string{"orders": orders.State().SHA256, "inventory": inventory.State().SHA256}
 	for _, tc := range refused {
@@ -126,12 +126,12 @@ func TestValidationThroughGateway(t *testing.T) {
 		name, request, body, fixture, effect string
 		status                               int
 	}{
-		{"valid order", "", `{"customer":"cust-001","item":"ITM-002","quantity":2}`, "orders", "created ORD-1004", 201},
-		{"layout and charset kept", "charset", "{ \"customer\" : \"cust-001\",\n \"item\":\"ITM-003\", \"quantity\" : 1 }\n", "orders", "created ORD-1005", 201},
+		{"valid order", "", `{"customer":"cust-001","item":"ITM-002","quantity":2}`, "orders", "created ORD-1004", http.StatusCreated},
+		{"layout and charset kept", "charset", "{ \"customer\" : \"cust-001\",\n \"item\":\"ITM-003\", \"quantity\" : 1 }\n", "orders", "created ORD-1005", http.StatusCreated},
 		// Forwarded: the fixture's own ownership rule then refuses it.
-		{"customer at the length bound", "", `{"customer":"` + strings.Repeat("c", 64) + `","item":"ITM-001","quantity":1}`, "orders", "", 403},
-		{"delta at the upper bound", "adjust", `{"delta":100}`, "inventory", "ITM-001 stock 40->140", 200},
-		{"delta at the lower bound", "adjust", `{"delta":-100}`, "inventory", "ITM-001 stock 140->40", 200},
+		{"customer at the length bound", "", `{"customer":"` + strings.Repeat("c", 64) + `","item":"ITM-001","quantity":1}`, "orders", "", http.StatusForbidden},
+		{"delta at the upper bound", "adjust", `{"delta":100}`, "inventory", "ITM-001 stock 40->140", http.StatusOK},
+		{"delta at the lower bound", "adjust", `{"delta":-100}`, "inventory", "ITM-001 stock 140->40", http.StatusOK},
 	}
 	for _, tc := range accepted {
 		var raw string
@@ -178,28 +178,28 @@ func TestSchemaKeywordsThroughGateway(t *testing.T) {
 		status        int
 		reason        string
 	}{
-		{"valid", item(key, `{"kind":"alpha","count":1}`), 200, ""},
-		{"all fields at their bounds", item(key+"X-Mode: fast\r\n", `{"kind":"beta","count":5,"note":"12345678","meta":{"tag":false}}`), 200, ""},
-		{"null where allowed", item(key, `{"kind":"alpha","count":3,"note":null}`), 200, ""},
-		{"integer written with a fraction", item(key, `{"kind":"alpha","count":2.0}`), 200, ""},
-		{"header name in another case", item("idempotency-KEY: k-123456\r\n", `{"kind":"alpha","count":1}`), 200, ""},
-		{"value outside the enumeration", item(key, `{"kind":"gamma","count":1}`), 400, "schema_mismatch"},
-		{"enumeration in another case", item(key, `{"kind":"Alpha","count":1}`), 400, "schema_mismatch"},
-		{"count below the range", item(key, `{"kind":"alpha","count":0}`), 400, "schema_mismatch"},
-		{"count above the range", item(key, `{"kind":"alpha","count":6}`), 400, "schema_mismatch"},
-		{"count as boolean", item(key, `{"kind":"alpha","count":true}`), 400, "schema_mismatch"},
-		{"note above the length bound", item(key, `{"kind":"alpha","count":1,"note":"123456789"}`), 400, "schema_mismatch"},
-		{"note as number", item(key, `{"kind":"alpha","count":1,"note":7}`), 400, "schema_mismatch"},
-		{"nested unknown field", item(key, `{"kind":"alpha","count":1,"meta":{"tag":true,"x":1}}`), 400, "schema_mismatch"},
-		{"nested wrong type", item(key, `{"kind":"alpha","count":1,"meta":{"tag":"yes"}}`), 400, "schema_mismatch"},
-		{"missing required header", item("", `{"kind":"alpha","count":1}`), 400, "header_mismatch"},
-		{"header below the length bound", item("Idempotency-Key: short\r\n", `{"kind":"alpha","count":1}`), 400, "header_mismatch"},
-		{"header outside its enumeration", item(key+"X-Mode: slow\r\n", `{"kind":"alpha","count":1}`), 400, "header_mismatch"},
-		{"repeated declared header", item(key+key, `{"kind":"alpha","count":1}`), 400, "repeated_header"},
-		{"header-only operation without the header", "GET /a/probe HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n\r\n", 400, "header_mismatch"},
-		{"header-only operation", "GET /a/probe HTTP/1.1\r\nHost: gw\r\nConnection: close\r\nX-Probe: on\r\n\r\n", 200, ""},
-		{"values at the decoder bound", bulk(policy.MaxJSONValues - 1), 200, ""},
-		{"values above the decoder bound", bulk(policy.MaxJSONValues), 400, "limit_exceeded"},
+		{"valid", item(key, `{"kind":"alpha","count":1}`), http.StatusOK, ""},
+		{"all fields at their bounds", item(key+"X-Mode: fast\r\n", `{"kind":"beta","count":5,"note":"12345678","meta":{"tag":false}}`), http.StatusOK, ""},
+		{"null where allowed", item(key, `{"kind":"alpha","count":3,"note":null}`), http.StatusOK, ""},
+		{"integer written with a fraction", item(key, `{"kind":"alpha","count":2.0}`), http.StatusOK, ""},
+		{"header name in another case", item("idempotency-KEY: k-123456\r\n", `{"kind":"alpha","count":1}`), http.StatusOK, ""},
+		{"value outside the enumeration", item(key, `{"kind":"gamma","count":1}`), http.StatusBadRequest, "schema_mismatch"},
+		{"enumeration in another case", item(key, `{"kind":"Alpha","count":1}`), http.StatusBadRequest, "schema_mismatch"},
+		{"count below the range", item(key, `{"kind":"alpha","count":0}`), http.StatusBadRequest, "schema_mismatch"},
+		{"count above the range", item(key, `{"kind":"alpha","count":6}`), http.StatusBadRequest, "schema_mismatch"},
+		{"count as boolean", item(key, `{"kind":"alpha","count":true}`), http.StatusBadRequest, "schema_mismatch"},
+		{"note above the length bound", item(key, `{"kind":"alpha","count":1,"note":"123456789"}`), http.StatusBadRequest, "schema_mismatch"},
+		{"note as number", item(key, `{"kind":"alpha","count":1,"note":7}`), http.StatusBadRequest, "schema_mismatch"},
+		{"nested unknown field", item(key, `{"kind":"alpha","count":1,"meta":{"tag":true,"x":1}}`), http.StatusBadRequest, "schema_mismatch"},
+		{"nested wrong type", item(key, `{"kind":"alpha","count":1,"meta":{"tag":"yes"}}`), http.StatusBadRequest, "schema_mismatch"},
+		{"missing required header", item("", `{"kind":"alpha","count":1}`), http.StatusBadRequest, "header_mismatch"},
+		{"header below the length bound", item("Idempotency-Key: short\r\n", `{"kind":"alpha","count":1}`), http.StatusBadRequest, "header_mismatch"},
+		{"header outside its enumeration", item(key+"X-Mode: slow\r\n", `{"kind":"alpha","count":1}`), http.StatusBadRequest, "header_mismatch"},
+		{"repeated declared header", item(key+key, `{"kind":"alpha","count":1}`), http.StatusBadRequest, "repeated_header"},
+		{"header-only operation without the header", "GET /a/probe HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n\r\n", http.StatusBadRequest, "header_mismatch"},
+		{"header-only operation", "GET /a/probe HTTP/1.1\r\nHost: gw\r\nConnection: close\r\nX-Probe: on\r\n\r\n", http.StatusOK, ""},
+		{"values at the decoder bound", bulk(policy.MaxJSONValues - 1), http.StatusOK, ""},
+		{"values above the decoder bound", bulk(policy.MaxJSONValues), http.StatusBadRequest, "limit_exceeded"},
 	}
 	forwarded := 0
 	for _, tc := range cases {
@@ -213,7 +213,7 @@ func TestSchemaKeywordsThroughGateway(t *testing.T) {
 		if elapsed > 2*time.Second {
 			t.Errorf("%s: took %v", tc.name, elapsed)
 		}
-		if tc.status == 200 {
+		if tc.status == http.StatusOK {
 			forwarded++
 			continue
 		}

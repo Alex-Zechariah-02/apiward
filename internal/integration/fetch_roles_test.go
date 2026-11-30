@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"net/http"
 	"slices"
 	"testing"
 
@@ -21,11 +22,11 @@ func TestFetchRolesOnlyFromVerifiedToken(t *testing.T) {
 		status    int
 		forwarded string
 	}{
-		{"alice", nil, 403, ""},
-		{"outside-policy-membership", []string{"WRITER", "UNKNOWN"}, 200, "WRITER"},
-		{"alice", []string{"READER"}, 403, ""},
-		{"bob", []string{"WRITER", "READER", "WRITER"}, 200, "READER,WRITER"},
-		{"outside-policy-membership", []string{"UNKNOWN"}, 403, ""},
+		{"alice", nil, http.StatusForbidden, ""},
+		{"outside-policy-membership", []string{"WRITER", "UNKNOWN"}, http.StatusOK, "WRITER"},
+		{"alice", []string{"READER"}, http.StatusForbidden, ""},
+		{"bob", []string{"WRITER", "READER", "WRITER"}, http.StatusOK, "READER,WRITER"},
+		{"outside-policy-membership", []string{"UNKNOWN"}, http.StatusForbidden, ""},
 	} {
 		claims := issuertest.Changed(issuertest.ValidClaims(tc.subject), map[string]any{"roles": tc.roles})
 		resp, body := e.Exchange("POST", "/a/item", "application/json", `{"n":1}`, "Authorization", "Bearer "+gatewaytest.Issuer.Token(t, claims), "X-Gateway-Roles", "WRITER")
@@ -33,7 +34,7 @@ func TestFetchRolesOnlyFromVerifiedToken(t *testing.T) {
 			t.Errorf("%s %v: %d %s", tc.subject, tc.roles, resp.StatusCode, body)
 			continue
 		}
-		if tc.status == 200 {
+		if tc.status == http.StatusOK {
 			receipts := e.A.Receipts()
 			if receipts[len(receipts)-1].Headers.Get("X-Gateway-Roles") != tc.forwarded {
 				t.Errorf("forwarded roles: %+v", receipts[len(receipts)-1])

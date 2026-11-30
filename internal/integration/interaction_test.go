@@ -131,7 +131,7 @@ func TestCandidateAgainstActiveOverrides(t *testing.T) {
 	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusOK || probe(e, "bob", http.MethodGet, "/b/x") != http.StatusForbidden {
 		t.Fatal("provisional enforcement")
 	}
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 9); !statusesAre(got, append(times(8, 200), 429)...) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 9); !statusesAre(got, append(times(8, http.StatusOK), http.StatusTooManyRequests)...) {
 		t.Fatalf("alice reads under the provisional base with the rate override: %v", got)
 	}
 	e.AssertReceipts(0, 0, 9)

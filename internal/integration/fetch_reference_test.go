@@ -26,11 +26,11 @@ func TestFetchResponseReferences(t *testing.T) {
 		method, target string
 		status         int
 	}{
-		{http.MethodGet, "/a/x", 201},
-		{http.MethodGet, "/d", 403},
-		{http.MethodGet, "/unknown", 404},
-		{http.MethodDelete, "/a/x", 405},
-		{http.MethodGet, "/a/%2f", 400},
+		{http.MethodGet, "/a/x", http.StatusCreated},
+		{http.MethodGet, "/d", http.StatusForbidden},
+		{http.MethodGet, "/unknown", http.StatusNotFound},
+		{http.MethodDelete, "/a/x", http.StatusMethodNotAllowed},
+		{http.MethodGet, "/a/%2f", http.StatusBadRequest},
 	} {
 		resp, body := e.Exchange(tc.method, tc.target, "", "", "X-Request-Id", "client-forged", "X-Gateway-Subject", "root")
 		if resp.StatusCode != tc.status {

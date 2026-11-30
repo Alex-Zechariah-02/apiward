@@ -39,7 +39,7 @@ func TestRunClosesActiveRequestAfterShutdownDeadline(t *testing.T) {
 		case <-r.Context().Done():
 		case <-release:
 		}
-		return result{status: 200}
+		return result{status: http.StatusOK}
 	}}}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

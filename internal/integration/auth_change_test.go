@@ -215,9 +215,9 @@ func TestRejectedRoleChangeKeepsMembership(t *testing.T) {
 		status int
 		reason string
 	}{
-		{controller.Change{ID: "unknown-role", Expected: 1, Policy: gatewaytest.MustJSON(invalid)}, 400, "UNKNOWN_REFERENCE"},
-		{controller.Change{ID: "duplicate-subject", Expected: 1, Policy: gatewaytest.MustJSON(duplicate)}, 400, "DUPLICATE_ID"},
-		{controller.Change{ID: "stale-removal", Expected: 0, Policy: gatewaytest.MustJSON(removal)}, 409, "STALE"},
+		{controller.Change{ID: "unknown-role", Expected: 1, Policy: gatewaytest.MustJSON(invalid)}, http.StatusBadRequest, "UNKNOWN_REFERENCE"},
+		{controller.Change{ID: "duplicate-subject", Expected: 1, Policy: gatewaytest.MustJSON(duplicate)}, http.StatusBadRequest, "DUPLICATE_ID"},
+		{controller.Change{ID: "stale-removal", Expected: 0, Policy: gatewaytest.MustJSON(removal)}, http.StatusConflict, "STALE"},
 	}
 	for _, c := range changes {
 		outcome, code := e.Publish(c.change)

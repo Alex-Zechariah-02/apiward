@@ -145,13 +145,13 @@ func TestRateOverrideAcrossActivation(t *testing.T) {
 	candidate := upstreamCandidate(e)
 	candidate.Operations[0].Rate = gatewaytest.Rate(3, 60)
 
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 2); !statusesAre(got, 200, 200) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 2); !statusesAre(got, http.StatusOK, http.StatusOK) {
 		t.Fatalf("alice under the base: %v", got)
 	}
 	raise := e.MustOverride(harness, rateOverride(store.OverrideException, "read-a", 5, 600), `"r1"`, "rate-cpa-raise-0001")
 	_, activated := e.ProvisionalFrom(harness, candidate, 1, 60, "rate-cpa-activate")
 	// C=2 under the provisional base with the exception to 5: three more.
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 4); !statusesAre(got, 200, 200, 200, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 4); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("alice while provisional: %v", got)
 	}
 	if code, rolledBack, body := e.Resolve(harness, "rollback", activated.Provisional, `"r1"`, "rate-cpa-rollback-1"); code != http.StatusOK ||
@@ -159,7 +159,7 @@ func TestRateOverrideAcrossActivation(t *testing.T) {
 		t.Fatalf("rollback: %d %s", code, body)
 	}
 	// Same counter, same count 5: still refused, nothing granted back.
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, http.StatusTooManyRequests) {
 		t.Fatalf("alice after the rollback: %v", got)
 	}
 	if code, _, body := revokeOverride(e, harness, raise.Override, "rate-cpa-revoke-01"); code != http.StatusOK {
@@ -170,23 +170,23 @@ func TestRateOverrideAcrossActivation(t *testing.T) {
 	clock.set(base + 180_000)
 	short := e.MustOverride(harness, rateOverride(store.OverrideException, "read-a", 5, 2), `"r1"`, "rate-cpa-short-0001")
 	_, activated = e.ProvisionalFrom(harness, candidate, 1, 60, "rate-cpa-activate-2")
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 4); !statusesAre(got, times(4, 200)...) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 4); !statusesAre(got, times(4, http.StatusOK)...) {
 		t.Fatalf("alice under the short exception: %v", got)
 	}
 	gatewaytest.WaitFor(t, short.Expires.Add(5*time.Second), "the expiry", func() bool { return len(e.Status().Overrides) == 0 })
 	// Base count 3 against C=4.
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, http.StatusTooManyRequests) {
 		t.Fatalf("alice after the expiry: %v", got)
 	}
 	if code, rolledBack, body := e.Resolve(harness, "rollback", activated.Provisional, `"r1"`, "rate-cpa-rollback-2"); code != http.StatusOK ||
 		!strings.HasPrefix(rolledBack.Generation, "r1-") {
 		t.Fatalf("rollback: %d %s", code, body)
 	}
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, http.StatusTooManyRequests) {
 		t.Fatalf("alice after the second rollback: %v", got)
 	}
 	// bob, never counted, has the base's 3.
-	if got := sendAs(e, "bob", http.MethodGet, "/a/x", "", 4); !statusesAre(got, 200, 200, 200, 429) {
+	if got := sendAs(e, "bob", http.MethodGet, "/a/x", "", 4); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("bob: %v", got)
 	}
 }

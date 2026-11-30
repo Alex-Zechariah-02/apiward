@@ -33,21 +33,21 @@ func TestRejectedRequestsNeverReachFixtures(t *testing.T) {
 		subject string
 		status  int
 	}{
-		{"unknown path", "GET /orders-archive HTTP/1.1\r\nHost: gw\r\n", "", 404},
-		{"prefix base without segment", "GET /inventory/items/ HTTP/1.1\r\nHost: gw\r\n", "", 404},
-		{"wrong method", "DELETE /orders HTTP/1.1\r\nHost: gw\r\n", "", 405},
-		{"HEAD not implied by GET", "HEAD /reports/summary HTTP/1.1\r\nHost: gw\r\n", "", 405},
-		{"OPTIONS not answered", "OPTIONS /orders HTTP/1.1\r\nHost: gw\r\n", "", 405},
-		{"lowercase method", "get /orders HTTP/1.1\r\nHost: gw\r\n", "", 405},
-		{"case changed", "GET /Orders HTTP/1.1\r\nHost: gw\r\n", "", 404},
-		{"trailing slash", "GET /reports/summary/ HTTP/1.1\r\nHost: gw\r\n", "", 404},
-		{"encoded slash", "GET /orders/ORD-1001%2F..%2F HTTP/1.1\r\nHost: gw\r\n", "", 400},
-		{"dot segment", "GET /inventory/items/../health HTTP/1.1\r\nHost: gw\r\n", "", 400},
-		{"double encoding", "GET /orders/%252e%252e HTTP/1.1\r\nHost: gw\r\n", "", 400},
-		{"absolute form with credentials naming a fixture", "GET http://user@" + fixtures["reports"].Addr + "/reports/sales HTTP/1.1\r\nHost: gw\r\n", "", 400},
-		{"body on bodyless operation", "GET /orders HTTP/1.1\r\nHost: gw\r\nContent-Length: 2\r\n\r\n{}", "staff-01", 400},
-		{"write without JSON media type", "PATCH /inventory/items/ITM-001 HTTP/1.1\r\nHost: gw\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\n{\"delta\":1}", "staff-01", 415},
-		{"malformed JSON write", "POST /orders HTTP/1.1\r\nHost: gw\r\nContent-Type: application/json\r\nContent-Length: 4\r\n\r\n{\"cu", "cust-001", 400},
+		{"unknown path", "GET /orders-archive HTTP/1.1\r\nHost: gw\r\n", "", http.StatusNotFound},
+		{"prefix base without segment", "GET /inventory/items/ HTTP/1.1\r\nHost: gw\r\n", "", http.StatusNotFound},
+		{"wrong method", "DELETE /orders HTTP/1.1\r\nHost: gw\r\n", "", http.StatusMethodNotAllowed},
+		{"HEAD not implied by GET", "HEAD /reports/summary HTTP/1.1\r\nHost: gw\r\n", "", http.StatusMethodNotAllowed},
+		{"OPTIONS not answered", "OPTIONS /orders HTTP/1.1\r\nHost: gw\r\n", "", http.StatusMethodNotAllowed},
+		{"lowercase method", "get /orders HTTP/1.1\r\nHost: gw\r\n", "", http.StatusMethodNotAllowed},
+		{"case changed", "GET /Orders HTTP/1.1\r\nHost: gw\r\n", "", http.StatusNotFound},
+		{"trailing slash", "GET /reports/summary/ HTTP/1.1\r\nHost: gw\r\n", "", http.StatusNotFound},
+		{"encoded slash", "GET /orders/ORD-1001%2F..%2F HTTP/1.1\r\nHost: gw\r\n", "", http.StatusBadRequest},
+		{"dot segment", "GET /inventory/items/../health HTTP/1.1\r\nHost: gw\r\n", "", http.StatusBadRequest},
+		{"double encoding", "GET /orders/%252e%252e HTTP/1.1\r\nHost: gw\r\n", "", http.StatusBadRequest},
+		{"absolute form with credentials naming a fixture", "GET http://user@" + fixtures["reports"].Addr + "/reports/sales HTTP/1.1\r\nHost: gw\r\n", "", http.StatusBadRequest},
+		{"body on bodyless operation", "GET /orders HTTP/1.1\r\nHost: gw\r\nContent-Length: 2\r\n\r\n{}", "staff-01", http.StatusBadRequest},
+		{"write without JSON media type", "PATCH /inventory/items/ITM-001 HTTP/1.1\r\nHost: gw\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\n{\"delta\":1}", "staff-01", http.StatusUnsupportedMediaType},
+		{"malformed JSON write", "POST /orders HTTP/1.1\r\nHost: gw\r\nContent-Type: application/json\r\nContent-Length: 4\r\n\r\n{\"cu", "cust-001", http.StatusBadRequest},
 	}
 	for _, r := range requests {
 		request := r.request

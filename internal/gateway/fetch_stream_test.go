@@ -45,7 +45,7 @@ func TestFetchStalledViewerCannotBlockEnforcement(t *testing.T) {
 	}
 	// The stream never ends, so closing its body would read until the deadline;
 	// the cleanup closes the connection instead.
-	if response.StatusCode != 200 {
+	if response.StatusCode != http.StatusOK {
 		t.Fatalf("stream: %d", response.StatusCode)
 	}
 	// Whether the viewer falls behind depends on how fast the stream writes
@@ -58,11 +58,11 @@ func TestFetchStalledViewerCannotBlockEnforcement(t *testing.T) {
 			t.Fatalf("no event dropped after %d recorded for a stalled viewer", recorded)
 		}
 		for range 1000 {
-			controller.Observations().Record(audit.Event{RequestID: fmt.Sprint(recorded), Time: time.Now().UTC(), Method: "GET", Path: "/a/" + strings.Repeat("x", 200), API: "a", Operation: "read-a", Decision: "forwarded", Stage: "FORWARD", Status: 200})
+			controller.Observations().Record(audit.Event{RequestID: fmt.Sprint(recorded), Time: time.Now().UTC(), Method: "GET", Path: "/a/" + strings.Repeat("x", 200), API: "a", Operation: "read-a", Decision: "forwarded", Stage: "FORWARD", Status: http.StatusOK})
 			recorded++
 		}
 	}
-	if code, body := e.Get("/a/actual-probe"); code != 200 {
+	if code, body := e.Get("/a/actual-probe"); code != http.StatusOK {
 		t.Fatalf("stalled viewer affected admission: %d %s", code, body)
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {

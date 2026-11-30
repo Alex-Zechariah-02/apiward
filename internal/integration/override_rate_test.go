@@ -32,12 +32,12 @@ func TestRateOverrideKeepsCounters(t *testing.T) {
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 
 	// Bucket [base, base+10 s). alice uses 3 of 4.
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 3); !statusesAre(got, 200, 200, 200) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK) {
 		t.Fatalf("alice under the base rule: %v", got)
 	}
 	// Exception to 6 mid-window: C=3, so 3 more (C+1 <= 6 for C = 3..5).
 	raise := e.MustOverride(harness, rateOverride(store.OverrideException, "read-a", 6, 600), `"r1"`, "rate-raise-000001")
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 4); !statusesAre(got, 200, 200, 200, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 4); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("alice under the exception: %v, want 3 admitted then 429 (no reset)", got)
 	}
 	// Revocation: the base count 4 applies to C=6, so nothing until the
@@ -45,11 +45,11 @@ func TestRateOverrideKeepsCounters(t *testing.T) {
 	if code, _, body := revokeOverride(e, harness, raise.Override, "rate-raise-revoke"); code != http.StatusOK {
 		t.Fatalf("revocation: %d %s", code, body)
 	}
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 2); !statusesAre(got, 429, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 2); !statusesAre(got, http.StatusTooManyRequests, http.StatusTooManyRequests) {
 		t.Fatalf("alice after the revocation: %v", got)
 	}
 	// bob, another subject, has his own counter: 4 under the base rule.
-	if got := sendAs(e, "bob", http.MethodGet, "/a/x", "", 5); !statusesAre(got, 200, 200, 200, 200, 429) {
+	if got := sendAs(e, "bob", http.MethodGet, "/a/x", "", 5); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("bob: %v", got)
 	}
 
@@ -58,10 +58,10 @@ func TestRateOverrideKeepsCounters(t *testing.T) {
 	// Containment to 2: alice 3+1 > 2, refused; carol, who has sent
 	// nothing, gets 2 (0+1 <= 2, 1+1 <= 2, then 2+1 > 2).
 	contain := e.MustOverride(harness, rateOverride(store.OverrideContainment, "read-a", 2, 600), `"r1"`, "rate-lower-000001")
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, http.StatusTooManyRequests) {
 		t.Fatalf("alice under the containment: %v", got)
 	}
-	if got := sendAs(e, "carol", http.MethodGet, "/a/x", "", 3); !statusesAre(got, 200, 200, 429) {
+	if got := sendAs(e, "carol", http.MethodGet, "/a/x", "", 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("carol under the containment: %v", got)
 	}
 	// Revoking the containment restores 4: alice E = 3 → one more (3+1 <= 4);
@@ -69,19 +69,19 @@ func TestRateOverrideKeepsCounters(t *testing.T) {
 	if code, _, body := revokeOverride(e, harness, contain.Override, "rate-lower-revoke"); code != http.StatusOK {
 		t.Fatalf("revocation: %d %s", code, body)
 	}
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 2); !statusesAre(got, 200, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 2); !statusesAre(got, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("alice after the containment ended: %v", got)
 	}
-	if got := sendAs(e, "carol", http.MethodGet, "/a/x", "", 3); !statusesAre(got, 200, 200, 429) {
+	if got := sendAs(e, "carol", http.MethodGet, "/a/x", "", 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("carol after the containment ended: %v", got)
 	}
 	// Forged identity headers neither choose another counter nor a count.
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1, "X-Gateway-Subject", "nobody", "X-Gateway-Rate", "100"); !statusesAre(got, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1, "X-Gateway-Subject", "nobody", "X-Gateway-Rate", "100"); !statusesAre(got, http.StatusTooManyRequests) {
 		t.Fatalf("alice with forged headers: %v", got)
 	}
 	// A refused request (writes need WRITER; bob has READER) never reaches the
 	// counter, so it cannot use or reset anyone's quota.
-	if got := sendAs(e, "bob", http.MethodPost, "/a/item", `{"n":1}`, 3); !statusesAre(got, 403, 403, 403) {
+	if got := sendAs(e, "bob", http.MethodPost, "/a/item", `{"n":1}`, 3); !statusesAre(got, http.StatusForbidden, http.StatusForbidden, http.StatusForbidden) {
 		t.Fatalf("bob writes: %v", got)
 	}
 
@@ -123,17 +123,17 @@ func TestRateOverrideKeepsCounters(t *testing.T) {
 	next := ratePolicy(e)
 	next.Roles = append(next.Roles, policy.Role{ID: "OTHER"})
 	confirmPolicy(e, harness, next, 1, "rate-permanent-change")
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 5); !statusesAre(got, times(5, 200)...) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 5); !statusesAre(got, times(5, http.StatusOK)...) {
 		t.Fatalf("alice under the expiring exception: %v", got)
 	}
 	gatewaytest.WaitFor(t, expiring.Expires.Add(5*time.Second), "the rate exception to expire", func() bool { return len(e.Status().Overrides) == 0 })
 	// The base count 4 applies to the 5 already counted: no fresh quota.
-	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, 429) {
+	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, http.StatusTooManyRequests) {
 		t.Fatalf("alice after the expiry: %v", got)
 	}
 	// Dave's READER role, from his token, keeps its own counter under the
 	// base count after the expiry.
-	if got := sendAs(e, "dave", http.MethodGet, "/a/x", "", 5); !statusesAre(got, 200, 200, 200, 200, 429) {
+	if got := sendAs(e, "dave", http.MethodGet, "/a/x", "", 5); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("dave after the expiry: %v", got)
 	}
 	if s := e.Status(); s.Confirmed != 2 || !strings.HasPrefix(s.Generation, "r2-") {

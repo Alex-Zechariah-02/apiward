@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,7 +31,7 @@ func writeAuditFile(t *testing.T, path string, from, to int, tail string) {
 		}
 		line, _ := json.Marshal(audit.Event{
 			ID: fmt.Sprintf("e-%d", n), Time: base.Add(time.Duration(n) * time.Second), Kind: kind, RequestID: fmt.Sprintf("%032x", n),
-			Stage: "FORWARD", Decision: decision, Status: 200, Method: "GET", Path: fmt.Sprintf("/a/%d", n), Operation: "read-a",
+			Stage: "FORWARD", Decision: decision, Status: http.StatusOK, Method: "GET", Path: fmt.Sprintf("/a/%d", n), Operation: "read-a",
 			Subject: fmt.Sprintf("user-%d", n%3), Roles: []string{"READER"},
 		})
 		text.Write(line)
@@ -173,7 +174,7 @@ func TestSecurityLogSearch(t *testing.T) {
 	// the same length is not.
 	for _, cut := range []bool{true, false} {
 		line, _ := json.Marshal(audit.Event{ID: "e-cut", Kind: "request.rejected", RequestID: "cut", Stage: "ROUTE", Decision: "reject",
-			Status: 404, Method: "GET", Path: "/" + strings.Repeat("p", audit.MaxLoggedPath-1), Truncated: cut})
+			Status: http.StatusNotFound, Method: "GET", Path: "/" + strings.Repeat("p", audit.MaxLoggedPath-1), Truncated: cut})
 		os.WriteFile(active, append(line, '\n'), 0o600)
 		result, err := Search(t.Context(), []string{filepath.Join(dir, "audit.log")}, nil, Query{}, 100, PageScan)
 		if err != nil || len(result.Items) != 1 || result.Items[0].Truncated != cut {

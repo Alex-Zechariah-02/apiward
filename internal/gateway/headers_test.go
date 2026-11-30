@@ -97,9 +97,9 @@ func TestValidatedHeadersWithAuthentication(t *testing.T) {
 		status               int
 		stage, reason        string
 	}{
-		{"subject without the permit", "bob", "", 403, "RBAC", "no_permit"},
-		{"validated header named in Connection", "alice", "Connection: Idempotency-Key\r\n", 400, "VALIDATION", "connection_nominated"},
-		{"media type named in Connection", "alice", "Connection: content-type\r\n", 400, "VALIDATION", "connection_nominated"},
+		{"subject without the permit", "bob", "", http.StatusForbidden, "RBAC", "no_permit"},
+		{"validated header named in Connection", "alice", "Connection: Idempotency-Key\r\n", http.StatusBadRequest, "VALIDATION", "connection_nominated"},
+		{"media type named in Connection", "alice", "Connection: content-type\r\n", http.StatusBadRequest, "VALIDATION", "connection_nominated"},
 	}
 	for _, tc := range refused {
 		status, body := write(tc.subject, tc.lines)

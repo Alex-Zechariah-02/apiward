@@ -87,7 +87,7 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 						t.Errorf("%s: status %d (%s), want 413 at INGRESS", name, status, reply)
 					}
 				} else if events := e.RequestEvents(id, 1); status != http.StatusRequestEntityTooLarge || len(events) != 1 || events[0]["kind"] != "request.rejected" ||
-					events[0]["stage"] != stage || events[0]["status"] != float64(413) || events[0]["error"] != "payload_too_large" ||
+					events[0]["stage"] != stage || events[0]["status"] != float64(http.StatusRequestEntityTooLarge) || events[0]["error"] != "payload_too_large" ||
 					!gatewaytest.SameStages(events[0]["stages"], want) {
 					t.Errorf("%s: status %d (%s), events %v, want 413 at %s", name, status, reply, events, stage)
 				} else if got, _ := events[0]["reason"].(string); got != reason {
@@ -137,11 +137,11 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 		status        int
 		stage, reason string
 	}{
-		{"invalid chunk size", head + "Transfer-Encoding: chunked\r\n\r\nzz\r\n{}\r\n0\r\n\r\n", 400, "INGRESS", "read_failed"},
+		{"invalid chunk size", head + "Transfer-Encoding: chunked\r\n\r\nzz\r\n{}\r\n0\r\n\r\n", http.StatusBadRequest, "INGRESS", "read_failed"},
 		{"declared length with a chunked body above the ceiling",
-			head + "Content-Length: 10\r\nTransfer-Encoding: chunked\r\n\r\n" + gatewaytest.ChunkedBody(gatewaytest.SizedBody("", global+1), 4096), 413, "INGRESS", "too_large"},
+			head + "Content-Length: 10\r\nTransfer-Encoding: chunked\r\n\r\n" + gatewaytest.ChunkedBody(gatewaytest.SizedBody("", global+1), 4096), http.StatusRequestEntityTooLarge, "INGRESS", "too_large"},
 		{"HTTP/1.0 chunked body above the ceiling", strings.Replace(head, "HTTP/1.1", "HTTP/1.0", 1) +
-			"Transfer-Encoding: chunked\r\n\r\n" + gatewaytest.ChunkedBody(gatewaytest.SizedBody("", global+1), 4096), 400, "BODY", "malformed_json"},
+			"Transfer-Encoding: chunked\r\n\r\n" + gatewaytest.ChunkedBody(gatewaytest.SizedBody("", global+1), 4096), http.StatusBadRequest, "BODY", "malformed_json"},
 	}
 	for _, tc := range framingCases {
 		status, reply := e.RawExchange(tc.request, false)

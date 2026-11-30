@@ -22,31 +22,31 @@ func TestFetchBlockedAccountBoundaries(t *testing.T) {
 	_, password := addAdmin(e, gatewaytest.Binaries.Plain, "reader", "read")
 	reader := e.MustLogin("reader", password)
 	admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
-	if code, _, _ := e.As(reader, "GET", "/admin/blocked-accounts", ""); code != 200 {
+	if code, _, _ := e.As(reader, "GET", "/admin/blocked-accounts", ""); code != http.StatusOK {
 		t.Errorf("reader list: %d", code)
 	}
-	if code, _, _ := e.As(reader, "PUT", "/admin/blocked-accounts/alice", `{"reason":"x"}`, "Idempotency-Key", "reader-cannot-block"); code != 403 {
+	if code, _, _ := e.As(reader, "PUT", "/admin/blocked-accounts/alice", `{"reason":"x"}`, "Idempotency-Key", "reader-cannot-block"); code != http.StatusForbidden {
 		t.Errorf("reader block: %d", code)
 	}
 	for i, body := range []string{`{}`, `{"reason":""}`, `{"reason":1}`, `{"reason":"x","reason":"y"}`, `{"Reason":"x"}`, `{"reason":"x","roles":["WRITER"]}`, `{"reason":"` + strings.Repeat("x", 201) + `"}`} {
-		if code, output, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", body, "Idempotency-Key", fmt.Sprintf("block-invalid-input-%02d", i)); code != 400 {
+		if code, output, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", body, "Idempotency-Key", fmt.Sprintf("block-invalid-input-%02d", i)); code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", body, code, output)
 		}
 	}
 	for i, body := range []string{"{\"reason\":\"" + string([]byte{0xff}) + "\"}", `{"reason":"\ud800"}`} {
-		if code, output, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", body, "Idempotency-Key", fmt.Sprintf("block-invalid-unicode-%02d", i)); code != 400 {
+		if code, output, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", body, "Idempotency-Key", fmt.Sprintf("block-invalid-unicode-%02d", i)); code != http.StatusBadRequest {
 			t.Errorf("invalid Unicode accepted: %d %s", code, output)
 		}
 	}
 	for i, reason := range []string{"x", strings.Repeat("é", 200), "\x00"} {
 		body, _ := json.Marshal(map[string]string{"reason": reason})
-		if code, output, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", string(body), "Idempotency-Key", fmt.Sprintf("block-valid-input-%02d", i)); code != 200 {
+		if code, output, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", string(body), "Idempotency-Key", fmt.Sprintf("block-valid-input-%02d", i)); code != http.StatusOK {
 			t.Errorf("valid reason %q: %d %s; gateway: %s", reason, code, output, e.Output.String())
 		}
 	}
 	e.Start(gatewaytest.Binaries.Plain)
 	admin = e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
-	if code, body, _ := e.As(admin, "GET", "/admin/blocked-accounts", ""); code != 200 {
+	if code, body, _ := e.As(admin, "GET", "/admin/blocked-accounts", ""); code != http.StatusOK {
 		t.Fatalf("persisted Unicode: %d %s", code, body)
 	} else {
 		page := fromJSON[struct {
@@ -56,22 +56,22 @@ func TestFetchBlockedAccountBoundaries(t *testing.T) {
 			t.Fatalf("stored Unicode changed: %s", body)
 		}
 	}
-	if code, _, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", `{"reason":"different"}`, "Idempotency-Key", "block-valid-input-00"); code != 422 {
+	if code, _, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", `{"reason":"different"}`, "Idempotency-Key", "block-valid-input-00"); code != http.StatusUnprocessableEntity {
 		t.Errorf("conflicting replay: %d", code)
 	}
-	if code, _, _ := e.As(admin, "DELETE", "/admin/blocked-accounts/alice", "", "Idempotency-Key", "block-valid-input-00"); code != 422 {
+	if code, _, _ := e.As(admin, "DELETE", "/admin/blocked-accounts/alice", "", "Idempotency-Key", "block-valid-input-00"); code != http.StatusUnprocessableEntity {
 		t.Errorf("cross-operation replay: %d", code)
 	}
-	if code, _, _ := e.As(admin, "DELETE", "/admin/blocked-accounts/alice", `{}`, "Idempotency-Key", "block-delete-with-body"); code != 400 {
+	if code, _, _ := e.As(admin, "DELETE", "/admin/blocked-accounts/alice", `{}`, "Idempotency-Key", "block-delete-with-body"); code != http.StatusBadRequest {
 		t.Errorf("delete body: %d", code)
 	}
-	if code, _, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", `{"reason":"x"}`); code != 400 {
+	if code, _, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", `{"reason":"x"}`); code != http.StatusBadRequest {
 		t.Errorf("missing key: %d", code)
 	}
-	if code, _, _ := e.AdminSend("PUT", "/admin/blocked-accounts/alice", `{"reason":"x"}`, "Cookie", admin.Headers(e)[1], "Idempotency-Key", "block-without-csrf"); code != 403 {
+	if code, _, _ := e.AdminSend("PUT", "/admin/blocked-accounts/alice", `{"reason":"x"}`, "Cookie", admin.Headers(e)[1], "Idempotency-Key", "block-without-csrf"); code != http.StatusForbidden {
 		t.Errorf("csrf: %d", code)
 	}
-	if code, _, _ := e.AdminSend("GET", "/admin/blocked-accounts", ""); code != 401 {
+	if code, _, _ := e.AdminSend("GET", "/admin/blocked-accounts", ""); code != http.StatusUnauthorized {
 		t.Errorf("unauthenticated read: %d", code)
 	}
 }
@@ -84,13 +84,13 @@ func TestFetchBlockedAccountSurvivesRollbackAndRestart(t *testing.T) {
 	s := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 	before := e.Status()
 	code, original, _ := e.As(s, http.MethodPut, "/admin/blocked-accounts/alice", `{"reason":"test containment"}`, "Idempotency-Key", "blocked-account-put-01")
-	if code != 200 {
+	if code != http.StatusOK {
 		t.Fatalf("block: %d %s", code, original)
 	}
 	if after := e.Status(); after.Generation != before.Generation || after.Revision != before.Revision {
 		t.Fatal("account blocking changed policy authority")
 	}
-	if code, replay, _ := e.As(s, http.MethodPut, "/admin/blocked-accounts/alice", `{"reason":"test containment"}`, "Idempotency-Key", "blocked-account-put-01"); code != 200 || replay != original {
+	if code, replay, _ := e.As(s, http.MethodPut, "/admin/blocked-accounts/alice", `{"reason":"test containment"}`, "Idempotency-Key", "blocked-account-put-01"); code != http.StatusOK || replay != original {
 		t.Fatalf("block replay changed result: %d %s", code, replay)
 	}
 	assertBlocked := func() {
@@ -102,7 +102,7 @@ func TestFetchBlockedAccountSurvivesRollbackAndRestart(t *testing.T) {
 	}
 	assertBlocked()
 	_, provisional := e.ProvisionalFrom(s, e.ProtectedPolicy(), 1, 60, "blocked-policy-trial")
-	if code, _, body := e.Resolve(s, "rollback", provisional.Provisional, `"r1"`, "blocked-policy-rollback"); code != 200 {
+	if code, _, body := e.Resolve(s, "rollback", provisional.Provisional, `"r1"`, "blocked-policy-rollback"); code != http.StatusOK {
 		t.Fatalf("rollback: %d %s", code, body)
 	}
 	assertBlocked()
@@ -114,17 +114,17 @@ func TestFetchBlockedAccountSurvivesRollbackAndRestart(t *testing.T) {
 	var raw struct {
 		Items []map[string]any `json:"items"`
 	}
-	if err := json.Unmarshal([]byte(body), &raw); code != 200 || err != nil || len(raw.Items) != 1 || raw.Items[0]["subject"] != "alice" || raw.Items[0]["reason"] != "test containment" || raw.Items[0]["blocked_by"] != gatewaytest.HarnessAdmin || raw.Items[0]["blocked_at"] == nil {
+	if err := json.Unmarshal([]byte(body), &raw); code != http.StatusOK || err != nil || len(raw.Items) != 1 || raw.Items[0]["subject"] != "alice" || raw.Items[0]["reason"] != "test containment" || raw.Items[0]["blocked_by"] != gatewaytest.HarnessAdmin || raw.Items[0]["blocked_at"] == nil {
 		t.Fatalf("blocked list: %d %s (%v)", code, body, err)
 	}
 	code, body, _ = e.As(s, http.MethodDelete, "/admin/blocked-accounts/alice", "", "Idempotency-Key", "blocked-account-delete-01")
-	if code != 200 || !strings.Contains(body, `"unblocked":true`) {
+	if code != http.StatusOK || !strings.Contains(body, `"unblocked":true`) {
 		t.Fatalf("unblock: %d %s", code, body)
 	}
-	if code, _, _ := e.As(s, http.MethodDelete, "/admin/blocked-accounts/alice", "", "Idempotency-Key", "blocked-account-delete-02"); code != 404 {
+	if code, _, _ := e.As(s, http.MethodDelete, "/admin/blocked-accounts/alice", "", "Idempotency-Key", "blocked-account-delete-02"); code != http.StatusNotFound {
 		t.Fatalf("unblock of absent account: %d", code)
 	}
-	if code, body := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != 200 {
+	if code, body := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != http.StatusOK {
 		t.Fatalf("unblocked account: %d %s", code, body)
 	}
 	e.AssertReceipts(1, 0, 0)
@@ -151,7 +151,7 @@ func TestFetchCommittedBlockWithPendingOutcome(t *testing.T) {
 	e.Stop()
 	e.Start(gatewaytest.Binaries.Plain)
 	admin = e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
-	if code, body, _ := e.As(admin, "GET", "/admin/blocked-accounts", ""); code != 200 || !strings.Contains(body, `"subject":"alice"`) {
+	if code, body, _ := e.As(admin, "GET", "/admin/blocked-accounts", ""); code != http.StatusOK || !strings.Contains(body, `"subject":"alice"`) {
 		t.Fatalf("committed block after restart: %d %s", code, body)
 	}
 }
@@ -166,7 +166,7 @@ func TestFetchAdministrators(t *testing.T) {
 	var result struct {
 		Items []map[string]json.RawMessage `json:"items"`
 	}
-	if err := json.Unmarshal([]byte(body), &result); code != 200 || err != nil || len(result.Items) != 1 {
+	if err := json.Unmarshal([]byte(body), &result); code != http.StatusOK || err != nil || len(result.Items) != 1 {
 		t.Fatalf("administrators: %d %s (%v)", code, body, err)
 	}
 	for _, entry := range result.Items {
@@ -188,15 +188,15 @@ func TestFetchMaximumAdministratorAndIdempotencyKey(t *testing.T) {
 	admin, password := addAdmin(e, gatewaytest.Binaries.Plain, name, "read,read_history,manage_subjects")
 	key := strings.Repeat("k", 64)
 	code, _, first := blockAccount(e, admin, "alice", "maximum valid identity", key)
-	if code != 200 {
+	if code != http.StatusOK {
 		t.Fatalf("maximum valid actor/key refused: %d %s", code, first)
 	}
 	e.Start(gatewaytest.Binaries.Plain)
 	admin = e.MustLogin(name, password)
-	if code, _, again := blockAccount(e, admin, "alice", "maximum valid identity", key); code != 200 || again != first {
+	if code, _, again := blockAccount(e, admin, "alice", "maximum valid identity", key); code != http.StatusOK || again != first {
 		t.Fatalf("maximum identity replay: %d %s", code, again)
 	}
-	if code, _, body := blockAccount(e, admin, "alice", "different intent", key); code != 422 {
+	if code, _, body := blockAccount(e, admin, "alice", "different intent", key); code != http.StatusUnprocessableEntity {
 		t.Fatalf("maximum identity conflict: %d %s", code, body)
 	}
 	e.Stop()
@@ -218,7 +218,7 @@ func TestFetchInvalidStoredContainmentFailsClosed(t *testing.T) {
 	if health := e.Health(); health != "unavailable" {
 		t.Fatalf("invalid containment was published: %s", health)
 	}
-	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "bob")...); code != 503 {
+	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "bob")...); code != http.StatusServiceUnavailable {
 		t.Fatalf("invalid authority admitted: %d", code)
 	}
 	e.AssertReceipts(0, 0, 0)

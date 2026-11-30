@@ -4,6 +4,7 @@ package integration
 
 import (
 	"encoding/json"
+	"net/http"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
@@ -24,14 +25,14 @@ func TestAdminLimits(t *testing.T) {
 	settings["limits"] = map[string]any{"rate_counters": 1000, "monitor_window": 500}
 	e.WriteNative(settings)
 	e.Start(gatewaytest.Binaries.Plain)
-	if code, _, _ := e.AdminSend("GET", "/admin/limits", ""); code != 401 {
+	if code, _, _ := e.AdminSend("GET", "/admin/limits", ""); code != http.StatusUnauthorized {
 		t.Fatalf("limits without a session: %d", code)
 	}
 	admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 	e.Get("/a/first")
 	e.Get("/missing")
 	code, body, _ := e.As(admin, "GET", "/admin/limits", "")
-	if code != 200 {
+	if code != http.StatusOK {
 		t.Fatalf("limits: %d %s", code, body)
 	}
 	var limits map[string]struct {

@@ -242,7 +242,7 @@ func TestTokenAPIPreflightsRateLimitedAndBudgeted(t *testing.T) {
 	}
 
 	codes, _ := serveRecorded(t, p, nil, 5, preflight("/a/items", "https://shop.example.com"))
-	if want := []int{204, 204, 204, 429, 429}; !slices.Equal(codes, want) {
+	if want := []int{http.StatusNoContent, http.StatusNoContent, http.StatusNoContent, http.StatusTooManyRequests, http.StatusTooManyRequests}; !slices.Equal(codes, want) {
 		t.Errorf("preflights of a token API: %v, want %v", codes, want)
 	}
 

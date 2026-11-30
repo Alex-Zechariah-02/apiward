@@ -42,8 +42,8 @@ func TestFiveControlsAdmitValidRequest(t *testing.T) {
 		subject, method, path, body, fixture, effect string
 		status                                       int
 	}{
-		{"cust-002", "POST", "/orders", `{"customer":"cust-002","item":"ITM-003","quantity":4}`, "orders", "created ORD-1004", 201},
-		{"staff-01", "PATCH", "/inventory/items/ITM-002", `{"delta":5}`, "inventory", "ITM-002 stock 15->20", 200},
+		{"cust-002", "POST", "/orders", `{"customer":"cust-002","item":"ITM-003","quantity":4}`, "orders", "created ORD-1004", http.StatusCreated},
+		{"staff-01", "PATCH", "/inventory/items/ITM-002", `{"delta":5}`, "inventory", "ITM-002 stock 15->20", http.StatusOK},
 	}
 	for _, r := range requests {
 		target := fixtures[r.fixture]
@@ -110,13 +110,13 @@ func TestEarlyRefusalsStopThePath(t *testing.T) {
 		status     int
 		want       map[string]any
 	}{
-		{"forged token", valid, []string{"Authorization", "Bearer " + issuertest.New(2048).TokenFor(t, "cust-001")}, 401, gatewaytest.ExpectedStages(routed, "JWT", audit.StageReject)},
-		{"wrong role", valid, gatewaytest.Bearer(t, "staff-01"), 403, gatewaytest.ExpectedStages(append(slices.Clone(routed), "JWT"), "RBAC", audit.StageReject)},
-		{"wrong role with an invalid body", `{"x":`, gatewaytest.Bearer(t, "mgr-01"), 403, gatewaytest.ExpectedStages(append(slices.Clone(routed), "JWT"), "RBAC", audit.StageReject)},
-		{"first admitted", valid, gatewaytest.Bearer(t, "cust-001"), 201, nil},
-		{"second admitted", valid, gatewaytest.Bearer(t, "cust-001"), 201, nil},
-		{"first excess with a valid body", valid, gatewaytest.Bearer(t, "cust-001"), 429, gatewaytest.ExpectedStages(append(slices.Clone(routed), "JWT", "RBAC"), "RATE", audit.StageReject)},
-		{"excess with an invalid body", `{"x":`, gatewaytest.Bearer(t, "cust-001"), 429, gatewaytest.ExpectedStages(append(slices.Clone(routed), "JWT", "RBAC"), "RATE", audit.StageReject)},
+		{"forged token", valid, []string{"Authorization", "Bearer " + issuertest.New(2048).TokenFor(t, "cust-001")}, http.StatusUnauthorized, gatewaytest.ExpectedStages(routed, "JWT", audit.StageReject)},
+		{"wrong role", valid, gatewaytest.Bearer(t, "staff-01"), http.StatusForbidden, gatewaytest.ExpectedStages(append(slices.Clone(routed), "JWT"), "RBAC", audit.StageReject)},
+		{"wrong role with an invalid body", `{"x":`, gatewaytest.Bearer(t, "mgr-01"), http.StatusForbidden, gatewaytest.ExpectedStages(append(slices.Clone(routed), "JWT"), "RBAC", audit.StageReject)},
+		{"first admitted", valid, gatewaytest.Bearer(t, "cust-001"), http.StatusCreated, nil},
+		{"second admitted", valid, gatewaytest.Bearer(t, "cust-001"), http.StatusCreated, nil},
+		{"first excess with a valid body", valid, gatewaytest.Bearer(t, "cust-001"), http.StatusTooManyRequests, gatewaytest.ExpectedStages(append(slices.Clone(routed), "JWT", "RBAC"), "RATE", audit.StageReject)},
+		{"excess with an invalid body", `{"x":`, gatewaytest.Bearer(t, "cust-001"), http.StatusTooManyRequests, gatewaytest.ExpectedStages(append(slices.Clone(routed), "JWT", "RBAC"), "RATE", audit.StageReject)},
 	}
 	for _, tc := range cases {
 		resp, body := e.Exchange(http.MethodPost, "/orders", "application/json", tc.body, tc.header...)
@@ -183,7 +183,7 @@ func TestValidationRefusalDuringPublication(t *testing.T) {
 	}
 	// The refused request counted: one more admission fits, then 429.
 	statuses := sendAs(e, "cust-001", http.MethodPost, "/orders", extra, 2)
-	if !statusesAre(statuses, 201, 429) {
+	if !statusesAre(statuses, http.StatusCreated, http.StatusTooManyRequests) {
 		t.Fatalf("after the refused request: %v, want 201 429", statuses)
 	}
 	receipts := fixtures["orders"].Receipts()
@@ -212,7 +212,7 @@ func TestForgedControlHeadersSkipNothing(t *testing.T) {
 		t.Fatalf("invalid body with forged headers: %d", code)
 	}
 	valid := `{"customer":"cust-001","item":"ITM-001","quantity":1}`
-	if got := sendAs(e, "cust-001", http.MethodPost, "/orders", valid, 2, forged...); !statusesAre(got, 201, 429) {
+	if got := sendAs(e, "cust-001", http.MethodPost, "/orders", valid, 2, forged...); !statusesAre(got, http.StatusCreated, http.StatusTooManyRequests) {
 		t.Fatalf("quota with forged headers: %v", got)
 	}
 	if code, _ := e.Request(http.MethodGet, "/reports/sales", "", "", append(gatewaytest.Bearer(t, "cust-001"), forged...)...); code != http.StatusForbidden {

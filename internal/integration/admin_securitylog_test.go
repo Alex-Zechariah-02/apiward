@@ -34,7 +34,7 @@ func TestAdminSecurityLog(t *testing.T) {
 	// The audit writer is asynchronous: wait for the record.
 	for range 50 {
 		code, body, _ = e.As(admin, "GET", "/admin/security-log?ref="+ref, "")
-		if code == 200 && json.Unmarshal([]byte(body), &page) == nil && len(page.Items) == 1 {
+		if code == http.StatusOK && json.Unmarshal([]byte(body), &page) == nil && len(page.Items) == 1 {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -50,28 +50,28 @@ func TestAdminSecurityLog(t *testing.T) {
 	var header http.Header
 	for range 50 {
 		code, csvBody, header = e.As(admin, "GET", "/admin/security-log?decision=refused&format=csv", "")
-		if code == 200 && strings.Contains(csvBody, ",refused,401,") {
+		if code == http.StatusOK && strings.Contains(csvBody, ",refused,401,") {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if code != 200 || !strings.HasPrefix(header.Get("Content-Type"), "text/csv") || !strings.HasPrefix(csvBody, "time,request_id,decision") || !strings.Contains(csvBody, ",refused,401,") {
+	if code != http.StatusOK || !strings.HasPrefix(header.Get("Content-Type"), "text/csv") || !strings.HasPrefix(csvBody, "time,request_id,decision") || !strings.Contains(csvBody, ",refused,401,") {
 		t.Errorf("csv export: %d %s", code, csvBody)
 	}
 	if strings.Contains(csvBody, "Bearer") {
 		t.Fatalf("credential in the csv export: %s", csvBody)
 	}
 	// An account ID may be as long as a token's subject, so 128 characters search and 129 do not.
-	if code, body, _ := e.As(admin, "GET", "/admin/security-log?subject="+strings.Repeat("a", 128), ""); code != 200 {
+	if code, body, _ := e.As(admin, "GET", "/admin/security-log?subject="+strings.Repeat("a", 128), ""); code != http.StatusOK {
 		t.Errorf("128-character subject: %d %s", code, body)
 	}
 	for _, query := range []string{"limit=0", "limit=101", "decision=maybe", "from=yesterday", "after=!!", "format=xml", "subject=" + strings.Repeat("a", 129)} {
-		if code, body, _ := e.As(admin, "GET", "/admin/security-log?"+query, ""); code != 400 {
+		if code, body, _ := e.As(admin, "GET", "/admin/security-log?"+query, ""); code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", query, code, body)
 		}
 	}
 	reader, _ := addAdmin(e, gatewaytest.Binaries.Plain, "viewer", "read")
-	if code, body, _ := e.As(reader, "GET", "/admin/security-log", ""); code != 403 {
+	if code, body, _ := e.As(reader, "GET", "/admin/security-log", ""); code != http.StatusForbidden {
 		t.Errorf("without the history permission: %d %s", code, body)
 	}
 }

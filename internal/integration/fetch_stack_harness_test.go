@@ -78,16 +78,16 @@ func startFetchStack(t *testing.T) *fetchStack {
 	_, s.input, s.exited, output = gatewaytest.StartDemo(t, dir, web)
 	e := &gatewaytest.Env{T: t, Dir: dir, Database: filepath.Join(dir, "state.db"), AuditLog: filepath.Join(dir, "audit.log"), DataAddr: gatewaytest.DemoTestAddress(t, "127.0.0.2:9480"), Admin: gatewaytest.DemoTestAddress(t, "127.0.0.1:9440"), Output: output}
 	s.e = e
-	if code, body := enrol(e, "root", gatewaytest.EnrolmentSecret(t, install), s.password); code != 201 {
+	if code, body := enrol(e, "root", gatewaytest.EnrolmentSecret(t, install), s.password); code != http.StatusCreated {
 		t.Fatalf("enrol: %d %s", code, body)
 	}
 	s.root = e.MustLogin("root", s.password)
 	s.baseline = s.loadPolicy("baseline.json")
 	code, first, body := e.Stage(s.root, s.loadPolicy("deny-all.json"), `"r0"`, "fetch-stack-genesis")
-	if code != 201 {
+	if code != http.StatusCreated {
 		t.Fatalf("stage genesis: %d %s", code, body)
 	}
-	if code, _ := establish(e, s.root, "/admin/genesis", first.Candidate.ID, first.Candidate.Checksum); code != 200 {
+	if code, _ := establish(e, s.root, "/admin/genesis", first.Candidate.ID, first.Candidate.Checksum); code != http.StatusOK {
 		t.Fatalf("genesis: %d", code)
 	}
 	s.revision = confirmPolicy(e, s.root, s.baseline, 1, "fetch-stack-baseline").Revision
@@ -134,7 +134,7 @@ func (s *fetchStack) call(method, path, body, token string, want int) (*http.Res
 // login signs a demo account in through Fetch Accounts and returns its token.
 func (s *fetchStack) login(email string) string {
 	s.t.Helper()
-	_, body := s.call("POST", "/accounts/login", string(gatewaytest.MustJSON(map[string]string{"email": email, "password": "FetchDemo2026!"})), "", 200)
+	_, body := s.call("POST", "/accounts/login", string(gatewaytest.MustJSON(map[string]string{"email": email, "password": "FetchDemo2026!"})), "", http.StatusOK)
 	var reply struct {
 		Token string `json:"token"`
 	}
@@ -155,7 +155,7 @@ func (s *fetchStack) control(index int, path string) []byte {
 	}
 	defer response.Body.Close()
 	data, err := io.ReadAll(response.Body)
-	if err != nil || response.StatusCode != 200 {
+	if err != nil || response.StatusCode != http.StatusOK {
 		s.t.Fatal("service control failed")
 	}
 	return data
@@ -167,15 +167,15 @@ func (s *fetchStack) control(index int, path string) []byte {
 func (s *fetchStack) website() {
 	s.t.Helper()
 	for target, want := range map[string]string{"/": "owned stack test page", "/store/MER-001?item=ITM-001": "owned stack test page", "/assets/app.js": "// owned stack test script"} {
-		response, body := s.call("GET", target, "", "", 200)
+		response, body := s.call("GET", target, "", "", http.StatusOK)
 		if body != want || response.Header.Get("Content-Security-Policy") == "" || response.Header.Get("X-Content-Type-Options") != "nosniff" {
 			s.t.Fatalf("website %s: %q %v", target, body, response.Header)
 		}
 	}
-	if _, body := s.call("GET", "/unlisted", "", "", 404); !strings.Contains(body, `"not_found"`) {
+	if _, body := s.call("GET", "/unlisted", "", "", http.StatusNotFound); !strings.Contains(body, `"not_found"`) {
 		s.t.Fatalf("an unlisted path was not refused by the gateway: %s", body)
 	}
-	s.call("HEAD", "/", "", "", 405)
+	s.call("HEAD", "/", "", "", http.StatusMethodNotAllowed)
 }
 
 // receiptCount is the number of receipts the service at index recorded.
@@ -222,5 +222,32 @@ func TestCountReceiptsRequiresTheField(t *testing.T) {
 	}
 	if n, err := countReceipts([]byte(`{"receipts":[]}`)); err != nil || n != 0 {
 		t.Fatalf("empty receipts: %d, %v", n, err)
+	}
+}
+
+// stop ends the stack and waits for it to exit, then checks that the gateway's
+// records hold none of secrets nor the demo passwords and that no stack port is
+// left open.
+func (s *fetchStack) stop(secrets ...string) {
+	s.t.Helper()
+	s.input.Close()
+	select {
+	case err := <-s.exited:
+		if err != nil {
+			s.t.Fatalf("stack shutdown: %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		s.t.Fatal("stack did not stop")
+	}
+	// The stack's gateway has stopped and written every record: scan now.
+	assertAbsent(s.t, s.e, append(secrets, "FetchDemo2026!", s.password)...)
+	for _, base := range []int{9440, 9450, 9480, 9501, 9502, 9503, 9504, 9505, 9601, 9602, 9603, 9604, 9605} {
+		host := "127.0.0.1"
+		if base == 9480 {
+			host = "127.0.0.2"
+		}
+		if gatewaytest.Dialable(gatewaytest.DemoTestAddress(s.t, fmt.Sprintf("%s:%d", host, base))) {
+			s.t.Fatalf("stack leaked port %d", base)
+		}
 	}
 }

@@ -75,15 +75,15 @@ func TestValidatedHeadersReachUpstream(t *testing.T) {
 		status        int
 		stage, reason string
 	}{
-		{"required header missing", strings.Replace(probeRequest(""), "X-Probe: on\r\n", "", 1), 400, "VALIDATION", "header_mismatch"},
-		{"value outside the schema", strings.Replace(probeRequest(""), "X-Probe: on", "X-Probe: off", 1), 400, "VALIDATION", "header_mismatch"},
-		{"repeated field", probeRequest("X-Probe: on\r\n"), 400, "VALIDATION", "repeated_header"},
-		{"repeated field of another case", probeRequest("x-probe: on\r\n"), 400, "VALIDATION", "repeated_header"},
-		{"comma-separated values", itemRequest("X-Mode: safe, fast\r\n"), 400, "VALIDATION", "header_mismatch"},
-		{"optional header repeated", itemRequest("X-Mode: safe\r\nX-Mode: safe\r\n"), 400, "VALIDATION", "repeated_header"},
-		{"required header of the write missing", strings.Replace(itemRequest(""), "Idempotency-Key: k-123456\r\n", "", 1), 400, "VALIDATION", "header_mismatch"},
-		{"media type repeated", itemRequest("Content-Type: application/json\r\n"), 415, "BODY", "media_type"},
-		{"other media type", strings.Replace(itemRequest(""), "application/json", "text/plain", 1), 415, "BODY", "media_type"},
+		{"required header missing", strings.Replace(probeRequest(""), "X-Probe: on\r\n", "", 1), http.StatusBadRequest, "VALIDATION", "header_mismatch"},
+		{"value outside the schema", strings.Replace(probeRequest(""), "X-Probe: on", "X-Probe: off", 1), http.StatusBadRequest, "VALIDATION", "header_mismatch"},
+		{"repeated field", probeRequest("X-Probe: on\r\n"), http.StatusBadRequest, "VALIDATION", "repeated_header"},
+		{"repeated field of another case", probeRequest("x-probe: on\r\n"), http.StatusBadRequest, "VALIDATION", "repeated_header"},
+		{"comma-separated values", itemRequest("X-Mode: safe, fast\r\n"), http.StatusBadRequest, "VALIDATION", "header_mismatch"},
+		{"optional header repeated", itemRequest("X-Mode: safe\r\nX-Mode: safe\r\n"), http.StatusBadRequest, "VALIDATION", "repeated_header"},
+		{"required header of the write missing", strings.Replace(itemRequest(""), "Idempotency-Key: k-123456\r\n", "", 1), http.StatusBadRequest, "VALIDATION", "header_mismatch"},
+		{"media type repeated", itemRequest("Content-Type: application/json\r\n"), http.StatusUnsupportedMediaType, "BODY", "media_type"},
+		{"other media type", strings.Replace(itemRequest(""), "application/json", "text/plain", 1), http.StatusUnsupportedMediaType, "BODY", "media_type"},
 	}
 	before := e.A.Count()
 	for _, tc := range refused {

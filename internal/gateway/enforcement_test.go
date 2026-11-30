@@ -230,7 +230,7 @@ func TestEnforcementHandlerAdmits(t *testing.T) {
 		t.Fatal("the admission record was not durable before forwarding")
 	}
 	ev := eventOf(e, h.header.Get("X-Request-Id"), 2)
-	if ev["kind"] != "request.forwarded" || ev["decision"] != "forwarded" || ev["status"] != float64(201) ||
+	if ev["kind"] != "request.forwarded" || ev["decision"] != "forwarded" || ev["status"] != float64(http.StatusCreated) ||
 		ev["generation"] != g.ID || ev["upstream"] != "A" || ev["subject"] != "alice" ||
 		ev["stages"] != nil {
 		t.Fatalf("outcome event %v", ev)

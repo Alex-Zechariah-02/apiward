@@ -6,6 +6,7 @@ package audit
 
 import (
 	"encoding/json"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -22,7 +23,7 @@ func TestRecordMatchesEncodingJSON(t *testing.T) {
 	events := []Event{
 		{},
 		{Schema: EventSchema, ID: "boot-1", Time: at, Seq: 1, Kind: "request.admitted", RequestID: "r1", Stage: "AUDIT",
-			Stages: stages{StagePass}, Modules: map[string]string{"b": "PASS", "a": "NE"}, Decision: "admit", Status: 201,
+			Stages: stages{StagePass}, Modules: map[string]string{"b": "PASS", "a": "NE"}, Decision: "admit", Status: http.StatusCreated,
 			Method: "POST", Path: "/orders/" + odd, Truncated: true, ForwardedPath: "/x", Operation: "op", API: "api",
 			Subject: odd, Roles: []string{"A", odd}, IgnoredRoles: []string{"Z"}, ClientAddress: "192.0.2.1",
 			DurationMS: 1.25, UpstreamMS: 0.0000001, Actor: "admin", Session: "s", Generation: "g", Profile: "core"},

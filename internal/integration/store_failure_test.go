@@ -102,13 +102,13 @@ func TestCrashInsideCommit(t *testing.T) {
 		}
 	}
 	e.Start(gatewaytest.Binaries.Plain)
-	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != 200 {
+	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != http.StatusOK {
 		t.Fatal("uncommitted block survived")
 	}
-	if code, body, _ := e.HarnessCall("PUT", "/admin/blocked-accounts/alice", `{"reason":"contain"}`, "Idempotency-Key", "crash-inside-commit"); code != 200 {
+	if code, body, _ := e.HarnessCall("PUT", "/admin/blocked-accounts/alice", `{"reason":"contain"}`, "Idempotency-Key", "crash-inside-commit"); code != http.StatusOK {
 		t.Fatalf("retry: %d %s", code, body)
 	}
-	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != 403 {
+	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != http.StatusForbidden {
 		t.Fatal("committed retry did not contain account")
 	}
 	e.AssertReceipts(1, 0, 0)
@@ -124,17 +124,17 @@ func TestOutcomeEventFailure(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-fail-published")
 	header := []string{"Idempotency-Key", "outcome-event-fails"}
 	code, body, _ := e.HarnessCall("PUT", "/admin/blocked-accounts/alice", `{"reason":"contain"}`, header...)
-	if code != 503 {
+	if code != http.StatusServiceUnavailable {
 		t.Fatalf("unacknowledged outcome: %d %s", code, body)
 	}
 	if status := e.Status(); status.State != "audit_reconcile_failed" || status.Generation != "" {
 		t.Fatalf("status %+v", status)
 	}
-	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "bob")...); code != 503 {
+	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "bob")...); code != http.StatusServiceUnavailable {
 		t.Fatal("admitted with failed durable audit")
 	}
 	e.AssertReceipts(0, 0, 0)
-	if code, _, _ := e.HarnessCall("PUT", "/admin/blocked-accounts/alice", `{"reason":"contain"}`, header...); code != 503 {
+	if code, _, _ := e.HarnessCall("PUT", "/admin/blocked-accounts/alice", `{"reason":"contain"}`, header...); code != http.StatusServiceUnavailable {
 		t.Fatalf("unacknowledged replay: %d", code)
 	}
 	e.Stop()
@@ -157,10 +157,10 @@ func TestOutcomeEventFailure(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("reconciled outcomes %d", count)
 	}
-	if code, body, _ := e.HarnessCall("PUT", "/admin/blocked-accounts/alice", `{"reason":"contain"}`, header...); code != 200 {
+	if code, body, _ := e.HarnessCall("PUT", "/admin/blocked-accounts/alice", `{"reason":"contain"}`, header...); code != http.StatusOK {
 		t.Fatalf("settled replay: %d %s", code, body)
 	}
-	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != 403 {
+	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != http.StatusForbidden {
 		t.Fatal("reconciled block was lost")
 	}
 	e.Stop()
@@ -207,21 +207,21 @@ func TestMembershipChangeSurvivesCrash(t *testing.T) {
 				t.Fatalf("policy changed: %d revisions", n)
 			}
 			e.Start(gatewaytest.Binaries.Plain)
-			want := 200
+			want := http.StatusOK
 			if tc.committed {
-				want = 403
+				want = http.StatusForbidden
 			}
 			if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != want {
 				t.Fatalf("after restart: %d want %d", code, want)
 			}
-			if code, body, _ := e.HarnessCall("PUT", "/admin/blocked-accounts/alice", `{"reason":"contain"}`, header...); code != 200 {
+			if code, body, _ := e.HarnessCall("PUT", "/admin/blocked-accounts/alice", `{"reason":"contain"}`, header...); code != http.StatusOK {
 				t.Fatalf("retry: %d %s", code, body)
 			}
 			_, body, _ := e.HarnessCall("GET", "/admin/history/admin:"+gatewaytest.HarnessAdmin+":membership-crash-key", "")
 			if history := fromJSON[store.HistoryEntry](t, body); history.PublishedBy != tc.publishedBy || history.AuditedAt == nil {
 				t.Fatalf("history %s", body)
 			}
-			if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != 403 {
+			if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != http.StatusForbidden {
 				t.Fatal("retry not contained")
 			}
 			e.Stop()

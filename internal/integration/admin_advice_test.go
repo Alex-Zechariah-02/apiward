@@ -4,6 +4,7 @@ package integration
 
 import (
 	"encoding/json"
+	"net/http"
 	"slices"
 	"testing"
 
@@ -29,7 +30,7 @@ func TestAdminAdviceAndAlerts(t *testing.T) {
 			Withheld *string `json:"withheld"`
 		} `json:"unused_permits"`
 	}
-	if code != 200 || json.Unmarshal([]byte(body), &advice) != nil || advice.Rules != monitor.AdviceRules || advice.Unused.Withheld == nil {
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &advice) != nil || advice.Rules != monitor.AdviceRules || advice.Unused.Withheld == nil {
 		t.Fatalf("advice: %d %s", code, body)
 	}
 	// The harness policy has signed-in endpoints without rate limits, and the
@@ -39,10 +40,10 @@ func TestAdminAdviceAndAlerts(t *testing.T) {
 			t.Errorf("warnings without %s: %s", id, body)
 		}
 	}
-	if code, body, _ := e.As(admin, "GET", "/admin/advice?candidate=999", ""); code != 404 {
+	if code, body, _ := e.As(admin, "GET", "/admin/advice?candidate=999", ""); code != http.StatusNotFound {
 		t.Errorf("unknown draft: %d %s", code, body)
 	}
-	if code, body, _ := e.As(admin, "GET", "/admin/advice?candidate=x", ""); code != 400 {
+	if code, body, _ := e.As(admin, "GET", "/admin/advice?candidate=x", ""); code != http.StatusBadRequest {
 		t.Errorf("bad draft id: %d %s", code, body)
 	}
 	for range 25 {
@@ -52,7 +53,7 @@ func TestAdminAdviceAndAlerts(t *testing.T) {
 	var alerts struct {
 		Alerts []monitor.Finding `json:"alerts"`
 	}
-	if code != 200 || json.Unmarshal([]byte(body), &alerts) != nil || !slices.ContainsFunc(alerts.Alerts, func(f monitor.Finding) bool { return f.ID == "A1" }) {
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &alerts) != nil || !slices.ContainsFunc(alerts.Alerts, func(f monitor.Finding) bool { return f.ID == "A1" }) {
 		t.Errorf("25 refusals with nothing before raise a spike: %d %s", code, body)
 	}
 }

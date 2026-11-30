@@ -33,7 +33,7 @@ func TestMembershipRemovalDuringRequest(t *testing.T) {
 	if captured != before.Generation {
 		t.Fatalf("captured %s", captured)
 	}
-	if code, _, body := blockAccount(e, admin, "alice", "instant containment", "account-block-in-flight"); code != 200 {
+	if code, _, body := blockAccount(e, admin, "alice", "instant containment", "account-block-in-flight"); code != http.StatusOK {
 		t.Fatalf("block: %d %s", code, body)
 	}
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
@@ -45,20 +45,20 @@ func TestMembershipRemovalDuringRequest(t *testing.T) {
 	}
 	data, _ := io.ReadAll(response.Body)
 	response.Body.Close()
-	if response.StatusCode != 403 || !strings.Contains(string(data), "account_blocked") {
+	if response.StatusCode != http.StatusForbidden || !strings.Contains(string(data), "account_blocked") {
 		t.Fatalf("held request bypassed containment: %d %s", response.StatusCode, data)
 	}
-	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != 403 {
+	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != http.StatusForbidden {
 		t.Fatal("new request bypassed containment")
 	}
 	e.AssertReceipts(0, 0, 0)
 	if after := e.Status(); after.Generation != before.Generation {
 		t.Fatal("containment changed captured policy")
 	}
-	if code, _ := unblockAccount(e, admin, "alice", "account-unblock-in-flight"); code != 200 {
+	if code, _ := unblockAccount(e, admin, "alice", "account-unblock-in-flight"); code != http.StatusOK {
 		t.Fatal("unblock failed")
 	}
-	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != 200 {
+	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != http.StatusOK {
 		t.Fatal("unblocked request failed")
 	}
 }
@@ -95,7 +95,7 @@ func TestMembershipChangesUnderLoad(t *testing.T) {
 				}
 				io.Copy(io.Discard, response.Body)
 				response.Body.Close()
-				if response.StatusCode != 200 && response.StatusCode != 403 {
+				if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusForbidden {
 					unexpected.Add(1)
 				}
 			}
@@ -112,7 +112,7 @@ func TestMembershipChangesUnderLoad(t *testing.T) {
 			var page struct {
 				Items []store.BlockedAccount `json:"items"`
 			}
-			if code != 200 || json.Unmarshal([]byte(body), &page) != nil || len(page.Items) > 1 {
+			if code != http.StatusOK || json.Unmarshal([]byte(body), &page) != nil || len(page.Items) > 1 {
 				unexpected.Add(1)
 				continue
 			}
@@ -125,11 +125,11 @@ func TestMembershipChangesUnderLoad(t *testing.T) {
 	for i := range 60 {
 		key := fmt.Sprintf("account-load-toggle-%04d", i)
 		if i%2 == 0 {
-			if code, _, body := blockAccount(e, writer, "bob", "contain under load", key); code != 200 {
+			if code, _, body := blockAccount(e, writer, "bob", "contain under load", key); code != http.StatusOK {
 				t.Fatalf("block: %d %s", code, body)
 			}
 		} else {
-			if code, body := unblockAccount(e, writer, "bob", key); code != 200 {
+			if code, body := unblockAccount(e, writer, "bob", key); code != http.StatusOK {
 				t.Fatalf("unblock: %d %s", code, body)
 			}
 		}

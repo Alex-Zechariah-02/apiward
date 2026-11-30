@@ -42,11 +42,11 @@ func TestFetchStreamSessionLifetime(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer response.Body.Close()
-			if response.StatusCode != 200 {
+			if response.StatusCode != http.StatusOK {
 				t.Fatalf("stream: %d", response.StatusCode)
 			}
 			if logout {
-				if code, _, _ := e.As(admin, "DELETE", "/admin/session", ""); code != 204 {
+				if code, _, _ := e.As(admin, "DELETE", "/admin/session", ""); code != http.StatusNoContent {
 					t.Fatalf("logout: %d", code)
 				}
 				e.Get("/a/after-logout")
@@ -78,7 +78,7 @@ func TestFetchEventsAndTraffic(t *testing.T) {
 		Items []map[string]any `json:"items"`
 		Next  string           `json:"next"`
 	}
-	if code != 200 {
+	if code != http.StatusOK {
 		t.Fatalf("events: %d %s", code, body)
 	}
 	if err := json.Unmarshal([]byte(body), &page); err != nil || len(page.Items) != 1 {
@@ -102,7 +102,7 @@ func TestFetchEventsAndTraffic(t *testing.T) {
 	}
 	for query, count := range map[string]int{"subject=alice": 1, "operation=read-a": 2, "decision=refused": 2, "decision=allowed": 1, "decision=failed": 0, "decision=upstream_failed": 0, "limit=1": 1, "subject=nobody": 0} {
 		code, body, _ = e.As(admin, "GET", "/admin/events?"+query, "")
-		if code != 200 || json.Unmarshal([]byte(body), &page) != nil || len(page.Items) != count {
+		if code != http.StatusOK || json.Unmarshal([]byte(body), &page) != nil || len(page.Items) != count {
 			t.Errorf("%s: %d %s", query, code, body)
 		}
 	}
@@ -113,11 +113,11 @@ func TestFetchEventsAndTraffic(t *testing.T) {
 	}
 	code, body, _ = e.As(admin, "GET", "/admin/events?limit=100&after="+page.Next, "")
 	json.Unmarshal([]byte(body), &page)
-	if code != 200 || len(page.Items) != 2 {
+	if code != http.StatusOK || len(page.Items) != 2 {
 		t.Errorf("continuation: %d %s", code, body)
 	}
 	for _, query := range []string{"limit=0", "limit=101", "limit=1&limit=2", "decision=bogus", "unknown=x", "after=bad", "bad%zz=x&limit=1"} {
-		if code, body, _ := e.As(admin, "GET", "/admin/events?"+query, ""); code != 400 {
+		if code, body, _ := e.As(admin, "GET", "/admin/events?"+query, ""); code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", query, code, body)
 		}
 	}
@@ -129,7 +129,7 @@ func TestFetchEventsAndTraffic(t *testing.T) {
 			Reasons                 []map[string]any `json:"refusal_reasons"`
 			Seconds                 []map[string]any `json:"per_second"`
 		}
-		if code != 200 || json.Unmarshal([]byte(body), &traffic) != nil || traffic.Total != 3 || traffic.Allowed != 1 || traffic.Refused != 2 || len(traffic.ByAPI) != 2 || len(traffic.Reasons) != 2 || len(traffic.Seconds) == 0 {
+		if code != http.StatusOK || json.Unmarshal([]byte(body), &traffic) != nil || traffic.Total != 3 || traffic.Allowed != 1 || traffic.Refused != 2 || len(traffic.ByAPI) != 2 || len(traffic.Reasons) != 2 || len(traffic.Seconds) == 0 {
 			t.Errorf("traffic: %d %s", code, body)
 		}
 		for _, group := range traffic.ByAPI {
@@ -159,7 +159,7 @@ func TestFetchEventsAndTraffic(t *testing.T) {
 			P95   float64 `json:"p95_ms"`
 		} `json:"latency"`
 	}
-	if code != 200 || json.Unmarshal([]byte(body), &insights) != nil {
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &insights) != nil {
 		t.Fatalf("traffic insights: %d %s", code, body)
 	}
 	if len(insights.ByOperation) != 1 || insights.ByOperation[0].Operation != "read-a" || insights.ByOperation[0].Total != 2 || insights.ByOperation[0].Allowed != 1 || insights.ByOperation[0].Refused != 1 {
@@ -182,11 +182,11 @@ func TestFetchEventsAndTraffic(t *testing.T) {
 		t.Errorf("latency intervals count %d requests, want 3: %s", counted, body)
 	}
 	for _, query := range []string{"window=1", "window=60&window=300", "unknown=x", "bad%zz=x&window=60"} {
-		if code, _, _ := e.As(admin, "GET", "/admin/traffic?"+query, ""); code != 400 {
+		if code, _, _ := e.As(admin, "GET", "/admin/traffic?"+query, ""); code != http.StatusBadRequest {
 			t.Errorf("traffic %s: %d", query, code)
 		}
 	}
-	if code, _, _ := e.AdminSend("GET", "/admin/events", ""); code != 401 {
+	if code, _, _ := e.AdminSend("GET", "/admin/events", ""); code != http.StatusUnauthorized {
 		t.Errorf("unauthenticated events: %d", code)
 	}
 }
@@ -218,7 +218,7 @@ func TestFetchEventStreams(t *testing.T) {
 		}
 		streams = append(streams, response)
 		if i == 8 {
-			if response.StatusCode != 503 {
+			if response.StatusCode != http.StatusServiceUnavailable {
 				t.Errorf("ninth stream: %d", response.StatusCode)
 			}
 			// The refused view is counted where an operator looks.
@@ -233,7 +233,7 @@ func TestFetchEventStreams(t *testing.T) {
 			}
 			continue
 		}
-		if response.StatusCode != 200 || response.Header.Get("Content-Type") != "text/event-stream" {
+		if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "text/event-stream" {
 			t.Fatalf("stream %d: %d %v", i, response.StatusCode, response.Header)
 		}
 	}

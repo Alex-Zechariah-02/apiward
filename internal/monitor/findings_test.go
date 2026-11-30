@@ -3,6 +3,7 @@
 package monitor
 
 import (
+	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -97,7 +98,7 @@ func TestRefusalSpike(t *testing.T) {
 			if decision == "refused" {
 				recorded = "reject"
 			}
-			out = append(out, audit.Event{Time: now.Add(-from + span*time.Duration(n)/time.Duration(count)), Decision: recorded, Status: 200})
+			out = append(out, audit.Event{Time: now.Add(-from + span*time.Duration(n)/time.Duration(count)), Decision: recorded, Status: http.StatusOK})
 		}
 		return out
 	}

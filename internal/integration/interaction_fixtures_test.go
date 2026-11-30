@@ -61,7 +61,7 @@ func TestOverridesWithFixtures(t *testing.T) {
 		code, _ := e.Get("/orders", gatewaytest.Bearer(t, "staff-01")...)
 		codes = append(codes, code)
 	}
-	if !slices.Equal(codes, []int{200, 429}) || gatewaytest.ReceiptCounts(fixtures)["orders"] != 1 {
+	if !slices.Equal(codes, []int{http.StatusOK, http.StatusTooManyRequests}) || gatewaytest.ReceiptCounts(fixtures)["orders"] != 1 {
 		t.Fatalf("order lists under the rate containment: %v %v", codes, gatewaytest.ReceiptCounts(fixtures))
 	}
 	// Ending the containment restores creation, still schema-validated.

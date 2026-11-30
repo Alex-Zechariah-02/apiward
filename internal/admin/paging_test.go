@@ -44,7 +44,7 @@ func pageOf(t *testing.T, reply *httptest.ResponseRecorder) (int, string) {
 func TestEventsDefaultPageIsFifty(t *testing.T) {
 	s := testServer(openController(t))
 	for i := range 60 {
-		s.observations.Record(audit.Event{RequestID: fmt.Sprint(i), Time: time.Now(), Decision: "forwarded", Status: 200})
+		s.observations.Record(audit.Event{RequestID: fmt.Sprint(i), Time: time.Now(), Decision: "forwarded", Status: http.StatusOK})
 	}
 	if n, next := pageOf(t, listed(s.handleEvents, "/admin/events")); n != 50 || next == "" {
 		t.Fatalf("default page: %d items, next %q; want 50 and a cursor", n, next)

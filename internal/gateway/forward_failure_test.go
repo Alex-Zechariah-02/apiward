@@ -181,12 +181,12 @@ func TestNativeForwardingFailureClassification(t *testing.T) {
 		status       int
 		code, reason string
 	}{
-		{"connection refused", refused, forward.DeliveryNone, 502, "upstream_unavailable", "not_sent"},
-		{"dial timeout", timedOut, forward.DeliveryNone, 502, "upstream_unavailable", "not_sent"},
-		{"client left before a connection", context.Canceled, forward.DeliveryNone, 502, "upstream_unavailable", "not_sent"},
-		{"client left once connected", context.Canceled, forward.DeliveryCancelled, 502, "upstream_unavailable", "client_cancelled"},
-		{"connection closed", io.EOF, forward.DeliveryUnknown, 502, "upstream_unavailable", "outcome_unknown"},
-		{"response-header timeout", headerTimeout, forward.DeliveryUnknown, 504, "upstream_timeout", "outcome_unknown"},
+		{"connection refused", refused, forward.DeliveryNone, http.StatusBadGateway, "upstream_unavailable", "not_sent"},
+		{"dial timeout", timedOut, forward.DeliveryNone, http.StatusBadGateway, "upstream_unavailable", "not_sent"},
+		{"client left before a connection", context.Canceled, forward.DeliveryNone, http.StatusBadGateway, "upstream_unavailable", "not_sent"},
+		{"client left once connected", context.Canceled, forward.DeliveryCancelled, http.StatusBadGateway, "upstream_unavailable", "client_cancelled"},
+		{"connection closed", io.EOF, forward.DeliveryUnknown, http.StatusBadGateway, "upstream_unavailable", "outcome_unknown"},
+		{"response-header timeout", headerTimeout, forward.DeliveryUnknown, http.StatusGatewayTimeout, "upstream_timeout", "outcome_unknown"},
 	}
 	for _, tc := range cases {
 		err := forward.ExchangeFailure(tc.err, tc.delivery)

@@ -102,7 +102,7 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 		if resp.StatusCode != http.StatusOK || body != "012345678901" || elapsed < 4*idle {
 			t.Fatalf("slow response: %d %q after %v", resp.StatusCode, body, elapsed)
 		}
-		if ev := lastOutcome(); ev["decision"] != "forwarded" || ev["status"] != float64(200) {
+		if ev := lastOutcome(); ev["decision"] != "forwarded" || ev["status"] != float64(http.StatusOK) {
 			t.Fatalf("outcome %v", ev)
 		}
 	})

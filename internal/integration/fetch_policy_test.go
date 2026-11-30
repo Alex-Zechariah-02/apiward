@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -25,7 +26,7 @@ func TestFetchStoredVersion3IsNotMigrated(t *testing.T) {
 	if e.Health() != "unavailable" || !strings.Contains(e.UnavailableReason(), "SCHEMA_VERSION_UNSUPPORTED") {
 		t.Fatal("legacy policy was served")
 	}
-	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != 503 {
+	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != http.StatusServiceUnavailable {
 		t.Fatalf("legacy deployment admitted: %d", code)
 	}
 	e.AssertReceipts(0, 0, 0)

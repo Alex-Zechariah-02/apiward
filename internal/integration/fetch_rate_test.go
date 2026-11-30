@@ -25,8 +25,8 @@ func TestFetchClientAddressQuota(t *testing.T) {
 		address string
 		status  int
 	}{
-		{"127.0.0.50", 200}, {"127.0.0.50", 200}, {"127.0.0.50", 429},
-		{"127.0.0.51", 200},
+		{"127.0.0.50", http.StatusOK}, {"127.0.0.50", http.StatusOK}, {"127.0.0.50", http.StatusTooManyRequests},
+		{"127.0.0.51", http.StatusOK},
 	} {
 		transport := &http.Transport{DialContext: (&net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(tc.address)}}).DialContext, DisableKeepAlives: true}
 		client := &http.Client{Transport: transport, Timeout: 10 * time.Second}

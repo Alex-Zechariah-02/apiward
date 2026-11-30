@@ -79,7 +79,7 @@ func TestFetchKeyReload(t *testing.T) {
 	if err := os.WriteFile(keyFile, []byte("invalid key"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, replayed := post("keys-reload-accept-01"); code != 200 || replayed != reloaded {
+	if code, replayed := post("keys-reload-accept-01"); code != http.StatusOK || replayed != reloaded {
 		t.Fatalf("reload replay changed its result: %d %s", code, replayed)
 	}
 	if code, body := post("keys-reload-invalid-01"); code != http.StatusUnprocessableEntity || !strings.Contains(body, `"keys_invalid"`) {
@@ -94,7 +94,7 @@ func TestFetchKeyReload(t *testing.T) {
 	if err != nil || !strings.Contains(string(metrics), "gateway_key_reload_failures_total 1\n") {
 		t.Fatalf("a refused reload is not counted: %v", err)
 	}
-	if code, body := e.Get("/a/x", "Authorization", "Bearer "+newToken); code != 200 {
+	if code, body := e.Get("/a/x", "Authorization", "Bearer "+newToken); code != http.StatusOK {
 		t.Fatalf("failed reload lost the old set: %d %s", code, body)
 	}
 	// Each key counts the tokens it verified since the gateway started; a
@@ -110,7 +110,7 @@ func TestFetchKeyReload(t *testing.T) {
 			LastVerifiedAt *time.Time `json:"last_verified_at"`
 		} `json:"items"`
 	}
-	if err := json.Unmarshal([]byte(body), &used); code != 200 || err != nil || len(used.Items) != 2 {
+	if err := json.Unmarshal([]byte(body), &used); code != http.StatusOK || err != nil || len(used.Items) != 2 {
 		t.Fatalf("key use: %d %s (%v)", code, body, err)
 	}
 	for _, item := range used.Items {
@@ -126,17 +126,17 @@ func TestFetchKeyReload(t *testing.T) {
 	}
 	gatewaytest.Section(config, "gateway")["jwt"] = trust
 	e.WriteNative(config)
-	if code, body := post("keys-retire-old-01"); code != 200 {
+	if code, body := post("keys-retire-old-01"); code != http.StatusOK {
 		t.Fatalf("retirement: %d %s", code, body)
 	}
 	_, provisional := e.ProvisionalFrom(s, e.ProtectedPolicy(), 1, 60, "keys-policy-trial")
-	if code, _, body := e.Resolve(s, "rollback", provisional.Provisional, `"r1"`, "keys-policy-rollback"); code != 200 {
+	if code, _, body := e.Resolve(s, "rollback", provisional.Provisional, `"r1"`, "keys-policy-rollback"); code != http.StatusOK {
 		t.Fatalf("rollback: %d %s", code, body)
 	}
-	if code, _ := e.Get("/a/x", "Authorization", "Bearer "+oldToken); code != 401 {
+	if code, _ := e.Get("/a/x", "Authorization", "Bearer "+oldToken); code != http.StatusUnauthorized {
 		t.Fatalf("rollback re-trusted retired key: %d", code)
 	}
-	if code, _ := e.Get("/a/x", "Authorization", "Bearer "+newToken); code != 200 {
+	if code, _ := e.Get("/a/x", "Authorization", "Bearer "+newToken); code != http.StatusOK {
 		t.Fatalf("rollback lost current key: %d", code)
 	}
 }
@@ -148,20 +148,20 @@ func TestFetchKeyReloadPermissionsAndHTTPMaterial(t *testing.T) {
 	_, password := addAdmin(e, gatewaytest.Binaries.Plain, "reader", "read")
 	e.Start(gatewaytest.Binaries.Plain)
 	reader := e.MustLogin("reader", password)
-	if code, _, _ := e.AdminSend(http.MethodGet, "/admin/keys", ""); code != 401 {
+	if code, _, _ := e.AdminSend(http.MethodGet, "/admin/keys", ""); code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated key list: %d", code)
 	}
-	if code, body, _ := e.As(reader, http.MethodGet, "/admin/keys", ""); code != 200 {
+	if code, body, _ := e.As(reader, http.MethodGet, "/admin/keys", ""); code != http.StatusOK {
 		t.Fatalf("reader cannot list: %d %s", code, body)
 	}
-	if code, _, _ := e.As(reader, http.MethodPost, "/admin/keys/reload", "", "Idempotency-Key", "keys-reader-forbidden"); code != 403 {
+	if code, _, _ := e.As(reader, http.MethodPost, "/admin/keys/reload", "", "Idempotency-Key", "keys-reader-forbidden"); code != http.StatusForbidden {
 		t.Fatalf("reader reloaded keys: %d", code)
 	}
 	admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
-	if code, _, _ := e.As(admin, http.MethodPost, "/admin/keys/reload", `{"keys":[]}`, "Idempotency-Key", "keys-http-material-01"); code != 400 {
+	if code, _, _ := e.As(admin, http.MethodPost, "/admin/keys/reload", `{"keys":[]}`, "Idempotency-Key", "keys-http-material-01"); code != http.StatusBadRequest {
 		t.Fatalf("reload accepted HTTP material: %d", code)
 	}
-	if code, _, _ := e.As(admin, http.MethodPost, "/admin/keys/reload", ""); code != 400 {
+	if code, _, _ := e.As(admin, http.MethodPost, "/admin/keys/reload", ""); code != http.StatusBadRequest {
 		t.Fatalf("reload accepted no idempotency key: %d", code)
 	}
 }
@@ -192,7 +192,7 @@ func TestFetchConcurrentKeyReload(t *testing.T) {
 		wg.Go(func() {
 			<-start
 			for range 10 {
-				if code, _ := e.Get("/a/x", "Authorization", "Bearer "+tokens[worker%2]); code != 200 {
+				if code, _ := e.Get("/a/x", "Authorization", "Bearer "+tokens[worker%2]); code != http.StatusOK {
 					t.Errorf("worker %d saw partial trust: %d", worker, code)
 				}
 			}
@@ -202,7 +202,7 @@ func TestFetchConcurrentKeyReload(t *testing.T) {
 		<-start
 		for range 5 {
 			code, body, _ := e.As(s, http.MethodPost, "/admin/keys/reload", "", "Idempotency-Key", "keys-concurrent-"+session.NewToken()[:16])
-			if code != 200 {
+			if code != http.StatusOK {
 				t.Errorf("reload: %d %s", code, body)
 			}
 		}

@@ -146,10 +146,10 @@ func TestNativeListenersAndAdministration(t *testing.T) {
 	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != http.StatusForbidden {
 		t.Fatalf("alice after containment: %d", code)
 	}
-	if code, body := unblockAccount(e, harness, "alice", "native-account-unblock"); code != 200 {
+	if code, body := unblockAccount(e, harness, "alice", "native-account-unblock"); code != http.StatusOK {
 		t.Fatalf("unblock: %d %s", code, body)
 	}
-	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != 200 {
+	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "alice")...); code != http.StatusOK {
 		t.Fatalf("unblocked account: %d", code)
 	}
 	if r := e.A.Receipts(); len(r) != 1 || r[0].Generation != member.Generation {

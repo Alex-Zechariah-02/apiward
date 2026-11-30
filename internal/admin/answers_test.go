@@ -103,7 +103,7 @@ func TestTrafficCoverage(t *testing.T) {
 	// One more request than the ring holds, spread over the last 30 seconds.
 	for i := range window + 1 {
 		at := now.Add(-30 * time.Second).Add(time.Duration(i) * 30 * time.Second / time.Duration(window+1))
-		s.observations.Record(audit.Event{RequestID: fmt.Sprint(i), Time: at, Decision: "forwarded", Status: 200})
+		s.observations.Record(audit.Event{RequestID: fmt.Sprint(i), Time: at, Decision: "forwarded", Status: http.StatusOK})
 	}
 	covers, complete := read()
 	if complete || covers.Before(now.Add(-31*time.Second)) || covers.After(now) {
@@ -116,7 +116,7 @@ func TestTrafficCoverage(t *testing.T) {
 func TestEventsDecisionFilter(t *testing.T) {
 	s := testServer(openController(t))
 	for i, recorded := range []string{"forwarded", "reject", "failed", "upstream_failure"} {
-		s.observations.Record(audit.Event{RequestID: fmt.Sprint(i), Time: time.Now(), Decision: recorded, Status: 200})
+		s.observations.Record(audit.Event{RequestID: fmt.Sprint(i), Time: time.Now(), Decision: recorded, Status: http.StatusOK})
 	}
 	for _, filter := range []string{"allowed", "refused", "failed", "upstream_failed"} {
 		reply := httptest.NewRecorder()

@@ -39,31 +39,31 @@ func TestCanonicalRoutingTable(t *testing.T) {
 		path    string // expected decoded path at the receiver
 	}
 	rows := []row{
-		{"GET /orders/42", 200, e.A, "/orders/42", "/orders/42"},
-		{"GET /orders", 405, nil, "", ""},
-		{"GET /orders/", 404, nil, "", ""},
-		{"GET /Orders/42", 404, nil, "", ""},
-		{"GET /orders/42/items", 200, e.A, "/orders/42/items", "/orders/42/items"},
-		{"GET /ordersX", 404, nil, "", ""},
-		{"GET /orders/%2F42", 400, nil, "", ""},
-		{"GET /orders/../reports", 400, nil, "", ""},
-		{"GET /orders/%2e%2e/reports", 400, nil, "", ""},
-		{"GET /orders//42", 400, nil, "", ""},
-		{"GET /orders/42?x=1&y=2", 200, e.A, "/orders/42?x=1&y=2", "/orders/42"},
-		{"get /orders/42", 405, nil, "", ""},
-		{"HEAD /orders/42", 405, nil, "", ""},
-		{"OPTIONS /orders/42", 405, nil, "", ""},
+		{"GET /orders/42", http.StatusOK, e.A, "/orders/42", "/orders/42"},
+		{"GET /orders", http.StatusMethodNotAllowed, nil, "", ""},
+		{"GET /orders/", http.StatusNotFound, nil, "", ""},
+		{"GET /Orders/42", http.StatusNotFound, nil, "", ""},
+		{"GET /orders/42/items", http.StatusOK, e.A, "/orders/42/items", "/orders/42/items"},
+		{"GET /ordersX", http.StatusNotFound, nil, "", ""},
+		{"GET /orders/%2F42", http.StatusBadRequest, nil, "", ""},
+		{"GET /orders/../reports", http.StatusBadRequest, nil, "", ""},
+		{"GET /orders/%2e%2e/reports", http.StatusBadRequest, nil, "", ""},
+		{"GET /orders//42", http.StatusBadRequest, nil, "", ""},
+		{"GET /orders/42?x=1&y=2", http.StatusOK, e.A, "/orders/42?x=1&y=2", "/orders/42"},
+		{"get /orders/42", http.StatusMethodNotAllowed, nil, "", ""},
+		{"HEAD /orders/42", http.StatusMethodNotAllowed, nil, "", ""},
+		{"OPTIONS /orders/42", http.StatusMethodNotAllowed, nil, "", ""},
 		// Refused at ingress, like every target that is not in origin form.
-		{"OPTIONS *", 400, nil, "", ""},
-		{"GET /orders/%41", 200, e.A, "/orders/%41", "/orders/A"},
-		{"GET /orders/%252F", 400, nil, "", ""},
-		{"GET /reports/", 404, nil, "", ""},
-		{"DELETE /orders/archive", 403, nil, "", ""},
-		{"GET /orders/archive", 405, nil, "", ""},
-		{"GET /orders/a%5Cb", 400, nil, "", ""},
-		{"GET http://user@x/orders/42", 400, nil, "", ""},
-		{"PATCH /unknown", 404, nil, "", ""},
-		{"GET /reports", 200, e.B, "/reports", "/reports"},
+		{"OPTIONS *", http.StatusBadRequest, nil, "", ""},
+		{"GET /orders/%41", http.StatusOK, e.A, "/orders/%41", "/orders/A"},
+		{"GET /orders/%252F", http.StatusBadRequest, nil, "", ""},
+		{"GET /reports/", http.StatusNotFound, nil, "", ""},
+		{"DELETE /orders/archive", http.StatusForbidden, nil, "", ""},
+		{"GET /orders/archive", http.StatusMethodNotAllowed, nil, "", ""},
+		{"GET /orders/a%5Cb", http.StatusBadRequest, nil, "", ""},
+		{"GET http://user@x/orders/42", http.StatusBadRequest, nil, "", ""},
+		{"PATCH /unknown", http.StatusNotFound, nil, "", ""},
+		{"GET /reports", http.StatusOK, e.B, "/reports", "/reports"},
 	}
 	for _, r := range rows {
 		e.ResetReceivers()
@@ -91,16 +91,16 @@ func TestCanonicalRoutingTable(t *testing.T) {
 		body        string
 		status      int
 	}{
-		{"valid JSON", "application/json", `{"item":1}`, 200},
-		{"oversize", "application/json", `{"x":"` + strings.Repeat("a", 2000) + `"}`, 413},
-		{"wrong media type", "text/plain", `{"item":1}`, 415},
-		{"malformed JSON", "application/json", `{"item":`, 400},
+		{"valid JSON", "application/json", `{"item":1}`, http.StatusOK},
+		{"oversize", "application/json", `{"x":"` + strings.Repeat("a", 2000) + `"}`, http.StatusRequestEntityTooLarge},
+		{"wrong media type", "text/plain", `{"item":1}`, http.StatusUnsupportedMediaType},
+		{"malformed JSON", "application/json", `{"item":`, http.StatusBadRequest},
 	}
 	for _, b := range bodies {
 		e.ResetReceivers()
 		code, _ := e.Request(http.MethodPost, "/orders", b.contentType, b.body)
 		want := 0
-		if b.status == 200 {
+		if b.status == http.StatusOK {
 			want = 1
 		}
 		if code != b.status || e.A.Count() != want || e.B.Count()+e.C.Count() != 0 {
@@ -160,15 +160,15 @@ func TestForgedHeadersAndMalformedInput(t *testing.T) {
 		request string
 		status  int
 	}{
-		{"overlong method", strings.Repeat("G", 33) + " /a/x HTTP/1.1\r\nHost: gw\r\n\r\n", 405},
-		{"missing Host", "GET /a/x HTTP/1.1\r\n\r\n", 400},
-		{"malformed request line", "GET\r\n\r\n", 400},
-		{"declared oversize body", "POST /a/item HTTP/1.1\r\nHost: gw\r\nContent-Type: application/json\r\nContent-Length: 20000\r\n\r\n", 413},
+		{"overlong method", strings.Repeat("G", 33) + " /a/x HTTP/1.1\r\nHost: gw\r\n\r\n", http.StatusMethodNotAllowed},
+		{"missing Host", "GET /a/x HTTP/1.1\r\n\r\n", http.StatusBadRequest},
+		{"malformed request line", "GET\r\n\r\n", http.StatusBadRequest},
+		{"declared oversize body", "POST /a/item HTTP/1.1\r\nHost: gw\r\nContent-Type: application/json\r\nContent-Length: 20000\r\n\r\n", http.StatusRequestEntityTooLarge},
 		{"chunked body over limit", "POST /a/item HTTP/1.1\r\nHost: gw\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n" +
-			fmt.Sprintf("%x\r\n%s\r\n0\r\n\r\n", 1100, strings.Repeat("a", 1100)), 413},
-		{"chunked body on bodyless operation", "GET /a/x HTTP/1.1\r\nHost: gw\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n", 400},
-		{"protocol upgrade", "GET /a/x HTTP/1.1\r\nHost: gw\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n", 400},
-		{"gateway header named in Connection", "GET /a/x HTTP/1.1\r\nHost: gw\r\nConnection: x-gateway-generation\r\n\r\n", 400},
+			fmt.Sprintf("%x\r\n%s\r\n0\r\n\r\n", 1100, strings.Repeat("a", 1100)), http.StatusRequestEntityTooLarge},
+		{"chunked body on bodyless operation", "GET /a/x HTTP/1.1\r\nHost: gw\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n", http.StatusBadRequest},
+		{"protocol upgrade", "GET /a/x HTTP/1.1\r\nHost: gw\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n", http.StatusBadRequest},
+		{"gateway header named in Connection", "GET /a/x HTTP/1.1\r\nHost: gw\r\nConnection: x-gateway-generation\r\n\r\n", http.StatusBadRequest},
 	}
 	for _, r := range requests {
 		started := time.Now()

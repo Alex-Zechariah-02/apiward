@@ -46,7 +46,7 @@ func TestOverrideLifecycle(t *testing.T) {
 		}
 		e.AssertReceipts(receipts[0], receipts[1], receipts[2])
 	}
-	expect(map[string]int{"bob POST /a/item": 403, "bob GET /a/x": 200, "bob GET /b/x": 200, "alice GET /a/x": 200, "alice POST /a/item": 200}, [3]int{3, 1, 0})
+	expect(map[string]int{"bob POST /a/item": http.StatusForbidden, "bob GET /a/x": http.StatusOK, "bob GET /b/x": http.StatusOK, "alice GET /a/x": http.StatusOK, "alice POST /a/item": http.StatusOK}, [3]int{3, 1, 0})
 
 	// An RBAC exception grants bob the write.
 	before := time.Now()
@@ -55,7 +55,7 @@ func TestOverrideLifecycle(t *testing.T) {
 		grant.Expires.Before(before.Add(600*time.Second).Add(-time.Millisecond)) || grant.Expires.After(time.Now().Add(600*time.Second)) {
 		t.Fatalf("grant receipt %+v", grant)
 	}
-	expect(map[string]int{"bob POST /a/item": 200, "bob GET /a/x": 200, "bob GET /b/x": 200, "alice GET /a/x": 200, "alice POST /a/item": 200}, [3]int{4, 1, 0})
+	expect(map[string]int{"bob POST /a/item": http.StatusOK, "bob GET /a/x": http.StatusOK, "bob GET /b/x": http.StatusOK, "alice GET /a/x": http.StatusOK, "alice POST /a/item": http.StatusOK}, [3]int{4, 1, 0})
 	for _, r := range e.A.Receipts() {
 		if r.Generation != grant.Generation {
 			t.Fatalf("A received generation %s, want %s", r.Generation, grant.Generation)
@@ -83,7 +83,7 @@ func TestOverrideLifecycle(t *testing.T) {
 	if !strings.HasPrefix(closed.Generation, "r1+o1.2.3-") {
 		t.Fatalf("generation %s", closed.Generation)
 	}
-	expect(map[string]int{"bob POST /a/item": 200, "bob GET /a/x": 200, "bob GET /b/x": 403, "alice GET /a/x": 403, "alice POST /a/item": 200}, [3]int{3, 0, 0})
+	expect(map[string]int{"bob POST /a/item": http.StatusOK, "bob GET /a/x": http.StatusOK, "bob GET /b/x": http.StatusForbidden, "alice GET /a/x": http.StatusForbidden, "alice POST /a/item": http.StatusOK}, [3]int{3, 0, 0})
 
 	// Inspection shows the active set and the generation serving it; the
 	// confirmed base is still revision 1.
@@ -110,7 +110,7 @@ func TestOverrideLifecycle(t *testing.T) {
 	if s.Confirmed != 2 || !strings.HasPrefix(s.Generation, "r2+o1.2.3-") {
 		t.Fatalf("status after the membership change %+v", s)
 	}
-	expect(map[string]int{"bob POST /a/item": 200, "bob GET /a/x": 200, "bob GET /b/x": 403, "alice GET /a/x": 403, "alice POST /a/item": 200}, [3]int{3, 0, 0})
+	expect(map[string]int{"bob POST /a/item": http.StatusOK, "bob GET /a/x": http.StatusOK, "bob GET /b/x": http.StatusForbidden, "alice GET /a/x": http.StatusForbidden, "alice POST /a/item": http.StatusOK}, [3]int{3, 0, 0})
 	if code := probe(e, "carol", http.MethodGet, "/a/x"); code != http.StatusOK {
 		t.Fatalf("new TRIAL permit applies independently of WRITER containment: %d", code)
 	}
@@ -122,7 +122,7 @@ func TestOverrideLifecycle(t *testing.T) {
 		!strings.HasPrefix(revoked.Generation, "r2+o2.3-") {
 		t.Fatalf("revocation: %d %s", code, body)
 	}
-	expect(map[string]int{"bob POST /a/item": 403, "bob GET /a/x": 200, "bob GET /b/x": 403, "alice GET /a/x": 403, "alice POST /a/item": 200}, [3]int{2, 0, 0})
+	expect(map[string]int{"bob POST /a/item": http.StatusForbidden, "bob GET /a/x": http.StatusOK, "bob GET /b/x": http.StatusForbidden, "alice GET /a/x": http.StatusForbidden, "alice POST /a/item": http.StatusOK}, [3]int{2, 0, 0})
 	if code := probe(e, "carol", http.MethodGet, "/a/x"); code != http.StatusOK {
 		t.Fatalf("carol after the revocation: %d", code)
 	}
@@ -162,7 +162,7 @@ func TestOverrideLifecycle(t *testing.T) {
 	if s.Confirmed != 2 || !strings.HasPrefix(s.Generation, "r2-") {
 		t.Fatalf("status without overrides %+v", s)
 	}
-	expect(map[string]int{"bob POST /a/item": 403, "bob GET /a/x": 200, "bob GET /b/x": 200, "alice GET /a/x": 200, "alice POST /a/item": 200}, [3]int{3, 1, 0})
+	expect(map[string]int{"bob POST /a/item": http.StatusForbidden, "bob GET /a/x": http.StatusOK, "bob GET /b/x": http.StatusOK, "alice GET /a/x": http.StatusOK, "alice POST /a/item": http.StatusOK}, [3]int{3, 1, 0})
 	if s.Generation == baseGeneration {
 		t.Fatal("the generation of revision 2 equals that of revision 1")
 	}

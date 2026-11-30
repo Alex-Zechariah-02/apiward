@@ -58,43 +58,43 @@ func TestEventEnvelopeReflectsStagesReached(t *testing.T) {
 			return code, e.A.Receipts()[len(e.A.Receipts())-1].RequestID
 		}, []expected{
 			{"request.admitted", "AUDIT", "admit", "", "read-a", 0, unvalidated(gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(audited(admitted), "", ""))))},
-			{"request.forwarded", "FORWARD", "forwarded", "", "read-a", 200, nil},
+			{"request.forwarded", "FORWARD", "forwarded", "", "read-a", http.StatusOK, nil},
 		}},
 		{"validated body forwarded", func() (int, string) {
 			code, _ := e.Request(http.MethodPost, "/a/item", "application/json", `{"n":1}`)
 			return code, e.A.Receipts()[len(e.A.Receipts())-1].RequestID
 		}, []expected{
 			{"request.admitted", "AUDIT", "admit", "", "write-a", 0, gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(audited(validated), "", "")))},
-			{"request.forwarded", "FORWARD", "forwarded", "", "write-a", 200, nil},
+			{"request.forwarded", "FORWARD", "forwarded", "", "write-a", http.StatusOK, nil},
 		}},
 		{"upstream refused", func() (int, string) { return gatewaytest.RequestID(e.Exchange(http.MethodGet, "/z", "", "")) }, []expected{
 			{"request.admitted", "AUDIT", "admit", "", "read-z", 0, unvalidated(gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(audited(admitted), "", ""))))},
-			{"request.forwarded", "FORWARD", "upstream_failure", "upstream_unavailable", "read-z", 502, nil},
+			{"request.forwarded", "FORWARD", "upstream_failure", "upstream_unavailable", "read-z", http.StatusBadGateway, nil},
 		}},
 		{"protocol upgrade", func() (int, string) {
 			return gatewaytest.RequestID(e.Exchange(http.MethodGet, "/a/x", "", "", "Connection", "Upgrade", "Upgrade", "websocket"))
 		}, nil}, // counted in the ingress summary, not recorded on its own
 		{"non-canonical path", func() (int, string) { return gatewaytest.RequestID(e.Exchange(http.MethodGet, "/a/%2e%2e/d", "", "")) }, []expected{
-			{"request.rejected", "CANONICAL", "reject", "bad_request", "", 400, gatewaytest.ExpectedStages([]string{"INGRESS", "CAPTURE"}, "CANONICAL", audit.StageReject)},
+			{"request.rejected", "CANONICAL", "reject", "bad_request", "", http.StatusBadRequest, gatewaytest.ExpectedStages([]string{"INGRESS", "CAPTURE"}, "CANONICAL", audit.StageReject)},
 		}},
 		{"unmatched", func() (int, string) { return gatewaytest.RequestID(e.Exchange(http.MethodGet, "/nothing", "", "")) }, []expected{
-			{"request.rejected", "ROUTE", "reject", "not_found", "", 404, gatewaytest.ExpectedStages(beforeRoute, "ROUTE", audit.StageReject)},
+			{"request.rejected", "ROUTE", "reject", "not_found", "", http.StatusNotFound, gatewaytest.ExpectedStages(beforeRoute, "ROUTE", audit.StageReject)},
 		}},
 		{"wrong method", func() (int, string) { return gatewaytest.RequestID(e.Exchange(http.MethodDelete, "/a/x", "", "")) }, []expected{
-			{"request.rejected", "ROUTE", "reject", "method_not_allowed", "", 405, gatewaytest.ExpectedStages(beforeRoute, "ROUTE", audit.StageReject)},
+			{"request.rejected", "ROUTE", "reject", "method_not_allowed", "", http.StatusMethodNotAllowed, gatewaytest.ExpectedStages(beforeRoute, "ROUTE", audit.StageReject)},
 		}},
 		{"denied", func() (int, string) { return gatewaytest.RequestID(e.Exchange(http.MethodGet, "/d", "", "")) }, []expected{
-			{"request.rejected", "ACCESS", "reject", "forbidden", "denied", 403, gatewaytest.ExpectedStages(routed, "ACCESS", audit.StageReject)},
+			{"request.rejected", "ACCESS", "reject", "forbidden", "denied", http.StatusForbidden, gatewaytest.ExpectedStages(routed, "ACCESS", audit.StageReject)},
 		}},
 		{"wrong media type", func() (int, string) {
 			return gatewaytest.RequestID(e.Exchange(http.MethodPost, "/a/item", "text/plain", "{}"))
 		}, []expected{
-			{"request.rejected", "BODY", "reject", "unsupported_media_type", "write-a", 415, gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(checked, "BODY", audit.StageReject)))},
+			{"request.rejected", "BODY", "reject", "unsupported_media_type", "write-a", http.StatusUnsupportedMediaType, gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(checked, "BODY", audit.StageReject)))},
 		}},
 		{"body against its schema", func() (int, string) {
 			return gatewaytest.RequestID(e.Exchange(http.MethodPost, "/a/item", "application/json", "[]"))
 		}, []expected{
-			{"request.rejected", "VALIDATION", "reject", "bad_request", "write-a", 400, gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(admitted, "VALIDATION", audit.StageReject)))},
+			{"request.rejected", "VALIDATION", "reject", "bad_request", "write-a", http.StatusBadRequest, gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(admitted, "VALIDATION", audit.StageReject)))},
 		}},
 	}
 
