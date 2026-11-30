@@ -1,3 +1,7 @@
+// The monitor's request views, its recent and time-bounded reads of the ring,
+// the retained-since check, and the Prometheus metrics with their series cap
+// and escaping.
+
 package monitor
 
 import (

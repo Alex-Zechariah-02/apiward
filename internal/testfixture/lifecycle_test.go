@@ -1,3 +1,6 @@
+// The fixture's run lifecycle: a request still active at the shutdown deadline
+// is closed.
+
 package testfixture
 
 import (
