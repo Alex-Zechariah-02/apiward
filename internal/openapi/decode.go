@@ -44,9 +44,11 @@ func formatOf(path string) (Format, error) {
 // policy.MaxJSONDepth.
 func decode(data []byte, format Format) (any, error) {
 	if len(data) > MaxSpecBytes {
-		return nil, errors.New("the description is larger than 1 MiB")
+		return nil, fmt.Errorf("the description is larger than %d MiB", MaxSpecBytes>>20)
 	}
-	if format == YAML {
+	switch format {
+	case JSON:
+	case YAML:
 		value, err := readYAML(data)
 		if err != nil {
 			return nil, err
@@ -54,6 +56,8 @@ func decode(data []byte, format Format) (any, error) {
 		if data, err = json.Marshal(value); err != nil {
 			return nil, fmt.Errorf("the description cannot be converted to JSON: %w", err)
 		}
+	default:
+		return nil, fmt.Errorf("unsupported description format %q", format)
 	}
 	// Every value takes at least one byte, so the size limit bounds the
 	// value count; each schema is held to policy.MaxJSONValues later.

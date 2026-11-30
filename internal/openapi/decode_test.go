@@ -14,3 +14,11 @@ func TestDecodeLimit(t *testing.T) {
 		t.Fatalf("error %v", err)
 	}
 }
+
+// TestDecodeRefusesUnknownFormat reads only the formats it names: any other
+// is refused, never read as JSON.
+func TestDecodeRefusesUnknownFormat(t *testing.T) {
+	if _, err := decode([]byte(`{"openapi": "3.1.0"}`), Format("xml")); err == nil {
+		t.Fatal("an unknown format was decoded")
+	}
+}

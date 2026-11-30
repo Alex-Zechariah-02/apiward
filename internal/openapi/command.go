@@ -115,6 +115,16 @@ type toggle struct{ single }
 
 func (f *toggle) IsBoolFlag() bool { return true }
 
+// Set reads the value as Go's flag package reads a boolean flag and keeps it
+// as "true" or "false".
+func (f *toggle) Set(value string) error {
+	on, err := strconv.ParseBool(value)
+	if err != nil {
+		return errors.New("not true or false")
+	}
+	return f.single.Set(strconv.FormatBool(on))
+}
+
 func (c command) parse(args []string) (map[string]string, error) {
 	set := flag.NewFlagSet("apiward", flag.ContinueOnError)
 	set.SetOutput(io.Discard)
