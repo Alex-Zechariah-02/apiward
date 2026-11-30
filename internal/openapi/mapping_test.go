@@ -118,3 +118,30 @@ func TestWriteOrder(t *testing.T) {
 		t.Fatal("an existing file changed")
 	}
 }
+
+// An API name that leaves no room for an operation name gets the operation
+// refused without a suggestion, since no valid operationId fits beside it.
+func TestOperationIDWithoutRoom(t *testing.T) {
+	spec := `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{"/x":{"get":{"responses":{"200":{"description":"ok"}}}}}}`
+	for _, api := range []string{strings.Repeat("a", 63), strings.Repeat("a", 64)} {
+		options := testOptions()
+		options.API = api
+		report := imported(t, spec, options)
+		if len(report.Refused) != 1 || report.Refused[0].Code != CodeOperationID || report.Refused[0].Suggestion != "" {
+			t.Fatalf("API name of %d characters: refused %+v", len(api), report.Refused)
+		}
+	}
+}
+
+// A paths member that is not an object is refused, so a malformed
+// description can never replace the API's operations with none; an absent
+// one (OpenAPI 3.1 allows it) still imports.
+func TestPathsMustBeAnObject(t *testing.T) {
+	for _, paths := range []string{`[]`, `"x"`, `null`} {
+		spec := `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":` + paths + `}`
+		if _, _, err := Import([]byte(spec), JSON, testOptions()); err == nil || !strings.Contains(err.Error(), "paths") {
+			t.Fatalf("paths %s: %v, want a refusal naming paths", paths, err)
+		}
+	}
+	imported(t, `{"openapi":"3.1.0","info":{"title":"t","version":"1"}}`, testOptions())
+}

@@ -236,7 +236,8 @@ func (m *mapper) trial(op policy.Operation) *refusal {
 }
 
 // suggest proposes a valid operationId from the given one, or from the
-// method and path when there is none.
+// method and path when there is none; none when the API name of prefix bytes
+// leaves no room for one.
 func suggest(operationID, method, path string, prefix int) string {
 	source := operationID
 	if source == "" {
@@ -258,7 +259,7 @@ func suggest(operationID, method, path string, prefix int) string {
 	}
 	text := strings.TrimRight(b.String(), "-")
 	if limit := policy.MaxIDLength - prefix; len(text) > limit {
-		text = strings.TrimRight(text[:limit], "-")
+		text = strings.TrimRight(text[:max(limit, 0)], "-")
 	}
 	return text
 }

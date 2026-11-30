@@ -80,6 +80,13 @@ func assemble(root map[string]any, format Format, options Options) (policy.Polic
 	if !supportedVersion.MatchString(version) {
 		return policy.Policy{}, nil, fmt.Errorf("unsupported openapi version %q: 3.0.x or 3.1.x is required", policy.Clip(version))
 	}
+	// OpenAPI 3.1 lets paths be absent; present, it is an object. Read as
+	// empty, a malformed one would replace the API's operations with none.
+	if paths, present := root["paths"]; present {
+		if _, ok := paths.(map[string]any); !ok {
+			return policy.Policy{}, nil, errors.New("the paths member is not an object")
+		}
+	}
 	settings, err := settingsOf(root)
 	if err != nil {
 		return policy.Policy{}, nil, err
