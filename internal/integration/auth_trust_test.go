@@ -22,8 +22,13 @@ func TestTrustMaterialAtStartup(t *testing.T) {
 	t.Parallel()
 	other := issuertest.New(2048)
 	privateKey := filepath.Join(t.TempDir(), "private.pem")
-	der, _ := x509.MarshalPKCS8PrivateKey(other.Key())
-	os.WriteFile(privateKey, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600)
+	der, err := x509.MarshalPKCS8PrivateKey(other.Key())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(privateKey, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	trust := func(e *gatewaytest.Env, changes map[string]any) map[string]any {
 		config := map[string]any{"issuer": issuertest.Name, "audience": issuertest.Audience, "keys": []pipeline.VerificationKey{{Kid: "test-a", PublicKeyFile: e.PublicKey}}}

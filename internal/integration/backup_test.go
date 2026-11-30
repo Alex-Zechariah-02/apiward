@@ -3,6 +3,8 @@
 package integration
 
 import (
+	"errors"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/user"
@@ -111,6 +113,8 @@ func TestBackupIncludesWALAndRestoresElsewhere(t *testing.T) {
 	}
 	if _, err := os.Stat(output + ".partial"); err == nil {
 		t.Fatal("the temporary backup file remains")
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
 	}
 	backupHash := gatewaytest.FileSHA256(t, output)
 	// The record names the operating system account that ran the command.

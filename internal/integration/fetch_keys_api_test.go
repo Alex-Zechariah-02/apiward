@@ -85,14 +85,18 @@ func TestFetchKeyReload(t *testing.T) {
 	if code, body := post("keys-reload-invalid-01"); code != http.StatusUnprocessableEntity || !strings.Contains(body, `"keys_invalid"`) {
 		t.Fatalf("invalid reload: %d %s", code, body)
 	}
-	scrape, err := http.Get("http://" + e.Metrics + "/metrics")
+	client := &http.Client{Timeout: 10 * time.Second}
+	scrape, err := client.Get("http://" + e.Metrics + "/metrics")
 	if err != nil {
 		t.Fatal(err)
 	}
 	metrics, err := io.ReadAll(scrape.Body)
 	scrape.Body.Close()
-	if err != nil || !strings.Contains(string(metrics), "gateway_key_reload_failures_total 1\n") {
-		t.Fatalf("a refused reload is not counted: %v", err)
+	if err != nil || scrape.StatusCode != http.StatusOK {
+		t.Fatalf("metrics scrape: %d (%v)", scrape.StatusCode, err)
+	}
+	if !strings.Contains(string(metrics), "gateway_key_reload_failures_total 1\n") {
+		t.Fatalf("a refused reload is not counted")
 	}
 	if code, body := e.Get("/a/x", "Authorization", "Bearer "+newToken); code != http.StatusOK {
 		t.Fatalf("failed reload lost the old set: %d %s", code, body)
@@ -113,10 +117,17 @@ func TestFetchKeyReload(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &used); code != http.StatusOK || err != nil || len(used.Items) != 2 {
 		t.Fatalf("key use: %d %s (%v)", code, body, err)
 	}
+	counts := map[string]int{}
 	for _, item := range used.Items {
+		counts[item.Kid]++
 		want := map[string]uint64{"test-a": 2, "test-b": 2}[item.Kid]
 		if item.Verified != want || item.LastVerifiedAt == nil || time.Since(*item.LastVerifiedAt) > time.Minute {
 			t.Errorf("key %s: verified %d (want %d), last %v", item.Kid, item.Verified, want, item.LastVerifiedAt)
+		}
+	}
+	for _, kid := range []string{"test-a", "test-b"} {
+		if counts[kid] != 1 {
+			t.Errorf("key %s listed %d times, want once", kid, counts[kid])
 		}
 	}
 	// Retiring a key is independent of policy rollback.
