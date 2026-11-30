@@ -18,10 +18,7 @@ func TestBodyDepthAtBound(t *testing.T) {
 	nest := func(levels int) string {
 		return strings.Repeat(`{"a":`, levels) + "1" + strings.Repeat("}", levels)
 	}
-	levels := 1
-	for policy.CheckMembers([]byte(nest(levels+1)), policy.MaxPolicyDepth+2) == nil {
-		levels++
-	}
+	levels := policy.MaxPolicyDepth + 2
 	decode := func(body string) bool {
 		var value any
 		r := httptest.NewRequest(http.MethodPost, "/admin/candidates", strings.NewReader(body))

@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -32,13 +33,14 @@ func TestReadsOnlyStore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		local := storeName(t, name, file)
 		ast.Inspect(file, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok {
 				return true
 			}
-			if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "store" && slices.Contains(writers, sel.Sel.Name) {
-				t.Errorf("%s names store.%s", name, sel.Sel.Name)
+			if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == local && slices.Contains(writers, sel.Sel.Name) {
+				t.Errorf("%s names %s.%s", name, local, sel.Sel.Name)
 			}
 			return true
 		})
@@ -71,6 +73,32 @@ func storeWriters(t *testing.T) []string {
 		}
 	}
 	return writers
+}
+
+// storeName resolves the local name a file gives the store package: an
+// import alias renames every selector, and a dot import brings the write
+// names in unqualified, so it is itself an error.
+func storeName(t *testing.T, name string, file *ast.File) string {
+	t.Helper()
+	const storePath = "github.com/Alex-Zechariah-02/apiward/internal/store"
+	for _, imp := range file.Imports {
+		path, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || path != storePath {
+			continue
+		}
+		if imp.Name == nil {
+			return "store"
+		}
+		if imp.Name.Name == "." {
+			t.Errorf("%s dot-imports the store package", name)
+			return ""
+		}
+		if imp.Name.Name != "_" {
+			return imp.Name.Name
+		}
+		return ""
+	}
+	return ""
 }
 
 // handlesDatabase reports whether a signature names DB, a database/sql

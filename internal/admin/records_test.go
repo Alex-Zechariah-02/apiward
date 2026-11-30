@@ -64,22 +64,21 @@ func TestAdminRecords(t *testing.T) {
 		`"kind":"admin.rejected","status":503,"method":"GET","path":"/admin/status","reason":"store"`,
 		`"kind":"admin.denied","status":503,"method":"GET","path":"/admin/policy","actor":"alice"`,
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		data, _ := os.ReadFile(c.Audit().Path())
-		missing := ""
-		for _, part := range want {
-			if !strings.Contains(string(data), part) {
-				missing = part
-			}
+	if err := c.Audit().Close(t.Context()); err != nil {
+		t.Fatalf("closing the audit log: %v", err)
+	}
+	data, err := os.ReadFile(c.Audit().Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := ""
+	for _, part := range want {
+		if !strings.Contains(string(data), part) {
+			missing = part
 		}
-		if missing == "" {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no record with %s in:\n%s", missing, data)
-		}
-		time.Sleep(20 * time.Millisecond)
+	}
+	if missing != "" {
+		t.Fatalf("no record with %s in:\n%s", missing, data)
 	}
 }
 
