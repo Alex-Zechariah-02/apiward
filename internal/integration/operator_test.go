@@ -4,11 +4,13 @@
 package integration
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
@@ -36,8 +38,14 @@ func TestNativeOperatorArguments(t *testing.T) {
 		{"install", "--config", e.Config, "--admin", "root", "--admin", "other"},
 		{"install", "--config", legacy, "--admin", "root"},
 	} {
-		cmd := exec.Command(gatewaytest.Binaries.Plain, args...)
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		cmd := exec.CommandContext(ctx, gatewaytest.Binaries.Plain, args...)
 		out, err := cmd.CombinedOutput()
+		expired := ctx.Err() != nil
+		cancel()
+		if expired {
+			t.Fatalf("arguments %v: run timed out: %v, output %s", args, err, out)
+		}
 		if err == nil || cmd.ProcessState.ExitCode() != 1 || len(out) == 0 {
 			t.Fatalf("arguments %v: exit %v, output %s", args, err, out)
 		}

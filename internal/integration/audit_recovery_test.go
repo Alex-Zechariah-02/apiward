@@ -59,11 +59,20 @@ func TestIncompleteRecordIsRecovered(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			suspect, _ = io.ReadAll(raw)
-			raw.Close()
+			suspect, err = io.ReadAll(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = raw.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
-	offset, _ := marker["offset"].(float64)
+	offset, ok := marker["offset"].(float64)
+	if !ok || offset < 1 || offset >= float64(len(suspect)) {
+		t.Fatalf("recovery marker %v: missing or out-of-range offset", marker)
+	}
 	if !bytes.HasPrefix(suspect, complete) || int(offset) >= len(suspect) || suspect[int(offset)-1] != '\n' || suspect[len(suspect)-1] == '\n' || json.Valid(suspect[int(offset):]) {
 		t.Fatalf("suspect file %v: %d bytes, synced end %v, after %d complete bytes", marker["file"], len(suspect), offset, len(complete))
 	}
@@ -114,8 +123,14 @@ func TestTornWriteRecovered(t *testing.T) {
 	if marker["offset"] != float64(offset) {
 		t.Fatalf("recovery event %v, want offset %d", marker, offset)
 	}
-	data, _ := os.ReadFile(e.AuditLog)
+	data, err := os.ReadFile(e.AuditLog)
+	if err != nil {
+		t.Fatal(err)
+	}
 	data = audit.Content(data)
+	if len(data) <= len(torn) {
+		t.Fatalf("recovered content is %d bytes, want more than the %d torn bytes", len(data), len(torn))
+	}
 	if !bytes.HasPrefix(data, torn) || data[len(torn)] != '\n' || bytes.IndexByte(data, 0) >= 0 {
 		t.Fatal("recovery changed the complete records, left the record unterminated or kept zeros inside the content")
 	}

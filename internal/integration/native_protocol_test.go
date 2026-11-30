@@ -212,8 +212,13 @@ func TestNativeResponseStallAndCancellation(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || string(data) != "0123456789" || !errors.Is(err, io.ErrUnexpectedEOF) || elapsed > 4*time.Second {
 		t.Fatalf("stalled response: %d %q %v after %s", resp.StatusCode, data, err, elapsed)
 	}
-	if who := <-cancelled; who != "A" {
-		t.Fatalf("cancelled %s", who)
+	select {
+	case who := <-cancelled:
+		if who != "A" {
+			t.Fatalf("cancelled %s", who)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("upstream request A was not cancelled after the stall")
 	}
 	id := e.A.Receipts()[0].RequestID
 	if outcome := gatewaytest.FindEvent(e.EventsWhen(func(events []map[string]any) bool {

@@ -27,11 +27,11 @@ func TestOperatorDisablesAdministrator(t *testing.T) {
 		t.Fatalf("reset lead: exit %d\n%s", code, out)
 	}
 	e.Start(gatewaytest.Binaries.Plain)
-	if _, code := e.Login("ops", departed); code == http.StatusCreated {
-		t.Error("the disabled administrator still signs in with its password")
+	if _, code := e.Login("ops", departed); code != http.StatusUnauthorized {
+		t.Errorf("login as the disabled administrator: %d", code)
 	}
-	if _, code := e.Login("lead", forgotten); code == http.StatusCreated {
-		t.Error("the reset administrator still signs in with its old password")
+	if _, code := e.Login("lead", forgotten); code != http.StatusUnauthorized {
+		t.Errorf("login as the reset administrator: %d", code)
 	}
 	status, body, _ := e.HarnessCall(http.MethodGet, "/admin/administrators", "")
 	var list struct {
@@ -40,9 +40,18 @@ func TestOperatorDisablesAdministrator(t *testing.T) {
 	if status != http.StatusOK || json.Unmarshal([]byte(body), &list) != nil {
 		t.Fatalf("administrators: %d %s", status, body)
 	}
+	statuses := make(map[string]string, len(list.Items))
 	for _, a := range list.Items {
-		if (a.Name == "ops" || a.Name == "lead") && a.Status == "active" {
-			t.Errorf("%s is still active after the operator's command", a.Name)
+		statuses[a.Name] = a.Status
+	}
+	for _, name := range []string{"ops", "lead"} {
+		got, found := statuses[name]
+		if !found {
+			t.Errorf("%s is missing from the administrators list", name)
+			continue
+		}
+		if got != "quarantined" {
+			t.Errorf("%s has status %q after the operator's command", name, got)
 		}
 	}
 	if code, body := enrol(e, "lead", gatewaytest.EnrolmentSecret(t, out), testPassword()); code != http.StatusCreated {

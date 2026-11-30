@@ -27,9 +27,10 @@ func TestLoginThrottling(t *testing.T) {
 	_, secondPassword := addAdmin(e, gatewaytest.Binaries.Plain, "second", "read")
 
 	var wg sync.WaitGroup
-	sessions := make(chan gatewaytest.AdminSession, 8)
-	statuses := make(chan int, 8)
-	for range 8 {
+	const logins = 8
+	sessions := make(chan gatewaytest.AdminSession, logins)
+	statuses := make(chan int, logins)
+	for range logins {
 		wg.Go(func() {
 			s, code := e.Login("second", secondPassword)
 			statuses <- code
@@ -88,7 +89,12 @@ func TestLoginThrottling(t *testing.T) {
 		reasons := map[string]bool{}
 		for _, ev := range events {
 			if ev["kind"] == "admin.rejected" {
-				reasons[ev["reason"].(string)] = true
+				reason, ok := ev["reason"].(string)
+				if !ok {
+					t.Errorf("admin.rejected event without a string reason: %v", ev)
+					continue
+				}
+				reasons[reason] = true
 			}
 		}
 		return reasons

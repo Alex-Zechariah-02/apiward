@@ -14,6 +14,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 )
 
 func TestFetchStreamSessionLifetime(t *testing.T) {
@@ -205,7 +206,7 @@ func TestFetchEventStreams(t *testing.T) {
 			response.Body.Close()
 		}
 	})
-	for i := range 9 {
+	for i := range monitor.MaxStreams + 1 {
 		req, _ := http.NewRequest("GET", "http://"+e.Admin+"/admin/events/stream", nil)
 		for j := 0; j < len(admin.Headers(e)); j += 2 {
 			h := admin.Headers(e)
@@ -217,7 +218,7 @@ func TestFetchEventStreams(t *testing.T) {
 			t.Fatal(err)
 		}
 		streams = append(streams, response)
-		if i == 8 {
+		if i == monitor.MaxStreams {
 			if response.StatusCode != http.StatusServiceUnavailable {
 				t.Errorf("ninth stream: %d", response.StatusCode)
 			}

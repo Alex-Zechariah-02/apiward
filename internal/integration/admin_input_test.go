@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 // Bodies are bounded and strictly decoded, and
@@ -44,7 +45,7 @@ func TestAdminInputBounds(t *testing.T) {
 		{"trailing data", "/admin/blocked-accounts/x", `{"reason":"test containment"} {}`, nil, http.StatusBadRequest},
 		{"wrong type", "/admin/blocked-accounts/x", `{"reason":["WRITER"]}`, nil, http.StatusBadRequest},
 		{"control character in id", "/admin/blocked-accounts/a%0Ab", `{"reason":"test containment"}`, nil, http.StatusBadRequest},
-		{"overlong id", "/admin/blocked-accounts/" + strings.Repeat("s", 129), `{"reason":"test containment"}`, nil, http.StatusBadRequest},
+		{"overlong id", "/admin/blocked-accounts/" + strings.Repeat("s", policy.MaxSubjectLength+1), `{"reason":"test containment"}`, nil, http.StatusBadRequest},
 		{"malformed If-Match", "/admin/candidates", `{"policy":{}}`, []string{"If-Match", `W/"r1"`}, http.StatusBadRequest},
 		{"short idempotency key", "/admin/blocked-accounts/x", `{"reason":"test containment"}`, []string{"Idempotency-Key", "short"}, http.StatusBadRequest},
 		{"invalid idempotency key", "/admin/blocked-accounts/x", `{"reason":"test containment"}`, []string{"Idempotency-Key", "has spaces in it ok?"}, http.StatusBadRequest},

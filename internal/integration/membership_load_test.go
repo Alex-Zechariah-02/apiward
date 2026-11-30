@@ -122,7 +122,8 @@ func TestMembershipChangesUnderLoad(t *testing.T) {
 			reads.Add(1)
 		}
 	})
-	for i := range 60 {
+	const toggles = 60
+	for i := range toggles {
 		key := fmt.Sprintf("account-load-toggle-%04d", i)
 		if i%2 == 0 {
 			if code, _, body := blockAccount(e, writer, "bob", "contain under load", key); code != http.StatusOK {
@@ -160,7 +161,7 @@ func TestMembershipChangesUnderLoad(t *testing.T) {
 	if forwarded == 0 || refused == 0 || reads.Load() == 0 {
 		t.Fatalf("load did not exercise all paths: %d allowed, %d refused, %d reads", forwarded, refused, reads.Load())
 	}
-	if n := gatewaytest.QueryInt(t, e.Database, `SELECT count(*) FROM transition WHERE kind IN ('account.block','account.unblock') AND outcome='committed' AND audited_at IS NOT NULL`); n != 60 {
+	if n := gatewaytest.QueryInt(t, e.Database, `SELECT count(*) FROM transition WHERE kind IN ('account.block','account.unblock') AND outcome='committed' AND audited_at IS NOT NULL`); n != toggles {
 		t.Fatalf("durable toggles: %d", n)
 	}
 	if n := gatewaytest.QueryInt(t, e.Database, `SELECT count(*) FROM revision`); n != 1 {
