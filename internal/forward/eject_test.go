@@ -6,6 +6,8 @@ package forward
 import (
 	"net"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -160,5 +162,66 @@ func TestCompletedProbeCannotChangeLaterEjection(t *testing.T) {
 	e.result("a", false, first, secondAt)
 	if allowed, token := e.admit("a", secondAt); !allowed || token != 0 {
 		t.Fatal("an old failed probe recreated ejection after successful recovery")
+	}
+}
+
+// Each legal move of an endpoint's phase, and the results that must not move
+// it: a non-probe result while ejected or probing, or another probe's token.
+func TestEjectionPhases(t *testing.T) {
+	t.Parallel()
+	e := newEjector(2)
+	now := time.Unix(0, 0)
+	phaseOf := func() string {
+		s := e.states["a"]
+		if s == nil {
+			return "none"
+		}
+		return [...]string{"counting", "ejected", "probing"}[s.phase]
+	}
+	step := func(name, want string) {
+		t.Helper()
+		if got := phaseOf(); got != want {
+			t.Fatalf("%s: phase %s, want %s", name, got, want)
+		}
+	}
+	e.result("a", false, 0, now)
+	step("a failure below the threshold", "counting")
+	e.result("a", false, 0, now)
+	step("the threshold's failure", "ejected")
+	e.result("a", true, 0, now)
+	step("a non-probe success while ejected", "ejected")
+	_, token := e.admit("a", now.Add(ejectFirst))
+	step("the first request after the ejection time", "probing")
+	e.result("a", false, 0, now.Add(ejectFirst))
+	e.result("a", true, token+1, now.Add(ejectFirst))
+	step("a non-probe failure and another token's success while probing", "probing")
+	e.release("a", token)
+	step("the probe's client left", "ejected")
+	_, token = e.admit("a", now.Add(ejectFirst))
+	e.result("a", false, token, now.Add(ejectFirst))
+	step("a failed probe", "ejected")
+	_, token = e.admit("a", now.Add(3*ejectFirst))
+	e.result("a", true, token, now.Add(3*ejectFirst))
+	step("a successful probe", "none")
+}
+
+// Requests arriving together after the ejection time start one probe only.
+func TestEjectionOneProbeUnderConcurrency(t *testing.T) {
+	t.Parallel()
+	e := newEjector(1)
+	now := time.Unix(0, 0)
+	e.result("a", false, 0, now)
+	var admitted atomic.Int32
+	var wg sync.WaitGroup
+	for range 64 {
+		wg.Go(func() {
+			if ok, token := e.admit("a", now.Add(ejectFirst)); ok && token != 0 {
+				admitted.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if got := admitted.Load(); got != 1 {
+		t.Fatalf("%d probes admitted at once, want 1", got)
 	}
 }

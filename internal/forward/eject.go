@@ -36,11 +36,27 @@ type ejector struct {
 	states map[string]*ejection
 }
 
+// phase is where an endpoint with a failure since its last success stands:
+// counting failures below the threshold; ejected, refusing until its time
+// ends; or probing, with the one probe in flight. A success removes the
+// endpoint; a failure while counting at the threshold, or a failed probe,
+// ejects it; the first request after the ejection time starts the probe; a
+// probe whose client left returns the endpoint to ejected, so the next
+// request probes.
+type phase int
+
+const (
+	counting phase = iota
+	ejected
+	probing
+)
+
 type ejection struct {
+	phase    phase
 	failures int
-	until    time.Time     // zero while not ejected
+	until    time.Time     // the end of the ejection, once ejected
 	wait     time.Duration // the last ejection's length
-	probe    uint64        // non-zero while the one allowed probe is in flight
+	probe    uint64        // the probe's token while probing
 }
 
 func newEjector(after int) *ejector {
@@ -56,14 +72,14 @@ func (e *ejector) admit(address string, now time.Time) (bool, uint64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	s := e.states[address]
-	if s == nil || s.until.IsZero() {
+	if s == nil || s.phase == counting {
 		return true, 0
 	}
-	if now.Before(s.until) || s.probe != 0 {
+	if s.phase == probing || now.Before(s.until) {
 		return false, 0
 	}
 	e.nextProbe++
-	s.probe = e.nextProbe
+	s.phase, s.probe = probing, e.nextProbe
 	return true, s.probe
 }
 
@@ -75,11 +91,12 @@ func (e *ejector) result(address string, connected bool, probe uint64, now time.
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	s := e.states[address]
+	// Only the probe's own result counts while ejected or probing.
 	if probe != 0 {
-		if s == nil || s.probe != probe {
+		if s == nil || s.phase != probing || s.probe != probe {
 			return
 		}
-	} else if s != nil && !s.until.IsZero() {
+	} else if s != nil && s.phase != counting {
 		return
 	}
 	if connected {
@@ -91,11 +108,11 @@ func (e *ejector) result(address string, connected bool, probe uint64, now time.
 		e.states[address] = s
 	}
 	s.failures++
-	if s.probe == 0 && s.failures < e.after {
+	if s.phase == counting && s.failures < e.after {
 		return
 	}
 	s.wait = min(max(2*s.wait, ejectFirst), ejectLongest)
-	s.until, s.probe = now.Add(s.wait), 0
+	s.phase, s.until, s.probe = ejected, now.Add(s.wait), 0
 }
 
 // settle records a request admitted to address that never connected. One
@@ -118,7 +135,7 @@ func (e *ejector) release(address string, probe uint64) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if s := e.states[address]; s != nil && s.probe == probe {
-		s.probe = 0
+	if s := e.states[address]; s != nil && s.phase == probing && s.probe == probe {
+		s.phase, s.probe = ejected, 0
 	}
 }

@@ -24,18 +24,21 @@ func TestUpstreamThatStopsReadingTimesOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { listener.Close() })
+	// The accepted connection is kept open and never read; cleanup ends a
+	// pending accept and waits for its outcome, so nothing outlives the test.
 	held := make(chan net.Conn, 1)
 	go func() {
-		if conn, err := listener.Accept(); err == nil {
-			held <- conn // kept open and never read
+		conn, err := listener.Accept()
+		if err != nil {
+			close(held)
+			return
 		}
+		held <- conn
 	}()
 	t.Cleanup(func() {
-		select {
-		case conn := <-held:
+		listener.Close()
+		if conn, ok := <-held; ok {
 			conn.Close()
-		default:
 		}
 	})
 
@@ -89,8 +92,10 @@ func TestSlowResponseStreams(t *testing.T) {
 	}))
 	t.Cleanup(front.Close)
 
+	client := front.Client()
+	client.Timeout = 10 * time.Second
 	started := time.Now()
-	resp, err := http.Get(front.URL + "/x")
+	resp, err := client.Get(front.URL + "/x")
 	waited := time.Since(started)
 	close(release)
 	if err != nil {
