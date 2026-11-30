@@ -136,8 +136,16 @@ func compileUpstreams(p policy.Policy) (map[string]*Endpoint, error) {
 	return endpoints, nil
 }
 
-// defaultPorts are the ports a URL without one uses.
-var defaultPorts = map[string]string{"http": "80", "https": "443"}
+// defaultPort is the port a URL of the scheme uses when it names none.
+func defaultPort(scheme string) string {
+	switch scheme {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	}
+	return ""
+}
 
 func compileUpstream(u policy.Upstream, i, version int) (*Endpoint, error) {
 	if version < policy.LatestSchemaVersion {
@@ -210,7 +218,7 @@ func parseUpstreamURL(raw string) (*Endpoint, bool) {
 	}
 	name, port := u.Hostname(), u.Port()
 	if port == "" {
-		port = defaultPorts[u.Scheme]
+		port = defaultPort(u.Scheme)
 	}
 	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > maxPort || strconv.Itoa(n) != port {
 		return nil, false
@@ -249,7 +257,7 @@ func isDNSName(name string) bool {
 // default.
 func hostHeader(e *Endpoint) string {
 	_, port, _ := net.SplitHostPort(e.address)
-	if port == defaultPorts[e.scheme] {
+	if port == defaultPort(e.scheme) {
 		if strings.Contains(e.name, ":") {
 			return "[" + e.name + "]"
 		}

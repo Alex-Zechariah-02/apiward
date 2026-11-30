@@ -121,6 +121,17 @@ type Permit struct {
 	Operation string `json:"operation"`
 }
 
+// Control names: the kinds of policy entry whose changes a candidate reports
+// and a temporary override is compared with.
+const (
+	ControlUpstream  = "upstream"
+	ControlAPI       = "api"
+	ControlOperation = "operation"
+	ControlRate      = "rate"
+	ControlRole      = "role"
+	ControlPermit    = "permit"
+)
+
 // Policy error codes used in more than one place. The strings are the
 // codes the Admin API and the policy checks report; each name is Code plus
 // the code's subject.

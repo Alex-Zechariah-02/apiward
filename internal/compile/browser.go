@@ -181,13 +181,35 @@ type ResponseRule struct {
 	remove          []string
 }
 
-var (
-	frameValues    = map[string]string{"deny": "DENY", "sameorigin": "SAMEORIGIN"}
-	referrerValues = map[string]bool{"no-referrer": true, "strict-origin-when-cross-origin": true}
-	// keptHeaders are never removed: the gateway's own headers and the
-	// response's framing.
-	keptHeaders = map[string]bool{"Content-Length": true, "Transfer-Encoding": true, "Connection": true}
-)
+// frameHeader is the X-Frame-Options value of a policy frame setting, or ""
+// for a setting the policy grammar does not define.
+func frameHeader(setting string) string {
+	switch setting {
+	case "deny":
+		return "DENY"
+	case "sameorigin":
+		return "SAMEORIGIN"
+	}
+	return ""
+}
+
+// knownReferrer reports whether the policy grammar defines the referrer value.
+func knownReferrer(value string) bool {
+	switch value {
+	case "no-referrer", "strict-origin-when-cross-origin":
+		return true
+	}
+	return false
+}
+
+// keptHeader reports whether a header is never removed: it frames the response.
+func keptHeader(name string) bool {
+	switch name {
+	case "Content-Length", "Transfer-Encoding", "Connection":
+		return true
+	}
+	return false
+}
 
 // compileResponse checks an API's response_headers member.
 func compileResponse(h *policy.ResponseHeaders, i int) (*ResponseRule, error) {
@@ -195,11 +217,11 @@ func compileResponse(h *policy.ResponseHeaders, i int) (*ResponseRule, error) {
 		return nil, nil
 	}
 	field := "apis[" + strconv.Itoa(i) + "].response_headers"
-	out := &ResponseRule{hsts: h.HSTS, nosniff: h.Nosniff, frame: frameValues[h.Frame], referrer: h.Referrer}
+	out := &ResponseRule{hsts: h.HSTS, nosniff: h.Nosniff, frame: frameHeader(h.Frame), referrer: h.Referrer}
 	if h.Frame != "" && out.frame == "" {
 		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.frame", field)
 	}
-	if h.Referrer != "" && !referrerValues[h.Referrer] {
+	if h.Referrer != "" && !knownReferrer(h.Referrer) {
 		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.referrer", field)
 	}
 	if _, err := headerList(h.Remove, policy.MaxRemoveHeaders, map[string]bool{}, field+".remove"); err != nil {
@@ -207,7 +229,7 @@ func compileResponse(h *policy.ResponseHeaders, i int) (*ResponseRule, error) {
 	}
 	for j, name := range h.Remove {
 		name = http.CanonicalHeaderKey(name)
-		if IsGatewayHeader(name) || keptHeaders[name] || strings.HasPrefix(name, "Access-Control-") {
+		if IsGatewayHeader(name) || keptHeader(name) || strings.HasPrefix(name, "Access-Control-") {
 			return nil, policy.Invalid(policy.CodeInvalidValue, "%s.remove[%d]", field, j)
 		}
 		out.remove = append(out.remove, name)

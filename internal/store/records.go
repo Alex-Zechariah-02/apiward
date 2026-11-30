@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 // A temporary override changes one control of one operation of the active
@@ -25,9 +27,9 @@ const (
 	OverrideException   = "exception"
 	OverrideContainment = "containment"
 
-	ControlPermit    = "permit"
-	ControlRate      = "rate"
-	ControlOperation = "operation"
+	ControlPermit    = policy.ControlPermit
+	ControlRate      = policy.ControlRate
+	ControlOperation = policy.ControlOperation
 
 	// An override must expire within this many seconds of its creation. The
 	// upper bound limits how long a temporary change can stay in force

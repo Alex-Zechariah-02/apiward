@@ -36,25 +36,25 @@ func PolicyChanges(before, after policy.Policy) []ControlChange {
 		if canonical, err := policy.Canonical(p); err == nil {
 			p = canonical
 		}
-		d := map[string]map[string]string{"upstream": {}, "api": {}, "operation": {}, "rate": {}, "role": {}, "permit": {}}
+		d := map[string]map[string]string{policy.ControlUpstream: {}, policy.ControlAPI: {}, policy.ControlOperation: {}, policy.ControlRate: {}, policy.ControlRole: {}, policy.ControlPermit: {}}
 		for _, u := range p.Upstreams {
-			d["upstream"][u.ID] = encode(u)
+			d[policy.ControlUpstream][u.ID] = encode(u)
 		}
 		for _, a := range p.APIs {
-			d["api"][a.ID] = encode(a)
+			d[policy.ControlAPI][a.ID] = encode(a)
 		}
 		for _, op := range p.Operations {
 			if op.Rate != nil {
-				d["rate"][op.ID] = encode(op.Rate)
+				d[policy.ControlRate][op.ID] = encode(op.Rate)
 			}
 			op.Rate = nil
-			d["operation"][op.ID] = encode(op)
+			d[policy.ControlOperation][op.ID] = encode(op)
 		}
 		for _, r := range p.Roles {
-			d["role"][r.ID] = ""
+			d[policy.ControlRole][r.ID] = ""
 		}
 		for _, permit := range p.Permits {
-			d["permit"][permit.Role+":"+permit.Operation] = ""
+			d[policy.ControlPermit][permit.Role+":"+permit.Operation] = ""
 		}
 		return d
 	}
