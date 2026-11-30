@@ -47,7 +47,7 @@ Every request goes through these checks in this order; the first that refuses an
 - `required` checks that a property is present.
 - A property not declared is refused only where its object says `"additionalProperties": false`; with `true` it passes unchecked.
 - Formats, patterns, constants, references, combinations and conditions are never checked: the schema cannot express them.
-- Only declared request headers are checked, each a string; a repeated declared header is refused. `Authorization`, `Host`, hop-by-hop and forwarding headers cannot be declared.
+- Only declared request headers are checked, each a string; a repeated declared header is refused. `Authorization`, `Host`, `Expect`, hop-by-hop and forwarding headers cannot be declared.
 - Query strings, path segments, multipart bodies and responses are never validated.
 - A body or header that fails its schema is answered `400 bad_request`; the security log records the reason (`schema_mismatch`, `malformed_json`, `duplicate_member` and others).
 - A body number longer than 32 characters, or with an exponent of more than three digits, cannot be compared exactly and is refused with reason `number_not_comparable`.

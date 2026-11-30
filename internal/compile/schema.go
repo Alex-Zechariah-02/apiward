@@ -183,8 +183,9 @@ func checkSchema(schema map[string]any, field string) error {
 // receive as the gateway validated them: the credential, which the gateway
 // consumes; the hop-by-hop fields, which the proxy removes (RFC 9110, section
 // 7.6.1); Host and Content-Length, which net/http keeps outside the header
-// map or writes from the body actually sent; and the forwarding fields, which
-// the proxy removes, replaces or extends.
+// map or writes from the body actually sent; the forwarding fields, which the
+// proxy removes, replaces or extends; and Expect, which the proxy removes once
+// the gateway has read the whole body.
 var unforwardedHeaders = map[string]bool{
 	"Authorization": true,
 
@@ -194,6 +195,8 @@ var unforwardedHeaders = map[string]bool{
 	"Host": true, "Content-Length": true,
 
 	"Forwarded": true, "X-Forwarded-For": true, "X-Forwarded-Host": true, "X-Forwarded-Proto": true, "Via": true,
+
+	"Expect": true,
 }
 
 // checkHeaderSchema requires every declared header to be a canonical header

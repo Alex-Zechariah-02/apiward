@@ -128,15 +128,16 @@ func TestSchemaCompilation(t *testing.T) {
 		{"non-string value", `{"type":"object","additionalProperties":true,"properties":{"X-Count":{"type":"integer"}}}`, "INVALID_VALUE", headerField + ".properties.X-Count.type"},
 		{"unsupported keyword", `{"type":"object","additionalProperties":true,"properties":{"X-Key":{"type":"string","pattern":"x"}}}`, "UNSUPPORTED_FEATURE", headerField + ".properties.X-Key.pattern"},
 		{"media type", `{"type":"object","additionalProperties":true,"required":["Content-Type"],"properties":{"Content-Type":{"type":"string"}}}`, "", ""},
-		{"end-to-end fields", `{"type":"object","additionalProperties":true,"properties":{"Accept":{"type":"string"},"Expect":{"type":"string"},"Cookie":{"type":"string"},"User-Agent":{"type":"string"}}}`, "", ""},
+		{"end-to-end fields", `{"type":"object","additionalProperties":true,"properties":{"Accept":{"type":"string"},"Cookie":{"type":"string"},"User-Agent":{"type":"string"}}}`, "", ""},
 	}
 	// Fields whose validated value the upstream would not receive: hop-by-hop
 	// fields, which the proxy removes; Host and the body length, which
 	// net/http keeps outside the header map or recomputes; the forwarding
-	// fields, which the proxy removes, replaces or extends.
+	// fields, which the proxy removes, replaces or extends; Expect, which the
+	// proxy removes once the gateway has read the whole body.
 	for _, name := range []string{"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Te",
 		"Trailer", "Transfer-Encoding", "Upgrade", "Host", "Content-Length", "Forwarded", "X-Forwarded-For", "X-Forwarded-Host",
-		"X-Forwarded-Proto", "Via"} {
+		"X-Forwarded-Proto", "Via", "Expect"} {
 		headers = append(headers, struct{ name, schema, code, field string }{
 			name + " not forwarded as validated",
 			`{"type":"object","additionalProperties":true,"properties":{"` + name + `":{"type":"string"}}}`,
