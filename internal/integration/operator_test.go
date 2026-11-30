@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
@@ -113,5 +114,45 @@ func TestNativeOperatorOwnership(t *testing.T) {
 	}
 	if _, err := os.Stat(e.AuditLog); !os.IsNotExist(err) {
 		t.Fatal("refused operator opened a second audit writer")
+	}
+}
+
+// An operator command signs its own run as the gateway does: with signing
+// on, the log it alone wrote verifies against the deployment's key set, also
+// when install creates the key during the command.
+func TestOperatorRunVerifiesWithKeys(t *testing.T) {
+	t.Parallel()
+	installed := gatewaytest.NewEnv(t)
+	installed.WriteNative(installed.NativeSettings())
+	if err := os.Remove(filepath.Join(filepath.Dir(installed.Database), gatewaytest.IdentityFile)); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := installed.RunOperator(gatewaytest.Binaries.Plain, nil, "install", "--admin", "root"); code != 0 || !strings.Contains(out, "created the identity assertion key") {
+		t.Fatalf("install: exit %d: %s", code, out)
+	}
+	verifyOperatorRun(t, installed)
+	seeded := gatewaytest.NewEnv(t)
+	gatewaytest.Seed(t, seeded.Database, seeded.ProtectedPolicy(), gatewaytest.SeedOptions{})
+	if out, code := seeded.RunOperator(gatewaytest.Binaries.Plain, nil, "backup", "--output", filepath.Join(seeded.Dir, "backup.db")); code != 0 {
+		t.Fatalf("backup: exit %d: %s", code, out)
+	}
+	verifyOperatorRun(t, seeded)
+}
+
+// verifyOperatorRun checks the audit log of e against its key set.
+func verifyOperatorRun(t *testing.T, e *gatewaytest.Env) {
+	t.Helper()
+	keys, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, "jwks")
+	if code != 0 {
+		t.Fatalf("jwks: exit %d: %s", code, keys)
+	}
+	set := filepath.Join(e.Dir, "keys.json")
+	if err := os.WriteFile(set, []byte(keys), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	files := append(gatewaytest.RotatedAudit(t, e.AuditLog), e.AuditLog)
+	out, err := exec.Command(gatewaytest.Binaries.Plain, append([]string{"audit", "verify", "--jwks", set}, files...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("audit verify of the operator's run: %v\n%s", err, out)
 	}
 }

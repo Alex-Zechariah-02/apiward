@@ -29,7 +29,9 @@ func runEnrol(o *operatorContext, flags map[string]string) (int, error) {
 		return 1, err
 	}
 	defer st.Close()
-	o.openAudit()
+	if err := o.openAudit(); err != nil {
+		return 1, err
+	}
 
 	now := time.Now()
 	secret := session.NewToken()
@@ -69,7 +71,9 @@ func runDisable(o *operatorContext, flags map[string]string) (int, error) {
 	} else if !found {
 		return 1, fmt.Errorf("no administrator is named %q", name)
 	}
-	o.openAudit()
+	if err := o.openAudit(); err != nil {
+		return 1, err
+	}
 
 	t := store.TransitionRecord{ID: fmt.Sprintf("operator:disable:%s:%s", name, randomHex(8)), Kind: "operator.disable", Actor: o.actor, Target: name, Digest: "operator"}
 	if err := o.record(audit.Event{Kind: "transition.intent", Transition: t.ID, Target: name}); err != nil {

@@ -49,6 +49,10 @@ type Config struct {
 	// IdentityKey is the identity assertion's signing key file, which
 	// install creates when it is missing; empty when signing is off.
 	IdentityKey string
+	// Signer gives the signer of the audit checkpoints, read when a command
+	// opens the log (after install has created the key); a nil signer writes
+	// none.
+	Signer func() (audit.Signer, error)
 }
 
 // operatorContext is the deployment an operator command acts on and who
@@ -70,11 +74,17 @@ func operatorActor() string {
 	return "operator:" + account.Username
 }
 
-// openAudit opens the deployment's audit log. Commands that act on an
-// existing database call it only after that database proved not to be held
-// by a running gateway, whose audit log has a single writer.
-func (o *operatorContext) openAudit() {
-	o.audit = audit.OpenAudit(o.config.AuditLog, audit.Settings{MaxBytes: o.config.AuditMaxBytes, MaxFiles: o.config.AuditMaxFiles, WhenFull: o.config.AuditWhenFull, Append: o.config.AuditAppend})
+// openAudit opens the deployment's audit log, its checkpoints signed as the
+// gateway signs its own. Commands that act on an existing database call it
+// only after that database proved not to be held by a running gateway, whose
+// audit log has a single writer.
+func (o *operatorContext) openAudit() error {
+	signer, err := o.config.Signer()
+	if err != nil {
+		return fmt.Errorf("loading the checkpoint signer: %w", err)
+	}
+	o.audit = audit.OpenAudit(o.config.AuditLog, audit.Settings{MaxBytes: o.config.AuditMaxBytes, MaxFiles: o.config.AuditMaxFiles, WhenFull: o.config.AuditWhenFull, Append: o.config.AuditAppend, Signer: signer})
+	return nil
 }
 
 // close writes the command's queued audit events and closes the log; an
@@ -128,7 +138,9 @@ func runInstall(o *operatorContext, flags map[string]string) (int, error) {
 	} else if created {
 		fmt.Printf("created the identity assertion key %s\n", o.config.IdentityKey)
 	}
-	o.openAudit()
+	if err := o.openAudit(); err != nil {
+		return 1, err
+	}
 
 	now := time.Now()
 	installation := randomHex(16)
@@ -162,7 +174,9 @@ func runMigrate(o *operatorContext) (int, error) {
 		return 1, err
 	}
 	defer st.Close()
-	o.openAudit()
+	if err := o.openAudit(); err != nil {
+		return 1, err
+	}
 
 	t := store.TransitionRecord{
 		ID:     fmt.Sprintf("operator:migrate:%d:%s", store.DatabaseVersion, randomHex(8)),

@@ -28,7 +28,9 @@ func runRecoverClock(o *operatorContext) (int, error) {
 		fmt.Println("no change")
 		return 0, nil
 	}
-	o.openAudit()
+	if err := o.openAudit(); err != nil {
+		return 1, err
+	}
 
 	baseID := fmt.Sprintf("operator-clock-reset:%d", now.UnixMilli())
 	if err := o.record(audit.Event{Kind: "transition.intent", Transition: baseID, Target: "deployment.high_water"}); err != nil {

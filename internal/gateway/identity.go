@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
 
@@ -57,4 +58,26 @@ func (cfg nativeConfig) requireIdentity() error {
 		return nil
 	}
 	return fmt.Errorf("the identity key %s does not exist: apiward install creates it for a new deployment; an installed one needs its key file restored (upstreams trust its key ID), or set upstream.unsigned_identity to forward unsigned identity headers", cfg.identityKey)
+}
+
+// checkpointSigner signs an operator command's audit checkpoints with the
+// identity key, as the running gateway signs its own, so audit verify accepts
+// the command's run. It loads a key install has just created; with no key, as
+// before install or with unsigned identity, it signs nothing and audit verify
+// reports that run.
+func (cfg nativeConfig) checkpointSigner() (audit.Signer, error) {
+	if cfg.signer != nil {
+		return cfg.signer.Checkpoint, nil
+	}
+	if cfg.unsigned {
+		return nil, nil
+	}
+	if _, err := os.Lstat(cfg.identityKey); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	signer, err := pipeline.LoadSigner(cfg.identityKey)
+	if err != nil {
+		return nil, fmt.Errorf("upstream.identity_key %s: %w", cfg.identityKey, err)
+	}
+	return signer.Checkpoint, nil
 }

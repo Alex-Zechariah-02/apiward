@@ -41,7 +41,9 @@ func runRestore(o *operatorContext, flags map[string]string) (int, error) {
 	if err := checkLive(live, manifest.Installation); err != nil {
 		return 1, err
 	}
-	o.openAudit()
+	if err := o.openAudit(); err != nil {
+		return 1, err
+	}
 
 	staging := live + ".restore"
 	if err := removeStagedDatabase(staging, manifest.Installation); err != nil {

@@ -48,7 +48,9 @@ func runBackup(o *operatorContext, flags map[string]string) (int, error) {
 		return 1, err
 	}
 	defer st.Close()
-	o.openAudit()
+	if err := o.openAudit(); err != nil {
+		return 1, err
+	}
 	a, err := st.Load(o.ctx)
 	if err != nil {
 		return 1, err

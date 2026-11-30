@@ -253,5 +253,5 @@ func operatorConfig(cfg nativeConfig) operator.Config {
 	}
 	return operator.Config{Database: c.Database, AuditLog: c.AuditLog, AuditMaxBytes: c.AuditMaxBytes,
 		AuditMaxFiles: c.AuditMaxFiles, AuditWhenFull: c.AuditWhenFull, AuditAppend: c.AuditAppend, AuditTimeout: c.AuditTimeout, KeyFiles: keys,
-		IdentityKey: cfg.identityKey}
+		IdentityKey: cfg.identityKey, Signer: cfg.checkpointSigner}
 }
