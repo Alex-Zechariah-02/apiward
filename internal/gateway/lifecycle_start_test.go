@@ -3,6 +3,7 @@
 package gateway
 
 import (
+	"errors"
 	"log/slog"
 	"net"
 	"os"
@@ -96,7 +97,7 @@ func TestSecondControllerCannotOwnDeployment(t *testing.T) {
 	second.AdminListen = gatewaytest.FreeAddr(t)
 	writers := goroutines(auditWriter)
 	c, _, err := openController(second, "", slog.New(slog.DiscardHandler))
-	if c != nil || err == nil || !strings.Contains(err.Error(), "held by another gateway process") {
+	if c != nil || !errors.Is(err, store.ErrHeld) {
 		t.Fatalf("second controller = %v, %v", c, err)
 	}
 	if _, err := os.Stat(second.AuditLog); !os.IsNotExist(err) {

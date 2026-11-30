@@ -4,9 +4,12 @@ package gateway
 
 import (
 	"cmp"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -51,8 +54,29 @@ func TestNativeDemoCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := decodeNativeFile(data); err != nil {
+	settings, err := decodeNativeFile(data)
+	if err != nil {
 		t.Fatalf("generated configuration is not strict native JSON: %v", err)
+	}
+	// The launch configuration's gateway listeners name the gateway child
+	// and give the loopback hosts the demonstration may leave bound.
+	gatewayAddrs := []string{settings.Gateway.AdminListen, settings.Data.Listen}
+	metrics := defaultMetricsListen
+	if settings.Gateway.MetricsListen != nil {
+		metrics = *settings.Gateway.MetricsListen
+	}
+	gatewayAddrs = append(gatewayAddrs, metrics)
+	var hosts []string
+	var gatewayPorts []string
+	for _, address := range gatewayAddrs {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gatewayPorts = append(gatewayPorts, port)
+		if !slices.Contains(hosts, host) {
+			hosts = append(hosts, host)
+		}
 	}
 	for _, args := range [][]string{
 		{"unknown"},
@@ -75,7 +99,8 @@ func TestNativeDemoCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	for round := range 2 {
-		_, input, exited, output := gatewaytest.StartDemo(t, dir, web)
+		launcher, input, exited, output := gatewaytest.StartDemo(t, dir, web)
+		listeners := demoListeners(t, launcher, output, hosts)
 		if !strings.Contains(output.String(), "protected admission: bootstrap_locked") {
 			t.Fatalf("listener startup mistaken for admission readiness: %s", output)
 		}
@@ -103,8 +128,7 @@ func TestNativeDemoCommands(t *testing.T) {
 		case <-time.After(15 * time.Second):
 			t.Fatal("demo did not reap its children")
 		}
-		for _, addr := range []string{"127.0.0.1:9440", "127.0.0.2:9480", "127.0.0.1:9501", "127.0.0.1:9502", "127.0.0.1:9503", "127.0.0.1:9601", "127.0.0.1:9602", "127.0.0.1:9603", "127.0.0.1:9504", "127.0.0.1:9505", "127.0.0.1:9604", "127.0.0.1:9605", "127.0.0.1:9450", "127.0.0.1:9506"} {
-			addr = gatewaytest.DemoTestAddress(t, addr)
+		for _, addr := range listeners {
 			if gatewaytest.Dialable(addr) {
 				t.Fatalf("demo round %d leaked listener %s", round, addr)
 			}
@@ -115,13 +139,24 @@ func TestNativeDemoCommands(t *testing.T) {
 		}
 	}
 	// A gateway crash must stop the launcher and its remaining service children.
-	_, input, exited, runOutput := gatewaytest.StartDemo(t, dir, web)
+	launcher, input, exited, runOutput := gatewaytest.StartDemo(t, dir, web)
+	listeners := demoListeners(t, launcher, runOutput, hosts)
 	for line := range strings.Lines(runOutput.String()) {
 		fields := strings.Fields(line)
 		if len(fields) == 3 && fields[0] == "gateway" && fields[1] == "process" {
 			pid, err := strconv.Atoi(fields[2])
 			if err != nil {
 				t.Fatal(err)
+			}
+			// A pid printed earlier may have been reused: kill it only while
+			// it still holds the gateway child's configured listeners.
+			listening := gatewaytest.ListeningPorts(t, pid)
+			child := true
+			for _, port := range gatewayPorts {
+				child = child && slices.Contains(listening, port)
+			}
+			if !child {
+				continue
 			}
 			process, err := os.FindProcess(pid)
 			if err != nil {
@@ -141,8 +176,7 @@ func TestNativeDemoCommands(t *testing.T) {
 		t.Fatal("gateway crash did not stop the demonstration")
 	}
 	input.Close()
-	for _, addr := range []string{"127.0.0.1:9440", "127.0.0.2:9480", "127.0.0.1:9501", "127.0.0.1:9502", "127.0.0.1:9503", "127.0.0.1:9601", "127.0.0.1:9602", "127.0.0.1:9603", "127.0.0.1:9504", "127.0.0.1:9505", "127.0.0.1:9604", "127.0.0.1:9605", "127.0.0.1:9450", "127.0.0.1:9506"} {
-		addr = gatewaytest.DemoTestAddress(t, addr)
+	for _, addr := range listeners {
 		if gatewaytest.Dialable(addr) {
 			t.Fatalf("crashed demo leaked listener %s", addr)
 		}
@@ -150,8 +184,7 @@ func TestNativeDemoCommands(t *testing.T) {
 	if _, code := gatewaytest.DemoCommand(t, "run", "-dir", dir, "-gateway", filepath.Join(parent, "absent.exe"), "-services", gatewaytest.Binaries.Services, "-accounts", gatewaytest.Binaries.Accounts); code != 1 {
 		t.Fatal("partial demo startup did not report a failure")
 	}
-	for _, addr := range []string{"127.0.0.1:9501", "127.0.0.1:9502", "127.0.0.1:9503", "127.0.0.1:9601", "127.0.0.1:9602", "127.0.0.1:9603", "127.0.0.1:9504", "127.0.0.1:9505", "127.0.0.1:9604", "127.0.0.1:9605", "127.0.0.1:9450", "127.0.0.1:9506"} {
-		addr = gatewaytest.DemoTestAddress(t, addr)
+	for _, addr := range listeners {
 		if gatewaytest.Dialable(addr) {
 			t.Fatalf("partial startup leaked fixture listener %s", addr)
 		}
@@ -166,4 +199,29 @@ func TestNativeDemoCommands(t *testing.T) {
 	if gatewaytest.FileSHA256(t, filepath.Join(dir, "state.db")) != before {
 		t.Fatal("rejected demo operation changed SQLite state")
 	}
+}
+
+// demoListeners is every address the launched demonstration may leave bound:
+// each port the launcher and the children it printed listened on, on each of
+// the launch configuration's hosts.
+func demoListeners(t *testing.T, launcher *exec.Cmd, output *gatewaytest.LogBuffer, hosts []string) []string {
+	t.Helper()
+	ports := gatewaytest.ListeningPorts(t, launcher.Process.Pid)
+	for line := range strings.Lines(output.String()) {
+		fields := strings.Fields(line)
+		if len(fields) == 3 && fields[1] == "process" {
+			pid, err := strconv.Atoi(fields[2])
+			if err != nil {
+				t.Fatal(err)
+			}
+			ports = append(ports, gatewaytest.ListeningPorts(t, pid)...)
+		}
+	}
+	var listeners []string
+	for _, port := range ports {
+		for _, host := range hosts {
+			listeners = append(listeners, host+":"+port)
+		}
+	}
+	return listeners
 }

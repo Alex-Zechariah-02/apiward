@@ -13,6 +13,8 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // verify refuses a connection without foreign key enforcement, and
@@ -41,32 +43,34 @@ func TestConnectionAndConstraints(t *testing.T) {
 		t.Fatalf("verify on a production connection: %v", err)
 	}
 	violations := []struct {
-		name, query, failure string
-		args                 []any
+		name, query string
+		code        int
+		args        []any
 	}{
-		{"revision with an unknown parent", `INSERT INTO revision VALUES (2, 99, 'membership', x'7b7d', ?, 'x', 0)`, "FOREIGN KEY", []any{strings.Repeat("0", 64)}},
-		{"confirmed base without its revision", `UPDATE base SET confirmed = 99`, "FOREIGN KEY", nil},
+		{"revision with an unknown parent", `INSERT INTO revision VALUES (2, 99, 'membership', x'7b7d', ?, 'x', 0)`, sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY, []any{strings.Repeat("0", 64)}},
+		{"confirmed base without its revision", `UPDATE base SET confirmed = 99`, sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY, nil},
 		{"transition naming an unknown candidate", `INSERT INTO transition (id, kind, actor, target, digest, outcome, reason, result_candidate, committed_at)
-			VALUES ('t', 'k', 'a', 't', 'd', 'committed', '', 5, 0)`, "FOREIGN KEY", nil},
-		{"second deployment row", `INSERT INTO deployment VALUES (2, ?, 'normal', NULL, 0)`, "CHECK", []any{strings.Repeat("a", 32)}},
-		{"unknown mode", `UPDATE deployment SET mode = 'open'`, "CHECK", nil},
-		{"recovery without an episode", `UPDATE deployment SET mode = 'recovery_required', recovery_episode = NULL`, "CHECK", nil},
-		{"unknown revision origin", `INSERT INTO revision VALUES (2, 1, 'direct', x'7b7d', ?, 'x', 0)`, "CHECK", []any{strings.Repeat("0", 64)}},
-		{"deadline without a provisional base", `UPDATE base SET deadline = 5`, "CHECK", nil},
-		{"permissions outside the four bits", `UPDATE administrator SET permissions = 16`, "CHECK", nil},
-		{"plaintext password", `UPDATE administrator SET password = 'hunter2hunter2hunter2'`, "CHECK", nil},
+			VALUES ('t', 'k', 'a', 't', 'd', 'committed', '', 5, 0)`, sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY, nil},
+		{"second deployment row", `INSERT INTO deployment VALUES (2, ?, 'normal', NULL, 0)`, sqlite3.SQLITE_CONSTRAINT_CHECK, []any{strings.Repeat("a", 32)}},
+		{"unknown mode", `UPDATE deployment SET mode = 'open'`, sqlite3.SQLITE_CONSTRAINT_CHECK, nil},
+		{"recovery without an episode", `UPDATE deployment SET mode = 'recovery_required', recovery_episode = NULL`, sqlite3.SQLITE_CONSTRAINT_CHECK, nil},
+		{"unknown revision origin", `INSERT INTO revision VALUES (2, 1, 'direct', x'7b7d', ?, 'x', 0)`, sqlite3.SQLITE_CONSTRAINT_CHECK, []any{strings.Repeat("0", 64)}},
+		{"deadline without a provisional base", `UPDATE base SET deadline = 5`, sqlite3.SQLITE_CONSTRAINT_CHECK, nil},
+		{"permissions outside the four bits", `UPDATE administrator SET permissions = 16`, sqlite3.SQLITE_CONSTRAINT_CHECK, nil},
+		{"plaintext password", `UPDATE administrator SET password = 'hunter2hunter2hunter2'`, sqlite3.SQLITE_CONSTRAINT_CHECK, nil},
 		{"rejected transition with a result", `INSERT INTO transition (id, kind, actor, target, digest, outcome, reason, result_revision, committed_at)
-			VALUES ('t', 'k', 'a', 't', 'd', 'rejected', 'STALE', 1, 0)`, "CHECK", nil},
+			VALUES ('t', 'k', 'a', 't', 'd', 'rejected', 'STALE', 1, 0)`, sqlite3.SQLITE_CONSTRAINT_CHECK, nil},
 		{"committed transition with a reason", `INSERT INTO transition (id, kind, actor, target, digest, outcome, reason, committed_at)
-			VALUES ('t', 'k', 'a', 't', 'd', 'committed', 'STALE', 0)`, "CHECK", nil},
-		{"duplicate administrator", `INSERT INTO administrator VALUES (?, 1, ?, 'active', 1, 0)`, "UNIQUE", []any{gatewaytest.HarnessAdmin, gatewaytest.HarnessHash()}},
-		{"duplicate revision", `INSERT INTO revision SELECT * FROM revision WHERE id = 1`, "UNIQUE", nil},
-		{"shared enrolment secret", `INSERT INTO enrolment VALUES ('a', ?, 1, 0, 0), ('b', ?, 1, 0, 0)`, "UNIQUE", []any{strings.Repeat("f", 64), strings.Repeat("f", 64)}},
+			VALUES ('t', 'k', 'a', 't', 'd', 'committed', 'STALE', 0)`, sqlite3.SQLITE_CONSTRAINT_CHECK, nil},
+		{"duplicate administrator", `INSERT INTO administrator VALUES (?, 1, ?, 'active', 1, 0)`, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, []any{gatewaytest.HarnessAdmin, gatewaytest.HarnessHash()}},
+		{"duplicate revision", `INSERT INTO revision SELECT * FROM revision WHERE id = 1`, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, nil},
+		{"shared enrolment secret", `INSERT INTO enrolment VALUES ('a', ?, 1, 0, 0), ('b', ?, 1, 0, 0)`, sqlite3.SQLITE_CONSTRAINT_UNIQUE, []any{strings.Repeat("f", 64), strings.Repeat("f", 64)}},
 	}
 	for _, v := range violations {
 		_, err := db.Exec(v.query, v.args...)
-		if err == nil || !strings.Contains(err.Error(), v.failure+" constraint failed") {
-			t.Errorf("%s: %v, want a %s constraint failure", v.name, err, v.failure)
+		sqliteErr, ok := errors.AsType[*sqlite.Error](err)
+		if !ok || sqliteErr.Code() != v.code {
+			t.Errorf("%s: %v, want constraint code %d", v.name, err, v.code)
 		}
 	}
 	if n := gatewaytest.Count(t, db, `SELECT COUNT(*) FROM revision`); n != 1 {

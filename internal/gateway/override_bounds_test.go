@@ -31,10 +31,13 @@ func TestOverrideBoundsInStore(t *testing.T) {
 		creation := store.TransitionRecord{ID: fmt.Sprintf("create-%d", id), Kind: "tpo.create", Actor: gatewaytest.HarnessAdmin, Target: "override", Digest: "d"}
 		return s.CommitOverride(t.Context(), creation, o, now)
 	}
-	if err := commit(1, 25*time.Hour); !errors.Is(err, store.ErrOverrideBounds) {
-		t.Fatalf("an override living 25 h: %v", err)
+	if err := commit(1, (store.MaxOverrideSeconds+1)*time.Second); !errors.Is(err, store.ErrOverrideBounds) {
+		t.Fatalf("an override living a second past the maximum: %v", err)
 	}
-	for id := int64(1); id <= store.MaxActiveOverrides; id++ {
+	if err := commit(1, store.MaxOverrideSeconds*time.Second); err != nil {
+		t.Fatalf("an override living the maximum: %v", err)
+	}
+	for id := int64(2); id <= store.MaxActiveOverrides; id++ {
 		if err := commit(id, time.Hour); err != nil {
 			t.Fatalf("override %d: %v", id, err)
 		}

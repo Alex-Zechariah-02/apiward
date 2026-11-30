@@ -22,9 +22,14 @@ func TestSettingsFileRead(t *testing.T) {
 		t.Errorf("a directory: got %v", err)
 	}
 	link := filepath.Join(t.TempDir(), "link.json")
-	if os.Symlink(path, link) == nil {
-		if _, err := readNativeConfig(link); err != nil {
-			t.Errorf("a link to a regular file: %v", err)
+	if err := os.Symlink(path, link); err != nil {
+		// Windows reports a missing link privilege as ERROR_PRIVILEGE_NOT_HELD, which IsPermission does not match.
+		if os.IsPermission(err) || strings.Contains(err.Error(), "privilege") {
+			t.Skipf("this host cannot create links: %v", err)
 		}
+		t.Fatalf("os.Symlink: %v", err)
+	}
+	if _, err := readNativeConfig(link); err != nil {
+		t.Errorf("a link to a regular file: %v", err)
 	}
 }

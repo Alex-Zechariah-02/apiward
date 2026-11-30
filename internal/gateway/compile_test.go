@@ -133,41 +133,43 @@ func TestSpecificityIgnoresDeclarationOrder(t *testing.T) {
 		{"/inventory/other", "items"},
 		{"/anything/else", "all"},
 	}
-	var reference []string
-	for round := range 20 {
-		shuffled := slices.Clone(p.Operations)
-		// Deterministic permutation per round: rotate and reverse.
-		shuffled = append(shuffled[round%len(shuffled):], shuffled[:round%len(shuffled)]...)
-		if round%2 == 1 {
-			slices.Reverse(shuffled)
-		}
-		q := p
-		q.Operations = shuffled
-		g, err := compile.Compile(q, 1, time.Time{}, policy.Limits{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []string
-		for _, r := range requests {
-			_, rule := g.Match(r.path, "GET", compile.Inbound{})
-			if rule == nil {
-				got = append(got, "")
-				continue
-			}
-			got = append(got, rule.Operation())
-		}
-		if round == 0 {
-			reference = got
-			for i, r := range requests {
-				if got[i] != r.operation {
-					t.Errorf("%s selected %q, want %q", r.path, got[i], r.operation)
-				}
-			}
-		}
-		if !slices.Equal(got, reference) {
-			t.Fatalf("round %d selected %v, round 0 selected %v", round, got, reference)
+	// The prefix targets are the contested subset: selection among them is
+	// sorted by length, so only their relative declaration orders can differ.
+	var positions []int
+	for i, op := range p.Operations {
+		if strings.HasSuffix(op.Target, "*") {
+			positions = append(positions, i)
 		}
 	}
+	expected := make([]string, len(requests))
+	for i, r := range requests {
+		expected[i] = r.operation
+	}
+	var permute func(k int)
+	permute = func(k int) {
+		if k == len(positions) {
+			g, err := compile.Compile(p, 1, time.Time{}, policy.Limits{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]string, len(requests))
+			for i, r := range requests {
+				if _, rule := g.Match(r.path, "GET", compile.Inbound{}); rule != nil {
+					got[i] = rule.Operation()
+				}
+			}
+			if !slices.Equal(got, expected) {
+				t.Fatalf("selected %v, want %v", got, expected)
+			}
+			return
+		}
+		for i := k; i < len(positions); i++ {
+			p.Operations[positions[k]], p.Operations[positions[i]] = p.Operations[positions[i]], p.Operations[positions[k]]
+			permute(k + 1)
+			p.Operations[positions[k]], p.Operations[positions[i]] = p.Operations[positions[i]], p.Operations[positions[k]]
+		}
+	}
+	permute(0)
 }
 
 // A policy with managed operations and no grant compiles, and admits nothing.

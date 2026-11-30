@@ -43,7 +43,7 @@ func TestStopRacesDeadline(t *testing.T) {
 		switch {
 		case rolledBack == 1 && base == 0 && unaudited == 0:
 			outcomes["rolled back before the stop"]++
-		case rolledBack == 0 && base == 2:
+		case rolledBack == 0 && base == 2 && unaudited == 0:
 			outcomes["stopped before the rollback"]++
 		default:
 			t.Fatalf("round %d: rollback %d, provisional %d, unaudited %d", round, rolledBack, base, unaudited)
@@ -61,4 +61,9 @@ func TestStopRacesDeadline(t *testing.T) {
 		}
 	}
 	t.Logf("outcomes: %v", outcomes)
+	for _, outcome := range []string{"rolled back before the stop", "stopped before the rollback"} {
+		if outcomes[outcome] == 0 {
+			t.Errorf("outcome %q never occurred: %v", outcome, outcomes)
+		}
+	}
 }

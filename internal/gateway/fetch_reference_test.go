@@ -16,10 +16,16 @@ func TestFetchIngressDiscardsClientIdentityHeaders(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	_, handler, _ := serveEnforcement(e, e.Policy(e.A, true), pipeline.Limits{})
-	for _, method := range []string{"CONNECT", "POST"} {
-		request := httptest.NewRequest(method, "http://gateway/a/x", nil)
+	for _, test := range []struct {
+		method string
+		status int
+	}{
+		{"CONNECT", http.StatusBadRequest},
+		{"POST", http.StatusRequestEntityTooLarge},
+	} {
+		request := httptest.NewRequest(test.method, "http://gateway/a/x", nil)
 		request.RequestURI = "/a/x"
-		if method == "POST" {
+		if test.method == "POST" {
 			request.ContentLength = pipeline.DefaultMaxBody + 1
 		}
 		request.Header.Set("X-Request-Id", "client-value")
@@ -27,12 +33,12 @@ func TestFetchIngressDiscardsClientIdentityHeaders(t *testing.T) {
 		request.Header.Set("X-Gateway-Extra", "forged")
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
-		if response.Code != http.StatusBadRequest && response.Code != http.StatusRequestEntityTooLarge {
+		if response.Code != test.status {
 			t.Fatalf("ingress status: %d", response.Code)
 		}
 		for _, name := range []string{"X-Request-Id", "X-Gateway-Subject", "X-Gateway-Extra"} {
 			if request.Header.Get(name) != "" {
-				t.Errorf("%s retained %s", method, name)
+				t.Errorf("%s retained %s", test.method, name)
 			}
 		}
 	}

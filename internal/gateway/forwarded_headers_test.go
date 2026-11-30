@@ -224,7 +224,11 @@ func TestTrustedProxyForwardsValidatedChain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { g.stop() })
+	t.Cleanup(func() {
+		if err := g.stop(); err != nil {
+			t.Errorf("stop: %v", err)
+		}
+	})
 	if !strings.Contains(logs.String(), "data.max_connections_per_address") {
 		t.Errorf("start log did not warn about max_connections_per_address with trusted_proxies: %s", logs.String())
 	}

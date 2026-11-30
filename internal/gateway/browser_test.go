@@ -136,7 +136,12 @@ func TestCORS(t *testing.T) {
 	codes := map[string]int{}
 	for _, ev := range events {
 		if ev["kind"] == "request.preflight" && ev["stage"] == "ROUTE" && ev["status"] == float64(http.StatusNoContent) {
-			codes[ev["decision"].(string)+"/"+ev["error"].(string)]++
+			decision, ok1 := ev["decision"].(string)
+			code, ok2 := ev["error"].(string)
+			if !ok1 || !ok2 {
+				t.Fatalf("preflight event %v", ev)
+			}
+			codes[decision+"/"+code]++
 		}
 	}
 	if codes["allowed/cors_preflight"] != 1 || codes["refused/cors_refused"] != 3 {
@@ -199,7 +204,7 @@ func TestAddressLists(t *testing.T) {
 	if err := c.Stop(); err != nil {
 		t.Fatal(err)
 	}
-	if n := gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM blocked_address WHERE cidr = '203.0.113.0/24' AND blocked_by = '`+gatewaytest.HarnessAdmin+`' AND expires_at IS NOT NULL`); n != 1 {
+	if n := gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM blocked_address WHERE cidr = '203.0.113.0/24' AND blocked_by = ? AND expires_at IS NOT NULL`, gatewaytest.HarnessAdmin); n != 1 {
 		t.Fatalf("%d stored entries", n)
 	}
 	if n := gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM blocked_address`); n != 1 {

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -39,8 +40,14 @@ func TestInFlightCapRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	io.WriteString(conn, "GET /a/held HTTP/1.1\r\nHost: gw\r\n\r\n")
-	<-held
+	if _, err := io.WriteString(conn, "GET /a/held HTTP/1.1\r\nHost: gw\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-held:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the held request was not forwarded")
+	}
 
 	resp, body := e.Exchange(http.MethodGet, "/a/x", "", "")
 	_, refused := gatewaytest.RequestID(resp, body)
@@ -77,14 +84,24 @@ func TestConnectionCapClosesExtra(t *testing.T) {
 	}
 	refused := make(chan struct{}, 4)
 	l := connections.Cap(inner, 1, func() { refused <- struct{}{} })
-	defer l.Close()
 	accepted := make(chan net.Conn, 4)
+	accepting := make(chan struct{})
+	var conns []net.Conn
+	t.Cleanup(func() {
+		l.Close()
+		<-accepting
+		for _, conn := range conns {
+			conn.Close()
+		}
+	})
 	go func() {
+		defer close(accepting)
 		for {
 			conn, err := l.Accept()
 			if err != nil {
 				return
 			}
+			conns = append(conns, conn)
 			accepted <- conn
 		}
 	}()
@@ -118,18 +135,42 @@ func TestConnectionCapClosesExtra(t *testing.T) {
 func TestSlowBodyTakesNoPlace(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
-	serveEnforcement(e, e.Policy(e.A, true), pipeline.Limits{MaxInFlight: 1})
-	conn, err := net.Dial("tcp", e.DataAddr)
-	if err != nil {
-		t.Fatal(err)
+	_, h, _ := serveEnforcement(e, e.Policy(e.A, true), pipeline.Limits{MaxInFlight: 1})
+	read := make(chan struct{})
+	upload := io.MultiReader(strings.NewReader("{"), &blockedReader{read: read, end: t.Context().Done()})
+	req := httptest.NewRequest(http.MethodPost, "/a/item", upload)
+	req.ContentLength = 10
+	req.Host = "gw"
+	req.Header.Set("Content-Type", "application/json")
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}()
+	// The test's context ends before cleanups run, which ends the upload.
+	t.Cleanup(func() { <-served })
+	select {
+	case <-read:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the slow upload's body was not started")
 	}
-	defer conn.Close()
-	io.WriteString(conn, "POST /a/item HTTP/1.1\r\nHost: gw\r\nContent-Type: application/json\r\nContent-Length: 10\r\n\r\n{")
 	for range 10 {
-		time.Sleep(50 * time.Millisecond)
 		resp, body := e.Exchange(http.MethodGet, "/a/x", "", "")
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("request beside a slow upload: %d %s", resp.StatusCode, body)
 		}
 	}
+}
+
+// blockedReader reports the body's first read, then stays open until end:
+// the request carrying it waits inside the gateway's body read.
+type blockedReader struct {
+	read chan struct{}
+	end  <-chan struct{}
+}
+
+func (b *blockedReader) Read([]byte) (int, error) {
+	close(b.read)
+	<-b.end
+	return 0, io.EOF
 }

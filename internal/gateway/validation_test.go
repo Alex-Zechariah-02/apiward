@@ -4,6 +4,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -106,7 +107,7 @@ func TestSchemaCompilation(t *testing.T) {
 	for _, tc := range invalid {
 		started := time.Now()
 		g, err := compile.Compile(schemaPolicy(tc.schema), 1, time.Time{}, policy.Limits{})
-		policyErr, _ := err.(*policy.PolicyError)
+		policyErr, _ := errors.AsType[*policy.PolicyError](err)
 		if g != nil || policyErr == nil || policyErr.Code != tc.code || policyErr.Field != tc.field {
 			t.Errorf("%s: generation %v error %v, want %s at %s", tc.name, g != nil, err, tc.code, tc.field)
 		}
@@ -148,7 +149,7 @@ func TestSchemaCompilation(t *testing.T) {
 		p := threeAPIPolicy()
 		p.Operations[2].Headers = json.RawMessage(tc.schema)
 		_, err := compile.Compile(p, 1, time.Time{}, policy.Limits{})
-		policyErr, _ := err.(*policy.PolicyError)
+		policyErr, _ := errors.AsType[*policy.PolicyError](err)
 		if tc.code == "" && err != nil || tc.code != "" && (policyErr == nil || policyErr.Code != tc.code || policyErr.Field != tc.field) {
 			t.Errorf("%s: %v, want %q at %s", tc.name, err, tc.code, tc.field)
 		}

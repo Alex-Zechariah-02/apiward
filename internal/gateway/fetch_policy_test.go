@@ -34,4 +34,8 @@ func TestFetchPolicyVersion4(t *testing.T) {
 	if operation == nil || !operation.Public() || !operation.Permitted() || operation.Rate() == nil {
 		t.Fatalf("compiled public search lost its controls: %+v", operation)
 	}
+	rate := operation.Rate()
+	if operation.RateKey() != compile.RateKeyAddress || rate.Count() != 60 || rate.Window() != 60_000 {
+		t.Fatalf("compiled rate rule changed: key=%q count=%d window=%dms", operation.RateKey(), rate.Count(), rate.Window())
+	}
 }

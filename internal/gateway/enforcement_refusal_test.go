@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -65,7 +66,7 @@ func TestEnforcementRefusals(t *testing.T) {
 		{name: "tunnel", raw: raw("CONNECT " + e.A.Addr + " HTTP/1.1\r\n"), status: http.StatusBadRequest, code: "bad_request", stage: "INGRESS", reason: "connect"},
 		{name: "protocol upgrade", raw: raw("GET /a/x HTTP/1.1\r\nUpgrade: websocket\r\n"), status: http.StatusBadRequest, code: "bad_request", stage: "INGRESS", reason: "upgrade"},
 		{name: "Connection naming a gateway header", raw: raw("GET /a/x HTTP/1.1\r\nConnection: X-Gateway-Subject\r\n"), status: http.StatusBadRequest, code: "bad_request", stage: "INGRESS", reason: "connection_header"},
-		{name: "declared length above the global ceiling", raw: raw("POST /a/item HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 16385\r\n"),
+		{name: "declared length above the global ceiling", raw: raw("POST /a/item HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: " + strconv.Itoa(pipeline.DefaultMaxBody+1) + "\r\n"),
 			status: http.StatusRequestEntityTooLarge, code: "payload_too_large", stage: "INGRESS", reason: "too_large"},
 		{name: "encoded dot segment", raw: raw("GET /a/%2e%2e/x HTTP/1.1\r\n"), status: http.StatusBadRequest, code: "bad_request", stage: "CANONICAL"},
 		{name: "empty segment", raw: raw("GET /a//x HTTP/1.1\r\n"), status: http.StatusBadRequest, code: "bad_request", stage: "CANONICAL"},
@@ -122,7 +123,7 @@ func TestEnforcementRefusals(t *testing.T) {
 			t.Errorf("%s: %d %s (%v), want %d %s", tc.name, resp.StatusCode, body, err, tc.status, tc.code)
 			continue
 		}
-		if tc.allowed != "" && !strings.Contains(resp.Header.Get("Allow"), tc.allowed) {
+		if tc.allowed != "" && resp.Header.Get("Allow") != tc.allowed {
 			t.Errorf("%s: Allow %q", tc.name, resp.Header.Get("Allow"))
 		}
 		if tc.stage == "JWT" && resp.Header.Get("WWW-Authenticate") != "Bearer" {

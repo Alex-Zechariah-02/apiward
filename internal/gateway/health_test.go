@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
@@ -31,14 +32,6 @@ func TestHealthListener(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { g.stop() })
-	status := func(address, path string) int {
-		reply, err := http.Get("http://" + address + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		reply.Body.Close()
-		return reply.StatusCode
-	}
 	for _, c := range []struct {
 		address, path string
 		want          int
@@ -49,7 +42,7 @@ func TestHealthListener(t *testing.T) {
 		{cfg.metricsListen, "/readyz", http.StatusOK},
 		{cfg.metricsListen, "/metrics", http.StatusOK},
 	} {
-		if got := status(c.address, c.path); got != c.want {
+		if got := status(t, c.address, c.path); got != c.want {
 			t.Errorf("%s%s: %d, want %d", c.address, c.path, got, c.want)
 		}
 	}
@@ -86,14 +79,6 @@ func TestHealthWildcardHidesMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { g.stop() })
-	status := func(address, path string) int {
-		reply, err := http.Get("http://" + address + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		reply.Body.Close()
-		return reply.StatusCode
-	}
 	for _, c := range []struct {
 		address, path string
 		want          int
@@ -104,7 +89,7 @@ func TestHealthWildcardHidesMetrics(t *testing.T) {
 		{cfg.metricsListen, "/readyz", http.StatusOK},
 		{cfg.metricsListen, "/metrics", http.StatusOK},
 	} {
-		if got := status(c.address, c.path); got != c.want {
+		if got := status(t, c.address, c.path); got != c.want {
 			t.Errorf("%s%s: %d, want %d", c.address, c.path, got, c.want)
 		}
 	}
@@ -142,4 +127,17 @@ func fmtWeakenings(cfg nativeConfig) string {
 		names = append(names, w.setting)
 	}
 	return strings.Join(names, " ")
+}
+
+// status returns the HTTP status of a GET on a local listener.
+func status(t *testing.T, address, path string) int {
+	t.Helper()
+	// 5 s: a probe of a local listener; a hang must fail, not stall.
+	client := &http.Client{Timeout: 5 * time.Second}
+	reply, err := client.Get("http://" + address + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply.Body.Close()
+	return reply.StatusCode
 }

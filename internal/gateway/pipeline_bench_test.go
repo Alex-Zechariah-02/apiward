@@ -96,7 +96,11 @@ func startBench(b *testing.B, upstream string) *httptest.Server {
 	if err := gw.Start(); err != nil {
 		b.Fatal(err)
 	}
-	b.Cleanup(func() { gw.Stop(context.Background()) })
+	b.Cleanup(func() {
+		if err := gw.Stop(context.Background()); err != nil {
+			b.Error(err)
+		}
+	})
 	host := httptest.NewUnstartedServer(gw)
 	host.Config = gw.Server(nil)
 	host.Start()

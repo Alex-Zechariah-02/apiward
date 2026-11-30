@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -75,6 +76,9 @@ func TestLibraryLifecycle(t *testing.T) {
 	}
 
 	held, release := make(chan struct{}), make(chan struct{})
+	releaseOnce := sync.OnceFunc(func() { close(release) })
+	// Deferred after host.Close, so it runs first and frees the held request on any failure below.
+	defer releaseOnce()
 	e.A.Handle = func(w http.ResponseWriter, r *http.Request) bool {
 		if r.URL.Path != "/a/held" {
 			return false
@@ -93,7 +97,12 @@ func TestLibraryLifecycle(t *testing.T) {
 	}()
 	<-held
 	stopped := make(chan error, 1)
-	go func() { stopped <- lib.Stop(context.Background()) }()
+	var stoppedAt time.Time
+	go func() {
+		err := lib.Stop(context.Background())
+		stoppedAt = time.Now()
+		stopped <- err
+	}()
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "refusals once Stop began", func() bool {
 		resp, err := http.Get(host.URL + "/a/x")
 		if err != nil {
@@ -107,7 +116,8 @@ func TestLibraryLifecycle(t *testing.T) {
 		t.Fatalf("Stop returned while a request was in progress: %v", err)
 	case <-time.After(100 * time.Millisecond):
 	}
-	close(release)
+	released := time.Now()
+	releaseOnce()
 	resp := <-answer
 	if resp == nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("request admitted before Stop: %v", resp)
@@ -115,6 +125,9 @@ func TestLibraryLifecycle(t *testing.T) {
 	resp.Body.Close()
 	if err := <-stopped; err != nil {
 		t.Fatalf("Stop: %v", err)
+	}
+	if stoppedAt.Before(released) {
+		t.Fatalf("Stop returned at %s before the request in progress was released at %s", stoppedAt, released)
 	}
 	if ev := auditRecord(e, resp.Header.Get("X-Request-Id"), "request.forwarded"); ev == nil || ev["status"] != float64(http.StatusOK) {
 		t.Fatalf("drained request recorded as %v", ev)

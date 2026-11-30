@@ -19,13 +19,14 @@ import (
 func TestRateRuleCompilation(t *testing.T) {
 	t.Parallel()
 	p := threeAPIPolicy()
-	p.Operations[0].Rate = gatewaytest.Rate(10, 60)
+	const windowSeconds = 60
+	p.Operations[0].Rate = gatewaytest.Rate(10, windowSeconds)
 	g, err := compile.Compile(p, 1, time.Time{}, policy.Limits{})
 	if err != nil {
 		t.Fatalf("valid rate rule rejected: %v", err)
 	}
 	_, r := g.Match("/orders", "GET", compile.Inbound{})
-	if r.Rate() == nil || r.Rate().Count() != 10 || r.Rate().Window() != 60000 {
+	if r.Rate() == nil || r.Rate().Count() != 10 || r.Rate().Window() != windowSeconds*1000 {
 		t.Fatalf("compiled rule %+v", r.Rate())
 	}
 	if _, other := g.Match("/orders/1", "GET", compile.Inbound{}); other.Rate() != nil {
@@ -64,7 +65,9 @@ func TestRateRuleCompilation(t *testing.T) {
 	// A public operation has no verified subject to count per account.
 	p = threeAPIPolicy()
 	p.Operations[3].Rate = gatewaytest.Rate(10, 60)
-	if err := compileErr(p); errorCode(err) != "INVALID_VALUE" || err.(*policy.PolicyError).Field != "operations[3].rate" {
+	err = compileErr(p)
+	policyErr, ok := errors.AsType[*policy.PolicyError](err)
+	if !ok || policyErr.Code != "INVALID_VALUE" || policyErr.Field != "operations[3].rate" {
 		t.Errorf("rate rule on a public operation: %v", err)
 	}
 

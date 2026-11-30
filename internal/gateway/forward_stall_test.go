@@ -71,7 +71,9 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 		stalled := time.Now()
 		rest, err := io.ReadAll(resp.Body)
 		ended := time.Since(stalled)
-		if err == nil || len(rest) != 0 || ended < idle-100*time.Millisecond || ended > 3*time.Second {
+		// slack covers the upstream abort reaching the client read.
+		const slack = 500 * time.Millisecond
+		if err == nil || len(rest) != 0 || ended < idle-100*time.Millisecond || ended > 2*idle+slack {
 			t.Fatalf("after the stall: %q, %v, after %v (bound %v)", rest, err, ended, idle)
 		}
 		select {

@@ -28,7 +28,12 @@ func TestStopIsBoundedByStuckAdminRequest(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
 	c, _ := own(e, controllerConfig(e))
-	if err := c.Start(testAdmin(c)); err != nil {
+	entered := make(chan struct{})
+	admin := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		testAdmin(c).ServeHTTP(w, r)
+	})
+	if err := c.Start(admin); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := net.Dial("tcp", e.Admin)
@@ -40,7 +45,7 @@ func TestStopIsBoundedByStuckAdminRequest(t *testing.T) {
 	// timeout, twice the shutdown wait.
 	fmt.Fprintf(conn, "POST /admin/session HTTP/1.1\r\nHost: %s\r\nOrigin: %s\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{",
 		e.Admin, e.AdminOrigin())
-	time.Sleep(300 * time.Millisecond)
+	<-entered
 
 	started := time.Now()
 	err = c.Stop()
@@ -74,9 +79,10 @@ func TestStopWaitsForMutations(t *testing.T) {
 		outcome controller.Outcome
 		status  int
 	}
-	results := make(chan result, 1000)
+	results := make(chan []result, 1)
 	go func() {
 		defer close(results)
+		var collected []result
 		expected := int64(1)
 		for i := 0; ; i++ {
 			outcome, status := c.Publish(context.Background(), "test", controller.Change{
@@ -84,8 +90,9 @@ func TestStopWaitsForMutations(t *testing.T) {
 				Expected: expected,
 				Policy:   gatewaytest.MustJSON(e.Policy(e.A, i%2 == 0)),
 			})
-			results <- result{outcome, status}
+			collected = append(collected, result{outcome, status})
 			if status != http.StatusOK {
+				results <- collected
 				return
 			}
 			expected = outcome.Revision
@@ -109,7 +116,7 @@ func TestStopWaitsForMutations(t *testing.T) {
 
 	committed := int64(1)
 	var last result
-	for r := range results {
+	for _, r := range <-results {
 		last = r
 		if r.status == http.StatusOK {
 			if r.outcome.Outcome != "committed" || r.outcome.Revision != committed+1 {

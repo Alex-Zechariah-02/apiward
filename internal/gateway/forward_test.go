@@ -45,6 +45,7 @@ func serveNative(e *gatewaytest.Env, policy policy.Policy, timeouts forward.Upst
 	if err != nil {
 		e.T.Fatal(err)
 	}
+	e.T.Cleanup(p.Close)
 	h, err := newHandler(c, pipeline.NewLimiter(c.Settings().Limits.RateCounters), pipeline.Limits{}, p.Forward)
 	if err != nil {
 		e.T.Fatal(err)
@@ -54,15 +55,20 @@ func serveNative(e *gatewaytest.Env, policy policy.Policy, timeouts forward.Upst
 	server.Config.DisableGeneralOptionsHandler = true
 	server.Start()
 	e.T.Cleanup(server.Close)
+	e.T.Cleanup(fetchClient.CloseIdleConnections)
 	e.DataAddr = server.Listener.Addr().String()
 	return c, logs
 }
 
+// fetchClient is the one client the worker fetches share: its idle pool
+// keeps each of the 12 concurrency workers' connections, and serveNative's
+// cleanup drains it.
+var fetchClient = &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 12}, Timeout: 30 * time.Second}
+
 // fetch sends one GET from a goroutine other than the test's own, reporting
 // failures instead of ending the test.
 func fetch(addr, path string) (int, string, error) {
-	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 30 * time.Second}
-	resp, err := client.Get("http://" + addr + path)
+	resp, err := fetchClient.Get("http://" + addr + path)
 	if err != nil {
 		return 0, "", err
 	}
@@ -174,7 +180,11 @@ func TestNativeForwardingKeepsCapturedDestination(t *testing.T) {
 		code, body, err := fetch(e.DataAddr, "/a/slow")
 		slow <- result{code, body, err}
 	}()
-	<-entered
+	select {
+	case <-entered:
+	case r := <-slow:
+		t.Fatalf("the slow request ended before the handler ran: %d %q %v", r.code, r.body, r.err)
+	}
 	outcome, status := c.Publish(context.Background(), "test", controller.Change{ID: "move-a", Expected: 1, Policy: gatewaytest.MustJSON(e.Policy(e.B, false))})
 	close(release)
 	if status != http.StatusOK {

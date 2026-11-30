@@ -81,7 +81,7 @@ func TestEnforcementUsesCapturedGeneration(t *testing.T) {
 	}
 	got = f.handed()
 	if len(got) != 2 || got[1].dial != e.B.Addr || got[1].header.Get("X-Gateway-Generation") != published.Generation {
-		t.Fatalf("handed %+v, want upstream B under %s", got[1:], published.Generation)
+		t.Fatalf("handed %+v, want upstream B under %s", got, published.Generation)
 	}
 	e.AssertReceipts(0, 0, 0)
 }
@@ -215,6 +215,8 @@ func TestEnforcementGenerationsUnderConcurrency(t *testing.T) {
 		}
 		seen[generation] = true
 	}
-	t.Logf("%d publications, %d generations seen by requests", published, len(seen))
+	if published < 2 || len(seen) < 2 {
+		t.Fatalf("%d publications, %d generations seen by requests", published, len(seen))
+	}
 	e.AssertReceipts(0, 0, 0)
 }

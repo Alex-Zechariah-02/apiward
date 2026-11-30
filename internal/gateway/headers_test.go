@@ -137,12 +137,16 @@ func TestValidatedHeadersOnKeptConnection(t *testing.T) {
 		{strings.Replace(itemRequest(""), "Connection: close", "Connection: keep-alive", 1), http.StatusOK},
 	}
 	for i, r := range requests {
-		io.WriteString(conn, r.request)
+		if _, err := io.WriteString(conn, r.request); err != nil {
+			t.Fatalf("request %d write on the kept connection: %v", i+1, err)
+		}
 		resp, err := http.ReadResponse(reader, nil)
 		if err != nil {
 			t.Fatalf("request %d on the kept connection: %v", i+1, err)
 		}
-		io.Copy(io.Discard, resp.Body)
+		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+			t.Fatalf("request %d drain on the kept connection: %v", i+1, err)
+		}
 		resp.Body.Close()
 		if resp.StatusCode != r.status || resp.Close {
 			t.Fatalf("request %d: %d (close %v), want %d on the same connection", i+1, resp.StatusCode, resp.Close, r.status)

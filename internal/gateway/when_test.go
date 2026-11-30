@@ -147,4 +147,5 @@ func TestWhenSharesCounter(t *testing.T) {
 			t.Fatalf("request %d: %d, want %d", i+1, status, want)
 		}
 	}
+	e.AssertReceipts(2, 0, 0)
 }

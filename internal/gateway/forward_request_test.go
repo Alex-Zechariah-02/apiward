@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -253,9 +254,14 @@ func TestNativeForwardingBodies(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer kept.Close()
-	kept.SetDeadline(time.Now().Add(10 * time.Second))
-	io.WriteString(kept, "POST /a/item HTTP/1.1\r\nHost: gw\r\nContent-Type: application/json\r\nContent-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n"+
+	if err := kept.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatalf("setting the deadline on the kept connection: %v", err)
+	}
+	_, err = io.WriteString(kept, "POST /a/item HTTP/1.1\r\nHost: gw\r\nContent-Type: application/json\r\nContent-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n"+
 		fmt.Sprintf("%x\r\n%s\r\n0\r\n\r\n", len(body), body)+"GET /d HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n\r\n")
+	if err != nil {
+		t.Fatalf("writing the request on the kept connection: %v", err)
+	}
 	responses := bufio.NewReader(kept)
 	var statuses []int
 	for {
@@ -263,8 +269,13 @@ func TestNativeForwardingBodies(t *testing.T) {
 		if err != nil {
 			break
 		}
-		io.Copy(io.Discard, resp.Body)
+		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+			t.Fatalf("draining response %v: %v", resp.Status, err)
+		}
 		statuses = append(statuses, resp.StatusCode)
+	}
+	if want := []int{http.StatusOK, http.StatusForbidden}; !slices.Equal(statuses, want) {
+		t.Fatalf("responses %v, want %v", statuses, want)
 	}
 	got := e.A.Receipts()
 	t.Logf("declared length with chunked framing: responses %v, %d receipts", statuses, len(got)-2)

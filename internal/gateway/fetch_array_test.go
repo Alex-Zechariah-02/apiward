@@ -4,6 +4,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -66,7 +67,7 @@ func TestFetchArraySchemaRefusals(t *testing.T) {
 		{`{"type":"array","items":{"type":"string"},"minItems":-1}`, "INVALID_VALUE"},
 		{`{"type":"array","items":{"type":"string"},"maxItems":1.5}`, "INVALID_VALUE"},
 		{`{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":1}`, "INVALID_VALUE"},
-		{`{"type":"array","items":{"type":"string"},"maxItems":4097}`, "INVALID_VALUE"},
+		{fmt.Sprintf(`{"type":"array","items":{"type":"string"},"maxItems":%d}`, policy.MaxJSONValues+1), "INVALID_VALUE"},
 		{`{"type":"array","items":{"type":"string"},"uniqueItems":true}`, "UNSUPPORTED_FEATURE"},
 		{`{"type":"object","additionalProperties":true,"items":{"type":"string"}}`, "INVALID_VALUE"},
 	} {

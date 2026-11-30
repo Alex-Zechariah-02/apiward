@@ -107,7 +107,7 @@ func TestDataListenerTLSFiles(t *testing.T) {
 	if served().SerialNumber.Int64() != 2 {
 		t.Fatal("a good reload kept the old certificate")
 	}
-	reply, err := http.Get("http://" + cfg.metricsListen + "/readyz")
+	reply, err := (&http.Client{Timeout: 5 * time.Second}).Get("http://" + cfg.metricsListen + "/readyz")
 	if err != nil || reply.StatusCode != http.StatusOK {
 		t.Fatalf("readyz: %v %v", reply, err)
 	}

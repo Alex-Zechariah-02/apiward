@@ -86,6 +86,10 @@ func TestNativeForwardingResponses(t *testing.T) {
 		if err != nil || final.StatusCode != http.StatusOK {
 			t.Fatalf("final response %v: %v", final, err)
 		}
+		body, err := io.ReadAll(final.Body)
+		if err != nil || string(body) != "final" {
+			t.Fatalf("final body %q: %v", body, err)
+		}
 	})
 
 	t.Run("redirect not followed", func(t *testing.T) {
@@ -116,12 +120,14 @@ func TestNativeForwardingResponses(t *testing.T) {
 
 	t.Run("streamed as it arrives", func(t *testing.T) {
 		next := make(chan struct{})
+		late := make(chan struct{})
 		set(func(w http.ResponseWriter, r *http.Request) {
 			io.WriteString(w, "first\n")
 			w.(http.Flusher).Flush()
 			select {
 			case <-next:
 			case <-time.After(10 * time.Second):
+				close(late)
 			}
 			io.WriteString(w, "second\n")
 		})
@@ -133,6 +139,11 @@ func TestNativeForwardingResponses(t *testing.T) {
 		close(next)
 		if rest, err := io.ReadAll(reader); err != nil || string(rest) != "second\n" {
 			t.Fatalf("second part: %q %v", rest, err)
+		}
+		select {
+		case <-late:
+			t.Fatal("the first part did not reach the client before the upstream timed out")
+		default:
 		}
 	})
 

@@ -3,11 +3,13 @@
 package gateway
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -70,15 +72,19 @@ func TestShutdownClosesDataBeforePolicy(t *testing.T) {
 		go serveAuxiliary("health", g.health, healthListener, logger)
 	}
 
-	metricsDone := make(chan struct{})
+	metricsDone := make(chan error, 1)
 	go func() {
-		defer close(metricsDone)
 		resp, err := http.Get("http://" + metricsListener.Addr().String() + "/metrics")
 		if err == nil {
 			resp.Body.Close()
 		}
+		metricsDone <- err
 	}()
-	<-inMetrics
+	select {
+	case <-inMetrics:
+	case <-time.After(5 * time.Second):
+		t.Fatal("metrics request did not reach the handler")
+	}
 
 	stopped := make(chan error, 1)
 	go func() { stopped <- g.stop() }()
@@ -90,6 +96,12 @@ func TestShutdownClosesDataBeforePolicy(t *testing.T) {
 	for time.Now().Before(deadline) {
 		resp, err := client.Get("http://" + dataListener.Addr().String() + "/a/x")
 		if err != nil {
+			// A dial failure means the listener closed; a timeout means it stayed open.
+			var opErr *net.OpError
+			refused := errors.Is(err, syscall.ECONNREFUSED) || (errors.As(err, &opErr) && opErr.Op == "dial")
+			if !refused {
+				t.Fatalf("data listener did not refuse the connection: %v", err)
+			}
 			closed = true
 			break
 		}
@@ -104,7 +116,9 @@ func TestShutdownClosesDataBeforePolicy(t *testing.T) {
 		t.Fatal("data listener stayed open while metrics drained")
 	}
 	release()
-	<-metricsDone
+	if err := <-metricsDone; err != nil {
+		t.Fatalf("metrics request: %v", err)
+	}
 	if err := <-stopped; err != nil {
 		t.Fatalf("stop: %v", err)
 	}

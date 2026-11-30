@@ -15,7 +15,11 @@ import (
 func eventReason(e *gatewaytest.Env, requestID string) (map[string]any, string) {
 	e.T.Helper()
 	ev := eventOf(e, requestID, 1)
-	reason, _ := ev["reason"].(string)
+	raw, present := ev["reason"]
+	reason, ok := raw.(string)
+	if present && !ok {
+		e.T.Fatalf("request %s reason is not a string: %v", requestID, ev)
+	}
 	return ev, reason
 }
 

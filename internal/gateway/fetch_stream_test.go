@@ -32,6 +32,9 @@ func TestFetchStalledViewerCannotBlockEnforcement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := connection.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { connection.Close() })
 	// A deliberately small receive buffer makes the viewer's TCP backpressure
 	// real without a large traffic fixture or any fixed-port listener.
@@ -51,7 +54,6 @@ func TestFetchStalledViewerCannotBlockEnforcement(t *testing.T) {
 	// Whether the viewer falls behind depends on how fast the stream writes
 	// and on the host's socket buffers, so events are recorded until the
 	// gateway counts a drop.
-	start := time.Now()
 	recorded := 0
 	for streamDrops(t, controller.Observations()) == 0 {
 		if recorded >= 100_000 {
@@ -62,11 +64,12 @@ func TestFetchStalledViewerCannotBlockEnforcement(t *testing.T) {
 			recorded++
 		}
 	}
+	start := time.Now()
 	if code, body := e.Get("/a/actual-probe"); code != http.StatusOK {
 		t.Fatalf("stalled viewer affected admission: %d %s", code, body)
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Fatalf("viewer delayed observation/admission: %v", elapsed)
+		t.Fatalf("viewer delayed admission: %v", elapsed)
 	}
 	e.AssertReceipts(1, 0, 0)
 	// The backlog the stall left (megabytes of socket buffer on Linux) drains
@@ -87,14 +90,17 @@ func TestFetchStalledViewerCannotBlockEnforcement(t *testing.T) {
 			dropped = true
 			continue
 		}
-		if dropped && strings.HasPrefix(line, "data: ") {
-			var notice struct {
-				Count uint64 `json:"count"`
+		if dropped {
+			dropped = false
+			if strings.HasPrefix(line, "data: ") {
+				var notice struct {
+					Count uint64 `json:"count"`
+				}
+				if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &notice); err != nil || notice.Count == 0 {
+					t.Fatalf("drop notice: %s (%v)", line, err)
+				}
+				return
 			}
-			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &notice); err != nil || notice.Count == 0 {
-				t.Fatalf("drop notice: %s (%v)", line, err)
-			}
-			return
 		}
 	}
 	t.Fatalf("viewer loss was not disclosed: %v", scanner.Err())

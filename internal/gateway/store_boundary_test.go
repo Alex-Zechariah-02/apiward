@@ -22,7 +22,6 @@ func TestEnrolmentExpiryAtConsumption(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer st.Close()
 			issued := time.Now().UTC().Truncate(time.Millisecond)
 			expires := issued.Add(time.Minute)
 			pending := store.Enrolment{Name: "late", Secret: session.Hash(session.NewToken()), Permissions: store.PermRead, ExpiresAt: expires}
@@ -46,7 +45,9 @@ func TestEnrolmentExpiryAtConsumption(t *testing.T) {
 					t.Fatalf("consumed enrolment replay: %v", err)
 				}
 				// The store holds the database exclusively until it closes.
-				st.Close()
+				if err := st.Close(); err != nil {
+					t.Fatal(err)
+				}
 				if gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM administrator WHERE name = 'late'`) != 1 {
 					t.Fatal("valid enrolment was not consumed")
 				}
@@ -55,7 +56,9 @@ func TestEnrolmentExpiryAtConsumption(t *testing.T) {
 			if !errors.Is(err, store.ErrNotUpdated) {
 				t.Errorf("expired enrolment was consumed: %v", err)
 			}
-			st.Close()
+			if err := st.Close(); err != nil {
+				t.Fatal(err)
+			}
 			if gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM administrator WHERE name = 'late'`) != 0 ||
 				gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM enrolment WHERE administrator = 'late'`) != 1 ||
 				gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM transition WHERE id = ?`, consume.ID) != 0 {

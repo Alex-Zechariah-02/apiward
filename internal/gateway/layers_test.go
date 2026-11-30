@@ -71,7 +71,11 @@ func TestPackageLayers(t *testing.T) {
 			return filepath.SkipDir
 		}
 		// A folder of data, such as a copied web build, holds no package.
-		if !hasGoFiles(path) {
+		ok, err := hasGoFiles(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
 			return nil
 		}
 		rel, _ := filepath.Rel(filepath.Join(root, "internal"), path)
@@ -174,9 +178,12 @@ func TestNoExampleImports(t *testing.T) {
 }
 
 // hasGoFiles reports whether dir directly holds a Go file.
-func hasGoFiles(dir string) bool {
-	entries, _ := os.ReadDir(dir)
-	return slices.ContainsFunc(entries, func(e os.DirEntry) bool { return !e.IsDir() && strings.HasSuffix(e.Name(), ".go") })
+func hasGoFiles(dir string) (bool, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(entries, func(e os.DirEntry) bool { return !e.IsDir() && strings.HasSuffix(e.Name(), ".go") }), nil
 }
 
 // modulePath reads the module path from go.mod.

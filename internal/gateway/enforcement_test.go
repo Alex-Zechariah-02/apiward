@@ -75,8 +75,8 @@ func (f *memoryForwarder) forward(w http.ResponseWriter, r *http.Request) error 
 	if respond != nil {
 		return respond(w, r)
 	}
-	io.WriteString(w, "forwarded")
-	return nil
+	_, err = io.WriteString(w, "forwarded")
+	return err
 }
 
 func (f *memoryForwarder) handed() []handedRequest {

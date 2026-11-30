@@ -75,13 +75,20 @@ func errorCode(err error) string {
 func TestValidPolicyCompilesDeterministically(t *testing.T) {
 	t.Parallel()
 	p := threeAPIPolicy()
-	original, _ := json.Marshal(p)
+	original, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	first, err := compile.Compile(p, 7, time.Time{}, policy.Limits{})
 	if err != nil {
 		t.Fatalf("valid policy rejected: %v", err)
 	}
-	if after, _ := json.Marshal(p); string(after) != string(original) {
+	after, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(original) {
 		t.Fatal("compiling changed its input")
 	}
 
@@ -91,8 +98,11 @@ func TestValidPolicyCompilesDeterministically(t *testing.T) {
 		t.Fatal(err)
 	}
 	second, err := compile.Compile(decoded, 7, time.Time{}, policy.Limits{})
-	if err != nil || second.ID != first.ID || first.Profile != policy.ProfileCore {
-		t.Fatalf("recompile: %v, ids %s and %s", err, first.ID, second.ID)
+	if err != nil {
+		t.Fatalf("recompile: %v", err)
+	}
+	if second.ID != first.ID || first.Profile != policy.ProfileCore {
+		t.Fatalf("recompile: ids %s and %s", first.ID, second.ID)
 	}
 
 	// The generation shares nothing mutable with the policy it came from.
