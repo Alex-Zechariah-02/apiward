@@ -118,7 +118,7 @@ func (a *AuditLog) setAside() error {
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(a.path, rotated); err != nil {
+	if err := filecheck.Rename(a.path, rotated); err != nil {
 		return err
 	}
 	a.suspect, a.marker = filepath.Base(rotated), filepath.Base(rotated)

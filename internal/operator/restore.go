@@ -79,16 +79,16 @@ func runRestore(o *operatorContext, flags map[string]string) (int, error) {
 	switch {
 	case err == nil:
 		retired = fmt.Sprintf("%s.replaced-%s-%s", live, now.UTC().Format("20060102T150405Z"), randomHex(4))
-		if err := os.Rename(live, retired); err != nil {
+		if err := filecheck.Rename(live, retired); err != nil {
 			return 1, err
 		}
 	case !errors.Is(err, fs.ErrNotExist):
 		return 1, fmt.Errorf("inspecting the live database: %w", err)
 	}
 	fault.CrashPoint("restore-after-retire")
-	if err := os.Rename(staging, live); err != nil {
+	if err := filecheck.Rename(staging, live); err != nil {
 		if retired != "" {
-			err = errors.Join(err, os.Rename(retired, live))
+			err = errors.Join(err, filecheck.Rename(retired, live))
 		}
 		return 1, err
 	}

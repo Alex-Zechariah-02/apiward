@@ -10,8 +10,9 @@ import (
 )
 
 // SyncDir makes the names created, renamed or removed in dir durable
-// (fsync(2) on the directory). Windows cannot flush a directory handle; NTFS
-// journals its entries.
+// (fsync(2) on the directory). Windows cannot flush a directory handle, so
+// there it does nothing: Rename writes a rename through itself, and a removal
+// is on disk only once NTFS writes its log.
 func SyncDir(dir string) error {
 	if runtime.GOOS == "windows" {
 		return nil

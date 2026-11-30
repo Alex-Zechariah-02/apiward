@@ -95,7 +95,7 @@ func pack(src, dir string) (Event, error) {
 		return Event{}, errors.Join(err, os.Remove(temporary))
 	}
 	fault.CrashPoint("audit-pack-before-rename")
-	if err := os.Rename(temporary, target); err != nil {
+	if err := filecheck.Rename(temporary, target); err != nil {
 		return Event{}, errors.Join(err, os.Remove(temporary))
 	}
 	if err := filecheck.SyncDir(dir); err != nil {

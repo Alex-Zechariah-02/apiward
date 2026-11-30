@@ -172,3 +172,4 @@ The JSON settings file that `apiward run --config <file>` reads. Upstream TLS pr
 - Rejected command lines report safe command metadata and argument counts without echoing raw arguments or parser errors that may contain secrets.
 - `install` and `enrol` print a one-time secret intentionally: keep that output private. If it cannot be written they exit 1; enrol the administrator again for a new secret.
 - On Windows, file modes do not establish confidentiality: existing deployment and backup directories need operator-managed DACLs.
+- On Windows, the security log's rotations, archive and compressed copies, reserve files and restore's file swaps are written through to disk before the gateway goes on. A removed file is on disk only once NTFS writes its log, so after a power cut a security log file already archived or evicted can appear again in its folder.

@@ -216,7 +216,7 @@ func place(f RotatedFile, dir string) (Event, error) {
 	if err := copyFile(f.Path(), temporary); err != nil {
 		return Event{}, errors.Join(err, os.Remove(temporary))
 	}
-	if err := os.Rename(temporary, target); err != nil {
+	if err := filecheck.Rename(temporary, target); err != nil {
 		return Event{}, errors.Join(err, os.Remove(temporary))
 	}
 	e.Archived = f.Bytes

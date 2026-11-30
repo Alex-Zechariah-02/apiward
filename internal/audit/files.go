@@ -240,7 +240,7 @@ func (a *AuditLog) rotate() error {
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(a.path, rotated); err != nil {
+	if err := filecheck.Rename(a.path, rotated); err != nil {
 		return err
 	}
 	fault.CrashPoint("audit-after-rename")
