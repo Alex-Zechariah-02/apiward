@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
-	"time"
 )
 
 // A log that transitions between noSpace and down (for example when a retry
@@ -44,11 +43,24 @@ func TestAuditReplaceClearsStuckNoSpace(t *testing.T) {
 
 	t.Run("noSpace_then_down_then_replace", func(t *testing.T) {
 		iso := newIso(t)
-		iso.replaced = time.Now()
 		iso.enterNoSpace(errors.New("enospc"))
-		_ = iso.failWrite(errors.New("eio"), "sync_failed")
 		if !iso.Failed() {
-			t.Fatal("expected log to be failed after enterNoSpace + failWrite")
+			t.Fatal("expected log to be failed after enterNoSpace")
+		}
+		// replaced is unset, so failWrite drives replace() itself.
+		if err := iso.failWrite(errors.New("eio"), "sync_failed"); !errors.Is(err, errDown) {
+			t.Fatalf("failWrite: %v, want %v", err, errDown)
+		}
+		if iso.Failed() {
+			t.Fatal("log stayed Failed() after failWrite drove replace()")
+		}
+		// A second failure inside spaceRetry stays down only if replace()
+		// recorded when it ran.
+		if err := iso.failWrite(errors.New("eio"), "sync_failed"); !errors.Is(err, errDown) {
+			t.Fatalf("failWrite: %v, want %v", err, errDown)
+		}
+		if !iso.Failed() {
+			t.Fatal("failWrite inside spaceRetry replaced the file again")
 		}
 		iso.replace()
 		if iso.Failed() {
@@ -58,8 +70,17 @@ func TestAuditReplaceClearsStuckNoSpace(t *testing.T) {
 
 	t.Run("down_then_noSpace_then_replace", func(t *testing.T) {
 		iso := newIso(t)
-		iso.replaced = time.Now()
-		_ = iso.failWrite(errors.New("eio"), "sync_failed")
+		if err := iso.failWrite(errors.New("eio"), "sync_failed"); !errors.Is(err, errDown) {
+			t.Fatalf("failWrite: %v, want %v", err, errDown)
+		}
+		if iso.Failed() {
+			t.Fatal("log stayed Failed() after failWrite drove replace()")
+		}
+		// The first failWrite ran replace(); a second inside spaceRetry
+		// stays down.
+		if err := iso.failWrite(errors.New("eio"), "sync_failed"); !errors.Is(err, errDown) {
+			t.Fatalf("failWrite: %v, want %v", err, errDown)
+		}
 		iso.enterNoSpace(errors.New("enospc"))
 		if !iso.Failed() {
 			t.Fatal("expected log to be failed after failWrite + enterNoSpace")
