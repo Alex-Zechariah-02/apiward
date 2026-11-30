@@ -163,7 +163,9 @@ func TestNativeGracefulStop(t *testing.T) {
 	if health := e.Health(); health != "unavailable" {
 		t.Fatalf("health while stopping %q", health)
 	}
-	idle.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if err := idle.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := idleReader.ReadByte(); !errors.Is(err, io.EOF) {
 		t.Fatalf("the idle connection was not closed: %v", err)
 	}
