@@ -71,8 +71,8 @@ func (c *Controller) ChangePassword(ctx context.Context, admin store.Administrat
 	}
 	err := c.store.CommitPassword(ctx, t, admin.Name, admin.Credential, passwordHash, now)
 	if errors.Is(err, store.ErrNotUpdated) {
-		c.audit.Record(audit.Event{Kind: audit.TransitionRejected, Transition: t.ID, Actor: admin.Name, Reason: reasonCredentialChanged})
-		return Outcome{Transition: t.ID, Outcome: store.OutcomeRejected, Reason: reasonCredentialChanged}, http.StatusConflict
+		c.audit.Record(audit.Event{Kind: audit.TransitionRejected, Transition: t.ID, Actor: admin.Name, Reason: reasonChanged})
+		return Outcome{Transition: t.ID, Outcome: store.OutcomeRejected, Reason: reasonChanged}, http.StatusConflict
 	}
 	if err != nil {
 		return c.commitFailure(ctx, t.ID, err)

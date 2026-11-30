@@ -37,7 +37,7 @@ const (
 	reasonKeysInvalid          = "KEYS_INVALID"
 	reasonEnrolmentConsumed    = "ENROLMENT_CONSUMED"
 	reasonDeadlinePassed       = "DEADLINE_PASSED"
-	reasonCredentialChanged    = "CREDENTIAL_CHANGED"
+	reasonChanged              = "CREDENTIAL_CHANGED"
 	reasonCandidateStale       = "CANDIDATE_STALE"
 	reasonCandidateIntegrity   = "CANDIDATE_INTEGRITY"
 )

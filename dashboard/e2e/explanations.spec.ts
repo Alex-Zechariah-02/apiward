@@ -21,6 +21,7 @@ const controllerReasons = [
   ...new Set([
     ...found(source('controller'), /"([A-Z][A-Z_]{3,})"/g),
     ...found(source('compile', 'policy', 'controller'), /Invalid\("([A-Z_]+)"/g),
+    ...found(source('policy'), /\bCode\w+\s*= "([A-Z_]+)"/g),
   ]),
 ]
 
