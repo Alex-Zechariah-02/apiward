@@ -46,14 +46,18 @@ func TestAdminAdviceAndAlerts(t *testing.T) {
 	if code, body, _ := e.As(admin, "GET", "/admin/advice?candidate=x", ""); code != http.StatusBadRequest {
 		t.Errorf("bad draft id: %d %s", code, body)
 	}
-	for range 25 {
-		e.Get("/a/x")
+	// A spike needs at least twenty refused requests in the minute.
+	const spikeRefusals = 25
+	for range spikeRefusals {
+		if code, body := e.Get("/a/x"); code != http.StatusUnauthorized {
+			t.Fatalf("unsigned request: %d %s", code, body)
+		}
 	}
 	code, body, _ = e.As(admin, "GET", "/admin/alerts", "")
 	var alerts struct {
 		Alerts []monitor.Finding `json:"alerts"`
 	}
 	if code != http.StatusOK || json.Unmarshal([]byte(body), &alerts) != nil || !slices.ContainsFunc(alerts.Alerts, func(f monitor.Finding) bool { return f.ID == "A1" }) {
-		t.Errorf("25 refusals with nothing before raise a spike: %d %s", code, body)
+		t.Errorf("%d refusals with nothing before raise a spike: %d %s", spikeRefusals, code, body)
 	}
 }

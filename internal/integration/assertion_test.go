@@ -56,12 +56,15 @@ func TestGatewaySignsIdentityAssertion(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Plain)
 
 	// The key set needs no session, and the command prints the same set.
-	reply, err := http.Get("http://" + e.Admin + "/.well-known/apiward/jwks.json")
+	reply, err := (&http.Client{Timeout: 10 * time.Second}).Get("http://" + e.Admin + "/.well-known/apiward/jwks.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	published, _ := io.ReadAll(reply.Body)
+	published, err := io.ReadAll(reply.Body)
 	reply.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
 	printed, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, "jwks")
 	if reply.StatusCode != http.StatusOK || code != 0 || strings.TrimSpace(printed) != string(published) {
 		t.Fatalf("key set: endpoint %d, command %d", reply.StatusCode, code)

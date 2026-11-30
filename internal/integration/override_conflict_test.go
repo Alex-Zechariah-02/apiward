@@ -114,15 +114,16 @@ func TestOverrideConflicts(t *testing.T) {
 	// The database itself refuses a second active override of a target.
 	db := gatewaytest.Inspect(t, e.Database)
 	_, err := db.Exec(`INSERT INTO override (id, type, control, operation, count, target, base, created_at, expires_at, actor, creation, status)
-		VALUES (100, 'containment', 'rate', 'read-a', 1, 'rate:read-a', 1, 1, 2, 'x', ?, 'active')`, list[0].Creation)
-	if err == nil {
-		t.Fatal("the database accepted a second active override of rate:read-a")
+		VALUES (100, 'containment', 'rate', 'read-a', 1, 'rate:read-a', 1, 1, 2, 'x', ?, 'active')`, "admin:harness:conflict-refused-00")
+	if err == nil || !strings.Contains(err.Error(), "UNIQUE constraint failed: override.target") {
+		t.Fatalf("second active override of rate:read-a: %v", err)
 	}
 	// It also refuses a target that does not match the override.
-	_, err = db.Exec(`INSERT INTO override (id, type, control, operation, count, target, base, created_at, expires_at, actor, creation, status)
-		VALUES (101, 'containment', 'rate', 'read-b', 1, 'rate:read-a', 1, 1, 2, 'x', ?, 'revoked')`, list[1].Creation)
-	if err == nil {
-		t.Fatal("the database accepted an override whose target names another operation")
+	_, err = db.Exec(`INSERT INTO override (id, type, control, operation, count, target, base, created_at, expires_at, actor, creation, status, resolved_at, resolved_by, resolution)
+		VALUES (101, 'containment', 'rate', 'read-b', 1, 'rate:read-a', 1, 1, 2, 'x', ?, 'revoked', 2, 'x', ?)`,
+		"admin:harness:conflict-refused-01", "admin:harness:conflict-refused-02")
+	if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed: target = control") {
+		t.Fatalf("override with a target naming another operation: %v", err)
 	}
 	db.Close()
 }

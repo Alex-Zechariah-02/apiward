@@ -22,15 +22,15 @@ func TestAdminInputBounds(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Plain)
 	before := e.Status()
 	key := 0
-	put := func(path, body string, header ...string) int {
+	put := func(path, body string, header ...string) (int, string) {
 		key++
 		header = append([]string{"If-Match", `"r1"`, "Idempotency-Key", fmt.Sprintf("input-bounds-%04d", key)}, header...)
 		method := http.MethodPut
 		if path == "/admin/candidates" {
 			method = http.MethodPost
 		}
-		code, _, _ := e.HarnessCall(method, path, body, header...)
-		return code
+		code, reply, _ := e.HarnessCall(method, path, body, header...)
+		return code, reply
 	}
 	cases := []struct {
 		name, path, body string
@@ -51,7 +51,7 @@ func TestAdminInputBounds(t *testing.T) {
 		{"invalid idempotency key", "/admin/blocked-accounts/x", `{"reason":"test containment"}`, []string{"Idempotency-Key", "has spaces in it ok?"}, http.StatusBadRequest},
 	}
 	for _, tc := range cases {
-		if code := put(tc.path, tc.body, tc.header...); code != tc.want {
+		if code, _ := put(tc.path, tc.body, tc.header...); code != tc.want {
 			t.Errorf("%s: %d, want %d", tc.name, code, tc.want)
 		}
 	}
@@ -63,13 +63,15 @@ func TestAdminInputBounds(t *testing.T) {
 	// Secret-looking input is neither echoed nor recorded.
 	privateKey := "-----BEGIN PRIVATE KEY-----MIIEvQIBADANBgkqhkiG9w0BAQEFAASC-----END PRIVATE KEY-----"
 	token := gatewaytest.Issuer.TokenFor(t, "alice")
-	if code := put("/admin/blocked-accounts/x", `{"status":"active","roles":[],"key":"`+privateKey+`"}`); code != http.StatusBadRequest {
+	if code, reply := put("/admin/blocked-accounts/x", `{"status":"active","roles":[],"key":"`+privateKey+`"}`); code != http.StatusBadRequest {
 		t.Errorf("unknown field holding a key: %d", code)
+	} else if strings.Contains(reply, privateKey) || strings.Contains(reply, token) {
+		t.Errorf("the refusal returned a secret: %s", reply)
 	}
 	e.Login(gatewaytest.HarnessAdmin, token)
 	// The forged subject goes in a valid session to a route that exists, so
 	// the handler reads it and refuses it as an invalid subject.
-	if code := put("/admin/blocked-accounts/x%0A%7B%22kind%22%3A%22forged%22%7D", `{"reason":"forged record"}`); code != http.StatusBadRequest {
+	if code, _ := put("/admin/blocked-accounts/x%0A%7B%22kind%22%3A%22forged%22%7D", `{"reason":"forged record"}`); code != http.StatusBadRequest {
 		t.Fatalf("forged subject: %d, want 400 from the handler", code)
 	}
 	if after := e.Status(); after.Revision != before.Revision || after.Generation != before.Generation {

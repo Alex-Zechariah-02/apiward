@@ -3,8 +3,11 @@
 package integration
 
 import (
+	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -45,10 +48,11 @@ func TestPermissionsAreServerSide(t *testing.T) {
 	}
 
 	type mutation struct{ method, path, body string }
+	candidateBody := string(gatewaytest.MustJSON(map[string]any{"policy": e.ProtectedPolicy()}))
 	mutations := []mutation{
 		{http.MethodPut, "/admin/blocked-accounts/mallory", `{"reason":"test containment"}`},
 		{http.MethodDelete, "/admin/blocked-accounts/alice", ""},
-		{http.MethodPost, "/admin/candidates", string(gatewaytest.MustJSON(map[string]any{"policy": e.ProtectedPolicy()}))},
+		{http.MethodPost, "/admin/candidates", candidateBody},
 		{http.MethodDelete, "/admin/candidates/1", ""},
 		{http.MethodPost, "/admin/genesis", `{"candidate":1,"checksum":"x"}`},
 		{http.MethodPost, "/admin/recovery-base", `{"candidate":1,"checksum":"x"}`},
@@ -61,7 +65,7 @@ func TestPermissionsAreServerSide(t *testing.T) {
 			}
 		}
 	}
-	if code, _, _ := e.As(subjects, http.MethodPost, "/admin/candidates", mutations[2].body, "If-Match", `"r1"`, "Idempotency-Key", "permission-subjects-1"); code != http.StatusForbidden {
+	if code, _, _ := e.As(subjects, http.MethodPost, "/admin/candidates", candidateBody, "If-Match", `"r1"`, "Idempotency-Key", "permission-subjects-1"); code != http.StatusForbidden {
 		t.Errorf("manage_subjects stages a candidate: %d", code)
 	}
 	for who, paths := range map[string][]string{
@@ -100,8 +104,18 @@ func TestPermissionsAreServerSide(t *testing.T) {
 			}
 		}
 	}
-	if s := e.Status(); len(s.JWTKey) != 64 {
-		t.Errorf("status key field %q is not a fingerprint", s.JWTKey)
+	keyData, err := os.ReadFile(e.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(keyData)
+	if block == nil {
+		t.Fatalf("issuer key %s holds no PEM block", e.PublicKey)
+	}
+	want := sha256Hex("test-a:sha256:" + sha256Hex(string(block.Bytes)) + "\n")
+	s := e.Status()
+	if _, err := hex.DecodeString(s.JWTKey); err != nil || s.JWTKey != strings.ToLower(s.JWTKey) || s.JWTKey != want {
+		t.Errorf("status key field %q is not the lower-case hex fingerprint %q", s.JWTKey, want)
 	}
 }
 

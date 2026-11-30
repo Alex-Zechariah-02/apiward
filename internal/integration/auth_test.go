@@ -121,7 +121,7 @@ func TestAuthenticationThroughGateway(t *testing.T) {
 		}
 		if v.status == http.StatusOK {
 			receipts := fixtures["orders"].Receipts()
-			if after["orders"] != before["orders"]+1 || receipts[len(receipts)-1].Subject != v.subject {
+			if after["orders"] != before["orders"]+1 || sum(after) != sum(before)+1 || receipts[len(receipts)-1].Subject != v.subject {
 				t.Errorf("%s: receipts %v -> %v, want one at orders for %s", v.name, before, after, v.subject)
 			}
 			continue

@@ -199,7 +199,7 @@ func TestBodiesAndHeaderValuesNeverRecorded(t *testing.T) {
 	item := func(headers, body string) string {
 		return fmt.Sprintf("POST /a/item HTTP/1.1\r\nHost: gw\r\nConnection: close\r\nContent-Type: application/json\r\nX-Api-Key: hunter2\r\n%sContent-Length: %d\r\n\r\n%s", headers, len(body), body)
 	}
-	for _, request := range []string{
+	for i, request := range []string{
 		item(key, `{"kind":"alpha","count":1,"note":"BODY-SE"}`),               // forwarded
 		item(key, `{"kind":"alpha","count":1,"password":"BODY-SECRET-1"}`),     // unknown field
 		item(key, `{"kind":"BODY-SECRET-2","count":1}`),                        // enumeration
@@ -207,7 +207,14 @@ func TestBodiesAndHeaderValuesNeverRecorded(t *testing.T) {
 		item("Idempotency-Key: short\r\n", `{"kind":"alpha","count":1}`),       // header schema
 		item(key, `{"kind":"alpha","count":1,"meta":{"tag":"BODY-SECRET-2"}}`), // nested
 	} {
-		e.RawExchange(request, false)
+		status, body := e.RawExchange(request, false)
+		want := http.StatusBadRequest
+		if i == 0 {
+			want = http.StatusOK
+		}
+		if status != want {
+			t.Fatalf("probe %d: %d %s", i, status, body)
+		}
 	}
 	events := e.EventsWhen(func(events []map[string]any) bool {
 		return gatewaytest.CountKind(events, "request.rejected") == 5 && gatewaytest.CountKind(events, "request.forwarded") == 1

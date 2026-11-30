@@ -136,7 +136,10 @@ func TestAdminAccessCheck(t *testing.T) {
 		{`{"method":"BREW","path":"/a/x","roles":[]}`, "method"},
 		{`{"method":"GET","path":"/a/x","roles":[""]}`, "roles"},
 	} {
-		if code, data, _ := e.As(admin, http.MethodPost, "/admin/access-check", tc.body, "Content-Type", "application/json"); code != http.StatusBadRequest || !json.Valid([]byte(data)) || !strings.Contains(data, `"field":"`+tc.field+`"`) {
+		var refusal struct {
+			Field string `json:"field"`
+		}
+		if code, data, _ := e.As(admin, http.MethodPost, "/admin/access-check", tc.body, "Content-Type", "application/json"); code != http.StatusBadRequest || json.Unmarshal([]byte(data), &refusal) != nil || refusal.Field != tc.field {
 			t.Errorf("%s: %d %s", tc.body, code, data)
 		}
 	}

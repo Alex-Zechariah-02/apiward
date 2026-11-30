@@ -55,6 +55,9 @@ func TestConcurrencyAndLockContention(t *testing.T) {
 			}
 			winner = i
 		case http.StatusConflict:
+			if outcomes[i].Reason != "PROVISIONAL_ACTIVE" {
+				t.Errorf("losing activation reason %q", outcomes[i].Reason)
+			}
 			conflicts++
 		default:
 			t.Errorf("activation: %d %+v", code, outcomes[i])
@@ -123,7 +126,11 @@ func TestConcurrencyAndLockContention(t *testing.T) {
 			t.Errorf("%s = %d, want %d", query, n, want)
 		}
 	}
-	if matches, _ := filepath.Glob(filepath.Join(e.Dir, "busy.db*")); len(matches) != 0 {
+	matches, err := filepath.Glob(filepath.Join(e.Dir, "busy.db*"))
+	if err != nil {
+		t.Fatalf("busy.db glob: %v", err)
+	}
+	if len(matches) != 0 {
 		t.Errorf("a refused backup left files: %v", matches)
 	}
 }

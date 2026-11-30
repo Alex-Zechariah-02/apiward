@@ -41,12 +41,19 @@ func TestActivationRefusals(t *testing.T) {
 	// An incomplete policy cannot even be staged, so it can never be
 	// activated: a body rule without its schema and an operation without its
 	// authentication setting.
-	incomplete := gatewaytest.MustJSON(e.CpaCandidate())
-	for i, document := range []string{
-		strings.Replace(string(incomplete), `,"schema":{"type":"object","additionalProperties":true}`, ``, 1),
-		strings.Replace(string(incomplete), `"auth":"required",`, ``, 1),
+	incomplete := string(gatewaytest.MustJSON(e.CpaCandidate()))
+	for i, tc := range []struct {
+		remove string
+		field  string
+	}{
+		{`,"schema":{"type":"object","additionalProperties":true}`, "schema"},
+		{`"auth":"required",`, "auth"},
 	} {
-		if code, _, body := e.Stage(harness, json.RawMessage(document), `"r1"`, fmt.Sprintf("stage-incomplete-%02d", i)); code != http.StatusBadRequest {
+		document := strings.Replace(incomplete, tc.remove, ``, 1)
+		if document == incomplete {
+			t.Fatalf("incomplete candidate %d: nothing removed", i)
+		}
+		if code, _, body := e.Stage(harness, json.RawMessage(document), `"r1"`, fmt.Sprintf("stage-incomplete-%02d", i)); code != http.StatusBadRequest || !strings.Contains(body, tc.field) {
 			t.Errorf("incomplete candidate %d: %d %s", i, code, body)
 		}
 	}
@@ -156,9 +163,26 @@ func TestActivationRefusals(t *testing.T) {
 		t.Fatalf("refusals changed the status: %+v", after)
 	}
 	expectEnforced(e, false, before.Generation)
-	events := e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "cpa.rejected") >= len(cases) })
-	if n := gatewaytest.CountKind(events, "cpa.rejected"); n < len(cases) {
-		t.Fatalf("%d refusal events, want at least %d", n, len(cases))
+	want := map[string]int{}
+	for _, tc := range cases {
+		want[tc.reason]++
+	}
+	// The malformed null period is refused out of range the same way.
+	want["INVALID_DEADLINE"]++
+	events := e.EventsWhen(func(events []map[string]any) bool {
+		return gatewaytest.CountKind(events, "cpa.rejected") >= len(cases)+1
+	})
+	got := map[string]int{}
+	for _, ev := range events {
+		if ev["kind"] == "cpa.rejected" {
+			reason, _ := ev["reason"].(string)
+			got[reason]++
+		}
+	}
+	for reason, n := range want {
+		if got[reason] < n {
+			t.Errorf("%d refusal events for %s, want at least %d", got[reason], reason, n)
+		}
 	}
 	if gatewaytest.CountKind(events, "cpa.activated") != 0 {
 		t.Fatal("a refused activation recorded an activation")

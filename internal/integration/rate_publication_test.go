@@ -152,7 +152,9 @@ func TestInFlightRequestKeepsCapturedRateRule(t *testing.T) {
 	if outcome, code := e.Publish(controller.Change{ID: "count-10", Expected: 1, Policy: gatewaytest.MustJSON(ratePolicy(e, gatewaytest.Rate(10, 60), nil))}); code != http.StatusOK {
 		t.Fatalf("publish: %d %+v", code, outcome)
 	}
-	os.WriteFile(release, nil, 0o600)
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if code := <-result; code != http.StatusTooManyRequests {
 		t.Fatalf("held request under the count-1 generation: %d, want 429", code)
 	}

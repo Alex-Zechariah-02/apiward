@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 
@@ -171,7 +170,9 @@ func TestValidationRefusalDuringPublication(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("publish: %d %+v", code, outcome)
 	}
-	os.WriteFile(release, nil, 0o600)
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	held := <-result
 	if held.status != http.StatusBadRequest {
 		t.Fatalf("held request: %d %s", held.status, held.body)
@@ -253,17 +254,9 @@ func TestUpstreamFailureUnderFiveControls(t *testing.T) {
 			if i%5 == 0 {
 				body = `{"n":"x"}`
 			}
-			req, _ := http.NewRequest(http.MethodPost, "http://"+e.DataAddr+"/z", strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Authorization", "Bearer "+token)
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			resp.Body.Close()
+			status, _ := e.Request(http.MethodPost, "/z", "application/json", body, "Authorization", "Bearer "+token)
 			mu.Lock()
-			statuses[resp.StatusCode]++
+			statuses[status]++
 			mu.Unlock()
 		})
 	}

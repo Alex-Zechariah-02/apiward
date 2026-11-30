@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
@@ -51,7 +50,9 @@ func TestSchemaFollowsCapturedGeneration(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("publish: %d %+v", code, outcome)
 	}
-	os.WriteFile(release, nil, 0o600)
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatalf("release file: %v", err)
+	}
 	if code := <-result; code != http.StatusOK {
 		t.Fatalf("request captured under the text schema: %d, want 200", code)
 	}
@@ -69,6 +70,13 @@ func TestSchemaFollowsCapturedGeneration(t *testing.T) {
 	revision := outcome.Revision
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
+	stopped := false
+	t.Cleanup(func() {
+		if !stopped {
+			close(stop)
+		}
+		wg.Wait()
+	})
 	var mu sync.Mutex
 	type decision struct{ body, requestID string }
 	var rejected []decision
@@ -107,9 +115,17 @@ func TestSchemaFollowsCapturedGeneration(t *testing.T) {
 		mu.Lock()
 		accepts[outcome.Generation] = kind
 		mu.Unlock()
-		time.Sleep(10 * time.Millisecond)
+		e.EventsWhen(func(events []map[string]any) bool {
+			for _, ev := range events {
+				if ev["generation"] == outcome.Generation && (ev["kind"] == "request.forwarded" || ev["kind"] == "request.rejected") {
+					return true
+				}
+			}
+			return false
+		})
 	}
 	close(stop)
+	stopped = true
 	wg.Wait()
 
 	kindOf := func(body string) string {

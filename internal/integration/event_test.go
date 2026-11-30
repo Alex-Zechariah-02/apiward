@@ -101,13 +101,16 @@ func TestEventEnvelopeReflectsStagesReached(t *testing.T) {
 	seenIDs := map[string]bool{}
 	upgrade := ""
 	for _, tc := range cases {
-		_, requestID := tc.request()
+		status, requestID := tc.request()
 		if requestID == "" {
 			t.Fatalf("%s: no request ID", tc.name)
 		}
 		if tc.want == nil {
 			upgrade = requestID // checked against the ingress summary below
 			continue
+		}
+		if want := tc.want[len(tc.want)-1].status; status != want {
+			t.Errorf("%s: response %d, want %d", tc.name, status, want)
 		}
 		events := e.EventsWhen(func(events []map[string]any) bool {
 			n := 0

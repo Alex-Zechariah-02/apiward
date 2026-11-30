@@ -62,7 +62,7 @@ func TestOutcomeAuditFailureRecoversWithoutRestart(t *testing.T) {
 		t.Fatalf("cpa.activated count for %s = %d, want 1", outcome.Transition, count)
 	}
 	e.Stop()
-	if n := gatewaytest.QueryInt(t, e.Database, fmt.Sprintf(`SELECT count(*) FROM transition WHERE id='%s' AND audited_at IS NOT NULL`, outcome.Transition)); n != 1 {
+	if n := gatewaytest.QueryInt(t, e.Database, `SELECT count(*) FROM transition WHERE id=? AND audited_at IS NOT NULL`, outcome.Transition); n != 1 {
 		t.Fatalf("audited transition count = %d, want 1", n)
 	}
 }

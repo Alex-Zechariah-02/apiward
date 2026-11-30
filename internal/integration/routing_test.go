@@ -185,7 +185,11 @@ func TestFailedAttemptStaysOnCapturedDestination(t *testing.T) {
 		return true
 	}
 	code, _ := e.Get("/a/x")
-	<-published
+	select {
+	case <-published:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request never reached upstream A")
+	}
 	if code != http.StatusBadGateway {
 		t.Fatalf("status %d, want 502", code)
 	}

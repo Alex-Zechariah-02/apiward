@@ -29,7 +29,8 @@ func TestAuditRotationAndRetention(t *testing.T) {
 	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e.WriteConfig(gatewaytest.ConfigOptions{Audit: map[string]any{"audit_max_bytes": 8192, "audit_max_files": 3,
+	const maxBytes = 8192
+	e.WriteConfig(gatewaytest.ConfigOptions{Audit: map[string]any{"audit_max_bytes": maxBytes, "audit_max_files": 3,
 		"audit_when_full": "refuse", "audit_compress": false, "audit_archive": blocked}})
 	gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
@@ -75,7 +76,7 @@ func TestAuditRotationAndRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 		// One batch may finish a file: at most 128 records of under 1 KiB.
-		if info.Size() > 8192+128*1024 {
+		if info.Size() > maxBytes+128*1024 {
 			t.Errorf("%s holds %d bytes", file, info.Size())
 		}
 	}

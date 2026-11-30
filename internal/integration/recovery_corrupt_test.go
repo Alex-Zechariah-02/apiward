@@ -4,6 +4,7 @@ package integration
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -45,7 +46,7 @@ func TestCorruptLifecycleStateAdmitsNothing(t *testing.T) {
 			if err := db.QueryRow(`SELECT sql FROM sqlite_schema WHERE name = 'base_provisional'`).Scan(&trigger); err != nil {
 				t.Fatal(err)
 			}
-			mustExec(t, db, `DROP TRIGGER base_provisional`, `UPDATE base SET deadline = deadline + 3600000`, trigger)
+			mustExec(t, db, `DROP TRIGGER base_provisional`, fmt.Sprintf(`UPDATE base SET deadline = deadline + %d`, time.Hour.Milliseconds()), trigger)
 		}, "disagree"},
 		{"lifecycle guard removed", func(t *testing.T, db *sql.DB) {
 			mustExec(t, db, `DROP TRIGGER activation_final`)
@@ -104,10 +105,14 @@ func corrupt(t *testing.T, path string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	var busy, log, checkpointed int
+	err = db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &log, &checkpointed)
 	db.Close()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if busy != 0 {
+		t.Fatalf("wal_checkpoint busy %d", busy)
 	}
 	file, err := os.OpenFile(path, os.O_WRONLY, 0)
 	if err != nil {

@@ -39,7 +39,7 @@ func TestDashboardSetting(t *testing.T) {
 	} {
 		e.WriteConfig(gatewaytest.ConfigOptions{Admin: map[string]any{"admin_ui": dir}})
 		e.Launch(gatewaytest.Binaries.Plain, []string{"run", "--config", e.Config})
-		if code := e.WaitExit(); code == 0 || !strings.Contains(e.Output.String(), "admin_ui") {
+		if code := e.WaitExit(); code != 1 || !strings.Contains(e.Output.String(), "must be a directory holding index.html") {
 			t.Errorf("%s: exit %d\n%s", name, code, e.Output)
 		}
 	}

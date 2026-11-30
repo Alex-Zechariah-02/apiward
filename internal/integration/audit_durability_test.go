@@ -35,18 +35,7 @@ func TestAdmissionWaitsForDurableAudit(t *testing.T) {
 		// The admission record becomes durable later; it is followed by the
 		// AUDIT rejection, never by a forwarded outcome. The writer is still
 		// in its delayed sync, so the rejection lands a few seconds later.
-		var events []map[string]any
-		for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-			events = nil
-			for _, ev := range e.AuditEvents() {
-				if ev["request_id"] == id {
-					events = append(events, ev)
-				}
-			}
-			if len(events) >= 2 {
-				break
-			}
-		}
+		events := e.RequestEvents(id, 2)
 		if len(events) != 2 || events[0]["kind"] != "request.admitted" || events[1]["kind"] != "request.rejected" || events[1]["stage"] != "AUDIT" {
 			t.Fatalf("events %v", events)
 		}

@@ -158,13 +158,18 @@ func TestLifecycleAuditFailure(t *testing.T) {
 		expectEnforced(e, true, "")
 		id := "admin:" + gatewaytest.HarnessAdmin + ":" + step.key
 		events := e.EventsWhen(func(events []map[string]any) bool { return findTransition(events, step.kind, id) != nil })
-		n := 0
 		for _, ev := range events {
+			if ev["kind"] == step.kind && ev["transition"] == id && ev["reason"] != "reconciled" {
+				t.Fatalf("outcome event %v", ev)
+			}
+		}
+		// Counting only after the stop catches a reconciled event written
+		// twice; the next start begins a new live log.
+		e.Stop()
+		n := 0
+		for _, ev := range e.AuditEvents() {
 			if ev["kind"] == step.kind && ev["transition"] == id {
 				n++
-				if ev["reason"] != "reconciled" {
-					t.Fatalf("outcome event %v", ev)
-				}
 			}
 		}
 		if n != 1 {

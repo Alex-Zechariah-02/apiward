@@ -94,7 +94,11 @@ func TestDeadlineSetWhileClockAhead(t *testing.T) {
 	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
 	offset := filepath.Join(t.TempDir(), "wall-offset")
 	setOffset := func(d time.Duration) {
-		if err := os.WriteFile(offset, []byte(strconv.FormatInt(d.Milliseconds(), 10)), 0o600); err != nil {
+		tmp := offset + ".tmp"
+		if err := os.WriteFile(tmp, []byte(strconv.FormatInt(d.Milliseconds(), 10)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, offset); err != nil {
 			t.Fatal(err)
 		}
 	}

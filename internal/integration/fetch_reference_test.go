@@ -55,7 +55,14 @@ func TestFetchResponseReferences(t *testing.T) {
 	e.AssertReceipts(1, 0, 0)
 	e.A.Server.Close()
 	resp, body := e.Exchange(http.MethodGet, "/a/x", "", "")
-	if resp.StatusCode != http.StatusBadGateway || len(resp.Header.Get("X-Request-Id")) != 32 {
+	id := resp.Header.Get("X-Request-Id")
+	if resp.StatusCode != http.StatusBadGateway || len(id) != 32 {
 		t.Fatalf("forwarding failure lost its reference: %d %s headers %v", resp.StatusCode, body, resp.Header)
+	}
+	if _, bodyID := gatewaytest.RequestID(resp, body); bodyID != id {
+		t.Fatalf("response/body references disagree: %q vs %q", id, bodyID)
+	}
+	if events := e.RequestEvents(id, 1); len(events) == 0 {
+		t.Fatalf("reference %s cannot be found in audit", id)
 	}
 }

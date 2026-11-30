@@ -83,8 +83,8 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 				if stage == "INGRESS" {
 					ingress[reason]++
 					ingressIDs = append(ingressIDs, id)
-					if status != http.StatusRequestEntityTooLarge {
-						t.Errorf("%s: status %d (%s), want 413 at INGRESS", name, status, reply)
+					if status != http.StatusRequestEntityTooLarge || id == "" {
+						t.Errorf("%s: status %d with request ID %q (%s), want 413 at INGRESS", name, status, id, reply)
 					}
 				} else if events := e.RequestEvents(id, 1); status != http.StatusRequestEntityTooLarge || len(events) != 1 || events[0]["kind"] != "request.rejected" ||
 					events[0]["stage"] != stage || events[0]["status"] != float64(http.StatusRequestEntityTooLarge) || events[0]["error"] != "payload_too_large" ||
@@ -116,8 +116,17 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stalled chunked body: %v", err)
 	}
+	reply, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
+	if err != nil {
+		t.Fatalf("stalled chunked body reply: %v", err)
+	}
+	_, id := gatewaytest.RequestID(resp, string(reply))
 	ingress["too_large"]++
+	ingressIDs = append(ingressIDs, id)
+	if id == "" {
+		t.Errorf("stalled chunked body: no request ID in %s", reply)
+	}
 	if elapsed := time.Since(started); resp.StatusCode != http.StatusRequestEntityTooLarge || !resp.Close || elapsed > 5*time.Second {
 		t.Errorf("stalled chunked body: %d after %v, connection closed %v; want 413 at once with the connection closed", resp.StatusCode, elapsed, resp.Close)
 	}
@@ -149,8 +158,8 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 		if tc.stage == "INGRESS" {
 			ingress[tc.reason]++
 			ingressIDs = append(ingressIDs, id)
-			if status != tc.status {
-				t.Errorf("%s: status %d (%s), want %d at INGRESS", tc.name, status, reply, tc.status)
+			if status != tc.status || id == "" {
+				t.Errorf("%s: status %d with request ID %q (%s), want %d at INGRESS", tc.name, status, id, reply, tc.status)
 			}
 			continue
 		}
@@ -186,6 +195,7 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 				if size > global {
 					want = http.StatusRequestEntityTooLarge
 				}
+				_, id := gatewaytest.RequestID(&http.Response{StatusCode: status}, reply)
 				if status != want {
 					t.Errorf("concurrent chunked %d bytes: status %d (%s), want %d", size, status, reply, want)
 				}
@@ -194,6 +204,10 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 					accepted = append(accepted, body)
 				} else {
 					ingress["too_large"]++
+					ingressIDs = append(ingressIDs, id)
+					if id == "" {
+						t.Errorf("concurrent chunked %d bytes: no request ID in %s", size, reply)
+					}
 				}
 				mu.Unlock()
 			}

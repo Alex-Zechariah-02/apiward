@@ -113,21 +113,28 @@ func TestExpiredOverrideAdmitsNothing(t *testing.T) {
 	bobToken := "Bearer " + gatewaytest.Issuer.TokenFor(t, "bob")
 	e.ResetReceivers()
 	var admittedBefore, refusedAfter, refusedStraddling, baseAfter int
+	var refusedIDs []string
+	servedBase := false
 	for time.Now().Before(o.Expires.Add(1500 * time.Millisecond)) {
 		sent := time.Now()
-		code, _ := e.Request(http.MethodPost, "/a/item", "application/json", `{}`, "Authorization", bobToken)
+		code, requestID := gatewaytest.RequestID(e.Exchange(http.MethodPost, "/a/item", "application/json", `{}`, "Authorization", bobToken))
 		atOrAfter := !sent.Before(o.Expires)
 		switch {
 		case code == http.StatusOK && atOrAfter:
 			t.Fatalf("write sent %v after the expiry was admitted", sent.Sub(o.Expires))
 		case code == http.StatusOK:
 			admittedBefore++
+		case code == http.StatusServiceUnavailable && servedBase:
+			t.Fatalf("write sent %v from the expiry was refused after the base answered", sent.Sub(o.Expires))
 		case code == http.StatusServiceUnavailable && atOrAfter:
 			refusedAfter++
+			refusedIDs = append(refusedIDs, requestID)
 		case code == http.StatusServiceUnavailable && o.Expires.Sub(sent) < 200*time.Millisecond:
 			// Sent just before the expiry but captured at or after it.
 			refusedStraddling++
+			refusedIDs = append(refusedIDs, requestID)
 		case code == http.StatusForbidden && atOrAfter:
+			servedBase = true
 			baseAfter++
 		default:
 			t.Fatalf("write sent %v from the expiry: %d", sent.Sub(o.Expires), code)
@@ -142,6 +149,20 @@ func TestExpiredOverrideAdmitsNothing(t *testing.T) {
 	}
 	if n := e.A.Count(); n != admittedBefore {
 		t.Fatalf("A received %d writes, %d admitted", n, admittedBefore)
+	}
+	// A 503 not caused by the lapsed generation records no rejection at CAPTURE.
+	events := e.EventsWhen(func(events []map[string]any) bool {
+		for _, id := range refusedIDs {
+			if gatewaytest.FindEvent(events, "request.rejected", id) == nil {
+				return false
+			}
+		}
+		return true
+	})
+	for _, id := range refusedIDs {
+		if ev := gatewaytest.FindEvent(events, "request.rejected", id); ev["stage"] != "CAPTURE" {
+			t.Fatalf("refused write %s: %v", id, ev)
+		}
 	}
 
 	// Many requests see the expiry at once; one expiry happens.
@@ -160,6 +181,7 @@ func TestExpiredOverrideAdmitsNothing(t *testing.T) {
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "the expiry after concurrent requests", func() bool { return len(e.Status().Overrides) == 0 })
 
 	// Revocations at the decision instant around the expiry time.
+	answers := map[int64]int{}
 	for i, offset := range []time.Duration{-40 * time.Millisecond, -10 * time.Millisecond, 0, 10 * time.Millisecond, 40 * time.Millisecond} {
 		o := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 1), `"r1"`, fmt.Sprintf("boundary-create-%02d", i))
 		time.Sleep(time.Until(o.Expires.Add(offset)))
@@ -174,11 +196,14 @@ func TestExpiredOverrideAdmitsNothing(t *testing.T) {
 		default:
 			t.Fatalf("offset %v: %d %s", offset, code, body)
 		}
+		answers[o.Override] = code
 		t.Logf("revocation sent %v from the expiry: %d %s", sent.Sub(o.Expires), code, outcome.Disposition)
 	}
 
 	e.Stop()
+	stored := map[int64]store.Override{}
 	for _, o := range storedOverrides(t, e.Database) {
+		stored[o.ID] = o
 		switch o.Status {
 		case store.OverrideExpired:
 			if o.ResolvedAt.Before(o.ExpiresAt) || o.Resolution != fmt.Sprintf("auto-expire:%d", o.ID) {
@@ -190,6 +215,21 @@ func TestExpiredOverrideAdmitsNothing(t *testing.T) {
 			}
 		default:
 			t.Fatalf("override %+v", o)
+		}
+	}
+	// The stored decision instant, not the send time, decides each answer:
+	// resolved before the expiry revokes, at or after it the override expired.
+	for id, code := range answers {
+		o, found := stored[id]
+		if !found {
+			t.Fatalf("no stored override for the answered revocation %d", id)
+		}
+		want := http.StatusConflict
+		if o.ResolvedAt.Before(o.ExpiresAt) {
+			want = http.StatusOK
+		}
+		if code != want {
+			t.Fatalf("revocation of override %d answered %d, decided %v from its expiry", id, code, o.ResolvedAt.Sub(o.ExpiresAt))
 		}
 	}
 }

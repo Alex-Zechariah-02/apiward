@@ -45,10 +45,7 @@ func TestExpiredProvisionalAdmitsNothing(t *testing.T) {
 	bobToken := "Bearer " + gatewaytest.Issuer.TokenFor(t, "bob")
 	e.ResetReceivers()
 	var admittedBefore, refusedAfter, baseAfter int
-	for time.Now().Before(expiring.Deadline.Add(1500 * time.Millisecond)) {
-		sent := time.Now()
-		code, _ := e.Request(http.MethodPost, "/a/item", "application/json", `{}`, "Authorization", bobToken)
-		received := time.Now()
+	count := func(sent, received time.Time, code int) {
 		atOrAfter := !sent.Before(expiring.Deadline)
 		switch {
 		case code == http.StatusOK && atOrAfter:
@@ -70,6 +67,27 @@ func TestExpiredProvisionalAdmitsNothing(t *testing.T) {
 		default:
 			t.Fatalf("write sent at %v relative to the deadline: %d", sent.Sub(expiring.Deadline), code)
 		}
+	}
+	write := func() int {
+		sent := time.Now()
+		code, _ := e.Request(http.MethodPost, "/a/item", "application/json", `{}`, "Authorization", bobToken)
+		count(sent, time.Now(), code)
+		return code
+	}
+	for time.Now().Before(expiring.Deadline) {
+		write()
+		time.Sleep(20 * time.Millisecond)
+	}
+	// The timer is held, so unless a straddling write already saw the expiry
+	// the expired generation still stands: this write must be refused, and it
+	// is what makes the controller roll back.
+	if refusedAfter == 0 {
+		if code := write(); code != http.StatusServiceUnavailable {
+			t.Fatalf("the first write past the deadline: %d, want 503", code)
+		}
+	}
+	for time.Now().Before(expiring.Deadline.Add(1500 * time.Millisecond)) {
+		write()
 		time.Sleep(20 * time.Millisecond)
 	}
 	if admittedBefore == 0 || refusedAfter == 0 || baseAfter == 0 {
@@ -152,15 +170,26 @@ func TestDecisionAtDeadline(t *testing.T) {
 	}
 
 	e.Stop()
+	stored := map[int64]store.ActivationRecord{}
 	for _, a := range storedActivations(t, e.Database) {
+		stored[a.Revision] = a
+	}
+	if len(stored) != len(answers) {
+		t.Fatalf("%d stored activations for %d answered confirmations", len(stored), len(answers))
+	}
+	for revision, code := range answers {
+		a, found := stored[revision]
+		if !found {
+			t.Fatalf("no stored activation for the answered confirmation of revision %d", revision)
+		}
 		switch a.Disposition {
 		case store.DispositionConfirmed:
-			if !a.ResolvedAt.Before(a.Deadline) || answers[a.Revision] != http.StatusOK {
-				t.Fatalf("confirmed activation %+v decided at or after its deadline (answer %d)", a, answers[a.Revision])
+			if !a.ResolvedAt.Before(a.Deadline) || code != http.StatusOK {
+				t.Fatalf("confirmed activation %+v decided at or after its deadline (answer %d)", a, code)
 			}
 		case store.DispositionTimedOut:
-			if a.ResolvedAt.Before(a.Deadline) || answers[a.Revision] != http.StatusConflict {
-				t.Fatalf("timed-out activation %+v decided before its deadline (answer %d)", a, answers[a.Revision])
+			if a.ResolvedAt.Before(a.Deadline) || code != http.StatusConflict {
+				t.Fatalf("timed-out activation %+v decided before its deadline (answer %d)", a, code)
 			}
 		default:
 			t.Fatalf("activation %+v", a)

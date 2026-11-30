@@ -88,7 +88,7 @@ func TestEvictionReserveRecoversFullDisk(t *testing.T) {
 			recovered++
 		}
 	}
-	if evicted != 1 {
+	if evicted != 1 || int64(evictionsMetric) != int64(evicted) {
 		t.Fatalf("%d disk_pressure audit.evicted records, want 1 (gateway_audit_evictions_total=%v)", evicted, evictionsMetric)
 	}
 	if recovered < 1 {

@@ -50,9 +50,12 @@ func TestFetchImpactPreservesRequestTarget(t *testing.T) {
 			}
 			code, body, _ = e.As(admin, "POST", fmt.Sprintf("/admin/candidates/%d/impact", staged.Candidate.ID), "")
 			var impact struct {
+				Window struct {
+					Requests, Previewed int
+				} `json:"window"`
 				Flips []json.RawMessage `json:"flips"`
 			}
-			if code != http.StatusOK || json.Unmarshal([]byte(body), &impact) != nil || len(impact.Flips) != 0 {
+			if code != http.StatusOK || json.Unmarshal([]byte(body), &impact) != nil || impact.Window.Requests != 1 || impact.Window.Previewed != 1 || len(impact.Flips) != 0 {
 				t.Errorf("preview changed the request target's meaning: %d %s", code, body)
 			}
 			if code, _, body = e.Activate(admin, staged.Candidate.CandidateRecord, 60, `"r1"`, "impact-target-activate"); code != http.StatusOK {

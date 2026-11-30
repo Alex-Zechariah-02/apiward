@@ -102,7 +102,10 @@ func TestNativeGatewayEnforcesControls(t *testing.T) {
 		t.Fatalf("rate limit 2 per minute: %v", statuses)
 	}
 	e.AssertReceipts(1, 2, 0)
-	raw, _ := os.ReadFile(e.AuditLog)
+	raw, err := os.ReadFile(e.AuditLog)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if strings.Contains(string(raw), "Bearer") || strings.Contains(string(raw), altered[:40]) {
 		t.Fatal("the audit log holds a credential")
 	}
@@ -216,7 +219,10 @@ func TestNativeAdmissionStatus(t *testing.T) {
 		if err := os.WriteFile(armed, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		e.Get("/a/x") // its admission meets the failing sync
+		// its admission meets the failing sync
+		if code, _ := e.Get("/a/x"); code != http.StatusServiceUnavailable {
+			t.Fatalf("request meeting the failing sync: %d", code)
+		}
 		gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "the audit failure", func() bool { return e.Status().AuditFailed })
 		if s := e.Status(); s.Admission != "audit_failed" || s.State != store.ModeNormal || e.Health() != store.ModeNormal {
 			t.Fatalf("after the failure %+v, health %q", s, e.Health())

@@ -261,11 +261,20 @@ func TestProvisionalRestrictsOverrides(t *testing.T) {
 	e.AssertReceipts(0, 0, 0)
 
 	e.Stop()
-	for _, o := range storedOverrides(t, e.Database) {
-		want := map[int64]string{closeB.Override: store.OverrideRevoked, grant.Override: store.OverrideExpired, limitAlice.Override: store.OverrideActive, shortGrant.Override: store.OverrideExpired}[o.ID]
+	expected := map[int64]string{closeB.Override: store.OverrideRevoked, grant.Override: store.OverrideExpired, limitAlice.Override: store.OverrideActive, shortGrant.Override: store.OverrideExpired}
+	stored := storedOverrides(t, e.Database)
+	if len(stored) != len(expected) {
+		t.Fatalf("%d stored overrides, want %d", len(stored), len(expected))
+	}
+	for _, o := range stored {
+		want := expected[o.ID]
 		if o.Status != want {
 			t.Fatalf("override %d status %s, want %s", o.ID, o.Status, want)
 		}
+		delete(expected, o.ID)
+	}
+	if len(expected) != 0 {
+		t.Fatalf("overrides not stored: %v", expected)
 	}
 	list := storedActivations(t, e.Database)
 	if len(list) != 2 || list[0].Disposition != store.DispositionRolledBack || list[1].Disposition != store.DispositionTimedOut {

@@ -164,8 +164,12 @@ func TestCredentialRotationAndRecovery(t *testing.T) {
 	out, _ = e.RunOperator(gatewaytest.Binaries.Plain, nil, "enrol", "--admin", "late", "--permissions", "read")
 	late := gatewaytest.EnrolmentSecret(t, out)
 	db := gatewaytest.Inspect(t, e.Database)
-	if _, err := db.Exec(`UPDATE enrolment SET expires_at = ? WHERE administrator = 'late'`, time.Now().Add(-time.Minute).UnixMilli()); err != nil {
+	res, err := db.Exec(`UPDATE enrolment SET expires_at = ? WHERE administrator = 'late'`, time.Now().Add(-time.Minute).UnixMilli())
+	if err != nil {
 		t.Fatal(err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		t.Fatalf("expiry update matched %d enrolments: %v", n, err)
 	}
 	db.Close()
 	e.Start(gatewaytest.Binaries.Plain)

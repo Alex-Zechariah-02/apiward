@@ -3,6 +3,8 @@
 package integration
 
 import (
+	"errors"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -35,9 +37,14 @@ func TestDisconnectDuringOutcomeKeepsAudit(t *testing.T) {
 		req.Header.Set(headers[i], headers[i+1])
 	}
 	// The client gives up while the change waits for its outcome record.
-	if resp, err := (&http.Client{Timeout: 500 * time.Millisecond}).Do(req); err == nil {
+	resp, err := (&http.Client{Timeout: 500 * time.Millisecond}).Do(req)
+	if err == nil {
 		resp.Body.Close()
 		t.Fatalf("the change was answered (%d) before the client gave up", resp.StatusCode)
+	}
+	var netErr net.Error
+	if !errors.As(err, &netErr) || !netErr.Timeout() {
+		t.Fatalf("the client gave up with a non-timeout error: %v", err)
 	}
 
 	transition := "admin:" + gatewaytest.HarnessAdmin + ":disconnect-block"

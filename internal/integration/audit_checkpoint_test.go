@@ -8,6 +8,7 @@ import (
 	"crypto/elliptic"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"math/big"
@@ -127,7 +128,7 @@ func readStatusCheckpoint(t *testing.T, e *gatewaytest.Env) (*statusCheckpoint, 
 
 func verifyJWKSCheckpoint(t *testing.T, adminAddr string, cp *statusCheckpoint) {
 	t.Helper()
-	resp, err := http.Get("http://" + adminAddr + "/.well-known/apiward/jwks.json")
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Get("http://" + adminAddr + "/.well-known/apiward/jwks.json")
 	if err != nil {
 		t.Fatalf("fetch JWKS: %v", err)
 	}
@@ -226,7 +227,8 @@ func TestStatusCarriesAuditCheckpoint(t *testing.T) {
 		return false
 	})
 	cp = got
-	if cp.Boot == "" || len(cp.SHA256) != 64 || cp.Kid == "" || cp.Signature == "" || cp.Time == "" {
+	digest, err := hex.DecodeString(cp.SHA256)
+	if cp.Boot == "" || err != nil || len(digest) != sha256.Size || cp.SHA256 != strings.ToLower(cp.SHA256) || cp.Kid == "" || cp.Signature == "" || cp.Time == "" {
 		t.Fatalf("incomplete audit_checkpoint: %+v", cp)
 	}
 	parsed, err := time.Parse(time.RFC3339, cp.Time)
@@ -234,6 +236,19 @@ func TestStatusCarriesAuditCheckpoint(t *testing.T) {
 		t.Fatalf("audit_checkpoint.time %q is not RFC 3339: %v", cp.Time, err)
 	}
 	verifyJWKSCheckpoint(t, e.Admin, cp)
+
+	head, backed := "", false
+	for _, r := range auditRecords(e) {
+		if r["kind"] == "audit.chain" {
+			head, _ = r["sha256"].(string)
+		}
+		if r["kind"] == "audit.checkpoint" && r["signature"] == cp.Signature {
+			backed = backed || r["sha256"] == cp.SHA256 && r["target"] == cp.Kid && head == cp.SHA256
+		}
+	}
+	if !backed {
+		t.Fatalf("audit_checkpoint %+v is not backed by the signed audit log", cp)
+	}
 
 	metrics := scrapeMetrics(t, e.Metrics)
 	ts, ok := metricValue(t, metrics, "gateway_audit_last_checkpoint_timestamp_seconds")

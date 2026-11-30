@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,8 +38,15 @@ func TestNativeStopUnderLoad(t *testing.T) {
 
 	var mu sync.Mutex
 	var refusals []string
+	var interrupted atomic.Bool
+	var premature atomic.Int64
 	stopped := make(chan struct{})
 	var wg sync.WaitGroup
+	stop := sync.OnceFunc(func() {
+		close(stopped)
+		wg.Wait()
+	})
+	t.Cleanup(stop)
 	for c := range 8 {
 		wg.Go(func() {
 			client := &http.Client{Timeout: 10 * time.Second}
@@ -57,6 +65,9 @@ func TestNativeStopUnderLoad(t *testing.T) {
 				req.Header.Set("Authorization", "Bearer "+token)
 				resp, err := client.Do(req)
 				if err != nil {
+					if !interrupted.Load() {
+						premature.Add(1)
+					}
 					time.Sleep(time.Millisecond)
 					continue
 				}
@@ -78,6 +89,9 @@ func TestNativeStopUnderLoad(t *testing.T) {
 			default:
 			}
 			if code, _, _ := e.AdminSend(http.MethodGet, "/admin/status", "", harness.Headers(e)...); code == 0 {
+				if !interrupted.Load() {
+					premature.Add(1)
+				}
 				time.Sleep(time.Millisecond)
 				continue
 			}
@@ -88,14 +102,15 @@ func TestNativeStopUnderLoad(t *testing.T) {
 		}
 	})
 	gatewaytest.WaitFor(t, time.Now().Add(20*time.Second), "traffic", func() bool { return e.A.Count() >= 200 })
+	interrupted.Store(true)
 	gatewaytest.Interrupt(t, e.Process)
 	code := e.WaitExit()
-	close(stopped)
-	wg.Wait()
+	stop()
 	if code != gatewaytest.ExitStopped {
 		t.Fatalf("exit status %d\n%s", code, e.Output)
+	} else if premature.Load() != 0 {
+		t.Fatalf("%d request errors before the interrupt", premature.Load())
 	}
-
 	events := e.AuditEvents()
 	admitted, forwarded := map[string]int{}, map[string]int{}
 	for _, ev := range events {
@@ -129,6 +144,7 @@ func TestNativeStopUnderLoad(t *testing.T) {
 func TestNativeRestartAfterGracefulStop(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
+	setup := time.Now()
 	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
 	settings := e.NativeSettings()
 	gatewaytest.Section(settings, "gateway")["audit_max_bytes"] = controller.MinAuditBytes
@@ -138,15 +154,16 @@ func TestNativeRestartAfterGracefulStop(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Plain)
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 
-	override := e.MustOverride(harness, gatewaytest.OperationContainment("read-b", 3), `"r1"`, "restart-override-create")
+	refuse(e, 20)
+	lifetime := int64(2*time.Since(setup)/time.Second) + 5
+	override := e.MustOverride(harness, gatewaytest.OperationContainment("read-b", lifetime), `"r1"`, "restart-override-create")
 	candidate := e.ProtectedPolicy()
 	candidate.Roles = append(candidate.Roles, policy.Role{ID: "TRIAL"})
 	candidate.Permits = append(candidate.Permits, policy.Permit{Role: "TRIAL", Operation: "read-a"})
-	_, activated := e.ProvisionalFrom(harness, candidate, 1, 3, "restart-cpa")
+	_, activated := e.ProvisionalFrom(harness, candidate, 1, lifetime, "restart-cpa")
 	if code, _ := e.Get("/a/x", gatewaytest.Bearer(t, "carol")...); code != http.StatusOK {
 		t.Fatalf("carol under the provisional base: %d", code)
 	}
-	refuse(e, 20)
 
 	gatewaytest.Interrupt(t, e.Process)
 	if code := e.WaitExit(); code != gatewaytest.ExitStopped {
@@ -229,7 +246,7 @@ func TestNativeKillMakesNoDrainClaim(t *testing.T) {
 }
 
 // An interrupt (Ctrl+Break on Windows) stops the gateway through its graceful
-// path: the process exits with status 0, both listeners close, the audit file
+// path: the process exits with status 0, every listener closes, the audit file
 // ends with a complete record, and the next start serves the same generation
 // without finding an incomplete record. Every admission, which waits for its
 // durable record, is in the file, and so is every outcome and refusal event,
@@ -251,10 +268,10 @@ func TestInterruptStopsGatewayGracefully(t *testing.T) {
 	}
 
 	gatewaytest.Interrupt(t, e.Process)
-	if code := e.WaitExit(); code != 0 {
+	if code := e.WaitExit(); code != gatewaytest.ExitStopped {
 		t.Fatalf("exit status %d after the interrupt\n%s", code, e.Output)
 	}
-	if gatewaytest.Dialable(e.DataAddr) || gatewaytest.Dialable(e.Admin) {
+	if gatewaytest.Dialable(e.DataAddr) || gatewaytest.Dialable(e.Admin) || gatewaytest.Dialable(e.Metrics) {
 		t.Fatal("a listener still accepts connections after the gateway exited")
 	}
 	data, err := os.ReadFile(e.AuditLog)

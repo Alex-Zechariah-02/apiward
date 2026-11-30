@@ -113,8 +113,12 @@ func TestNativeOperatorOwnership(t *testing.T) {
 		{"migrate", nil},
 		{"enrol", []string{"--admin", "root", "--permissions", "read"}},
 	} {
-		if out, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, tc.command, tc.args...); code != 1 {
+		out, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, tc.command, tc.args...)
+		if code != 1 {
 			t.Fatalf("operator entered an owned deployment: %d %s", code, out)
+		}
+		if !strings.Contains(out, store.ErrHeld.Error()) || !strings.Contains(out, filepath.Base(e.Database)) {
+			t.Fatalf("ownership refusal did not name the held deployment: %s", out)
 		}
 	}
 	if gatewaytest.FileSHA256(t, e.Database) != before {

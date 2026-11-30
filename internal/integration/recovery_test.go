@@ -177,8 +177,9 @@ func TestLifecycleSurvivesCrash(t *testing.T) {
 			if tc.action == "activate" && !outcome.Deadline.Equal(s.Deadline) {
 				t.Fatalf("retry deadline %v, stored %v", outcome.Deadline, s.Deadline)
 			}
-			if tc.action != "activate" && outcome.Disposition == "" {
-				t.Fatalf("retry receipt without its disposition: %s", body)
+			wantDisposition := map[string]string{"activate": "", "confirm": store.DispositionConfirmed, "rollback": store.DispositionRolledBack}[tc.action]
+			if tc.action != "activate" && outcome.Disposition != wantDisposition {
+				t.Fatalf("retry receipt disposition %q, want %q: %s", outcome.Disposition, wantDisposition, body)
 			}
 
 			e.Stop()
@@ -206,7 +207,6 @@ func TestLifecycleSurvivesCrash(t *testing.T) {
 				t.Fatalf("%d %s events for %s, want 1", outcomes, kind, id)
 			}
 			list := storedActivations(t, e.Database)
-			wantDisposition := map[string]string{"activate": "", "confirm": store.DispositionConfirmed, "rollback": store.DispositionRolledBack}[tc.action]
 			if len(list) != 1 || list[0].Disposition != wantDisposition {
 				t.Fatalf("stored activations %+v", list)
 			}

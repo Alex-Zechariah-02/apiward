@@ -50,41 +50,42 @@ func TestValidationThroughGateway(t *testing.T) {
 		halfClose     bool
 		status        int
 		stage, reason string
+		code          string
 	}{
-		{"malformed JSON", create(jsonType, `{"cu`), false, http.StatusBadRequest, "BODY", "malformed_json"},
-		{"empty body", create(jsonType, ``), false, http.StatusBadRequest, "BODY", "malformed_json"},
-		{"truncated body", strings.Replace(create(jsonType, `{"customer":"cust-001"`), "Content-Length: 22", "Content-Length: 60", 1), true, http.StatusBadRequest, "INGRESS", "read_failed"},
-		{"second JSON value", order(`"quantity":1}{"quantity":40`), false, http.StatusBadRequest, "BODY", "trailing_data"},
-		{"trailing text", create(jsonType, `{"customer":"cust-001","item":"ITM-001","quantity":1} x`), false, http.StatusBadRequest, "BODY", "trailing_data"},
-		{"invalid UTF-8", create(jsonType, "{\"customer\":\"cust-001\xff\",\"item\":\"ITM-001\",\"quantity\":1}"), false, http.StatusBadRequest, "BODY", "invalid_encoding"},
-		{"lone surrogate", order(`"quantity":1,"x":"\ud800"`), false, http.StatusBadRequest, "BODY", "invalid_encoding"},
-		{"repeated member", order(`"quantity":1,"quantity":40`), false, http.StatusBadRequest, "BODY", "duplicate_member"},
-		{"nesting above the bound", create(jsonType, strings.Repeat(`{"a":`, 17)+"1"+strings.Repeat("}", 17)), false, http.StatusBadRequest, "BODY", "limit_exceeded"},
-		{"unbounded number", order(`"quantity":1e1000`), false, http.StatusBadRequest, "BODY", "number_not_comparable"},
-		{"no media type", create("", `{"customer":"cust-001","item":"ITM-001","quantity":1}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type"},
-		{"text media type", create("Content-Type: text/plain\r\n", `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type"},
-		{"other charset", create("Content-Type: application/json; charset=iso-8859-1\r\n", `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type"},
-		{"unknown parameter", create("Content-Type: application/json; v=2\r\n", `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type"},
-		{"malformed media type", create("Content-Type: application/json;;\r\n", `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type"},
-		{"two media types", create(jsonType+jsonType, `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type"},
-		{"declared length above the limit", create(jsonType, strings.Repeat(" ", 1025)), false, http.StatusRequestEntityTooLarge, "BODY", "too_large"},
+		{"malformed JSON", create(jsonType, `{"cu`), false, http.StatusBadRequest, "BODY", "malformed_json", "bad_request"},
+		{"empty body", create(jsonType, ``), false, http.StatusBadRequest, "BODY", "malformed_json", "bad_request"},
+		{"truncated body", strings.Replace(create(jsonType, `{"customer":"cust-001"`), "Content-Length: 22", "Content-Length: 60", 1), true, http.StatusBadRequest, "INGRESS", "read_failed", "bad_request"},
+		{"second JSON value", order(`"quantity":1}{"quantity":40`), false, http.StatusBadRequest, "BODY", "trailing_data", "bad_request"},
+		{"trailing text", create(jsonType, `{"customer":"cust-001","item":"ITM-001","quantity":1} x`), false, http.StatusBadRequest, "BODY", "trailing_data", "bad_request"},
+		{"invalid UTF-8", create(jsonType, "{\"customer\":\"cust-001\xff\",\"item\":\"ITM-001\",\"quantity\":1}"), false, http.StatusBadRequest, "BODY", "invalid_encoding", "bad_request"},
+		{"lone surrogate", order(`"quantity":1,"x":"\ud800"`), false, http.StatusBadRequest, "BODY", "invalid_encoding", "bad_request"},
+		{"repeated member", order(`"quantity":1,"quantity":40`), false, http.StatusBadRequest, "BODY", "duplicate_member", "bad_request"},
+		{"nesting above the bound", create(jsonType, strings.Repeat(`{"a":`, 17)+"1"+strings.Repeat("}", 17)), false, http.StatusBadRequest, "BODY", "limit_exceeded", "bad_request"},
+		{"unbounded number", order(`"quantity":1e1000`), false, http.StatusBadRequest, "BODY", "number_not_comparable", "bad_request"},
+		{"no media type", create("", `{"customer":"cust-001","item":"ITM-001","quantity":1}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type", "unsupported_media_type"},
+		{"text media type", create("Content-Type: text/plain\r\n", `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type", "unsupported_media_type"},
+		{"other charset", create("Content-Type: application/json; charset=iso-8859-1\r\n", `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type", "unsupported_media_type"},
+		{"unknown parameter", create("Content-Type: application/json; v=2\r\n", `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type", "unsupported_media_type"},
+		{"malformed media type", create("Content-Type: application/json;;\r\n", `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type", "unsupported_media_type"},
+		{"two media types", create(jsonType+jsonType, `{}`), false, http.StatusUnsupportedMediaType, "BODY", "media_type", "unsupported_media_type"},
+		{"declared length above the limit", create(jsonType, strings.Repeat(" ", 1025)), false, http.StatusRequestEntityTooLarge, "BODY", "too_large", "payload_too_large"},
 		{"chunked body above the limit", "POST /orders HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n" + customer + jsonType +
-			"Transfer-Encoding: chunked\r\n\r\n401\r\n" + strings.Repeat(" ", 1025) + "\r\n0\r\n\r\n", false, http.StatusRequestEntityTooLarge, "BODY", "too_large"},
-		{"missing field", create(jsonType, `{"customer":"cust-001","quantity":1}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
-		{"extra field", order(`"quantity":1,"price":0`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
-		{"quantity as text", order(`"quantity":"1"`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
-		{"fractional quantity", order(`"quantity":1.5`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
-		{"null quantity", order(`"quantity":null`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
-		{"object as customer", create(jsonType, `{"customer":{"id":"cust-001"},"item":"ITM-001","quantity":1}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
-		{"empty customer", create(jsonType, `{"customer":"","item":"ITM-001","quantity":1}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
-		{"customer above the length bound", create(jsonType, `{"customer":"`+strings.Repeat("c", 65)+`","item":"ITM-001","quantity":1}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
-		{"array root", create(jsonType, `[{"customer":"cust-001","item":"ITM-001","quantity":1}]`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
-		{"null root", create(jsonType, `null`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
-		{"string root", create(jsonType, `"order"`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
-		{"empty object", create(jsonType, `{}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
-		{"delta above the range", adjust(`{"delta":101}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
-		{"delta below the range", adjust(`{"delta":-101}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch"},
-		{"body on a bodyless operation", request("GET", "/orders", staff, jsonType, `{}`), false, http.StatusBadRequest, "BODY", "unexpected_body"},
+			"Transfer-Encoding: chunked\r\n\r\n401\r\n" + strings.Repeat(" ", 1025) + "\r\n0\r\n\r\n", false, http.StatusRequestEntityTooLarge, "BODY", "too_large", "payload_too_large"},
+		{"missing field", create(jsonType, `{"customer":"cust-001","quantity":1}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"extra field", order(`"quantity":1,"price":0`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"quantity as text", order(`"quantity":"1"`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"fractional quantity", order(`"quantity":1.5`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"null quantity", order(`"quantity":null`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"object as customer", create(jsonType, `{"customer":{"id":"cust-001"},"item":"ITM-001","quantity":1}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"empty customer", create(jsonType, `{"customer":"","item":"ITM-001","quantity":1}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"customer above the length bound", create(jsonType, `{"customer":"`+strings.Repeat("c", 65)+`","item":"ITM-001","quantity":1}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"array root", create(jsonType, `[{"customer":"cust-001","item":"ITM-001","quantity":1}]`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"null root", create(jsonType, `null`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"string root", create(jsonType, `"order"`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"empty object", create(jsonType, `{}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"delta above the range", adjust(`{"delta":101}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"delta below the range", adjust(`{"delta":-101}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"body on a bodyless operation", request("GET", "/orders", staff, jsonType, `{}`), false, http.StatusBadRequest, "BODY", "unexpected_body", "bad_request"},
 	}
 	states := map[string]string{"orders": orders.State().SHA256, "inventory": inventory.State().SHA256}
 	for _, tc := range refused {
@@ -93,9 +94,9 @@ func TestValidationThroughGateway(t *testing.T) {
 			Error     string `json:"error"`
 			RequestID string `json:"request_id"`
 		}
-		json.Unmarshal([]byte(body), &reply)
-		if status != tc.status {
-			t.Errorf("%s: status %d, want %d (%s)", tc.name, status, tc.status, body)
+		err := json.Unmarshal([]byte(body), &reply)
+		if err != nil || status != tc.status || reply.Error != tc.code {
+			t.Errorf("%s: status %d error %q (%v), want %d %q (%s)", tc.name, status, reply.Error, err, tc.status, tc.code, body)
 			continue
 		}
 		// A failed read is counted at ingress without a record of its own

@@ -3,6 +3,8 @@
 package integration
 
 import (
+	"errors"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -95,7 +97,7 @@ func expectNothingServed(e *gatewaytest.Env) {
 	bobToken := "Bearer " + gatewaytest.Issuer.TokenFor(e.T, "bob")
 	for _, probe := range []struct{ method, path string }{{"GET", "/b/x"}, {"POST", "/a/item"}, {"GET", "/a/x"}, {"GET", "/d"}} {
 		code, _ := e.Request(probe.method, probe.path, "application/json", `{}`, "Authorization", bobToken)
-		if code == http.StatusOK {
+		if code >= http.StatusOK && code < http.StatusMultipleChoices {
 			e.T.Fatalf("%s %s admitted", probe.method, probe.path)
 		}
 	}
@@ -128,6 +130,8 @@ func TestRestoreSurvivesCrash(t *testing.T) {
 				if mode := gatewaytest.QueryString(t, e.Database+".restore", `SELECT mode FROM deployment`); mode != store.ModeRecovery {
 					t.Fatalf("the staged copy is not marked: %q", mode)
 				}
+			} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("stat the staged copy: %v", err)
 			}
 
 			e.Start(gatewaytest.Binaries.Plain)
@@ -172,6 +176,8 @@ func TestRestoreSurvivesCrash(t *testing.T) {
 			e.Stop()
 			if _, err := os.Stat(e.Database + ".restore"); err == nil {
 				t.Fatal("the staging file remains")
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("stat the staging file: %v", err)
 			}
 		})
 	}

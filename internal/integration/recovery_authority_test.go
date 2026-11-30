@@ -133,7 +133,11 @@ func TestUnavailableAuthorityAdmitsNothing(t *testing.T) {
 		state   string // expected substring of the recorded reason
 	}{
 		{"missing database", func(e *gatewaytest.Env) {}, "missing or empty"},
-		{"empty file", func(e *gatewaytest.Env) { os.WriteFile(e.Database, nil, 0o600) }, "missing or empty"},
+		{"empty file", func(e *gatewaytest.Env) {
+			if err := os.WriteFile(e.Database, nil, 0o600); err != nil {
+				e.T.Fatal(err)
+			}
+		}, "missing or empty"},
 		{"corrupt file", func(e *gatewaytest.Env) {
 			gatewaytest.Seed(e.T, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
 			corrupt(e.T, e.Database)

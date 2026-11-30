@@ -20,7 +20,8 @@ import (
 func TestAdminLimits(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
-	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
+	seeded := e.ProtectedPolicy()
+	gatewaytest.Seed(t, e.Database, seeded, gatewaytest.SeedOptions{})
 	settings := e.NativeSettings()
 	settings["limits"] = map[string]any{"rate_counters": 1000, "monitor_window": 500}
 	e.WriteNative(settings)
@@ -46,18 +47,19 @@ func TestAdminLimits(t *testing.T) {
 		"temporary_rules": store.MaxActiveOverrides, "blocked_accounts": store.MaxBlockedAccounts, "blocked_addresses": store.MaxBlockedAddresses, "live_views": monitor.MaxStreams, "administrator_sessions": session.Max,
 		"rate_counters": 1000, "recent_requests": 500, "policy_bytes": policy.DefaultPolicyBytes,
 	}
-	if got := limits["policy_bytes"].Used; got < 1 || got > policy.DefaultPolicyBytes {
-		t.Errorf("policy bytes used = %d, want the seeded policy's size", got)
+	document := int64(len(gatewaytest.MustJSON(seeded)))
+	if got := limits["policy_bytes"].Used; got != document {
+		t.Errorf("policy bytes used = %d, want %d (the seeded policy's size)", got, document)
 	}
 	for name, max := range want {
 		if limits[name].Max != max {
 			t.Errorf("%s max = %d, want %d", name, limits[name].Max, max)
 		}
 	}
-	if got := limits["administrator_sessions"].Used; got < 1 {
-		t.Errorf("sessions used = %d, want the signed-in administrator", got)
+	if got := limits["administrator_sessions"].Used; got != 1 {
+		t.Errorf("sessions used = %d, want the one signed-in administrator", got)
 	}
-	if got := limits["recent_requests"].Used; got < 2 {
+	if got := limits["recent_requests"].Used; got != 2 {
 		t.Errorf("recent requests used = %d, want the two requests sent", got)
 	}
 	if got := limits["temporary_rules"].Used; got != 0 {

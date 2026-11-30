@@ -5,6 +5,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,11 +37,20 @@ func TestMigrateFromVersionOne(t *testing.T) {
 	// every operator command, the operator stops it first.
 	e.Stop()
 
+	schema := `SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name`
+	beforeSchema := gatewaytest.QueryRows(t, e.Database, schema)
+	transitions := gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM transition`)
 	if out, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=migrate-before-commit"}, "migrate"); code != crashExit {
 		t.Fatalf("interrupted migrate exited %d: %s", code, out)
 	}
 	if n := gatewaytest.QueryInt(t, e.Database, `PRAGMA user_version`); n != 1 {
 		t.Fatalf("user_version %d after an interrupted migration", n)
+	}
+	if after := gatewaytest.QueryRows(t, e.Database, schema); !slices.Equal(after, beforeSchema) {
+		t.Fatalf("schema changed by an interrupted migration:\n%v\n%v", beforeSchema, after)
+	}
+	if n := gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM transition`); n != transitions {
+		t.Fatalf("%d transitions after an interrupted migration, want %d", n, transitions)
 	}
 	out, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, "migrate")
 	if code != 0 || !strings.Contains(out, fmt.Sprintf("from schema version 1 to %d", store.DatabaseVersion)) {

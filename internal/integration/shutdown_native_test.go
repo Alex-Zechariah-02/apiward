@@ -216,7 +216,7 @@ func TestNativeStopReportsIncompleteDrain(t *testing.T) {
 		t.Fatalf("exited %s after the drain began, want about %s", elapsed, audit.AuditDrainWait)
 	}
 	output := e.Output.String()
-	if !strings.Contains(output, `"msg":"stop incomplete"`) || !strings.Contains(output, "51 accepted events") || strings.Contains(output, `"msg":"stopped"`) {
+	if !strings.Contains(output, `"msg":"stop incomplete"`) || !strings.Contains(output, fmt.Sprintf("%d accepted events", len(ids))) || strings.Contains(output, `"msg":"stopped"`) {
 		t.Fatalf("incomplete stop not reported\n%s", output)
 	}
 	recorded := rejectedIDs(e.AuditEvents())
@@ -277,11 +277,13 @@ func TestNativeStopDelayRefusesReadiness(t *testing.T) {
 	e.Interruptible = true
 	e.Start(gatewaytest.Binaries.Plain)
 	ready := func() int {
-		reply, err := http.Get("http://" + e.Metrics + "/readyz")
+		reply, err := (&http.Client{Timeout: 10 * time.Second}).Get("http://" + e.Metrics + "/readyz")
 		if err != nil {
 			return 0
 		}
-		reply.Body.Close()
+		if err := reply.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
 		return reply.StatusCode
 	}
 	if code := ready(); code != http.StatusOK {

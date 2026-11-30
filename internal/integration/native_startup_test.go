@@ -125,10 +125,15 @@ func TestNativeGracefulStop(t *testing.T) {
 	defer idle.Close()
 	io.WriteString(idle, "GET /a/x HTTP/1.1\r\nHost: gw\r\n\r\n")
 	idleReader := bufio.NewReader(idle)
+	if err := idle.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	if resp, err := http.ReadResponse(idleReader, nil); err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("request on the kept connection: %v", err)
 	} else {
-		io.Copy(io.Discard, resp.Body)
+		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+			t.Fatalf("draining the response on the kept connection: %v", err)
+		}
 		resp.Body.Close()
 	}
 

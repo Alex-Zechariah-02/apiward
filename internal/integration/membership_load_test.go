@@ -122,6 +122,12 @@ func TestMembershipChangesUnderLoad(t *testing.T) {
 			reads.Add(1)
 		}
 	})
+	// halt ends the workers once, also when an assertion ends the test early.
+	halt := sync.OnceFunc(func() {
+		close(stop)
+		wg.Wait()
+	})
+	t.Cleanup(halt)
 	const toggles = 60
 	for i := range toggles {
 		key := fmt.Sprintf("account-load-toggle-%04d", i)
@@ -135,8 +141,7 @@ func TestMembershipChangesUnderLoad(t *testing.T) {
 			}
 		}
 	}
-	close(stop)
-	wg.Wait()
+	halt()
 	if unexpected.Load() != 0 {
 		t.Fatalf("%d invalid responses or torn reads", unexpected.Load())
 	}

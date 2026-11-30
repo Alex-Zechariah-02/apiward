@@ -93,23 +93,31 @@ func TestRateOverrideKeepsCounters(t *testing.T) {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	admitted := 0
+	var refused []int
 	start := make(chan struct{})
 	token := "Bearer " + gatewaytest.Issuer.TokenFor(t, "alice")
 	for range 20 {
 		wg.Go(func() {
 			<-start
 			code, _ := e.Request(http.MethodGet, "/a/x", "", "", "Authorization", token)
+			mu.Lock()
 			if code == http.StatusOK {
-				mu.Lock()
 				admitted++
-				mu.Unlock()
+			} else {
+				refused = append(refused, code)
 			}
+			mu.Unlock()
 		})
 	}
 	close(start)
 	wg.Wait()
 	if admitted != 5 || e.A.Count() != 5 {
 		t.Fatalf("%d admitted, %d received; want 5", admitted, e.A.Count())
+	}
+	for _, code := range refused {
+		if code != http.StatusTooManyRequests {
+			t.Fatalf("refused with %d, want 429", code)
+		}
 	}
 	if code, _, body := revokeOverride(e, harness, race.Override, "rate-race-revoke"); code != http.StatusOK {
 		t.Fatalf("revocation: %d %s", code, body)
@@ -143,9 +151,17 @@ func TestRateOverrideKeepsCounters(t *testing.T) {
 	// The rule's window, key and algorithm never changed: every generation
 	// served the base's 10 s subject-keyed sliding window.
 	events := e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "tpo.revoked") >= 2 })
+	refusals := 0
 	for _, ev := range events {
-		if ev["kind"] == "request.rejected" && ev["stage"] == "RATE" && ev["operation"] != "read-a" {
+		if ev["kind"] != "request.rejected" || ev["stage"] != "RATE" {
+			continue
+		}
+		refusals++
+		if ev["operation"] != "read-a" {
 			t.Fatalf("rate refusal on another operation: %v", ev)
 		}
+	}
+	if refusals == 0 {
+		t.Fatal("no RATE request.rejected event recorded")
 	}
 }

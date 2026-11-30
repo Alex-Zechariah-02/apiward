@@ -51,13 +51,13 @@ func TestCandidateReceiptSurvivesMetadataReadFailure(t *testing.T) {
 		replayed.Receipt.Transition != receipt.Transition || replayed.Candidate.ID != receipt.Candidate || replayed.Candidate.Status != "validated" {
 		t.Fatalf("retry after metadata reads recover: %d %s", code, answer)
 	}
-	if len(candidateList(e, admin)) != 1 {
+	if len(candidatePage(e, admin)) != 1 {
 		t.Fatal("retry created another candidate")
 	}
 }
 
-// candidateList reads every stored candidate.
-func candidateList(e *gatewaytest.Env, s gatewaytest.AdminSession) []store.CandidateRecord {
+// candidatePage reads the first page of stored candidates.
+func candidatePage(e *gatewaytest.Env, s gatewaytest.AdminSession) []store.CandidateRecord {
 	e.T.Helper()
 	code, body, _ := e.As(s, http.MethodGet, "/admin/candidates?limit=100", "")
 	if code != http.StatusOK {
@@ -221,7 +221,7 @@ func TestCandidateRefusals(t *testing.T) {
 		t.Errorf("oversized candidate: %d", code)
 	}
 
-	if list := candidateList(e, harness); len(list) != 0 {
+	if list := candidatePage(e, harness); len(list) != 0 {
 		t.Fatalf("refused candidates were stored: %+v", list)
 	}
 	if after := e.Status(); after.Revision != before.Revision || after.Generation != before.Generation {
@@ -264,7 +264,7 @@ func TestCandidateLifecycle(t *testing.T) {
 	if code, _, body := e.Stage(harness, withoutRole(e.ProtectedPolicy(), "WRITER"), `"r1"`, "lifecycle-candidate"); code != http.StatusUnprocessableEntity || !strings.Contains(body, "TRANSITION_ID_REUSED") {
 		t.Fatalf("key reused for another body: %d %s", code, body)
 	}
-	if list := candidateList(e, harness); len(list) != 1 {
+	if list := candidatePage(e, harness); len(list) != 1 {
 		t.Fatalf("%d candidates stored, want 1", len(list))
 	}
 

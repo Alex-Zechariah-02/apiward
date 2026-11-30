@@ -196,16 +196,21 @@ func TestHistoricalRestoreQuarantinesSeveralOverrides(t *testing.T) {
 			if withProvisional {
 				quarantinedActivations = 1
 			}
-			for query, want := range map[string]int{
-				`SELECT COUNT(*) FROM transition WHERE kind = 'operator.restore'`:                                         1,
-				`SELECT COUNT(*) FROM transition WHERE id = '` + resolution + `' AND outcome = 'committed'`:               1,
-				`SELECT COUNT(*) FROM activation WHERE disposition = 'quarantined' AND resolution = '` + resolution + `'`: quarantinedActivations,
-				`SELECT COUNT(*) FROM base WHERE confirmed = 1 AND provisional IS NULL AND deadline IS NULL`:              1,
-				`SELECT COUNT(*) FROM override WHERE status = 'active'`:                                                   0,
-				`SELECT COUNT(*) FROM pragma_foreign_key_check`:                                                           0,
-			} {
-				if n := gatewaytest.QueryInt(t, e.Database, query); n != want {
-					t.Errorf("%s = %d, want %d", query, n, want)
+			cases := []struct {
+				query string
+				args  []any
+				want  int
+			}{
+				{`SELECT COUNT(*) FROM transition WHERE kind = 'operator.restore'`, nil, 1},
+				{`SELECT COUNT(*) FROM transition WHERE id = ? AND outcome = 'committed'`, []any{resolution}, 1},
+				{`SELECT COUNT(*) FROM activation WHERE disposition = 'quarantined' AND resolution = ?`, []any{resolution}, quarantinedActivations},
+				{`SELECT COUNT(*) FROM base WHERE confirmed = 1 AND provisional IS NULL AND deadline IS NULL`, nil, 1},
+				{`SELECT COUNT(*) FROM override WHERE status = 'active'`, nil, 0},
+				{`SELECT COUNT(*) FROM pragma_foreign_key_check`, nil, 0},
+			}
+			for _, c := range cases {
+				if n := gatewaytest.QueryInt(t, e.Database, c.query, c.args...); n != c.want {
+					t.Errorf("%s = %d, want %d", c.query, n, c.want)
 				}
 			}
 			if check := gatewaytest.QueryString(t, e.Database, `PRAGMA integrity_check`); check != "ok" {

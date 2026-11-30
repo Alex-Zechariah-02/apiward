@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
@@ -84,11 +85,13 @@ func TestInvalidCandidateLeavesStateUnchanged(t *testing.T) {
 	// A repeated member anywhere in the request makes the request itself
 	// malformed: it is refused before any transition is recorded.
 	malformed := `{"transition_id":"dup","expected_revision":1,"policy":{"schema_version":4,"schema_version":4,"profile":"core"}}`
-	if code, body := e.AdminRaw(http.MethodPost, "/test/publish", malformed); code != http.StatusBadRequest || !strings.Contains(body, "bad_request") {
+	reply := map[string]string{}
+	if code, body := e.AdminRaw(http.MethodPost, "/test/publish", malformed); code != http.StatusBadRequest || json.Unmarshal([]byte(body), &reply) != nil || reply["error"] != compile.CodeBadRequest {
 		t.Errorf("repeated member: %d %s", code, body)
 	}
 
-	oversize := controller.Change{ID: "oversize", Expected: 1, Policy: json.RawMessage(`{"upstreams":[],"operations":[],"pad":"` + strings.Repeat("x", 90000) + `"}`)}
+	pad := strings.Repeat("x", policy.DefaultPolicyBytes+1-len(`{"upstreams":[],"operations":[],"pad":""}`))
+	oversize := controller.Change{ID: "oversize", Expected: 1, Policy: json.RawMessage(`{"upstreams":[],"operations":[],"pad":"` + pad + `"}`)}
 	if outcome, code := e.Publish(oversize); code != http.StatusBadRequest || outcome.Reason != "POLICY_TOO_LARGE" {
 		t.Errorf("oversize change: %d %+v", code, outcome)
 	}
@@ -96,7 +99,8 @@ func TestInvalidCandidateLeavesStateUnchanged(t *testing.T) {
 	// through the confirmed-activation lifecycle, whose period bounds are
 	// tested there.
 	provisional := `{"transition_id":"provisional","expected_revision":1,"provisional_seconds":60,"policy":` + string(gatewaytest.MustJSON(e.Policy(e.A, true))) + `}`
-	if code, body := e.AdminRaw(http.MethodPost, "/test/publish", provisional); code != http.StatusBadRequest || !strings.Contains(body, "bad_request") {
+	refusal := map[string]string{}
+	if code, body := e.AdminRaw(http.MethodPost, "/test/publish", provisional); code != http.StatusBadRequest || json.Unmarshal([]byte(body), &refusal) != nil || refusal["error"] != compile.CodeBadRequest {
 		t.Errorf("provisional publication through the hook: %d %s", code, body)
 	}
 
@@ -113,10 +117,18 @@ func TestInvalidCandidateLeavesStateUnchanged(t *testing.T) {
 		t.Fatalf("valid change: %d %+v", code, outcome)
 	}
 
+	// The pad is white space inside the document; AdminRaw sends it uncompacted.
+	document := string(gatewaytest.MustJSON(e.Policy(e.A, true)))
+	document = document[:len(document)-1] + strings.Repeat(" ", policy.DefaultPolicyBytes-len(document)) + "}"
+	var accepted controller.Outcome
+	if code, body := e.AdminRaw(http.MethodPost, "/test/publish", `{"transition_id":"cap","expected_revision":2,"policy":`+document+`}`); code != http.StatusOK || json.Unmarshal([]byte(body), &accepted) != nil || accepted.Revision != 3 {
+		t.Fatalf("policy document at the cap: %d %s", code, body)
+	}
+
 	e.Stop()
 	db := gatewaytest.Inspect(t, e.Database)
-	if n := gatewaytest.Count(t, db, `SELECT COUNT(*) FROM revision`); n != 2 {
-		t.Fatalf("%d revisions stored, want 2", n)
+	if n := gatewaytest.Count(t, db, `SELECT COUNT(*) FROM revision`); n != 3 {
+		t.Fatalf("%d revisions stored, want 3", n)
 	}
 	if n := gatewaytest.Count(t, db, `SELECT COUNT(*) FROM transition WHERE outcome = 'rejected'`); n != len(cases)+1 { // the oversize change is recorded too
 		t.Fatalf("%d rejections recorded, want %d", n, len(cases)+1)

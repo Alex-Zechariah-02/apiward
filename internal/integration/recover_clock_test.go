@@ -4,7 +4,9 @@ package integration
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,10 +76,10 @@ func TestRecoverClockEndsTimedAuthority(t *testing.T) {
 	admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 
 	role := "READER"
-	e.MustOverride(admin, controller.OverrideRequest{
+	first := e.MustOverride(admin, controller.OverrideRequest{
 		Type: store.OverrideException, Control: store.ControlPermit, Operation: "write-a", Role: &role, ExpiresInSeconds: 600,
 	}, gatewaytest.RevisionTag(1), "override-clock-reset-01")
-	e.MustOverride(admin, controller.OverrideRequest{
+	second := e.MustOverride(admin, controller.OverrideRequest{
 		Type: store.OverrideContainment, Control: store.ControlOperation, Operation: "read-b", ExpiresInSeconds: 600,
 	}, gatewaytest.RevisionTag(1), "override-clock-reset-02")
 	cand := e.ProtectedPolicy()
@@ -117,12 +119,34 @@ func TestRecoverClockEndsTimedAuthority(t *testing.T) {
 			intents++
 		case "operator.clock_reset":
 			resets++
-			if ev["old_high_water"] == nil || ev["new_high_water"] == nil {
-				t.Fatalf("operator.clock_reset missing high_water fields: %+v", ev)
+			oldMark, err := time.Parse(time.RFC3339Nano, fmt.Sprint(ev["old_high_water"]))
+			if err != nil {
+				t.Fatalf("old_high_water = %v: %v", ev["old_high_water"], err)
+			}
+			if oldMark.UnixMilli() != ahead.UnixMilli() {
+				t.Fatalf("old_high_water = %v, want seeded %s", oldMark, ahead.UTC())
+			}
+			newMark, err := time.Parse(time.RFC3339Nano, fmt.Sprint(ev["new_high_water"]))
+			if err != nil {
+				t.Fatalf("new_high_water = %v: %v", ev["new_high_water"], err)
+			}
+			if stored := int64(gatewaytest.QueryInt(t, e.Database, `SELECT high_water FROM deployment WHERE id = 1`)); newMark.UnixMilli() != stored {
+				t.Fatalf("new_high_water = %v, want reset high_water %d", newMark, stored)
 			}
 			ended, _ := ev["ended_transitions"].([]any)
-			if len(ended) < 3 {
-				t.Fatalf("ended_transitions = %v, want at least 3 (provisional + 2 overrides)", ended)
+			got := make([]string, 0, len(ended))
+			for _, id := range ended {
+				got = append(got, fmt.Sprint(id))
+			}
+			want := []string{
+				tr,
+				fmt.Sprintf("%s:override:%d", tr, first.Override),
+				fmt.Sprintf("%s:override:%d", tr, second.Override),
+			}
+			slices.Sort(got)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Fatalf("ended_transitions = %v, want %v", got, want)
 			}
 		}
 	}
@@ -149,7 +173,7 @@ func TestRecoverClockRefusedWhileRunning(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("recover-clock succeeded while gateway was running: %s", out)
 	}
-	if !strings.Contains(strings.ToLower(out), "held") && !strings.Contains(strings.ToLower(out), "lock") {
+	if !strings.Contains(out, store.ErrHeld.Error()) {
 		t.Fatalf("expected lock refusal message, got: %s", out)
 	}
 }

@@ -111,8 +111,8 @@ func TestPermitUseSurvivesRestart(t *testing.T) {
 	if rep.UnusedPermits.Withheld != nil {
 		t.Fatalf("withheld = %q, want nil", *rep.UnusedPermits.Withheld)
 	}
-	if rep.UnusedPermits.Requests < 501 {
-		t.Fatalf("requests = %d, want >= 501 after restart", rep.UnusedPermits.Requests)
+	if rep.UnusedPermits.Requests != 501 {
+		t.Fatalf("requests = %d, want 501 after restart", rep.UnusedPermits.Requests)
 	}
 	var sawUnusedWrite bool
 	for _, item := range rep.UnusedPermits.Items {

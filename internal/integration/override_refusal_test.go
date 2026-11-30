@@ -58,7 +58,7 @@ func TestOverrideRefusals(t *testing.T) {
 		{"unlimited rate", rateOverride(store.OverrideException, "read-a", compile.MaxRateCount+1, 60), `"r1"`, http.StatusBadRequest, "INVALID_VALUE", "count"},
 		{"no expiry", `{"type":"exception","control":"permit","operation":"write-a","role":"READER"}`, `"r1"`, http.StatusBadRequest, "INVALID_EXPIRY", "expires_in_seconds"},
 		{"expired already", permitOverride(store.OverrideException, "READER", "write-a", -1), `"r1"`, http.StatusBadRequest, "INVALID_EXPIRY", "expires_in_seconds"},
-		{"expiry above a day", permitOverride(store.OverrideException, "READER", "write-a", 86401), `"r1"`, http.StatusBadRequest, "INVALID_EXPIRY", "expires_in_seconds"},
+		{"expiry above a day", permitOverride(store.OverrideException, "READER", "write-a", store.MaxOverrideSeconds+1), `"r1"`, http.StatusBadRequest, "INVALID_EXPIRY", "expires_in_seconds"},
 		{"stale precondition", permitOverride(store.OverrideException, "READER", "write-a", 60), `"r0"`, http.StatusPreconditionFailed, "PRECONDITION_FAILED", ""},
 	}
 	for i, r := range refusals {
@@ -181,17 +181,21 @@ func TestOverrideRefusals(t *testing.T) {
 		t.Fatal("enforcement changed")
 	}
 	e.AssertReceipts(0, 1, 0)
-	events := e.EventsWhen(func(events []map[string]any) bool {
-		return gatewaytest.CountKind(events, "tpo.rejected") >= len(refusals)+1 && gatewaytest.HasKinds(events, "tpo.validated", "tpo.created")
-	})
-	if n := gatewaytest.CountKind(events, "tpo.rejected"); n < len(refusals)+1 {
+	assertAbsent(t, e, apiToken, harness.Cookie, harness.CSRF, reader.Cookie, `"forged"`)
+	e.Stop()
+	events := e.AuditEvents()
+	if n := gatewaytest.CountKind(events, "tpo.rejected"); n != len(refusals)+1 {
 		t.Fatalf("%d refusal events", n)
+	}
+	for i := range refusals {
+		id := "admin:" + gatewaytest.HarnessAdmin + ":" + fmt.Sprintf("refusal-%02d-xxxxxxxx", i)
+		if findTransition(events, "tpo.rejected", id) == nil {
+			t.Errorf("refusal %02d has no tpo.rejected record", i)
+		}
 	}
 	if gatewaytest.CountKind(events, "tpo.validated") != 1 || gatewaytest.CountKind(events, "tpo.created") != 1 {
 		t.Fatal("validation or creation events missing")
 	}
-	assertAbsent(t, e, apiToken, harness.Cookie, harness.CSRF, reader.Cookie, `"forged"`)
-	e.Stop()
 	if list := storedOverrides(t, e.Database); len(list) != 1 {
 		t.Fatalf("stored overrides %+v", list)
 	}

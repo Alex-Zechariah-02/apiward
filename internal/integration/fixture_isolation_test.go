@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
@@ -172,9 +174,13 @@ func TestFixturesListenOnlyOnLoopback(t *testing.T) {
 
 	dir := t.TempDir()
 	secretFile := filepath.Join(dir, "secret")
-	os.WriteFile(secretFile, []byte(strings.Repeat("s", 32)), 0o600)
+	if err := os.WriteFile(secretFile, []byte(strings.Repeat("s", 32)), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, listen := range []string{"0.0.0.0:0", ":0", "localhost:0"} {
-		out, err := exec.Command(gatewaytest.Binaries.Fixture, "-service", "orders", "-listen", listen, "-control", "127.0.0.1:0", "-secret-file", secretFile).CombinedOutput()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		out, err := exec.CommandContext(ctx, gatewaytest.Binaries.Fixture, "-service", "orders", "-listen", listen, "-control", "127.0.0.1:0", "-secret-file", secretFile).CombinedOutput()
+		cancel()
 		if err == nil || !strings.Contains(string(out), "loopback") {
 			t.Errorf("fixture started on %s: %v %s", listen, err, out)
 		}

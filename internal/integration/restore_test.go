@@ -3,7 +3,9 @@
 package integration
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -42,7 +44,10 @@ func TestHistoricalRestore(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("restore exited %d: %s", code, out)
 	}
-	replaced, _ := filepath.Glob(e.Database + ".replaced-*")
+	replaced, err := filepath.Glob(e.Database + ".replaced-*")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(replaced) != 1 {
 		t.Fatalf("replaced databases %v", replaced)
 	}
@@ -51,7 +56,7 @@ func TestHistoricalRestore(t *testing.T) {
 		t.Fatalf("the kept newer database holds %d revisions", n)
 	}
 	for _, companion := range []string{e.Database + "-wal", e.Database + "-shm", e.Database + ".restore"} {
-		if _, err := os.Stat(companion); err == nil {
+		if _, err := os.Stat(companion); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s remains after the restore", companion)
 		}
 	}
@@ -80,8 +85,16 @@ func TestHistoricalRestore(t *testing.T) {
 		t.Fatalf("genesis during recovery: %d %+v", code, outcome)
 	}
 	code, body, _ = e.As(root, http.MethodPut, "/admin/blocked-accounts/carol", `{"reason":"test containment"}`, "If-Match", `"r1"`, "Idempotency-Key", "membership-in-recovery")
-	if code != http.StatusOK || !strings.Contains(body, "carol") {
+	blocked := fromJSON[store.BlockedAccount](t, body)
+	if code != http.StatusOK || blocked.Subject != "carol" || blocked.Reason != "test containment" {
 		t.Fatalf("independent containment during recovery: %d %s", code, body)
+	}
+	code, body, _ = e.As(root, http.MethodGet, "/admin/blocked-accounts", "")
+	list := fromJSON[struct {
+		Items []store.BlockedAccount `json:"items"`
+	}](t, body)
+	if code != http.StatusOK || len(list.Items) != 1 || list.Items[0].Subject != "carol" || list.Items[0].Reason != "test containment" {
+		t.Fatalf("blocked accounts stored during recovery: %d %s", code, body)
 	}
 	establishRecoveryBase(e, root)
 	if health := e.Health(); health != store.ModeNormal {
@@ -219,7 +232,10 @@ func TestRestoreRefusals(t *testing.T) {
 	if mode := gatewaytest.QueryString(t, e.Database, `SELECT mode FROM deployment`); mode != store.ModeNormal {
 		t.Fatalf("live mode %q after the refusals", mode)
 	}
-	leftovers, _ := filepath.Glob(e.Database + ".re*")
+	leftovers, err := filepath.Glob(e.Database + ".re*")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(leftovers) != 0 {
 		t.Fatalf("refused restores left files: %v", leftovers)
 	}

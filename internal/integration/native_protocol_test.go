@@ -25,12 +25,16 @@ func TestNativeDataPlaneProtocol(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
+	const (
+		readTimeout   = 2 * time.Second
+		timeoutMargin = time.Second
+	)
 	settings := e.NativeSettings()
 	data := gatewaytest.Section(settings, "data")
 	data["max_body_bytes"] = 512
 	data["max_header_bytes"] = 8192
 	data["read_header_timeout"] = "1s"
-	data["read_timeout"] = "2s"
+	data["read_timeout"] = readTimeout.String()
 	data["idle_timeout"] = "1s"
 	e.WriteNative(settings)
 	e.Interruptible = true
@@ -117,7 +121,7 @@ func TestNativeDataPlaneProtocol(t *testing.T) {
 	resp, body = e.RawResponse("POST /a/item HTTP/1.1\r\nHost: gw\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"p\":\"")
 	elapsed := time.Since(started)
 	_, stalledID := gatewaytest.RequestID(resp, body)
-	if resp.StatusCode != http.StatusBadRequest || elapsed < 1500*time.Millisecond || elapsed > 5*time.Second {
+	if resp.StatusCode != http.StatusBadRequest || elapsed < readTimeout || elapsed > readTimeout+timeoutMargin {
 		t.Errorf("stalled body: %d %s after %s", resp.StatusCode, body, elapsed)
 	}
 

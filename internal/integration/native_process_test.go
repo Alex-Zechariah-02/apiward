@@ -17,12 +17,14 @@ import (
 func TestNativeFixtureWriteThenDisconnect(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name   string
-		binary string
-		status int
+		name     string
+		binary   string
+		status   int
+		decision string
+		reason   string
 	}{
-		{"normal excludes fault", gatewaytest.Binaries.Fixture, http.StatusCreated},
-		{"fault build loses acknowledgement", gatewaytest.Binaries.FixtureFault, http.StatusBadGateway},
+		{"normal excludes fault", gatewaytest.Binaries.Fixture, http.StatusCreated, "forwarded", ""},
+		{"fault build loses acknowledgement", gatewaytest.Binaries.FixtureFault, http.StatusBadGateway, "upstream_failure", "outcome_unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			binary, err := os.ReadFile(tc.binary)
@@ -48,12 +50,11 @@ func TestNativeFixtureWriteThenDisconnect(t *testing.T) {
 			if len(fixtures["inventory"].Receipts()) != 0 || len(fixtures["reports"].Receipts()) != 0 {
 				t.Fatal("write reached another fixture")
 			}
-			if tc.status == http.StatusBadGateway {
-				events := e.RequestEvents(receipts[0].RequestID, 2)
-				outcome := gatewaytest.FindEvent(events, "request.forwarded", receipts[0].RequestID)
-				if outcome == nil || outcome["decision"] != "upstream_failure" || outcome["reason"] != "outcome_unknown" {
-					t.Fatalf("lost acknowledgement was not reported honestly: %v", events)
-				}
+			events := e.RequestEvents(receipts[0].RequestID, 2)
+			outcome := gatewaytest.FindEvent(events, "request.forwarded", receipts[0].RequestID)
+			reason, _ := outcome["reason"].(string)
+			if outcome == nil || outcome["decision"] != tc.decision || reason != tc.reason {
+				t.Fatalf("forwarded outcome %v, want decision %s reason %q: %v", outcome, tc.decision, tc.reason, events)
 			}
 			t.Logf("client status %d; exactly one orders receipt, status 201, effect %s; independent state changed; other fixtures untouched", code, receipts[0].Effect)
 		})

@@ -16,6 +16,12 @@ func TestCatalogueThroughGateway(t *testing.T) {
 	e, fixtures := newFixtureEnv(t)
 	c := gatewaytest.LoadCatalogue(t)
 
+	for _, name := range []string{"orders", "inventory", "reports"} {
+		if fixtures[name] == nil {
+			t.Fatalf("fixture %s missing", name)
+		}
+	}
+
 	instances := map[string]bool{}
 	for _, f := range fixtures {
 		instances[f.State().Instance] = true

@@ -217,7 +217,10 @@ func TestMembershipChangeSurvivesCrash(t *testing.T) {
 			if code, body, _ := e.HarnessCall("PUT", "/admin/blocked-accounts/alice", `{"reason":"contain"}`, header...); code != http.StatusOK {
 				t.Fatalf("retry: %d %s", code, body)
 			}
-			_, body, _ := e.HarnessCall("GET", "/admin/history/admin:"+gatewaytest.HarnessAdmin+":membership-crash-key", "")
+			code, body, _ := e.HarnessCall("GET", "/admin/history/admin:"+gatewaytest.HarnessAdmin+":membership-crash-key", "")
+			if code != http.StatusOK {
+				t.Fatalf("history: %d %s", code, body)
+			}
 			if history := fromJSON[store.HistoryEntry](t, body); history.PublishedBy != tc.publishedBy || history.AuditedAt == nil {
 				t.Fatalf("history %s", body)
 			}

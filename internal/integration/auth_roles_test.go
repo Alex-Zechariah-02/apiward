@@ -26,15 +26,28 @@ func TestRoleMatrixAgainstCatalogue(t *testing.T) {
 	roles := gatewaytest.CatalogueRoles(c)
 	generation := e.Status().Generation
 
-	requests := map[string]struct{ method, path, body string }{
-		"orders.list":      {http.MethodGet, "/orders", ""},
-		"orders.get":       {http.MethodGet, "/orders/ORD-1001", ""},
-		"orders.create":    {http.MethodPost, "/orders", `{"customer":"%s","item":"ITM-001","quantity":1}`},
-		"inventory.health": {http.MethodGet, "/inventory/health", ""},
-		"inventory.get":    {http.MethodGet, "/inventory/items/ITM-001", ""},
-		"inventory.adjust": {http.MethodPatch, "/inventory/items/ITM-001", `{"delta":1}`},
-		"reports.sales":    {http.MethodGet, "/reports/sales", ""},
-		"reports.summary":  {http.MethodGet, "/reports/summary", ""},
+	fixed := func(code int) func(fixture.Subject) int {
+		return func(fixture.Subject) int { return code }
+	}
+	// The orders API reports another customer's order as absent: ORD-1001 is cust-001's.
+	orderStatus := func(s fixture.Subject) int {
+		if s.ID == "cust-001" || slices.Contains(s.Roles, "STAFF") || slices.Contains(s.Roles, "MANAGER") {
+			return http.StatusOK
+		}
+		return http.StatusNotFound
+	}
+	requests := map[string]struct {
+		method, path, body string
+		status             func(s fixture.Subject) int
+	}{
+		"orders.list":      {http.MethodGet, "/orders", "", fixed(http.StatusOK)},
+		"orders.get":       {http.MethodGet, "/orders/ORD-1001", "", orderStatus},
+		"orders.create":    {http.MethodPost, "/orders", `{"customer":"%s","item":"ITM-001","quantity":1}`, fixed(http.StatusCreated)},
+		"inventory.health": {http.MethodGet, "/inventory/health", "", fixed(http.StatusOK)},
+		"inventory.get":    {http.MethodGet, "/inventory/items/ITM-001", "", fixed(http.StatusOK)},
+		"inventory.adjust": {http.MethodPatch, "/inventory/items/ITM-001", `{"delta":1}`, fixed(http.StatusOK)},
+		"reports.sales":    {http.MethodGet, "/reports/sales", "", fixed(http.StatusOK)},
+		"reports.summary":  {http.MethodGet, "/reports/summary", "", fixed(http.StatusOK)},
 	}
 	// ghost-01 holds a valid token but has no membership record.
 	subjects := append(slices.Clone(c.Subjects), fixture.Subject{ID: "ghost-01"})
@@ -66,6 +79,10 @@ func TestRoleMatrixAgainstCatalogue(t *testing.T) {
 
 			if intended {
 				allowed++
+				wantStatus := r.status(s)
+				if resp.StatusCode != wantStatus {
+					t.Errorf("%s: status %d (%s), want %d", name, resp.StatusCode, reply, wantStatus)
+				}
 				receipts := target.Receipts()
 				if len(receipts) == 0 {
 					t.Fatalf("%s: allowed, but %s holds no receipt", name, op.API)

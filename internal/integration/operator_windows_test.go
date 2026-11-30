@@ -3,11 +3,13 @@
 package integration
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
@@ -31,15 +33,18 @@ func TestNativeOperatorWindowsAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { st.Close() })
 	paths := []string{e.Dir, e.Config, e.PublicKey, e.Database, e.Database + "-wal", e.Database + "-shm", e.AuditLog, backup, manifestOf(backup)}
 	for _, path := range paths {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("pwsh.exe", "-NoProfile", "-Command", `$ErrorActionPreference = 'Stop'; @(Get-Item -LiteralPath $env:GATEWAY_ACL_DIR) + @(Get-ChildItem -Force -LiteralPath $env:GATEWAY_ACL_DIR) | ForEach-Object { $acl = Get-Acl -LiteralPath $_.FullName; [pscustomobject]@{Name = $_.Name; Sddl = $acl.Sddl; Protected = $acl.AreAccessRulesProtected} | ConvertTo-Json -Compress }`)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	cmd := exec.CommandContext(ctx, "pwsh.exe", "-NoProfile", "-Command", `$ErrorActionPreference = 'Stop'; @(Get-Item -LiteralPath $env:GATEWAY_ACL_DIR) + @(Get-ChildItem -Force -LiteralPath $env:GATEWAY_ACL_DIR) | ForEach-Object { $acl = Get-Acl -LiteralPath $_.FullName; [pscustomobject]@{Name = $_.Name; Sddl = $acl.Sddl; Protected = $acl.AreAccessRulesProtected} | ConvertTo-Json -Compress }`)
 	cmd.Env = append(os.Environ(), "GATEWAY_ACL_DIR="+e.Dir)
 	output, err := cmd.CombinedOutput()
+	cancel()
 	if err != nil {
 		t.Fatalf("DACL inspection: %v: %s", err, output)
 	}
@@ -54,9 +59,11 @@ func TestNativeOperatorWindowsAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := gatewaytest.FileSHA256(t, e.Database)
-	cmd = exec.Command("pwsh.exe", "-NoProfile", "-Command", `$ErrorActionPreference = 'Stop'; $path = Join-Path $env:GATEWAY_ACL_DIR 'gateway.json'; $saved = Get-Acl -LiteralPath $path; $denied = Get-Acl -LiteralPath $path; $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User; $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, [System.Security.AccessControl.FileSystemRights]::Read, [System.Security.AccessControl.AccessControlType]::Deny); $denied.AddAccessRule($rule); try { Set-Acl -LiteralPath $path -AclObject $denied; & $env:GATEWAY_ACL_BINARY backup --config $path --output (Join-Path $env:GATEWAY_ACL_DIR 'denied.db'); if ($LASTEXITCODE -ne 1) { throw "expected permission refusal exit 1, got $LASTEXITCODE" }; 'access-denied native backup: exit 1' } finally { Set-Acl -LiteralPath $path -AclObject $saved }`)
+	ctx, cancel = context.WithTimeout(t.Context(), 30*time.Second)
+	cmd = exec.CommandContext(ctx, "pwsh.exe", "-NoProfile", "-Command", `$ErrorActionPreference = 'Stop'; $path = Join-Path $env:GATEWAY_ACL_DIR 'gateway.json'; $saved = Get-Acl -LiteralPath $path; $denied = Get-Acl -LiteralPath $path; $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User; $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, [System.Security.AccessControl.FileSystemRights]::Read, [System.Security.AccessControl.AccessControlType]::Deny); $denied.AddAccessRule($rule); try { Set-Acl -LiteralPath $path -AclObject $denied; & $env:GATEWAY_ACL_BINARY backup --config $path --output (Join-Path $env:GATEWAY_ACL_DIR 'denied.db'); if ($LASTEXITCODE -ne 1) { throw "expected permission refusal exit 1, got $LASTEXITCODE" }; 'access-denied native backup: exit 1' } finally { Set-Acl -LiteralPath $path -AclObject $saved }`)
 	cmd.Env = append(os.Environ(), "GATEWAY_ACL_DIR="+e.Dir, "GATEWAY_ACL_BINARY="+gatewaytest.Binaries.Plain)
 	output, err = cmd.CombinedOutput()
+	cancel()
 	if err != nil || !strings.Contains(string(output), "Access is denied") {
 		t.Fatalf("test-owned access denial: %v: %s", err, output)
 	}

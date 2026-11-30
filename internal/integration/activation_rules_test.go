@@ -132,8 +132,14 @@ func TestOneProvisionalAndOneDisposition(t *testing.T) {
 	}
 
 	// Two candidates race for activation.
-	_, first, _ := e.Stage(harness, e.CpaCandidate(), `"r1"`, "stage-race-first")
-	_, second, _ := e.Stage(harness, e.ProtectedPolicy(), `"r1"`, "stage-race-second")
+	code, first, body := e.Stage(harness, e.CpaCandidate(), `"r1"`, "stage-race-first")
+	if code != http.StatusCreated {
+		t.Fatalf("staging first: %d %s", code, body)
+	}
+	code, second, body := e.Stage(harness, e.ProtectedPolicy(), `"r1"`, "stage-race-second")
+	if code != http.StatusCreated {
+		t.Fatalf("staging second: %d %s", code, body)
+	}
 	var codes [2]int
 	var outcomes [2]controller.Outcome
 	concurrently(

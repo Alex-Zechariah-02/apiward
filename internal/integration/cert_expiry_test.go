@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -58,19 +59,89 @@ func writeTestCert(t *testing.T, dir, prefix string, validFor time.Duration) (st
 	return certPath, keyPath, notAfter
 }
 
-func labeledMetric(t *testing.T, text, name, labels string) (float64, bool) {
+func labeledMetric(t *testing.T, text, name string, labels map[string]string) (float64, bool) {
 	t.Helper()
-	prefix := name + "{" + labels + "} "
 	for line := range strings.SplitSeq(text, "\n") {
-		if rest, ok := strings.CutPrefix(line, prefix); ok {
-			v, err := strconv.ParseFloat(strings.TrimSpace(rest), 64)
-			if err != nil {
-				t.Fatalf("parsing %q: %v", line, err)
-			}
-			return v, true
+		got, set, raw, ok := parseSample(line)
+		if !ok || got != name || !maps.Equal(set, labels) {
+			continue
 		}
+		v, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			t.Fatalf("parsing %q: %v", line, err)
+		}
+		return v, true
 	}
 	return 0, false
+}
+
+func parseSample(line string) (name string, labels map[string]string, value string, ok bool) {
+	if line == "" || line[0] == '#' {
+		return "", nil, "", false
+	}
+	head, rest, braced := strings.Cut(line, "{")
+	if !braced {
+		name, value, found := strings.Cut(line, " ")
+		if !found || name == "" {
+			return "", nil, "", false
+		}
+		return name, nil, strings.TrimSpace(value), true
+	}
+	if head == "" {
+		return "", nil, "", false
+	}
+	end := outsideQuotes(rest, '}')
+	if end < 0 || end+1 >= len(rest) || rest[end+1] != ' ' {
+		return "", nil, "", false
+	}
+	set, parsed := parseLabels(rest[:end])
+	if !parsed {
+		return "", nil, "", false
+	}
+	return head, set, strings.TrimSpace(rest[end+1:]), true
+}
+
+func parseLabels(s string) (map[string]string, bool) {
+	labels := map[string]string{}
+	for s != "" {
+		var pair string
+		if i := outsideQuotes(s, ','); i < 0 {
+			pair, s = s, ""
+		} else {
+			pair, s = s[:i], s[i+1:]
+		}
+		key, quoted, found := strings.Cut(pair, "=")
+		if !found || key == "" {
+			return nil, false
+		}
+		value, err := strconv.Unquote(quoted)
+		if err != nil {
+			return nil, false
+		}
+		if value != "" {
+			labels[key] = value
+		}
+	}
+	return labels, true
+}
+
+// outsideQuotes finds the first target byte outside a quoted label value,
+// where a backslash escapes the next byte.
+func outsideQuotes(s string, target byte) int {
+	quote := false
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '"':
+			quote = !quote
+		default:
+			if s[i] == target && !quote {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 func TestCertificateExpiryMetric(t *testing.T) {
@@ -94,10 +165,10 @@ func TestCertificateExpiryMetric(t *testing.T) {
 	metrics := scrapeMetrics(t, e.Metrics)
 	wantData := float64(dataExp.Unix())
 	wantUp := float64(upExp.Unix())
-	if got, ok := labeledMetric(t, metrics, "gateway_tls_certificate_not_after_seconds", `role="data"`); !ok || got != wantData {
+	if got, ok := labeledMetric(t, metrics, "gateway_tls_certificate_not_after_seconds", map[string]string{"role": "data"}); !ok || got != wantData {
 		t.Fatalf("data cert gauge = (%v, %v), want (%v, true)\n%s", got, ok, wantData, metrics)
 	}
-	if got, ok := labeledMetric(t, metrics, "gateway_tls_certificate_not_after_seconds", `role="upstream",profile="partner"`); !ok || got != wantUp {
+	if got, ok := labeledMetric(t, metrics, "gateway_tls_certificate_not_after_seconds", map[string]string{"role": "upstream", "profile": "partner"}); !ok || got != wantUp {
 		t.Fatalf("upstream cert gauge = (%v, %v), want (%v, true)\n%s", got, ok, wantUp, metrics)
 	}
 }
@@ -144,13 +215,13 @@ func TestAlertA5CertificateExpiry(t *testing.T) {
 		if a.ID != "A5" {
 			continue
 		}
-		if strings.Contains(a.Object, "data") && a.Severity == "medium" {
+		if a.Object == "tls:data" && a.Severity == "medium" {
 			foundData = true
 		}
-		if strings.Contains(a.Object, "expiring") && a.Severity == "critical" {
+		if a.Object == "tls:upstream:expiring" && a.Severity == "critical" {
 			foundUp = true
 		}
-		if strings.Contains(a.Object, "healthy") {
+		if a.Object == "tls:upstream:healthy" {
 			t.Fatalf("unexpected A5 alert for healthy 60-day cert: %+v", a)
 		}
 	}
