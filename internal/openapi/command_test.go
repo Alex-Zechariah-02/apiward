@@ -113,6 +113,15 @@ func TestImportCommand(t *testing.T) {
 			{"file type", "s.txt", nil, func(r commandRun) []string { return r.args() }, "unsupported file type"},
 			{"spec too large", "s.json", big, func(r commandRun) []string { return r.args() }, "1 MiB"},
 			{"missing spec", "s.json", nil, func(r commandRun) []string { a := r.args(); a[2] = filepath.Join(r.dir, "gone.json"); return a }, "spec"},
+			{"spec is a directory", "s.json", nil, func(r commandRun) []string {
+				dir := filepath.Join(r.dir, "specdir.json")
+				if err := os.Mkdir(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				a := r.args()
+				a[2] = dir
+				return a
+			}, "regular file"},
 			{"body limit zero", "s.json", nil, func(r commandRun) []string { return r.args("--max-body-bytes", "0") }, "max-body-bytes"},
 			{"body limit text", "s.json", nil, func(r commandRun) []string { return r.args("--max-body-bytes", "lots") }, "max-body-bytes"},
 			{"body limit high", "s.json", nil, func(r commandRun) []string {

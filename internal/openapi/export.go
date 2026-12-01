@@ -148,7 +148,7 @@ func describe(op policy.Operation, roles []string, report *ExportReport) (string
 			Note: "Not exported: /* matches every path; as /{rest} it would not import back, since a path whose only segment is templated is refused."})
 		return "", nil
 	}
-	operation := map[string]any{"operationId": op.ID, "x-apiward-access": op.Access, "security": []any{}}
+	operation := map[string]any{"operationId": op.ID, accessExtension: op.Access, "security": []any{}}
 	if id, cut := strings.CutPrefix(op.ID, op.API+"."); cut {
 		operation["operationId"] = id
 	} else {
@@ -158,7 +158,7 @@ func describe(op policy.Operation, roles []string, report *ExportReport) (string
 	path, parameters := op.Target, []any{}
 	if prefix, cut := strings.CutSuffix(op.Target, "*"); cut {
 		path = prefix + "{rest}"
-		operation["x-apiward-target"] = op.Target
+		operation[targetExtension] = op.Target
 		parameters = append(parameters, map[string]any{"name": "rest", "in": "path", "required": true, "schema": map[string]any{"type": "string"}})
 		report.Changed = append(report.Changed, Changed{Operation: op.ID, Field: "target",
 			Note: "In OpenAPI {rest} is one path segment; the gateway also matches deeper paths under " + prefix + "."})
@@ -171,7 +171,7 @@ func describe(op policy.Operation, roles []string, report *ExportReport) (string
 			list[i] = role
 		}
 		operation["security"] = []any{map[string]any{scheme: []any{}}}
-		operation["x-apiward-roles"] = list
+		operation[rolesExtension] = list
 	}
 	parameters = append(parameters, headerParameters(op)...)
 	if len(parameters) > 0 {
@@ -181,11 +181,11 @@ func describe(op policy.Operation, roles []string, report *ExportReport) (string
 		operation["requestBody"] = map[string]any{"required": true,
 			"description": fmt.Sprintf("At most %d bytes; the gateway refuses a larger body with 413.", op.Body.MaxBytes),
 			"content":     map[string]any{"application/json": map[string]any{"schema": op.Body.Schema}}}
-		operation["x-apiward-max-bytes"] = op.Body.MaxBytes
+		operation[maxBytesExtension] = op.Body.MaxBytes
 	}
 	operation["responses"] = responses(op)
 	if op.Rate != nil {
-		operation["x-apiward-rate"] = op.Rate
+		operation[rateExtension] = op.Rate
 	}
 	if op.When != nil {
 		operation[policy.WhenExtension] = op.When
@@ -193,16 +193,16 @@ func describe(op policy.Operation, roles []string, report *ExportReport) (string
 	return path, operation
 }
 
-// refusalSchema is the body of every answer the gateway gives itself.
-var refusalSchema = map[string]any{"type": "object", "required": []any{"error", "request_id"},
-	"properties": map[string]any{"error": map[string]any{"type": "string"}, "request_id": map[string]any{"type": "string"}}}
-
 // responses lists the answers the gateway gives for op itself: its refusals
 // before the service sees the request, and its answers when the service
 // gives none; the service's own answer is the default.
 func responses(op policy.Operation) map[string]any {
+	// The schema is built per call: a package-level map would let a caller's
+	// change to one description reach every later export.
+	schema := map[string]any{"type": "object", "required": []any{"error", "request_id"},
+		"properties": map[string]any{"error": map[string]any{"type": "string"}, "request_id": map[string]any{"type": "string"}}}
 	refusal := func(text string) map[string]any {
-		return map[string]any{"description": text, "content": map[string]any{"application/json": map[string]any{"schema": refusalSchema}}}
+		return map[string]any{"description": text, "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 	}
 	out := map[string]any{
 		"default": map[string]any{"description": "The service's answer, passed through."},
@@ -272,17 +272,10 @@ func readable(document map[string]any) error {
 // are present.
 func apiSettings(api policy.API) map[string]any {
 	members := map[string]any{}
-	if api.Forward != nil {
-		members[policy.ForwardExtension] = api.Forward
-	}
-	if api.CORS != nil {
-		members[policy.CORSExtension] = api.CORS
-	}
-	if api.ResponseHeaders != nil {
-		members[policy.ResponseHeadersExtension] = api.ResponseHeaders
-	}
-	if api.AllowAddresses != nil {
-		members[policy.AddressesExtension] = api.AllowAddresses
+	for _, s := range apiFields {
+		if v := fieldValue(&api, s.field); !v.IsNil() {
+			members[s.extension] = v.Interface()
+		}
 	}
 	return members
 }

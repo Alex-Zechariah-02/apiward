@@ -212,17 +212,9 @@ func accept(c *candidate, result *policy.Policy, report *Report) {
 // description removes or changes, so a re-import never drops one silently.
 func replacedSettings(old, settings policy.API) []string {
 	names := []string{}
-	for _, s := range []struct {
-		name     string
-		old, new any
-		present  bool
-	}{
-		{"forward", old.Forward, settings.Forward, old.Forward != nil},
-		{"cors", old.CORS, settings.CORS, old.CORS != nil},
-		{"response_headers", old.ResponseHeaders, settings.ResponseHeaders, old.ResponseHeaders != nil},
-		{"allow_addresses", old.AllowAddresses, settings.AllowAddresses, old.AllowAddresses != nil},
-	} {
-		if s.present && !reflect.DeepEqual(s.old, s.new) {
+	for _, s := range apiFields {
+		before := fieldValue(&old, s.field)
+		if !before.IsNil() && !reflect.DeepEqual(before.Interface(), fieldValue(&settings, s.field).Interface()) {
 			names = append(names, s.name)
 		}
 	}
@@ -265,16 +257,8 @@ func checkedLimits(err error, limits policy.Limits) error {
 // settingNames names the API settings a description's root members state.
 func settingNames(settings policy.API) []string {
 	names := []string{}
-	for _, s := range []struct {
-		name    string
-		present bool
-	}{
-		{"forward", settings.Forward != nil},
-		{"cors", settings.CORS != nil},
-		{"response_headers", settings.ResponseHeaders != nil},
-		{"allow_addresses", settings.AllowAddresses != nil},
-	} {
-		if s.present {
+	for _, s := range apiFields {
+		if !fieldValue(&settings, s.field).IsNil() {
 			names = append(names, s.name)
 		}
 	}

@@ -243,3 +243,15 @@ func TestExportFlags(t *testing.T) {
 		t.Fatalf("servers %v, omitted %v", doc["servers"], report.Omitted)
 	}
 }
+
+// The refusal schema is built per call: a change through one description
+// cannot reach another operation's or export's.
+func TestRefusalSchemaPerCall(t *testing.T) {
+	op := policy.Operation{ID: "orders.a", API: "orders", Method: "GET", Target: "/a", Access: "allow", Auth: "required"}
+	first := responses(op)
+	at(t, first, "400", "content", "application/json", "schema").(map[string]any)["type"] = "corrupted"
+	second := responses(op)
+	if got := at(t, second, "400", "content", "application/json", "schema", "type"); got != "object" {
+		t.Fatalf("a later responses() reuses the first call's schema: %v", got)
+	}
+}
