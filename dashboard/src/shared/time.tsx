@@ -9,6 +9,14 @@ import { activeZone, useZone } from './zone'
 // a trial is confirmed.
 export const staleAfterMs = 15_000
 
+// gatewayNow is the gateway's clock now, in milliseconds: the time it stamped
+// on a read, plus the time since that read arrived. Deadlines, starts and expiries the
+// gateway reports are measured with it, never with the browser's clock,
+// which may be minutes off. Without a stamped read it is the browser's clock.
+export function gatewayNow(read: { at: Date; date?: number } | null | undefined): number {
+  return read?.date === undefined ? Date.now() : read.date + (Date.now() - read.at.getTime())
+}
+
 // age says how long ago a reading arrived, in words.
 export function age(at: Date, now = Date.now()): string {
   const seconds = Math.max(0, Math.round((now - at.getTime()) / 1000))

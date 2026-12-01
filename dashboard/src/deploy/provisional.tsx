@@ -4,9 +4,9 @@ import type { Outcome, ProvisionalView, Reply } from '../shared/api'
 import { useGatewayState, useMutation, liveMs, usePoll, useRereadWhen, useResource } from '../shared/hooks'
 import type { Traffic } from '../monitor/summary'
 import { MutationResult, Problem, Receipt } from '../shared/replies'
-import { Remaining, Time } from '../shared/time'
+import { gatewayNow, Remaining, Time } from '../shared/time'
 import { Confirm } from '../shared/dialogs'
-import { type Asking, type Check, gatewayNow, KeepDialog, readCheck, type Seen, trafficWindow, TrialTraffic } from './trial'
+import { type Asking, type Check, KeepDialog, readCheck, type Seen, trafficWindow, TrialTraffic } from './trial'
 import { DeadlineBar, TrialSide, TrialTile } from './activation'
 
 // The change on trial: keep it or undo it, in full on Changes or as a tile on the Overview.

@@ -1,7 +1,9 @@
+// The Team page's Service TLS Profiles section.
+
 import type { ReactNode } from 'react'
 import type { Resource } from '../shared/hooks'
 import { ReplyView } from '../shared/replies'
-import { Time } from '../shared/time'
+import { gatewayNow, Time } from '../shared/time'
 import { Badge, TableScroll } from '../shared/ui'
 import type { ServiceProfile } from '../policy/designer/transport'
 
@@ -26,7 +28,8 @@ function expiry(at: string | null, now: number): ReactNode {
 }
 
 export function ServiceProfiles(props: { profiles: Resource<{ items: ServiceProfile[] }> }) {
-  const now = Date.now()
+  // Expiry is judged by the gateway's clock, as every other deadline is.
+  const now = gatewayNow(props.profiles.last)
   return (
     <section className="section card" aria-labelledby="profiles-title">
       <div className="card-head card-head-pad">

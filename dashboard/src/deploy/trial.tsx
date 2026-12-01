@@ -1,21 +1,13 @@
+// The evidence for keeping a trial: its traffic since the start, and the fresh check in the keep dialog.
+
 import type { ProvisionalView, Status } from '../shared/api'
 import type { Admin } from '../shared/http'
 import { useResource } from '../shared/hooks'
 import { reasonOf } from '../monitor/requests'
 import type { Traffic } from '../monitor/summary'
-import { age, staleAfterMs, Time } from '../shared/time'
+import { age, gatewayNow, staleAfterMs, Time } from '../shared/time'
 import { Confirm } from '../shared/dialogs'
 import { controls } from './activation'
-
-// The evidence for keeping a trial: its traffic since the start, and the fresh check in the keep dialog.
-
-// gatewayNow is the gateway's clock now, in milliseconds: the time it stamped
-// on a read, plus the time since that read arrived. The trial's start is the
-// gateway's time, so its age is never measured with the browser's clock,
-// which may be minutes off. Without a stamped read it is the browser's clock.
-export function gatewayNow(read: { at: Date; date?: number } | null | undefined): number {
-  return read?.date === undefined ? Date.now() : read.date + (Date.now() - read.at.getTime())
-}
 
 // trafficWindow is the smallest traffic window, in seconds, that reaches back
 // from now (the gateway's clock) to the start of the trial; a trial older
