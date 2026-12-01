@@ -1,3 +1,7 @@
+// These tests exercise the fixtures in process, without the gateway, to
+// establish what each operation does on its own. The gateway integration
+// tests replay the same catalogue through the real proxy.
+
 package testfixture
 
 import (
@@ -8,11 +12,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
-
-// These tests exercise the fixtures in process, without the gateway, to
-// establish what each operation does on its own. The gateway integration
-// tests replay the same catalogue through the real proxy.
 
 func loadCatalogue(t *testing.T) Catalogue {
 	t.Helper()
@@ -80,6 +81,7 @@ func TestScenariosInProcess(t *testing.T) {
 	for _, sc := range c.Scenarios {
 		s := services[apis[sc.Operation]]
 		before := s.state().SHA256
+		recorded := len(s.receipts)
 
 		req := httptest.NewRequest(sc.Method, sc.Path, bytes.NewReader(sc.Body))
 		if len(sc.Body) > 0 {
@@ -93,6 +95,9 @@ func TestScenariosInProcess(t *testing.T) {
 		rec := httptest.NewRecorder()
 		s.ServeHTTP(rec, req)
 
+		if len(s.receipts) != recorded+1 {
+			t.Fatalf("%s: %d receipts after one request, want %d", sc.Name, len(s.receipts), recorded+1)
+		}
 		receipt := s.receipts[len(s.receipts)-1]
 		changed := s.state().SHA256 != before
 		switch {
@@ -196,12 +201,16 @@ func TestControlRequiresSecret(t *testing.T) {
 	defer control.Close()
 
 	s.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/orders", nil))
+	client := &http.Client{Timeout: 10 * time.Second}
 	for i, token := range []string{"", "wrong", string(secret) + "x"} {
-		req, _ := http.NewRequest(http.MethodPost, control.URL+"/reset", nil)
+		req, err := http.NewRequest(http.MethodPost, control.URL+"/reset", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -217,14 +226,20 @@ func TestControlRequiresSecret(t *testing.T) {
 		t.Fatal("an unauthenticated reset cleared the receipts")
 	}
 
-	req, _ := http.NewRequest(http.MethodPost, control.URL+"/reset", nil)
-	req.Header.Set("Authorization", "Bearer "+string(secret))
-	resp, err := http.DefaultClient.Do(req)
+	req, err := http.NewRequest(http.MethodPost, control.URL+"/reset", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _ := io.ReadAll(resp.Body)
+	req.Header.Set("Authorization", "Bearer "+string(secret))
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if resp.StatusCode != http.StatusOK || len(s.receipts) != 0 {
 		t.Fatalf("authorised reset: %d %s", resp.StatusCode, body)
 	}
@@ -253,11 +268,21 @@ func TestMatchPattern(t *testing.T) {
 func sameJSON(t *testing.T, got, want []byte) bool {
 	t.Helper()
 	var a, b any
-	if json.Unmarshal(got, &a) != nil || json.Unmarshal(want, &b) != nil {
+	gotDecoder := json.NewDecoder(bytes.NewReader(got))
+	gotDecoder.UseNumber()
+	wantDecoder := json.NewDecoder(bytes.NewReader(want))
+	wantDecoder.UseNumber()
+	if gotDecoder.Decode(&a) != nil || wantDecoder.Decode(&b) != nil {
 		return false
 	}
-	x, _ := json.Marshal(a)
-	y, _ := json.Marshal(b)
+	x, err := json.Marshal(a)
+	if err != nil {
+		return false
+	}
+	y, err := json.Marshal(b)
+	if err != nil {
+		return false
+	}
 	return bytes.Equal(x, y)
 }
 

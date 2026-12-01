@@ -29,21 +29,10 @@ func TestRunClosesActiveRequestAfterShutdownDeadline(t *testing.T) {
 		listener.Close()
 	}
 
-	entered := make(chan struct{})
-	release := make(chan struct{})
-	defer close(release)
-	service, err := New("inventory")
+	service, err := New("orders")
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.operations = []operation{{method: "GET", pattern: "/waiting", run: func(_ string, r *http.Request, _ []byte) result {
-		close(entered)
-		select {
-		case <-r.Context().Done():
-		case <-release:
-		}
-		return result{status: http.StatusOK}
-	}}}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	stopped := make(chan error, 1)
@@ -73,13 +62,23 @@ func TestRunClosesActiveRequestAfterShutdownDeadline(t *testing.T) {
 		}
 	}
 	defer connection.Close()
-	if _, err := io.WriteString(connection, "GET /waiting HTTP/1.1\r\nHost: fixture\r\n\r\n"); err != nil {
+	// The declared body is never completed, so the real POST /orders stays in its body read.
+	if _, err := io.WriteString(connection, "POST /orders HTTP/1.1\r\nHost: fixture\r\nContent-Type: application/json\r\nContent-Length: 40\r\n\r\n{\"customer\":"); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-entered:
-	case <-time.After(time.Second):
-		t.Fatal("request did not enter the handler")
+	// An answer on a second connection proves the first was accepted, so shutdown waits on it.
+	probe := &http.Client{Timeout: 5 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, "http://"+addresses[0]+"/orders", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := probe.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("readiness probe: status %d", resp.StatusCode)
 	}
 	cancel()
 	// Exercise Run's real five-second grace period, then require forced cleanup
