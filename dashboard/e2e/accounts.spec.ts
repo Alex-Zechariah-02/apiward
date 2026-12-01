@@ -231,9 +231,9 @@ test.describe.serial('dashboard', () => {
     const dialog = admin.getByRole('dialog', { name: 'Block an Address' })
     await expect(dialog.getByLabel('Address or Range')).toHaveValue(seen.client_address)
     await dialog.getByLabel('Reason').fill('Scanning the shop')
-    await dialog.getByLabel('Expires').selectOption('custom')
+    await dialog.getByLabel('Expires', { exact: true }).selectOption('custom')
     await expect(dialog.getByRole('button', { name: 'Block Now' })).toBeDisabled()
-    await dialog.getByLabel('Expires').selectOption('1h')
+    await dialog.getByLabel('Expires', { exact: true }).selectOption('1h')
     await dialog.getByRole('button', { name: 'Block Now' }).click()
     const range = seen.client_address.includes(':') ? `${seen.client_address}/128` : `${seen.client_address}/32`
     await expect(admin.getByText(`${range} is blocked: its requests are refused at every endpoint from now on`)).toBeVisible()

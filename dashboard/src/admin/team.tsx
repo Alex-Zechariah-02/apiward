@@ -20,11 +20,13 @@ interface Administrator {
   permissions: string[]
   status: string
 }
-interface SigningKey {
+interface KeyInfo {
   kid: string
   fingerprint: string
   bits: number
   loaded_at: string
+}
+interface SigningKey extends KeyInfo {
   verified: number
   last_verified_at: string | null
 }
@@ -35,12 +37,19 @@ const decodeAdministrator: Decoder<Administrator> = (raw) => {
   return name !== undefined && status !== undefined && permissions.ok ? ok({ name, permissions: permissions.value, status }) : bad
 }
 
-const decodeSigningKey: Decoder<SigningKey> = (raw) => {
+const decodeKeyInfo: Decoder<KeyInfo> = (raw) => {
   if (!isRecord(raw)) return bad
-  const kid = str(raw.kid), fingerprint = str(raw.fingerprint), loaded_at = str(raw.loaded_at)
-  const bits = num(raw.bits), verified = num(raw.verified), last_verified_at = nullableStr(raw.last_verified_at)
-  if (kid === undefined || fingerprint === undefined || loaded_at === undefined || bits === undefined || verified === undefined || !last_verified_at.ok) return bad
-  return ok({ kid, fingerprint, bits, loaded_at, verified, last_verified_at: last_verified_at.value })
+  const kid = str(raw.kid), fingerprint = str(raw.fingerprint), loaded_at = str(raw.loaded_at), bits = num(raw.bits)
+  if (kid === undefined || fingerprint === undefined || loaded_at === undefined || bits === undefined) return bad
+  return ok({ kid, fingerprint, bits, loaded_at })
+}
+
+const decodeSigningKey: Decoder<SigningKey> = (raw) => {
+  const base = decodeKeyInfo(raw)
+  if (!base.ok || !isRecord(raw)) return bad
+  const verified = num(raw.verified), last_verified_at = nullableStr(raw.last_verified_at)
+  if (verified === undefined || !last_verified_at.ok) return bad
+  return ok({ ...base.value, verified, last_verified_at: last_verified_at.value })
 }
 
 // TeamView lists the gateway's administrators and the token signing keys it
@@ -54,10 +63,10 @@ export function TeamView({ admin, can }: ViewProps) {
     keys.refresh()
     profiles.refresh()
   }
-  const reload = useMutation(admin, decodeList(decodeSigningKey), refresh)
+  const reload = useMutation(admin, decodeList(decodeKeyInfo), refresh)
   // trustedBefore is the key list read before the latest reload was sent,
   // so the result can say which key IDs it added and removed.
-  const [trustedBefore, setTrustedBefore] = useState<SigningKey[] | null>(null)
+  const [trustedBefore, setTrustedBefore] = useState<KeyInfo[] | null>(null)
   return (
     <>
       <PageHeader title="Team" lede="Administrators, their permissions, the keys trusted to sign tokens, the TLS profiles used to reach services and the running build.">
@@ -194,10 +203,10 @@ export function TeamView({ admin, can }: ViewProps) {
 
 // KeyChange says what a key reload changed, by key ID and fingerprint only:
 // the Dashboard never sees key material.
-function KeyChange({ before, after }: { before: SigningKey[] | null; after: SigningKey[] }) {
+function KeyChange({ before, after }: { before: KeyInfo[] | null; after: KeyInfo[] }) {
   const trusted = `${after.length} key${after.length === 1 ? '' : 's'} trusted`
   if (!before) return <p className="notice-title">Reloaded: {trusted}.</p>
-  const known = (list: SigningKey[], key: SigningKey) => list.some((k) => k.kid === key.kid && k.fingerprint === key.fingerprint)
+  const known = (list: KeyInfo[], key: KeyInfo) => list.some((k) => k.kid === key.kid && k.fingerprint === key.fingerprint)
   const added = after.filter((key) => !known(before, key))
   const removed = before.filter((key) => !known(after, key))
   return (
