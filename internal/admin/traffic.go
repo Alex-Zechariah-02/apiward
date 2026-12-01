@@ -22,51 +22,58 @@ const (
 	windowHour   = 3600
 )
 
-func (s *Server) handleTraffic(w http.ResponseWriter, r *http.Request, who caller) {
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		adminError(w, http.StatusBadRequest, "bad_request", "")
-		return
-	}
-	window := windowMinute
-	if text := query.Get("window"); text != "" {
-		window, err = strconv.Atoi(text)
-		if strconv.Itoa(window) != text {
-			err = fmt.Errorf("invalid window")
-		}
-	}
-	// Only these spans are accepted; an answer reads the current and previous window.
-	if err != nil || !knownQuery(query, "window") || (window != windowMinute && window != windowFive && window != windowHour) {
-		adminError(w, http.StatusBadRequest, "bad_request", "")
-		return
-	}
-	type reason struct {
-		Code  string `json:"code"`
-		Count int    `json:"count"`
-	}
-	type second struct {
-		At      time.Time `json:"at"`
-		Allowed int       `json:"allowed"`
-		Refused int       `json:"refused"`
-	}
-	type refusedBy struct {
-		Kind       string `json:"kind"`
-		ID         string `json:"id"`
-		Refused    int    `json:"refused"`
-		LatestCode string `json:"latest_code"`
-	}
-	type totals struct {
-		Total   int `json:"total"`
-		Allowed int `json:"allowed"`
-		Refused int `json:"refused"`
-	}
-	type interval struct {
-		At        time.Time `json:"at"`
-		Count     int       `json:"count"`
-		P50       float64   `json:"p50_ms"`
-		P95       float64   `json:"p95_ms"`
-		durations []float64
-	}
+type reason struct {
+	Code  string `json:"code"`
+	Count int    `json:"count"`
+}
+
+type second struct {
+	At      time.Time `json:"at"`
+	Allowed int       `json:"allowed"`
+	Refused int       `json:"refused"`
+}
+
+type refusedBy struct {
+	Kind       string `json:"kind"`
+	ID         string `json:"id"`
+	Refused    int    `json:"refused"`
+	LatestCode string `json:"latest_code"`
+}
+
+type totals struct {
+	Total   int `json:"total"`
+	Allowed int `json:"allowed"`
+	Refused int `json:"refused"`
+}
+
+type interval struct {
+	At        time.Time `json:"at"`
+	Count     int       `json:"count"`
+	P50       float64   `json:"p50_ms"`
+	P95       float64   `json:"p95_ms"`
+	durations []float64
+}
+
+// summary is the traffic answer's body.
+type summary struct {
+	Window      int                    `json:"window_seconds"`
+	Total       int                    `json:"total"`
+	Allowed     int                    `json:"allowed"`
+	Refused     int                    `json:"refused"`
+	ByAPI       []monitor.TrafficGroup `json:"by_api"`
+	Reasons     []reason               `json:"refusal_reasons"`
+	Seconds     []second               `json:"per_second"`
+	ByOperation []monitor.TrafficGroup `json:"by_operation"`
+	TopRefused  []refusedBy            `json:"top_refused"`
+	Previous    *totals                `json:"previous"`
+	Latency     []interval             `json:"latency"`
+	CoversFrom  time.Time              `json:"covers_from"`
+	Complete    bool                   `json:"complete"`
+}
+
+// traffic summarizes the requests of the last window seconds; the window
+// before them is compared only while the ring still holds all of it.
+func (s *Server) traffic(window int) summary {
 	now := time.Now().UTC()
 	span := time.Duration(window) * time.Second
 	start := now.Add(-span)
@@ -181,19 +188,30 @@ func (s *Server) handleTraffic(w http.ResponseWriter, r *http.Request, who calle
 	if !complete {
 		covers = oldest.UTC()
 	}
-	pipeline.WriteJSON(w, http.StatusOK, struct {
-		Window      int                    `json:"window_seconds"`
-		Total       int                    `json:"total"`
-		Allowed     int                    `json:"allowed"`
-		Refused     int                    `json:"refused"`
-		ByAPI       []monitor.TrafficGroup `json:"by_api"`
-		Reasons     []reason               `json:"refusal_reasons"`
-		Seconds     []second               `json:"per_second"`
-		ByOperation []monitor.TrafficGroup `json:"by_operation"`
-		TopRefused  []refusedBy            `json:"top_refused"`
-		Previous    *totals                `json:"previous"`
-		Latency     []interval             `json:"latency"`
-		CoversFrom  time.Time              `json:"covers_from"`
-		Complete    bool                   `json:"complete"`
-	}{window, current.Total, current.Allowed, current.Refused, byAPI, refusalReasons, perSecond, byOperation, topRefused, earlier, latency, covers, complete})
+	return summary{
+		Window: window, Total: current.Total, Allowed: current.Allowed, Refused: current.Refused,
+		ByAPI: byAPI, Reasons: refusalReasons, Seconds: perSecond, ByOperation: byOperation,
+		TopRefused: topRefused, Previous: earlier, Latency: latency, CoversFrom: covers, Complete: complete,
+	}
+}
+
+func (s *Server) handleTraffic(w http.ResponseWriter, r *http.Request, who caller) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		adminError(w, http.StatusBadRequest, "bad_request", "")
+		return
+	}
+	window := windowMinute
+	if text := query.Get("window"); text != "" {
+		window, err = strconv.Atoi(text)
+		if strconv.Itoa(window) != text {
+			err = fmt.Errorf("invalid window")
+		}
+	}
+	// Only these spans are accepted; an answer reads the current and previous window.
+	if err != nil || !knownQuery(query, "window") || (window != windowMinute && window != windowFive && window != windowHour) {
+		adminError(w, http.StatusBadRequest, "bad_request", "")
+		return
+	}
+	pipeline.WriteJSON(w, http.StatusOK, s.traffic(window))
 }
