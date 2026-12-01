@@ -254,9 +254,13 @@ func versionError(document []byte) error {
 	return nil
 }
 
-// DecodeStrict decodes exactly one JSON value, rejecting unknown fields and
-// anything after the value.
+// DecodeStrict decodes exactly one JSON value, rejecting what CheckMembers
+// rejects (repeated or non-lowercase member names, nesting past the Admin API
+// bound), unknown fields and anything after the value.
 func DecodeStrict(data []byte, value any) error {
+	if err := CheckMembers(data, MaxPolicyDepth+2); err != nil {
+		return err
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(value); err != nil {

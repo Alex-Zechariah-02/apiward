@@ -67,3 +67,17 @@ func TestModuleSettingNames(t *testing.T) {
 		}
 	}
 }
+
+// Every strict decode refuses a repeated member, which encoding/json would
+// silently resolve to its last value.
+func TestDecodeStrictRefusesRepeatedMembers(t *testing.T) {
+	var value struct {
+		File string `json:"f"`
+	}
+	if err := DecodeStrict([]byte(`{"f":"a","f":"b"}`), &value); err == nil {
+		t.Fatalf("a repeated member decoded to %q, want a refusal", value.File)
+	}
+	if err := DecodeStrict([]byte(`{"f":"a"}`), &value); err != nil || value.File != "a" {
+		t.Fatalf("a plain member: %q, %v", value.File, err)
+	}
+}
