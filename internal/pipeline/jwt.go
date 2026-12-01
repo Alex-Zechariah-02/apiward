@@ -236,8 +236,10 @@ func (v *Verifier) checkAudience(value any) string {
 }
 
 // numericDate converts an RFC 7519 NumericDate, a JSON number of seconds since
-// the epoch, possibly fractional, to a time with nanosecond precision. Any
-// other JSON type, including null, is refused rather than converted.
+// the epoch, possibly fractional, to a time. The claim arrives as a float64,
+// which at current epoch values resolves about a quarter of a microsecond;
+// every decision on it is second-scale. Any other JSON type, including null,
+// is refused rather than converted.
 func numericDate(value any) (time.Time, bool) {
 	seconds, ok := value.(float64)
 	if !ok || seconds < 0 || seconds > maxNumericDate {

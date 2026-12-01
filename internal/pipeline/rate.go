@@ -92,6 +92,13 @@ const (
 	rateNoCapacity
 )
 
+// ceilSeconds rounds a wait in milliseconds up to whole seconds, the unit
+// of Retry-After.
+func ceilSeconds(ms int64) int64 {
+	const perSecond = int64(time.Second / time.Millisecond)
+	return (ms + perSecond - 1) / perSecond
+}
+
 // Limiter holds the counters of every rate rule on this gateway node. One
 // mutex makes each check and increment a single atomic decision.
 type Limiter struct {
@@ -147,7 +154,7 @@ func (l *Limiter) admit(key counterKey, rule *compile.RateRule, now int64) (rate
 	}
 
 	if c.usage(now)+rule.Window() > rule.Count()*rule.Window() {
-		return rateExceeded, max((c.wait(now, rule.Count())+999)/1000, 1)
+		return rateExceeded, max(ceilSeconds(c.wait(now, rule.Count())), 1)
 	}
 	c.current++
 

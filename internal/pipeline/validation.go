@@ -76,14 +76,15 @@ func bufferBody(r *http.Request, maxBytes int64) ([]byte, *rejection) {
 // content coding and a bounded, unambiguous JSON document. The request body is replaced with the bytes
 // read, so nothing unchecked can stream upstream. It returns the decoded
 // document.
-func readBody(r *http.Request, body []byte, rule *compile.BodyRule, globalMaxBytes int64) (any, *rejection) {
+func readBody(r *http.Request, body []byte, rule *compile.BodyRule) (any, *rejection) {
 	if rule == nil {
 		if body != nil {
 			return nil, &rejection{http.StatusBadRequest, compile.CodeBadRequest, "unexpected_body"}
 		}
 		return nil, nil
 	}
-	if int64(len(body)) > min(rule.MaxBytes(), globalMaxBytes) {
+	// bufferBody has already refused a body over the global ceiling.
+	if int64(len(body)) > rule.MaxBytes() {
 		return nil, &rejection{http.StatusRequestEntityTooLarge, codeTooLarge, reasonTooLarge}
 	}
 	if !IsJSONMediaType(r.Header.Values("Content-Type")) {

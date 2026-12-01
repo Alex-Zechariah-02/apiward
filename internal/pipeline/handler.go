@@ -207,7 +207,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	document, refused := readBody(r, body, rule.Body(), h.maxBodyBytes)
+	document, refused := readBody(r, body, rule.Body())
 	if refused != nil {
 		q.event.Reason = refused.reason
 		q.reject(audit.StageBody, refused.status, refused.code)
