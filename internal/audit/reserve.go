@@ -46,18 +46,12 @@ func reserveSplit(budget int64) (general, evict int64) {
 // releaseEvictReserve deletes the eviction reserve file and syncs its folder
 // so commitEviction can write an audit.evicted record while in noSpace.
 func (a *AuditLog) releaseEvictReserve() bool {
-	if a.evictReservePath == "" {
+	if !removeReserve(a.evictReservePath, "eviction reserve", "audit eviction reserve released to record an eviction while the disk is full") {
 		return false
 	}
-	if err := os.Remove(a.evictReservePath); err != nil {
-		return false
-	}
-	if err := filecheck.SyncDir(filepath.Dir(a.evictReservePath)); err != nil {
-		slog.Error("syncing the folder after releasing the eviction reserve", "error", err)
-	}
-	slog.Warn("audit eviction reserve released to record an eviction while the disk is full", "reserve", a.evictReservePath)
 	if a.archive != nil {
-		a.archive.evictReleased.Store(time.Now().UnixNano())
+		now := time.Now()
+		a.archive.evictReleased.Store(&now)
 	}
 	return true
 }
@@ -66,20 +60,30 @@ func (a *AuditLog) releaseEvictReserve() bool {
 // be tried again, and reports whether one was deleted. Only the writer
 // calls it.
 func (a *AuditLog) releaseReserve() bool {
-	if a.reservePath == "" {
+	if !removeReserve(a.reservePath, "audit reserve", "audit reserve released: the disk is full; the oldest security log files are evicted to make room") {
 		return false
 	}
-	if err := os.Remove(a.reservePath); err != nil {
-		return false
-	}
-	if err := filecheck.SyncDir(filepath.Dir(a.reservePath)); err != nil {
-		slog.Error("syncing the folder after releasing the audit reserve", "error", err)
-	}
-	slog.Warn("audit reserve released: the disk is full; the oldest security log files are evicted to make room", "reserve", a.reservePath)
 	if a.archive != nil {
-		a.archive.released.Store(time.Now().UnixNano())
+		now := time.Now()
+		a.archive.released.Store(&now)
 	}
 	a.archive.signal()
+	return true
+}
+
+// removeReserve deletes the reserve at path, syncs its folder and logs
+// warning, reporting whether a reserve was deleted.
+func removeReserve(path, name, warning string) bool {
+	if path == "" {
+		return false
+	}
+	if err := os.Remove(path); err != nil {
+		return false
+	}
+	if err := filecheck.SyncDir(filepath.Dir(path)); err != nil {
+		slog.Error("syncing the folder after releasing the "+name, "error", err)
+	}
+	slog.Warn(warning, "reserve", path)
 	return true
 }
 

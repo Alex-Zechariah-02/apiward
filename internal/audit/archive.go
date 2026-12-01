@@ -68,9 +68,10 @@ type archiver struct {
 	held                   atomic.Int64
 	// spaceSeen is the spaceFails count last answered by an eviction; archiver only.
 	spaceSeen uint64
-	// released and evictReleased record when each reserve was last released (Unix ns).
-	released      atomic.Int64
-	evictReleased atomic.Int64
+	// released and evictReleased hold when each reserve was last released
+	// (with its monotonic reading), nil before the first release.
+	released      atomic.Pointer[time.Time]
+	evictReleased atomic.Pointer[time.Time]
 	pause         time.Duration
 }
 

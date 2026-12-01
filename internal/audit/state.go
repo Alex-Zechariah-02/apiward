@@ -90,7 +90,7 @@ func (r *archiver) keepReserve() {
 	for _, item := range []struct {
 		path     string
 		size     int64
-		released *atomic.Int64
+		released *atomic.Pointer[time.Time]
 	}{
 		{r.log.reservePath, r.generalReserve, &r.released},
 		{r.log.evictReservePath, r.evictReserve, &r.evictReleased},
@@ -105,7 +105,7 @@ func (r *archiver) keepReserve() {
 			slog.Error("checking the audit reserve", "path", item.path, "error", err)
 			continue
 		}
-		if time.Since(time.Unix(0, item.released.Load())) < r.pause {
+		if at := item.released.Load(); at != nil && time.Since(*at) < r.pause {
 			continue
 		}
 		d, err := disk.Of(r.live)
