@@ -119,16 +119,6 @@ func unaccounted(t testing.TB, events []map[string]any, ids []string) string {
 	return ""
 }
 
-func lossOf(events []map[string]any) int {
-	n := 0
-	for _, ev := range events {
-		if ev["kind"] == "audit.loss" {
-			n += int(ev["lost"].(float64))
-		}
-	}
-	return n
-}
-
 // The native process, stopped by a real Ctrl+Break, writes every event it
 // accepted before the stop, also when they wait behind a writer held until
 // the drain has begun: the process exits with status 0, and the reopened audit
@@ -154,11 +144,7 @@ func TestNativeStopDrainsQueuedEvents(t *testing.T) {
 
 			gatewaytest.Interrupt(t, e.Process)
 			e.WaitOutput(`"msg":"draining the audit log"`)
-			// The held event and every queued one are pending when the drain
-			// begins; nothing was written since the writer was held.
-			if pending := draining(e); pending != len(ids)-tc.lost {
-				t.Fatalf("pending %d at the drain, want %d", pending, len(ids)-tc.lost)
-			}
+			pending := draining(e)
 			if err := os.Remove(hold); err != nil {
 				t.Fatal(err)
 			}
@@ -170,6 +156,11 @@ func TestNativeStopDrainsQueuedEvents(t *testing.T) {
 			}
 
 			events := e.AuditEvents()
+			// The held event and every queued one are pending when the drain
+			// begins; nothing was written since the writer was held.
+			if want := len(ids) - tc.lost; pending != want {
+				t.Fatalf("pending %d at the drain, want %d; kinds from the held event on: %v", pending, want, kindsFrom(events, held))
+			}
 			recorded := rejectedIDs(events)
 			for i, id := range ids {
 				want := 1
