@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // The writer's queue is bounded: with the writer unable to keep up, an
@@ -91,5 +92,21 @@ func TestAuditQueueReusesTakenPlaces(t *testing.T) {
 		for range room {
 			a.take(nil, <-a.queue)
 		}
+	}
+}
+
+// A cut never splits a UTF-8 sequence, and text within the bound is kept whole.
+func TestCutKeepsWholeCharacters(t *testing.T) {
+	long := strings.Repeat("é", MaxLoggedPath)
+	cut := Cut(long, MaxLoggedPath)
+	if !utf8.ValidString(cut) || len(cut) != MaxLoggedPath || !strings.HasPrefix(long, cut) {
+		t.Fatalf("cut %d bytes, valid %v", len(cut), utf8.ValidString(cut))
+	}
+	odd := "/" + long
+	if cut := Cut(odd, MaxLoggedPath); !utf8.ValidString(cut) || len(cut) != MaxLoggedPath-1 {
+		t.Fatalf("a bound inside a character: %d bytes, valid %v", len(cut), utf8.ValidString(cut))
+	}
+	if Cut("/short", MaxLoggedPath) != "/short" {
+		t.Fatal("text within the bound was changed")
 	}
 }

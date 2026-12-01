@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 // auditEntry is one queued event. The queue holds pointers, so its ring
@@ -133,11 +134,11 @@ func (a *AuditLog) stamp(e Event) Event {
 		e.Method = e.Method[:MaxLoggedMethod]
 	}
 	if len(e.Path) > MaxLoggedPath {
-		e.Path = e.Path[:MaxLoggedPath]
+		e.Path = Cut(e.Path, MaxLoggedPath)
 		e.Truncated = true
 	}
 	if len(e.ForwardedPath) > MaxLoggedPath {
-		e.ForwardedPath = e.ForwardedPath[:MaxLoggedPath]
+		e.ForwardedPath = Cut(e.ForwardedPath, MaxLoggedPath)
 		e.Truncated = true
 	}
 	// A substring can retain the complete request target's backing storage.
@@ -195,4 +196,16 @@ func (a *AuditLog) Unconfirmed() (events, lost uint64) {
 	// difference cannot wrap below zero.
 	written := a.written.Load()
 	return a.accepted.Load() - written, a.lost.Load()
+}
+
+// Cut returns text's first bound bytes, fewer when the bound falls inside a
+// UTF-8 sequence, so a stored copy and every view of it hold the same text.
+func Cut(text string, bound int) string {
+	if len(text) <= bound {
+		return text
+	}
+	for bound > 0 && !utf8.RuneStart(text[bound]) {
+		bound--
+	}
+	return text[:bound]
 }

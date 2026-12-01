@@ -103,7 +103,7 @@ type Entry struct {
 func newEntry(event audit.Event) Entry {
 	e := Entry{
 		Time: event.Time, DurationMS: event.DurationMS, RequestID: event.RequestID, Method: method(event.Method),
-		Path: strings.Clone(event.Path[:min(len(event.Path), keptPath)]), Operation: event.Operation, API: event.API,
+		Path: strings.Clone(audit.Cut(event.Path, keptPath)), Operation: event.Operation, API: event.API,
 		Subject: event.Subject, ClientAddress: event.ClientAddress, Code: event.Error, Generation: event.Generation,
 		Upstream: event.Upstream, Decision: decision(event.Decision), Stage: stage(event.Stage, event.Error), Status: event.Status,
 		verified: len(event.Roles), modules: event.Modules, identityKnown: event.IdentityKnown(),
@@ -115,7 +115,7 @@ func newEntry(event audit.Event) Entry {
 		truncated: len(event.Path) > audit.MaxLoggedPath || (event.Truncated && len(event.Path) == audit.MaxLoggedPath),
 	}
 	if event.ForwardedPath != "" {
-		e.ForwardedPath = strings.Clone(event.ForwardedPath[:min(len(event.ForwardedPath), audit.MaxLoggedPath)])
+		e.ForwardedPath = strings.Clone(audit.Cut(event.ForwardedPath, audit.MaxLoggedPath))
 	}
 	if n := len(event.Roles) + len(event.IgnoredRoles); n > 0 {
 		e.roles = append(append(make([]string, 0, n), event.Roles...), event.IgnoredRoles...)
@@ -182,7 +182,7 @@ func View(event audit.Event) RequestView {
 // the reader may keep the view.
 func (e *Entry) View() RequestView {
 	return RequestView{
-		RequestID: e.RequestID, Time: e.Time, Method: e.Method, Path: e.Path[:min(len(e.Path), audit.MaxLoggedPath)],
+		RequestID: e.RequestID, Time: e.Time, Method: e.Method, Path: audit.Cut(e.Path, audit.MaxLoggedPath),
 		Operation: OptionalString(e.Operation), API: OptionalString(e.API), Subject: OptionalString(e.Subject),
 		Roles: append([]string{}, e.roles[:e.verified]...), ClientAddress: e.ClientAddress, Decision: e.Decision,
 		Status: e.Status, Stage: e.Stage, Code: OptionalString(e.Code), Generation: e.Generation, DurationMS: e.DurationMS,
