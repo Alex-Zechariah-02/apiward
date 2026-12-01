@@ -47,12 +47,7 @@ func TestSettleSeveralExpired(t *testing.T) {
 	}
 	// Without the timer, which would end each at its own expiry time, all
 	// three are due at the one check below.
-	c.mu.Lock()
-	if c.timer != nil {
-		c.timer.Stop()
-	}
-	a, settled := c.settle(context.Background(), compile.TrustedNow().Add(2*overrideTTL*time.Second), overridesOnly)
-	c.mu.Unlock()
+	a, settled := settleAt(c, compile.TrustedNow().Add(2*overrideTTL*time.Second), overridesOnly)
 	if !settled || len(a.Overrides) != 0 || a.Revision != 1 {
 		t.Fatalf("settled %v: revision %d overrides %+v", settled, a.Revision, a.Overrides)
 	}
@@ -121,12 +116,7 @@ func TestExpiryNamesPendingBase(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("activation: %d %+v", status, activated)
 	}
-	c.mu.Lock()
-	if c.timer != nil {
-		c.timer.Stop()
-	}
-	_, settled := c.settle(ctx, compile.TrustedNow().Add(2*overrideTTL*time.Second), overridesOnly)
-	c.mu.Unlock()
+	_, settled := settleAt(c, compile.TrustedNow().Add(2*overrideTTL*time.Second), overridesOnly)
 	if !settled {
 		t.Fatal("the expiry was not settled")
 	}
@@ -164,15 +154,21 @@ func TestTimeoutReturnsStoredAuthority(t *testing.T) {
 	deadline := time.UnixMilli(time.Now().Add(time.Hour).UnixMilli())
 	storetest.Seed(t, e.database, storetest.Policy(false), storetest.Options{Provisional: &provisional, Deadline: deadline})
 	c := e.own(e.controllerConfig())
-	c.mu.Lock()
-	if c.timer != nil {
-		c.timer.Stop()
-	}
-	a, settled := c.settle(context.Background(), deadline.Add(time.Second), withProvisional)
-	c.mu.Unlock()
+	a, settled := settleAt(c, deadline.Add(time.Second), withProvisional)
 	if !settled || a.Provisional != 0 || a.Confirmed != 1 {
 		t.Fatalf("settled %v: provisional %d, confirmed %d; want no base pending and revision 1 confirmed", settled, a.Provisional, a.Confirmed)
 	}
+}
+
+// settleAt settles what is due at now as the deadline timer would, with the
+// timer stopped so it cannot settle first.
+func settleAt(c *Controller, now time.Time, scope settlement) (store.Authority, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.timer != nil {
+		c.timer.Stop()
+	}
+	return c.settle(context.Background(), now, scope)
 }
 
 // expiryRecords counts the expiry intents in the audit log at path and
