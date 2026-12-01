@@ -2,7 +2,8 @@
 
 import { MagnifyingGlass } from '@phosphor-icons/react'
 import { useContext, useState, type ReactNode } from 'react'
-import { Can, Navigate, ViewMemory } from '../shared/hooks'
+import { Can, Navigate } from '../shared/hooks'
+import { ViewMemory } from '../shared/memory'
 import { searchLog, type LogFilter } from '../shared/links'
 import { refAddress } from './views'
 

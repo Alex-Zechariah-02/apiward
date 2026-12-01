@@ -1,6 +1,9 @@
+// The Temporary Rules page: the rules in force, revoking them, and their history.
+
 import { useState } from 'react'
 import { newKey } from '../shared/http'
-import type { Outcome, Override, OverridesView, Revision } from '../shared/api'
+import type { Outcome, Override } from '../shared/api'
+import { decodeOutcome, decodeOverride, decodeOverrides, decodeRevision } from '../shared/decode'
 import { useGatewayState, useMutation, usePaged, useRereadWhen, useResource } from '../shared/hooks'
 import { actorName, MutationResult, Problem, Receipt, ShowMore } from '../shared/replies'
 import { Badge, ListToolbar, matches, TableScroll } from '../shared/ui'
@@ -10,8 +13,6 @@ import { PageHeader } from '../app/header'
 import { useFocus, useTarget, XRef } from '../shared/links'
 import type { ViewProps } from '../app/views'
 import { AddRule, overrideChange, OverrideKind } from './rule'
-
-// The Temporary Rules page: the rules in force, revoking them, and their history.
 
 const statusWords: Record<string, string> = { active: 'Active', revoked: 'Revoked', expired: 'Ended', quarantined: 'Set aside after a restore' }
 
@@ -27,8 +28,8 @@ const statusTones: Record<string, 'pending' | 'neutral' | 'refused'> = {
 // policy only; the confirmed base stays as it is.
 export function Overrides({ admin, can }: ViewProps) {
   const state = useGatewayState()
-  const active = useResource<OverridesView>((signal) => admin.get('/admin/overrides', signal), [])
-  const policy = useResource<Revision>((signal) => admin.get('/admin/policy', signal), [])
+  const active = useResource((signal) => admin.get('/admin/overrides', decodeOverrides, signal), [])
+  const policy = useResource((signal) => admin.get('/admin/policy', decodeRevision, signal), [])
   const [reads, setReads] = useState(0)
   // A rule's end, revocation or a new rule made elsewhere changes the
   // gateway's status, which the shell rereads every 3 s while rules are
@@ -41,7 +42,7 @@ export function Overrides({ admin, can }: ViewProps) {
     setReads((n) => n + 1)
   })
   const refresh = state.refresh
-  const mutation = useMutation(admin, refresh)
+  const mutation = useMutation(admin, decodeOutcome, refresh)
   const [revoking, setRevoking] = useState<Override | null>(null)
   // A link from another page, such as the history, names one rule: its row
   // is brought into view and highlighted.
@@ -221,7 +222,7 @@ export function Overrides({ admin, can }: ViewProps) {
 
 function OverrideHistory({ admin, reads }: { admin: ViewProps['admin']; reads: number }) {
   const linkedRule = useFocus('rule')
-  const history = usePaged<Override>(admin, '/admin/overrides/history', [reads])
+  const history = usePaged(admin, '/admin/overrides/history', decodeOverride, [reads])
   // With no rule ever added, the active list's empty state says so alone.
   if (history.reply?.kind === 'ok' && history.items.length === 0) return null
   return (

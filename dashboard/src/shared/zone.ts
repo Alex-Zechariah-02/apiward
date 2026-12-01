@@ -1,9 +1,9 @@
-import { useSyncExternalStore } from 'react'
-
 // The time zone every time on screen is shown in: the browser's own zone
 // (Automatic, the default), UTC, or a chosen IANA zone. The choice alone is
 // kept in one localStorage key; Automatic removes it. An unreadable or
 // invalid stored value counts as Automatic.
+
+import { useSyncExternalStore } from 'react'
 
 export const automatic = 'auto'
 
@@ -36,9 +36,13 @@ export function browserZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 }
 
+function resolveZone(selected: string): string {
+  return selected === automatic ? browserZone() : selected
+}
+
 // activeZone is the IANA zone times are shown in now.
 export function activeZone(): string {
-  return choice === automatic ? browserZone() : choice
+  return resolveZone(choice)
 }
 
 export function setZone(next: string) {
@@ -67,6 +71,5 @@ export function useZoneChoice(): string {
 
 // useZone is the active zone; a component using it redraws when it changes.
 export function useZone(): string {
-  useZoneChoice()
-  return activeZone()
+  return resolveZone(useZoneChoice())
 }

@@ -1,3 +1,5 @@
+// The signed-in shell: the open page, its address, the gateway's status and the page banners.
+
 import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
 import { type Admin } from '../shared/http'
 import type { Permission, Reply, SessionInfo, Status } from '../shared/api'
@@ -12,9 +14,10 @@ import {
   usePoll,
   useRereadWhen,
   useResource,
-  ViewMemory,
   type Gateway,
 } from '../shared/hooks'
+import { anyBody, decodeStatus } from '../shared/decode'
+import { createMemory, ViewMemory } from '../shared/memory'
 import { UnresolvedChanges } from './outcomes'
 import { Time } from '../shared/time'
 import { TooltipLayer } from '../shared/overlays'
@@ -39,8 +42,6 @@ import { SecurityLogView } from '../monitor/log'
 import type { DesignerDraft } from '../policy/designer/model'
 import type { Handoff, View } from './views'
 import { readSidebar, Sidebar } from './sidebar'
-
-// The signed-in shell: the open page, its address, the gateway's status and the page banners.
 
 const Designer = lazy(() => import('../policy/designer/designer').then((module) => ({ default: module.Designer })))
 
@@ -100,7 +101,7 @@ export function Shell(props: {
   const firstView = useRef(true)
   usePageScrollbar()
 
-  const status = useResource<Status>((signal) => admin.get('/admin/status', signal), [])
+  const status = useResource((signal) => admin.get('/admin/status', decodeStatus, signal), [])
   const can = (permission: Permission) => session.permissions.includes(permission)
   // Each change of view rereads the status.
   useRereadWhen(view, status.refresh)
@@ -127,7 +128,7 @@ export function Shell(props: {
       setVersion((v) => v + 1)
     },
   }
-  const memory = useRef(new Map<string, unknown>()).current
+  const memory = useRef(createMemory()).current
   const paused = usePaused(critical)
   const outcomes = useContext(Outcomes)
 
@@ -163,7 +164,7 @@ export function Shell(props: {
 
   async function signOut() {
     setExit(null)
-    const reply = await admin.send({ method: 'DELETE', path: '/admin/session' })
+    const reply = await admin.send({ method: 'DELETE', path: '/admin/session' }, anyBody)
     if (reply.kind === 'ok') {
       signedOut('Signed out.', true)
     } else if (reply.kind === 'unknown') {

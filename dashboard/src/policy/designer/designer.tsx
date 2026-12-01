@@ -1,6 +1,10 @@
+// The Policy page's Designer: one draft policy shown as a canvas, a form or JSON.
+
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { committedAnyway, type Candidate, type OverridesView, type Page, type Policy, type ProvisionalView, type Revision } from '../../shared/api'
-import { useGatewayState, useMutation, useResource, ViewMemory } from '../../shared/hooks'
+import { committedAnyway, type Candidate, type Policy, type Revision } from '../../shared/api'
+import { decodeCandidate, decodeList, decodeOverrides, decodePage, decodeProvisional, decodeRevision, decodeStaged } from '../../shared/decode'
+import { useGatewayState, useMutation, useResource } from '../../shared/hooks'
+import { ViewMemory } from '../../shared/memory'
 import { sizeProblem, usePolicyLimit } from '../../shared/limits'
 import { jsonProblem } from '../../shared/json'
 import { DesignerCanvas } from './canvas'
@@ -32,12 +36,10 @@ import { ReadStamp, Remaining, Time } from '../../shared/time'
 import { permissionWords } from '../../shared/checks'
 import { useFocus } from '../../shared/links'
 import { connectHandoff, type ViewProps } from '../../app/views'
-import { DesignerBar, type Mode, SidePanel, type Staged, StaleNotice, type Tab } from './panels'
+import { DesignerBar, type Mode, SidePanel, StaleNotice, type Tab } from './panels'
 import { JsonView } from './json'
 import { DeleteDialog, DiscardDialog, SaveDialog } from './prompts'
-import { ProfilesContext, type ServiceProfile } from './transport'
-
-// The Policy page's Designer: one draft policy shown as a canvas, a form or JSON.
+import { decodeServiceProfile, ProfilesContext } from './transport'
 
 export function Designer({
   admin,
@@ -48,14 +50,14 @@ export function Designer({
 }: ViewProps & { draft: DesignerDraft | null; setDraft: Dispatch<SetStateAction<DesignerDraft | null>> }) {
   const state = useGatewayState()
   const facts = state.facts
-  const policy = useResource<Revision>((signal) => admin.get('/admin/policy', signal), [])
-  const overrides = useResource<OverridesView>((signal) => admin.get('/admin/overrides', signal), [])
-  const provisional = useResource<ProvisionalView>((signal) => admin.get('/admin/provisional', signal), [])
+  const policy = useResource((signal) => admin.get('/admin/policy', decodeRevision, signal), [])
+  const overrides = useResource((signal) => admin.get('/admin/overrides', decodeOverrides, signal), [])
+  const provisional = useResource((signal) => admin.get('/admin/provisional', decodeProvisional, signal), [])
   // profiles are the gateway's TLS profiles, offered for https service addresses.
-  const profiles = useResource<{ items: ServiceProfile[] }>((signal) => admin.get('/admin/tls-profiles', signal), [])
+  const profiles = useResource((signal) => admin.get('/admin/tls-profiles', decodeList(decodeServiceProfile), signal), [])
   const pendingId = facts?.provisional
   const provisionalDocument = useResource<Revision>(
-    (signal) => (pendingId !== undefined ? admin.get(`/admin/revisions/${pendingId}`, signal) : Promise.resolve({ kind: 'aborted' })),
+    (signal) => (pendingId !== undefined ? admin.get(`/admin/revisions/${pendingId}`, decodeRevision, signal) : Promise.resolve({ kind: 'aborted' })),
     [pendingId],
   )
   // The page opens on the draft, which is what it edits; the active and trial versions are one click away.
@@ -99,7 +101,7 @@ export function Designer({
   // The saved change is read back from the gateway: a withdrawal there, from any page or tab, ends the saved state.
   const savedId = draft?.savedId
   const savedChange = useResource<Candidate>(
-    (signal) => (savedId !== undefined ? admin.get(`/admin/candidates/${savedId}`, signal) : Promise.resolve({ kind: 'aborted' })),
+    (signal) => (savedId !== undefined ? admin.get(`/admin/candidates/${savedId}`, decodeCandidate, signal) : Promise.resolve({ kind: 'aborted' })),
     [savedId],
   )
   const savedGone =
@@ -129,7 +131,7 @@ export function Designer({
     if (savedId !== undefined) savedChange.refresh()
     state.refresh()
   }
-  const mutation = useMutation<Staged>(admin, refresh)
+  const mutation = useMutation(admin, decodeStaged, refresh)
   const phase = mutation.phase
 
   useEffect(() => {
@@ -328,7 +330,7 @@ export function Designer({
   }
   async function checkCandidates() {
     setCheckMessage('Reading draft changes…')
-    const answer = await admin.get<Page<Candidate>>('/admin/candidates')
+    const answer = await admin.get('/admin/candidates', decodePage(decodeCandidate))
     setCheckMessage(
       answer.kind === 'ok'
         ? `${answer.body.items.length} draft changes listed. Look for this draft on the Changes page; until you find it, whether it was saved stays unknown.`

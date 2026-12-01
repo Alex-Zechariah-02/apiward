@@ -1,5 +1,9 @@
+// The Team page: administrators, trusted token signing keys and the gateway
+// build.
+
 import { useState } from 'react'
 import { newKey } from '../shared/http'
+import { bad, decodeList, isRecord, nullableStr, num, ok, str, strArray, type Decoder } from '../shared/decode'
 import { useMutation, useResource } from '../shared/hooks'
 import { Badge, TableScroll } from '../shared/ui'
 import { MutationResult, ReplyView } from '../shared/replies'
@@ -9,10 +13,7 @@ import type { ViewProps } from '../app/views'
 import { permissionWords } from '../shared/checks'
 import { GatewayBuild } from './build'
 import { ServiceProfiles } from './profiles'
-import type { ServiceProfile } from '../policy/designer/transport'
-
-// The Team page: administrators, trusted token signing keys and the gateway
-// build.
+import { decodeServiceProfile } from '../policy/designer/transport'
 
 interface Administrator {
   name: string
@@ -28,18 +29,32 @@ interface SigningKey {
   last_verified_at: string | null
 }
 
+const decodeAdministrator: Decoder<Administrator> = (raw) => {
+  if (!isRecord(raw)) return bad
+  const name = str(raw.name), status = str(raw.status), permissions = strArray(raw.permissions)
+  return name !== undefined && status !== undefined && permissions.ok ? ok({ name, permissions: permissions.value, status }) : bad
+}
+
+const decodeSigningKey: Decoder<SigningKey> = (raw) => {
+  if (!isRecord(raw)) return bad
+  const kid = str(raw.kid), fingerprint = str(raw.fingerprint), loaded_at = str(raw.loaded_at)
+  const bits = num(raw.bits), verified = num(raw.verified), last_verified_at = nullableStr(raw.last_verified_at)
+  if (kid === undefined || fingerprint === undefined || loaded_at === undefined || bits === undefined || verified === undefined || !last_verified_at.ok) return bad
+  return ok({ kid, fingerprint, bits, loaded_at, verified, last_verified_at: last_verified_at.value })
+}
+
 // TeamView lists the gateway's administrators and the token signing keys it
 // trusts. Adding an administrator stays an operator command.
 export function TeamView({ admin, can }: ViewProps) {
-  const admins = useResource<{ items: Administrator[] }>((signal) => admin.get('/admin/administrators', signal), [])
-  const keys = useResource<{ items: SigningKey[] }>((signal) => admin.get('/admin/keys', signal), [])
-  const profiles = useResource<{ items: ServiceProfile[] }>((signal) => admin.get('/admin/tls-profiles', signal), [])
+  const admins = useResource((signal) => admin.get('/admin/administrators', decodeList(decodeAdministrator), signal), [])
+  const keys = useResource((signal) => admin.get('/admin/keys', decodeList(decodeSigningKey), signal), [])
+  const profiles = useResource((signal) => admin.get('/admin/tls-profiles', decodeList(decodeServiceProfile), signal), [])
   // A key reload reads the service TLS profiles again too.
   const refresh = () => {
     keys.refresh()
     profiles.refresh()
   }
-  const reload = useMutation<{ items: SigningKey[] }>(admin, refresh)
+  const reload = useMutation(admin, decodeList(decodeSigningKey), refresh)
   // trustedBefore is the key list read before the latest reload was sent,
   // so the result can say which key IDs it added and removed.
   const [trustedBefore, setTrustedBefore] = useState<SigningKey[] | null>(null)

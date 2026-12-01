@@ -1,5 +1,8 @@
+// One policy version in detail: its origin, its tables and the permission matrix.
+
 import { useEffect, useRef } from 'react'
 import { upstreamAddress, type Policy, type Revision } from '../shared/api'
+import { decodeRevision } from '../shared/decode'
 import { differences } from '../shared/diff'
 import { useResource } from '../shared/hooks'
 import { Badge, CodeBlock, Glyph, TableScroll } from '../shared/ui'
@@ -9,8 +12,6 @@ import { Time } from '../shared/time'
 import { XRef } from '../shared/links'
 import type { ViewProps } from '../app/views'
 import { checksText, RequestRules } from './request-rules'
-
-// One policy version in detail: its origin, its tables and the permission matrix.
 
 // How each revision came to be, as the controller records it.
 export const origins: Record<string, string> = {
@@ -28,7 +29,7 @@ export function RevisionDetail(props: {
   close: () => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
-  const detail = useResource<Revision>((signal) => props.admin.get(`/admin/revisions/${props.id}`, signal), [props.id])
+  const detail = useResource((signal) => props.admin.get(`/admin/revisions/${props.id}`, decodeRevision, signal), [props.id])
   const isConfirmed = props.confirmed?.id === props.id
 
   // Opening a revision moves focus to it.

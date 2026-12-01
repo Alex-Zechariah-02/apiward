@@ -1,12 +1,13 @@
+// A trial in place: the Overview tile, what it changed, its deadline bar, and the list of past trials.
+
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Admin } from '../shared/http'
-import type { Activation, ProvisionalView } from '../shared/api'
+import type { ProvisionalView } from '../shared/api'
+import { decodeActivation } from '../shared/decode'
 import { usePaged, type Mutation, type Resource } from '../shared/hooks'
 import { actorName, Problem, ShowMore } from '../shared/replies'
 import { Remaining, Time } from '../shared/time'
 import { Badge, Empty, TableScroll } from '../shared/ui'
-
-// A trial in place: the Overview tile, what it changed, its deadline bar, and the list of past trials.
 
 // ChangeSummary says in one line what the change on trial changes.
 function ChangeSummary({ view }: { view: ProvisionalView }) {
@@ -76,7 +77,7 @@ const dispositions: Record<string, { tone: 'ok' | 'neutral' | 'refused'; word: s
 
 // ActivationHistory lists every trial and how it ended.
 export function ActivationHistory({ admin, reads }: { admin: Admin; reads: unknown }) {
-  const history = usePaged<Activation>(admin, '/admin/activations', [reads])
+  const history = usePaged(admin, '/admin/activations', decodeActivation, [reads])
   return (
     <section className="section" aria-labelledby="trials-title">
       <h2 id="trials-title">Past Trials</h2>

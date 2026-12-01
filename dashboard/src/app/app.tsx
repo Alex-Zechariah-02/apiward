@@ -1,5 +1,8 @@
+// The Dashboard's root: it resumes or starts a session, then shows sign-in or the signed-in shell.
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { adminClient, request } from '../shared/http'
+import { decodeSession } from '../shared/decode'
 import type { Reply, SessionInfo, Status } from '../shared/api'
 import { Outcomes } from '../shared/hooks'
 import { useOutcomeRegister } from './outcomes'
@@ -9,7 +12,6 @@ import { Brand } from './state'
 import { SignIn } from './signin'
 import { Shell } from './shell'
 
-// The Dashboard's root: it resumes or starts a session, then shows sign-in or the signed-in shell.
 export function App() {
   const [session, setSession] = useState<SessionInfo | null>(null)
   // entry is the sign-in screen's state: checking for a session, done (the
@@ -77,7 +79,7 @@ export function App() {
   const resume = useCallback(async () => {
     const mine = ++attempt.current
     setEntry('checking')
-    const reply = await request<SessionInfo>('GET', '/admin/session')
+    const reply = await request('GET', '/admin/session', decodeSession)
     if (mine !== attempt.current) return
     setEntry(reply.kind === 'unknown' ? reply : 'done')
     if (reply.kind === 'ok') {

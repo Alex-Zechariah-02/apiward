@@ -1,16 +1,17 @@
+// The Changes page's form that saves a draft change: a link to the Policy
+// page, or the whole document pasted, loaded from a file or started from the
+// active version, then sent to the gateway to check and save.
+
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { newKey } from '../shared/http'
 import type { Candidate, Outcome, Revision } from '../shared/api'
+import { decodeStaged } from '../shared/decode'
 import { useMutation } from '../shared/hooks'
 import { readPolicy, sizeProblem, usePolicyLimit } from '../shared/limits'
 import { describedBy, Field } from '../shared/ui'
 import { Confirm } from '../shared/dialogs'
 import { MutationResult, Receipt } from '../shared/replies'
 import type { ViewProps } from '../app/views'
-
-// The Changes page's form that saves a draft change: a link to the Policy
-// page, or the whole document pasted, loaded from a file or started from the
-// active version, then sent to the gateway to check and save.
 
 export function StageForm(props: {
   admin: ViewProps['admin']
@@ -48,7 +49,7 @@ export function StageForm(props: {
     else setReplacing({ from: 'handoff', draft })
   }, [props.handoff])
   const editor = useRef<HTMLTextAreaElement>(null)
-  const mutation = useMutation<{ receipt: Outcome; candidate: Candidate }>(props.admin, props.changed)
+  const mutation = useMutation(props.admin, decodeStaged, props.changed)
   // limit is the gateway's own policy size limit; until it is read, only the gateway checks the size.
   const limit = usePolicyLimit(props.admin)
   const [fileProblem, setFileProblem] = useState('')

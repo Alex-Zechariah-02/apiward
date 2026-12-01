@@ -1,26 +1,21 @@
+// The Addresses view of the Blocking page: client address ranges the
+// gateway refuses at once, before any other check, with no policy change.
+
 import { useContext, useEffect, useId, useState } from 'react'
 import { newKey } from '../shared/http'
-import { useMutation, useResource, ViewMemory } from '../shared/hooks'
+import { decodeList } from '../shared/decode'
+import { useMutation, useResource } from '../shared/hooks'
+import { memoryKey, ViewMemory, type MemoryKey } from '../shared/memory'
 import { Badge, Field, TableScroll } from '../shared/ui'
 import { Confirm } from '../shared/dialogs'
 import { MutationResult, Problem } from '../shared/replies'
 import { Time, Zone } from '../shared/time'
 import type { ViewProps } from '../app/views'
-
-// The Addresses view of the Blocking page: client address ranges the
-// gateway refuses at once, before any other check, with no policy change.
+import { decodeBlockedAddress, decodeUnblockedAddress } from './decode'
 
 // addressHandoff is the page memory's key for an address another page asks
 // to block; the Blocking page then opens this view and its block dialog.
-export const addressHandoff = 'block-address'
-
-interface BlockedAddress {
-  range: string
-  reason: string
-  blocked_by: string
-  blocked_at: string
-  expires_at: string | null
-}
+export const addressHandoff = memoryKey<string>('block-address')
 
 // Shortcut expiries give a block an end without typing a date; Custom takes
 // any time the gateway accepts, 1 minute to 30 days ahead.
@@ -43,13 +38,13 @@ export function asRange(text: string): string {
 // useHandoff takes a value another page left under key in the page memory,
 // when the Blocking page opens and whenever its address changes: a request
 // drawer over this page hands off without the page being opened again.
-export function useHandoff(key: string, take: (value: string) => void) {
+export function useHandoff(key: MemoryKey<string>, take: (value: string) => void) {
   const memory = useContext(ViewMemory)
   useEffect(() => {
     const read = () => {
       const value = memory?.get(key)
       memory?.delete(key)
-      if (typeof value === 'string') take(value)
+      if (value !== undefined) take(value)
     }
     read()
     window.addEventListener('hashchange', read)
@@ -76,9 +71,9 @@ export function BlockedSwitch({ view, onView }: { view: 'accounts' | 'addresses'
 // coming back to this panel does not open the dialog again.
 export function AddressesPanel({ admin, can, handed, onTaken }: ViewProps & { handed: string | null; onTaken: () => void }) {
   const id = useId()
-  const list = useResource<{ items: BlockedAddress[] }>((signal) => admin.get('/admin/blocked-addresses', signal), [])
-  const block = useMutation<BlockedAddress>(admin, list.refresh)
-  const unblock = useMutation<{ range: string; unblocked: boolean }>(admin, list.refresh)
+  const list = useResource((signal) => admin.get('/admin/blocked-addresses', decodeList(decodeBlockedAddress), signal), [])
+  const block = useMutation(admin, decodeBlockedAddress, list.refresh)
+  const unblock = useMutation(admin, decodeUnblockedAddress, list.refresh)
   const manage = can('manage_subjects')
   const [blocking, setBlocking] = useState(false)
   const [address, setAddress] = useState('')

@@ -1,16 +1,25 @@
-import { createContext, useContext } from 'react'
-import type { Upstream } from '../../shared/api'
-import { Field } from '../../shared/ui'
-
 // How the gateway reaches a service at an https URL: the TLS profile that
 // verifies it and the Host header it receives. The Designer reads the
 // gateway's profiles once and provides them to both service-address forms.
+
+import { createContext, useContext } from 'react'
+import type { Upstream } from '../../shared/api'
+import { bad, bool, isRecord, nullableStr, ok, str, type Decoder } from '../../shared/decode'
+import { Field } from '../../shared/ui'
 
 export interface ServiceProfile {
   id: string
   ca_pinned: boolean
   client_certificate: boolean
   client_certificate_expires_at: string | null
+}
+
+export const decodeServiceProfile: Decoder<ServiceProfile> = (raw) => {
+  if (!isRecord(raw)) return bad
+  const id = str(raw.id), ca_pinned = bool(raw.ca_pinned), client_certificate = bool(raw.client_certificate)
+  const expires = nullableStr(raw.client_certificate_expires_at)
+  return id !== undefined && ca_pinned !== undefined && client_certificate !== undefined && expires.ok
+    ? ok({ id, ca_pinned, client_certificate, client_certificate_expires_at: expires.value }) : bad
 }
 
 // The gateway's profiles; null when they could not be read, which is not "none".

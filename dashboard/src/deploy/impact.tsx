@@ -1,11 +1,12 @@
+// The impact preview: recent requests a draft change would decide differently.
+
 import type { Admin } from '../shared/http'
+import { bad, decodeArray, isRecord, nullableStr, num, ok, str, strArray, type Decoder } from '../shared/decode'
 import { useMutation } from '../shared/hooks'
 import { Badge, TableScroll } from '../shared/ui'
 import { Problem } from '../shared/replies'
 import { Time } from '../shared/time'
 import { reasonOf } from '../monitor/requests'
-
-// The impact preview: recent requests a draft change would decide differently.
 
 // requests = previewed + identity_unknown. A request whose sign-in was never
 // checked (refused before the token check, or a public operation) cannot be
@@ -14,6 +15,23 @@ interface Impact {
   window: { from: string; to: string; requests: number; previewed: number; identity_unknown: number }
   flips: { operation: string; subject: string | null; roles: string[]; before: string; after: string; after_code: string | null; count: number }[]
   not_previewed: string[]
+}
+
+const decodeFlip: Decoder<Impact['flips'][number]> = (raw) => {
+  if (!isRecord(raw)) return bad
+  const operation = str(raw.operation), before = str(raw.before), after = str(raw.after), count = num(raw.count)
+  const subject = nullableStr(raw.subject), after_code = nullableStr(raw.after_code), roles = strArray(raw.roles)
+  if (operation === undefined || before === undefined || after === undefined || count === undefined || !subject.ok || !after_code.ok || !roles.ok) return bad
+  return ok({ operation, subject: subject.value, roles: roles.value, before, after, after_code: after_code.value, count })
+}
+
+const decodeImpact: Decoder<Impact> = (raw) => {
+  if (!isRecord(raw) || !isRecord(raw.window)) return bad
+  const from = str(raw.window.from), to = str(raw.window.to)
+  const requests = num(raw.window.requests), previewed = num(raw.window.previewed), identity_unknown = num(raw.window.identity_unknown)
+  const flips = decodeArray(raw.flips, decodeFlip), not_previewed = strArray(raw.not_previewed)
+  if (from === undefined || to === undefined || requests === undefined || previewed === undefined || identity_unknown === undefined || !flips.ok || !not_previewed.ok) return bad
+  return ok({ window: { from, to, requests, previewed, identity_unknown }, flips: flips.value, not_previewed: not_previewed.value })
 }
 
 const notPreviewed: Record<string, string> = {
@@ -45,7 +63,7 @@ function unknownText(count: number): string {
 // decide differently. The gateway's own compiler evaluates it; rate
 // limits and bodies cannot be replayed and are said so.
 export function ImpactPreview({ admin, candidate }: { admin: Admin; candidate: number }) {
-  const preview = useMutation<Impact>(admin, () => {})
+  const preview = useMutation(admin, decodeImpact, () => {})
   const result = preview.phase.state === 'replied' && preview.phase.reply.kind === 'ok' ? preview.phase.reply.body : null
   const changed = result ? result.flips.reduce((n, f) => n + f.count, 0) : 0
   const refused = result ? result.flips.filter((f) => f.after !== 'allowed').reduce((n, f) => n + f.count, 0) : 0

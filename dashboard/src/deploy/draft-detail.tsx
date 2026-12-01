@@ -1,6 +1,9 @@
+// One draft change: its review, impact preview, trial or withdrawal, and their confirmations.
+
 import { useEffect, useId, useRef, useState } from 'react'
 import { newKey } from '../shared/http'
-import type { Candidate, Outcome, Revision } from '../shared/api'
+import type { Outcome, Revision } from '../shared/api'
+import { decodeCandidate, decodeOutcome } from '../shared/decode'
 import { differences, removedApis } from '../shared/diff'
 import { useMutation, useResource } from '../shared/hooks'
 import { ImpactPreview } from './impact'
@@ -12,8 +15,6 @@ import { permissionWords } from '../shared/checks'
 import { MutationResult, Problem, Receipt } from '../shared/replies'
 import type { ViewProps } from '../app/views'
 import { CandidateFacts, CandidateStatus, Stepper } from './draft'
-
-// One draft change: its review, impact preview, trial or withdrawal, and their confirmations.
 
 type Action = 'activate' | 'withdraw' | 'genesis' | 'recovery'
 
@@ -35,8 +36,8 @@ export function CandidateDetail(props: {
 }) {
   const formId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
-  const detail = useResource<Candidate>((signal) => props.admin.get(`/admin/candidates/${props.id}`, signal), [props.id])
-  const mutation = useMutation(props.admin, () => {
+  const detail = useResource((signal) => props.admin.get(`/admin/candidates/${props.id}`, decodeCandidate, signal), [props.id])
+  const mutation = useMutation(props.admin, decodeOutcome, () => {
     detail.refresh()
     props.changed()
   })

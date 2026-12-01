@@ -1,5 +1,7 @@
+// The Changes page: the change on trial, saved draft changes, saving a new one, and trial history.
+
 import { useEffect, useState } from 'react'
-import type { Candidate, Revision } from '../shared/api'
+import { decodeCandidate, decodeRevision } from '../shared/decode'
 import { useGatewayState, usePaged, useRereadWhen, useResource } from '../shared/hooks'
 import { ActivationHistory } from './activation'
 import { TrialDecision } from './provisional'
@@ -13,8 +15,6 @@ import { CandidateStatus, statusWords } from './draft'
 import { CandidateDetail } from './draft-detail'
 import { StageForm } from './stage'
 
-// The Changes page: the change on trial, saved draft changes, saving a new one, and trial history.
-
 // Changes is the guided way a policy change goes live: drafted, checked
 // by the gateway's own compiler when staged, previewed against recent
 // traffic, put on trial with a rollback deadline, then confirmed or rolled
@@ -22,8 +22,8 @@ import { StageForm } from './stage'
 // itself.
 export function Candidates({ admin, can, handoff }: ViewProps & { handoff?: Handoff }) {
   const state = useGatewayState()
-  const list = usePaged<Candidate>(admin, '/admin/candidates', [])
-  const policy = useResource<Revision>((signal) => admin.get('/admin/policy', signal), [])
+  const list = usePaged(admin, '/admin/candidates', decodeCandidate, [])
+  const policy = useResource((signal) => admin.get('/admin/policy', decodeRevision, signal), [])
   const [selected, setSelected] = useState<number | null>(handoff?.candidate ?? null)
   const [trials, setTrials] = useState(0)
   const [query, setQuery] = useState('')

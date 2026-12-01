@@ -1,11 +1,11 @@
+// The Team page's Gateway Build section: which binary is running and which
+// controls are compiled into it, read from the status reply.
+
+import { decodeStatus } from '../shared/decode'
 import { useResource } from '../shared/hooks'
 import { ReplyView } from '../shared/replies'
 import { TableScroll } from '../shared/ui'
 import type { ViewProps } from '../app/views'
-import type { Status } from '../shared/api'
-
-// The Team page's Gateway Build section: which binary is running and which
-// controls are compiled into it, read from the status reply.
 
 // runsAt names each module phase as the request pipeline shows it.
 const runsAt: Record<string, string> = {
@@ -19,7 +19,7 @@ const runsAt: Record<string, string> = {
 // GatewayBuild is read-only: a build changes only when the operator installs
 // another binary.
 export function GatewayBuild({ admin }: Pick<ViewProps, 'admin'>) {
-  const status = useResource<Status>((signal) => admin.get('/admin/status', signal), [])
+  const status = useResource((signal) => admin.get('/admin/status', decodeStatus, signal), [])
   return (
     <section className="section card" aria-labelledby="build-title">
       <div className="card-head card-head-pad">

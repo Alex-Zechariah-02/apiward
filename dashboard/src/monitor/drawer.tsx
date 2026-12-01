@@ -1,19 +1,23 @@
+// The request drawer: one request's facts and checks over the page it was
+// opened from, at that page's address plus ?ref=.
+
 import { X } from '@phosphor-icons/react'
 import { useContext, useEffect, useId, useRef } from 'react'
-import type { Page, Reply } from '../shared/api'
+import type { Reply } from '../shared/api'
 import type { Admin } from '../shared/http'
-import { Can, Navigate, ViewMemory, useResource } from '../shared/hooks'
+import { decodeList, decodePage } from '../shared/decode'
+import { Can, Navigate, useResource } from '../shared/hooks'
+import { ViewMemory, type MemoryKey } from '../shared/memory'
 import { useFocus } from '../shared/links'
 import { Problem } from '../shared/replies'
 import { keepTabInside } from '../shared/dialogs'
 import { refAddress } from '../app/views'
 import { blockHandoff } from '../access/blocking'
 import { addressHandoff } from '../access/addresses'
+import { decodeBlockedAccount } from '../access/decode'
+import { decodeRequestEvent } from './decode'
 import { RequestLine, type RequestEvent } from './requests'
 import { RequestFacts } from './facts'
-
-// The request drawer: one request's facts and checks over the page it was
-// opened from, at that page's address plus ?ref=.
 
 // A Ref is the gateway's request ID, 32 lowercase hex characters; anything else is never sent as a query.
 const fullRef = /^[0-9a-f]{32}$/
@@ -29,11 +33,11 @@ const nothing: Reply<null> = { kind: 'ok', status: 200, body: null, etag: null }
 // findRequest reads a request by its Ref from the latest requests and, for an
 // administrator who may read it, then from the Security Log.
 async function findRequest(admin: Admin, ref: string, history: boolean, signal: AbortSignal): Promise<Reply<Found>> {
-  const recent = await admin.get<Page<RequestEvent>>(`/admin/events?ref=${ref}&limit=1`, signal)
+  const recent = await admin.get(`/admin/events?ref=${ref}&limit=1`, decodePage(decodeRequestEvent), signal)
   if (recent.kind !== 'ok') return recent
   const [event] = recent.body.items
   if (event || !history) return { ...recent, body: { event: event ?? null, log: false } }
-  const log = await admin.get<Page<RequestEvent>>(`/admin/security-log?ref=${ref}&limit=1`, signal)
+  const log = await admin.get(`/admin/security-log?ref=${ref}&limit=1`, decodePage(decodeRequestEvent), signal)
   if (log.kind !== 'ok') return log
   return { ...log, body: { event: log.body.items[0] ?? null, log: true } }
 }
@@ -53,14 +57,14 @@ export function RequestDrawer({ admin }: { admin: Admin }) {
   const history = can('read_history')
   const manage = can('manage_subjects')
   // handOff opens the Blocking page with a block dialog for value.
-  const handOff = (key: string, value: string) => () => {
+  const handOff = (key: MemoryKey<string>, value: string) => () => {
     memory?.set(key, value)
     navigate?.('blocking')
   }
   const found = useResource<Found | null>((signal) => (valid ? findRequest(admin, ref, history, signal) : Promise.resolve(nothing)), [ref, history])
   // The whole blocked list is read: the gateway's read of it has no paging.
   const blocked = useResource<{ items: { subject: string }[] } | null>(
-    (signal) => (valid && manage ? admin.get('/admin/blocked-accounts', signal) : Promise.resolve(nothing)),
+    (signal) => (valid && manage ? admin.get('/admin/blocked-accounts', decodeList(decodeBlockedAccount), signal) : Promise.resolve(nothing)),
     [ref, manage],
   )
 

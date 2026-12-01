@@ -2,13 +2,15 @@
 
 import { useState } from 'react'
 import type { Admin } from '../shared/http'
-import type { HistoryEntry, Page } from '../shared/api'
+import type { HistoryEntry } from '../shared/api'
+import { decodeHistoryEntry, decodePage } from '../shared/decode'
 import { useGatewayState, liveMs, usePoll, useRereadWhen, useResource } from '../shared/hooks'
 import { actorName, Problem, ReplyView } from '../shared/replies'
 import { TableScroll, type Tone } from '../shared/ui'
 import { Time } from '../shared/time'
-import { EventRows, type RequestEvent } from './requests'
-import { type Traffic, TrafficCards } from './summary'
+import { decodeRequestEvent, decodeTraffic } from './decode'
+import { EventRows } from './requests'
+import { TrafficCards, type Traffic } from './summary'
 import { apiName } from '../policy/catalog'
 
 // OverviewLive is the Overview's live half: traffic in a chosen window, the
@@ -16,8 +18,8 @@ import { apiName } from '../policy/catalog'
 export function OverviewLive({ admin, history }: { admin: Admin; history: boolean }) {
   const state = useGatewayState()
   const [span, setSpan] = useState(300)
-  const traffic = useResource<Traffic>((signal) => admin.get(`/admin/traffic?window=${span}`, signal), [span])
-  const refusals = useResource<Page<RequestEvent>>((signal) => admin.get('/admin/events?decision=refused&limit=5', signal), [])
+  const traffic = useResource((signal) => admin.get(`/admin/traffic?window=${span}`, decodeTraffic, signal), [span])
+  const refusals = useResource((signal) => admin.get('/admin/events?decision=refused&limit=5', decodePage(decodeRequestEvent), signal), [])
   usePoll(
     () => {
       traffic.refresh()
@@ -162,7 +164,7 @@ function PolicyTimeline({ admin }: { admin: Admin }) {
   // reread (each change made and each deadline shown), not at every poll.
   const state = useGatewayState()
   const history = useResource<HistoryEntry[]>(async (signal) => {
-    const reply = await admin.get<Page<HistoryEntry>>(timelinePath, signal)
+    const reply = await admin.get(timelinePath, decodePage(decodeHistoryEntry), signal)
     return reply.kind === 'ok' ? { ...reply, body: reply.body.items } : reply
   }, [])
   useRereadWhen(state.version, history.refresh)

@@ -1,8 +1,10 @@
 // The evidence for keeping a trial: its traffic since the start, and the fresh check in the keep dialog.
 
-import type { ProvisionalView, Status } from '../shared/api'
+import type { ProvisionalView } from '../shared/api'
+import { decodeProvisional, decodeStatus } from '../shared/decode'
 import type { Admin } from '../shared/http'
 import { useResource } from '../shared/hooks'
+import { decodeTraffic } from '../monitor/decode'
 import { reasonOf } from '../monitor/requests'
 import type { Traffic } from '../monitor/summary'
 import { age, gatewayNow, staleAfterMs, Time } from '../shared/time'
@@ -197,9 +199,9 @@ export interface Seen {
 // refresh says the status must be reread, as the trial ended or changed.
 export async function readCheck(admin: Admin, before: Seen, whileOpen: boolean, last: { at: Date; date?: number } | null): Promise<{ check: Check; refresh: boolean }> {
   const [trial, status, figures] = await Promise.all([
-    admin.get<ProvisionalView>('/admin/provisional'),
-    admin.get<Status>('/admin/status'),
-    admin.get<Traffic>(`/admin/traffic?window=${trafficWindow(before.activatedAt, gatewayNow(last))}`),
+    admin.get('/admin/provisional', decodeProvisional),
+    admin.get('/admin/status', decodeStatus),
+    admin.get(`/admin/traffic?window=${trafficWindow(before.activatedAt, gatewayNow(last))}`, decodeTraffic),
   ])
   if (trial.kind === 'refused' && trial.error === 'no_provisional') {
     return { check: { phase: 'blocked', why: 'No change is on trial any more: it was kept or undone elsewhere, or its deadline passed. Nothing was sent.' }, refresh: true }

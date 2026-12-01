@@ -1,15 +1,17 @@
+// The change on trial: keep it or undo it, in full on Changes or as a tile on the Overview.
+
 import { useEffect, useRef, useState } from 'react'
 import { newKey, type Admin } from '../shared/http'
 import type { Outcome, ProvisionalView, Reply } from '../shared/api'
+import { decodeOutcome, decodeProvisional } from '../shared/decode'
 import { useGatewayState, useMutation, liveMs, usePoll, useRereadWhen, useResource } from '../shared/hooks'
+import { decodeTraffic } from '../monitor/decode'
 import type { Traffic } from '../monitor/summary'
 import { MutationResult, Problem, Receipt } from '../shared/replies'
 import { gatewayNow, Remaining, Time } from '../shared/time'
 import { Confirm } from '../shared/dialogs'
 import { type Asking, type Check, KeepDialog, readCheck, type Seen, trafficWindow, TrialTraffic } from './trial'
 import { DeadlineBar, TrialSide, TrialTile } from './activation'
-
-// The change on trial: keep it or undo it, in full on Changes or as a tile on the Overview.
 
 // TrialDecision shows the change on trial (the provisional policy) with the
 // server's deadline and its changed controls, and offers confirmation and
@@ -20,12 +22,12 @@ import { DeadlineBar, TrialSide, TrialTile } from './activation'
 export function TrialDecision(props: { admin: Admin; manage: boolean; variant: 'tile' | 'full' }) {
   const { admin, manage, variant } = props
   const state = useGatewayState()
-  const current = useResource<ProvisionalView>((signal) => admin.get('/admin/provisional', signal), [])
+  const current = useResource((signal) => admin.get('/admin/provisional', decodeProvisional, signal), [])
   useRereadWhen(state.version, current.refresh)
   // Rereading the status rereads this trial and everything else that
   // depends on it.
   const refresh = state.refresh
-  const mutation = useMutation(admin, refresh)
+  const mutation = useMutation(admin, decodeOutcome, refresh)
   const [asking, setAsking] = useState<Asking>(null)
   const [check, setCheck] = useState<Check>({ phase: 'reading' })
   const [reviewed, setReviewed] = useState(false)
@@ -53,7 +55,7 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
   const traffic = useResource<Traffic>(
     (signal) =>
       activatedAt && variant === 'full'
-        ? admin.get(`/admin/traffic?window=${trafficWindow(activatedAt, gatewayNow(current.last))}`, signal)
+        ? admin.get(`/admin/traffic?window=${trafficWindow(activatedAt, gatewayNow(current.last))}`, decodeTraffic, signal)
         : Promise.resolve<Reply<Traffic>>({ kind: 'aborted' }),
     [activatedAt, variant],
   )

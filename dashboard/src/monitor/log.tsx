@@ -1,8 +1,11 @@
+// The Security Log page: a search over the gateway's recorded request outcomes.
+
 import { useContext, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import type { Reply } from '../shared/api'
-import { EventRows, type RequestEvent } from './requests'
-import { useRemembered, ViewMemory } from '../shared/hooks'
-import { logSearch, useFocus, type LogFilter } from '../shared/links'
+import { decodeLogPage, type LogPage } from './decode'
+import { EventRows } from './requests'
+import { memoryKey, useRemembered, ViewMemory } from '../shared/memory'
+import { logSearch, useFocus } from '../shared/links'
 import { Empty, Field } from '../shared/ui'
 import { instant, zoneLabel } from '../shared/time'
 import { useZone } from '../shared/zone'
@@ -10,18 +13,8 @@ import { PageHeader } from '../app/header'
 import { Problem } from '../shared/replies'
 import type { ViewProps } from '../app/views'
 
-// The Security Log page: a search over the gateway's recorded request outcomes.
-
-interface LogPage {
-  items: RequestEvent[]
-  next: string | null
-  complete: boolean
-  files_searched: string[]
-  files_missing: string[]
-  unreadable_lines: number
-}
-
 const blankLogForm = { ref: '', subject: '', operation: '', decision: '', from: '', to: '' }
+const securityLogKey = memoryKey<{ form: typeof blankLogForm; query: string }>('security-log')
 
 // logQuery turns the form into the search's query string; times entered in
 // the chosen zone are sent as instants.
@@ -43,7 +36,7 @@ export function SecurityLogView({ admin }: ViewProps) {
   const id = useId()
   const zone = useZone()
   const memory = useContext(ViewMemory)
-  const [saved, remember] = useRemembered('security-log', { form: blankLogForm, query: '' })
+  const [saved, remember] = useRemembered(securityLogKey, { form: blankLogForm, query: '' })
   const [form, setForm] = useState(saved.form)
   const [query, setQuery] = useState<URLSearchParams | null>(null)
   const [pages, setPages] = useState<LogPage[]>([])
@@ -63,7 +56,7 @@ export function SecurityLogView({ admin }: ViewProps) {
     if (!request) return
     const controller = new AbortController()
     setLoading(true)
-    void admin.get<LogPage>(`/admin/security-log?${request.params}`, controller.signal).then((answer) => {
+    void admin.get(`/admin/security-log?${request.params}`, decodeLogPage, controller.signal).then((answer) => {
       if (controller.signal.aborted || answer.kind === 'aborted') return
       setLoading(false)
       setReply(answer)
@@ -93,7 +86,7 @@ export function SecurityLogView({ admin }: ViewProps) {
   // A handed-over search runs at once; otherwise, on returning to the page,
   // the last search runs again.
   useEffect(() => {
-    const handed = memory?.get(logSearch) as LogFilter | undefined
+    const handed = memory?.get(logSearch)
     if (handed) {
       memory?.delete(logSearch)
       start({ ...blankLogForm, ...handed })

@@ -1,6 +1,10 @@
+// The History page: recorded administrative transitions, filtered and paged by the gateway.
+
 import { Fragment, useEffect, useId, useState } from 'react'
-import { explain, type HistoryEntry } from '../shared/api'
-import { usePaged, useRemembered, useResource } from '../shared/hooks'
+import { explain } from '../shared/api'
+import { bad, decodeHistoryEntry, decodeList, isRecord, ok, str } from '../shared/decode'
+import { usePaged, useResource } from '../shared/hooks'
+import { memoryKey, useRemembered } from '../shared/memory'
 import { actorName, Problem, ShowMore } from '../shared/replies'
 import { Badge, Empty, TableScroll } from '../shared/ui'
 import { PageHeader } from '../app/header'
@@ -104,21 +108,28 @@ interface HistoryFilters {
   newestFirst: boolean
 }
 
+const historyFiltersKey = memoryKey<HistoryFilters>('history')
+const decodeActorName = (raw: unknown) => {
+  if (!isRecord(raw)) return bad
+  const name = str(raw.name)
+  return name !== undefined ? ok({ name }) : bad
+}
+
 // History lists every recorded administrative transition as the controller
 // stored it: who asked for what, against which revision, and the outcome.
 // Request bodies, passwords and tokens are never recorded. It lists the
 // newest first unless asked otherwise, and the gateway applies the filters.
 export function History({ admin }: ViewProps) {
   const id = useId()
-  const [filters, setFilters] = useRemembered<HistoryFilters>('history', { area: 'all', outcome: 'all', actor: 'all', newestFirst: true })
+  const [filters, setFilters] = useRemembered(historyFiltersKey, { area: 'all', outcome: 'all', actor: 'all', newestFirst: true })
   const path = historyPath(filters)
-  const history = usePaged<HistoryEntry>(admin, path, [path])
+  const history = usePaged(admin, path, decodeHistoryEntry, [path])
   // answered: the history was read once, so the filters exist to be used, also while another page is read or fails.
   const [answered, setAnswered] = useState(false)
   useEffect(() => {
     if (history.reply?.kind === 'ok') setAnswered(true)
   }, [history.reply])
-  const team = useResource<{ items: { name: string }[] }>((signal) => admin.get('/admin/administrators', signal), [])
+  const team = useResource((signal) => admin.get('/admin/administrators', decodeList(decodeActorName), signal), [])
   const [selected, setSelected] = useState<string | null>(null)
   const { area, outcome, actor, newestFirst } = filters
   const choose = (change: Partial<HistoryFilters>) => setFilters({ ...filters, ...change })

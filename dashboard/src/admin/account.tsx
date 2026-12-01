@@ -4,6 +4,7 @@
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import type { Admin } from '../shared/http'
 import type { SessionInfo } from '../shared/api'
+import { anyBody, decodeSession } from '../shared/decode'
 import { useMutation } from '../shared/hooks'
 import { describedBy, Field, fieldError } from '../shared/ui'
 import { passwordHint, passwordLength } from '../shared/password'
@@ -21,7 +22,7 @@ export function Account(props: { admin: Admin; session: SessionInfo; signedOut: 
   const [next, setNext] = useState('')
   const [repeat, setRepeat] = useState('')
   const [submitted, setSubmitted] = useState('')
-  const mutation = useMutation<unknown>(props.admin, () => undefined)
+  const mutation = useMutation(props.admin, anyBody, () => undefined)
   const lastReply = mutation.phase.state === 'replied' ? mutation.phase.reply : undefined
   const lengthBad = passwordLength(next)
   // With the length checked here, the gateway refuses a new password only
@@ -145,7 +146,7 @@ export function Account(props: { admin: Admin; session: SessionInfo; signedOut: 
             unanswered change, rereading the session shows whether it ended:
             a changed password ends every session. */}
         {currentError ? null : (
-          <MutationResult<unknown> mutation={mutation} onRefresh={() => props.admin.get('/admin/session')} success={() => <p className="notice-title">Password changed.</p>} />
+          <MutationResult<unknown> mutation={mutation} onRefresh={() => props.admin.get('/admin/session', decodeSession)} success={() => <p className="notice-title">Password changed.</p>} />
         )}
       </section>
     </>

@@ -1,7 +1,11 @@
+// The APIs page: each API's endpoints, who may call them, limits and health.
+
 import { useContext, useState } from 'react'
-import { upstreamAddress, type Policy, type Revision } from '../shared/api'
+import { upstreamAddress, type Policy } from '../shared/api'
+import { decodeRevision } from '../shared/decode'
 import { addressRule, corsRule, forwardRule, whenRule } from '../shared/rules'
-import { useGatewayState, liveMs, usePoll, useResource, ViewMemory } from '../shared/hooks'
+import { useGatewayState, liveMs, usePoll, useResource } from '../shared/hooks'
+import { ViewMemory } from '../shared/memory'
 import { RequestRules } from './request-rules'
 import { Badge, Empty, ListToolbar, matches, MoreDetails, TableScroll } from '../shared/ui'
 import { PageHeader } from '../app/header'
@@ -9,9 +13,7 @@ import { Problem, ReplyView } from '../shared/replies'
 import { ReadStamp } from '../shared/time'
 import { useFocus, useTarget, XRef } from '../shared/links'
 import { connectHandoff, type ViewProps } from '../app/views'
-import type { Traffic } from '../monitor/summary'
-
-// The APIs page: each API's endpoints, who may call them, limits and health.
+import { decodeTraffic } from '../monitor/decode'
 
 // apiName names an API; the gateway counts requests that matched no route
 // under "unknown".
@@ -41,9 +43,9 @@ export function ApisView({ admin, can, open }: ViewProps) {
   const state = useGatewayState()
   const memory = useContext(ViewMemory)
   const [query, setQuery] = useState('')
-  const policy = useResource<Revision>((signal) => admin.get('/admin/policy', signal), [])
+  const policy = useResource((signal) => admin.get('/admin/policy', decodeRevision, signal), [])
   // Five minutes give each API's figures enough requests to mean something while staying current.
-  const traffic = useResource<Traffic>((signal) => admin.get('/admin/traffic?window=300', signal), [])
+  const traffic = useResource((signal) => admin.get('/admin/traffic?window=300', decodeTraffic, signal), [])
   usePoll(traffic.refresh, liveMs, state.critical)
   // The last figures read stay shown when a refresh fails; the problem
   // notice above says the latest read failed.

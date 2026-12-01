@@ -1,7 +1,8 @@
+// The Dashboard's pages, the props each page gets, and links from one page to another.
+
 import type { Admin } from '../shared/http'
 import type { Permission } from '../shared/api'
-
-// The Dashboard's pages, the props each page gets, and links from one page to another.
+import { memoryKey } from '../shared/memory'
 
 export type View =
   | 'overview'
@@ -57,10 +58,10 @@ export function refAddress(ref: string | null, hash = window.location.hash): str
 }
 
 // focusParam reads one item a view was opened on from the address.
-export function focusParam(name: string): string | null {
-  return new URLSearchParams(window.location.hash.split('?')[1] ?? '').get(name)
+export function focusParam(name: string, hash = window.location.hash): string | null {
+  return new URLSearchParams(hash.split('?')[1] ?? '').get(name)
 }
 
 // connectHandoff is the page memory's key another page sets to open the
 // Policy page with Connect an API open; the Policy page clears it on use.
-export const connectHandoff = 'policy.connect'
+export const connectHandoff = memoryKey<boolean>('policy.connect')

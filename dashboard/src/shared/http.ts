@@ -1,17 +1,18 @@
-import type { MutationRequest, Outcome, Reply, SessionInfo } from './api'
-
 // Calls to the protected Admin API. The dashboard is served by the admin
 // listener itself, so every call is same-origin: the browser sends the
 // HttpOnly session cookie and the Origin header, and this module adds the
 // CSRF token to state-changing calls.
+
+import type { MutationRequest, Reply } from './api'
+import { decodeRefusal, decodeSession, type Decoder } from './decode'
 
 // Outlasts the Admin API's 30-second write limit, so an answer the gateway can
 // still send is never reported as missing.
 const timeoutMs = 35_000
 
 export interface Admin {
-  get<T>(path: string, signal?: AbortSignal): Promise<Reply<T>>
-  send<T>(request: MutationRequest): Promise<Reply<T>>
+  get<T>(path: string, decode: Decoder<T>, signal?: AbortSignal): Promise<Reply<T>>
+  send<T>(request: MutationRequest, decode: Decoder<T>): Promise<Reply<T>>
 }
 
 // newKey returns a fresh Idempotency-Key (16 to 64 of A-Z a-z 0-9 _ -).
@@ -29,10 +30,10 @@ export function newKey(): string {
 // what the dashboard knew at that moment is not replaced by a later, emptier one.
 export function adminClient(csrf: string, signedOut: () => void): Admin {
   let ended = false
-  async function call<T>(method: string, path: string, init: RequestInit, signal?: AbortSignal): Promise<Reply<T>> {
-    const reply = await request<T>(method, path, init, signal)
+  async function call<T>(method: string, path: string, decode: Decoder<T>, init: RequestInit, signal?: AbortSignal): Promise<Reply<T>> {
+    const reply = await request(method, path, decode, init, signal)
     if (reply.kind === 'refused' && reply.status === 401) {
-      const session = await request<SessionInfo>('GET', '/admin/session')
+      const session = await request('GET', '/admin/session', decodeSession)
       if (session.kind === 'refused' && session.status === 401 && !ended) {
         ended = true
         signedOut()
@@ -42,24 +43,42 @@ export function adminClient(csrf: string, signedOut: () => void): Admin {
   }
 
   return {
-    get: (path, signal) => call('GET', path, {}, signal),
-    send: (r) => {
+    get: (path, decode, signal) => call('GET', path, decode, {}, signal),
+    send: (r, decode) => {
       const headers: Record<string, string> = { 'X-CSRF-Token': csrf }
       if (r.ifMatch !== undefined) headers['If-Match'] = r.ifMatch
       if (r.key !== undefined) headers['Idempotency-Key'] = r.key
       const init: RequestInit = { headers }
-      if (r.rawBody !== undefined || r.body !== undefined) {
+      if (r.rawBody !== undefined) {
         headers['Content-Type'] = 'application/json'
-        init.body = r.rawBody ?? JSON.stringify(r.body)
+        init.body = r.rawBody
+      } else if (r.body !== undefined) {
+        let encoded: string | undefined
+        try {
+          encoded = JSON.stringify(r.body)
+        } catch {
+          return Promise.resolve({ kind: 'unknown', message: 'the request body could not be encoded as JSON' })
+        }
+        if (encoded === undefined) {
+          return Promise.resolve({ kind: 'unknown', message: 'the request body could not be encoded as JSON' })
+        }
+        headers['Content-Type'] = 'application/json'
+        init.body = encoded
       }
-      return call(r.method, r.path, init)
+      return call(r.method, r.path, decode, init)
     },
   }
 }
 
 // request performs one call without a session token: sign-in, enrolment and
 // session checks use it directly.
-export async function request<T>(method: string, path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<Reply<T>> {
+export async function request<T>(
+  method: string,
+  path: string,
+  decode: Decoder<T>,
+  init: RequestInit = {},
+  signal?: AbortSignal,
+): Promise<Reply<T>> {
   const limit = AbortSignal.timeout(timeoutMs)
   let response: Response
   try {
@@ -94,18 +113,13 @@ export async function request<T>(method: string, path: string, init: RequestInit
     }
   }
   if (response.ok) {
+    const parsed = decode(body)
+    if (!parsed.ok) {
+      return { kind: 'unknown', message: `unexpected answer shape (HTTP ${response.status})` }
+    }
     const date = Date.parse(response.headers.get('Date') ?? '')
-    return { kind: 'ok', status: response.status, body: body as T, etag, date: Number.isNaN(date) ? undefined : date }
+    return { kind: 'ok', status: response.status, body: parsed.value, etag, date: Number.isNaN(date) ? undefined : date }
   }
 
-  const fields = (body ?? {}) as { error?: string; field?: string; reason?: string; outcome?: string }
-  const outcome = fields.outcome !== undefined ? (body as Outcome) : undefined
-  return {
-    kind: 'refused',
-    status: response.status,
-    error: fields.error ?? fields.reason ?? `http_${response.status}`,
-    field: fields.field,
-    outcome,
-    etag,
-  }
+  return decodeRefusal(body, response.status, etag)
 }

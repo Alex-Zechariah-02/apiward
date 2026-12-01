@@ -1,7 +1,10 @@
+// The Versions page: the active policy in detail and every version put in force.
+
 import { useEffect, useState } from 'react'
-import type { Operation, OverridesView, Page, Revision } from '../shared/api'
+import type { Operation } from '../shared/api'
+import { decodeOverrides, decodePage, decodeRevision } from '../shared/decode'
 import { usePaged, useResource } from '../shared/hooks'
-import type { RequestEvent } from '../monitor/requests'
+import { decodeRequestEvent } from '../monitor/decode'
 import { Badge, Empty, TableScroll } from '../shared/ui'
 import { PageHeader } from '../app/header'
 import { Problem, ShowMore } from '../shared/replies'
@@ -17,10 +20,10 @@ import { origins, PolicyTables, RevisionDetail } from './revision'
 // and proposed again. Changes take effect only through a draft change, a
 // trial and keeping it.
 export function PolicyView({ admin, can, open }: ViewProps) {
-  const policy = useResource<Revision>((signal) => admin.get('/admin/policy', signal), [])
-  const revisions = usePaged<Revision>(admin, '/admin/revisions', [])
-  const rules = useResource<OverridesView>((signal) => admin.get('/admin/overrides', signal), [])
-  const recent = useResource<Page<RequestEvent>>((signal) => admin.get(`/admin/events?limit=${recentRequests}`, signal), [])
+  const policy = useResource((signal) => admin.get('/admin/policy', decodeRevision, signal), [])
+  const revisions = usePaged(admin, '/admin/revisions', decodeRevision, [])
+  const rules = useResource((signal) => admin.get('/admin/overrides', decodeOverrides, signal), [])
+  const recent = useResource((signal) => admin.get(`/admin/events?limit=${recentRequests}`, decodePage(decodeRequestEvent), signal), [])
   const [inspected, setInspected] = useState<number | null>(null)
   const refresh = () => {
     policy.refresh()

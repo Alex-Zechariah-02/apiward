@@ -2,6 +2,7 @@
 // browser's size checks never disagree with the limit the gateway enforces.
 
 import type { Admin } from './http'
+import { decodeLimits } from './decode'
 import { usePoll, useResource } from './hooks'
 
 export interface Limit {
@@ -15,7 +16,7 @@ export interface Limit {
 // few seconds through the shared poll, which pauses on a hidden or inactive
 // page, so a chosen file is not refused for the page's life.
 export function usePolicyLimit(admin: Admin): number | undefined {
-  const limits = useResource<Record<string, Limit>>((signal) => admin.get('/admin/limits', signal), [])
+  const limits = useResource((signal) => admin.get('/admin/limits', decodeLimits, signal), [])
   const unread = limits.failed && !limits.last
   usePoll(limits.refresh, unread ? limitRetry : null, false)
   return limits.last?.body.policy_bytes?.max

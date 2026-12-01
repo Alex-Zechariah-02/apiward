@@ -1,8 +1,9 @@
 // Advice page and Overview alerts: fixed policy warnings, unused permissions and active alerts.
 
 import { useContext, useId, useState } from 'react'
-import type { Candidate, Page } from '../shared/api'
-import { Can, usePoll, useResource, ViewMemory } from '../shared/hooks'
+import { bad, decodeArray, decodeCandidate, decodePage, isRecord, nullableStr, num, ok, str, type Decoder } from '../shared/decode'
+import { Can, usePoll, useResource } from '../shared/hooks'
+import { ViewMemory } from '../shared/memory'
 import { searchLog } from '../shared/links'
 import { Badge, Field, TableScroll } from '../shared/ui'
 import { PageHeader } from '../app/header'
@@ -15,6 +16,21 @@ interface Finding {
   severity: 'critical' | 'high' | 'medium' | 'low' | 'info'
   object: string
   message: string
+}
+
+const severities = new Set<Finding['severity']>(['critical', 'high', 'medium', 'low', 'info'])
+
+const decodeFinding: Decoder<Finding> = (raw) => {
+  if (!isRecord(raw)) return bad
+  const id = str(raw.id), object = str(raw.object), message = str(raw.message)
+  const severity = typeof raw.severity === 'string' && severities.has(raw.severity as Finding['severity']) ? (raw.severity as Finding['severity']) : undefined
+  return id !== undefined && severity && object !== undefined && message !== undefined ? ok({ id, severity, object, message }) : bad
+}
+
+const decodeAlerts: Decoder<{ alerts: Finding[] }> = (raw) => {
+  if (!isRecord(raw)) return bad
+  const alerts = decodeArray(raw.alerts, decodeFinding)
+  return alerts.ok ? ok({ alerts: alerts.value }) : bad
 }
 
 const severityTone = { critical: 'refused', high: 'refused', medium: 'unknown', low: 'neutral', info: 'neutral' } as const
@@ -64,11 +80,30 @@ interface AdviceAnswer {
   }
 }
 
+const decodeAdvice: Decoder<AdviceAnswer> = (raw) => {
+  if (!isRecord(raw) || !isRecord(raw.unused_permits)) return bad
+  const rules = str(raw.rules), warnings = decodeArray(raw.warnings, decodeFinding)
+  const candidate = raw.candidate === null ? null : num(raw.candidate)
+  const u = raw.unused_permits
+  const requests = num(u.requests), since = nullableStr(u.since), window_days = num(u.window_days)
+  const withheld = nullableStr(u.withheld), items = decodeArray(u.items, decodeFinding)
+  const min_minutes = num(u.min_minutes), min_requests = num(u.min_requests)
+  if (
+    rules === undefined || !warnings.ok || candidate === undefined ||
+    requests === undefined || !since.ok || window_days === undefined || !withheld.ok ||
+    !items.ok || min_minutes === undefined || min_requests === undefined
+  ) return bad
+  return ok({
+    rules, candidate, warnings: warnings.value,
+    unused_permits: { requests, since: since.value, window_days, withheld: withheld.value, items: items.value, min_minutes, min_requests },
+  })
+}
+
 export function AdviceView({ admin }: ViewProps) {
   const id = useId()
   const [candidate, setCandidate] = useState('')
-  const drafts = useResource<Page<Candidate>>((signal) => admin.get('/admin/candidates', signal), [])
-  const advice = useResource<AdviceAnswer>((signal) => admin.get(`/admin/advice${candidate ? `?candidate=${candidate}` : ''}`, signal), [candidate])
+  const drafts = useResource((signal) => admin.get('/admin/candidates', decodePage(decodeCandidate), signal), [])
+  const advice = useResource((signal) => admin.get(`/admin/advice${candidate ? `?candidate=${candidate}` : ''}`, decodeAdvice, signal), [candidate])
   const open = drafts.reply?.kind === 'ok' ? drafts.reply.body.items.filter((c) => c.status === 'validated') : []
   return (
     <>
@@ -135,7 +170,7 @@ export function AdviceView({ admin }: ViewProps) {
 // alerts". It reads every 5 seconds: each read is recorded in the security
 // log, so it is not read every second.
 export function Alerts({ admin, open }: { admin: ViewProps['admin']; open: ViewProps['open'] }) {
-  const alerts = useResource<{ alerts: Finding[] }>((signal) => admin.get('/admin/alerts', signal), [])
+  const alerts = useResource((signal) => admin.get('/admin/alerts', decodeAlerts, signal), [])
   const memory = useContext(ViewMemory)
   const can = useContext(Can)
   // Refusals open in the Security Log for an administrator who may read it, else in Live Traffic.

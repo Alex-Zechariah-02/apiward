@@ -1,13 +1,14 @@
+// The Live Traffic page: the request stream and a summary of a chosen window.
+
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Page } from '../shared/api'
+import { decodePage } from '../shared/decode'
 import { useGatewayState, liveMs, usePoll, useResource } from '../shared/hooks'
 import { PageHeader } from '../app/header'
 import { Problem } from '../shared/replies'
 import type { ViewProps } from '../app/views'
+import { decodeRequestEvent, decodeTraffic } from './decode'
 import { EventRows, type RequestEvent } from './requests'
-import { type Traffic, TrafficCards } from './summary'
-
-// The Live Traffic page: the request stream and a summary of a chosen window.
+import { TrafficCards } from './summary'
 
 // LiveTraffic streams request events as they happen and summarises a
 // chosen window. Pause keeps the list still for inspection; events that
@@ -23,7 +24,7 @@ export function LiveTraffic({ admin }: ViewProps) {
   const state = useGatewayState()
   // Opens on the last minute, the gateway's default window and the closest to live.
   const [span, setSpan] = useState(60)
-  const traffic = useResource<Traffic>((signal) => admin.get(`/admin/traffic?window=${span}`, signal), [span])
+  const traffic = useResource((signal) => admin.get(`/admin/traffic?window=${span}`, decodeTraffic, signal), [span])
   usePoll(traffic.refresh, liveMs, state.critical)
   const [events, setEvents] = useState<RequestEvent[]>([])
   const [paused, setPaused] = useState(false)
@@ -64,7 +65,7 @@ export function LiveTraffic({ admin }: ViewProps) {
 
   // The list starts with the latest recorded requests; the stream adds newer
   // ones on top. A request in both appears once. 50 fill the first screen in one short read.
-  const recent = useResource<Page<RequestEvent>>((signal) => admin.get('/admin/events?limit=50', signal), [])
+  const recent = useResource((signal) => admin.get('/admin/events?limit=50', decodePage(decodeRequestEvent), signal), [])
   const recentItems = recent.reply?.kind === 'ok' ? recent.reply.body.items : undefined
   const all = useMemo(() => {
     const live = new Set(events.map((e) => e.request_id))

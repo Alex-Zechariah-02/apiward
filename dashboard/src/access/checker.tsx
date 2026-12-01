@@ -1,27 +1,15 @@
+// The Access Checker page: the gateway's answer to who may call an endpoint.
+
 import { useId, useRef, useState, type FormEvent } from 'react'
-import type { Candidate, Operation, Page, Reply, Revision } from '../shared/api'
+import type { Candidate, Operation, Reply, Revision } from '../shared/api'
+import { decodeCandidate, decodePage, decodeRevision } from '../shared/decode'
 import { useResource } from '../shared/hooks'
 import { Badge, Field } from '../shared/ui'
 import { uncheckedWords } from '../shared/checks'
 import { PageHeader } from '../app/header'
 import { Problem } from '../shared/replies'
 import type { ViewProps } from '../app/views'
-
-// The Access Checker page: the gateway's answer to who may call an endpoint.
-
-interface AccessAnswer {
-  decision: 'allowed' | 'refused'
-  code: string | null
-  check: 'route' | 'access' | 'blocked' | 'role' | 'forward' | null
-  operation: string | null
-  public: boolean
-  forwarded_path: string | null
-  roles: string[]
-  ignored_roles: string[]
-  generation: string
-  candidate: number | null
-  not_checked: string[]
-}
+import { decodeAccessAnswer, type AccessAnswer } from './decode'
 
 const checkWords: Record<string, string> = {
   route: 'No endpoint matches this method and path.',
@@ -44,7 +32,7 @@ function conditionsOf(operation: Operation): { host: string; headers: Record<str
 
 export function AccessCheckView({ admin }: ViewProps) {
   const id = useId()
-  const drafts = useResource<Page<Candidate>>((signal) => admin.get('/admin/candidates', signal), [])
+  const drafts = useResource((signal) => admin.get('/admin/candidates', decodePage(decodeCandidate), signal), [])
   const [form, setFields] = useState({ role: '', subject: '', endpoint: '', candidate: '' })
   // asked counts the questions put: an answer is shown only while it answers
   // the form as it stands, so a changed form drops the verdict on screen and
@@ -58,7 +46,10 @@ export function AccessCheckView({ admin }: ViewProps) {
   }
   // The endpoints and roles offered are those of the policy being checked.
   const policy = useResource<Revision | Candidate>(
-    (signal) => admin.get(form.candidate ? `/admin/candidates/${form.candidate}` : '/admin/policy', signal),
+    (signal) =>
+      form.candidate
+        ? admin.get(`/admin/candidates/${form.candidate}`, decodeCandidate, signal)
+        : admin.get('/admin/policy', decodeRevision, signal),
     [form.candidate],
   )
   const [reply, setReply] = useState<Reply<AccessAnswer> | null>(null)
@@ -78,19 +69,22 @@ export function AccessCheckView({ admin }: ViewProps) {
     const conditions = conditionsOf(operation)
     const question = ++asked.current
     setPending(true)
-    const answer = await admin.send<AccessAnswer>({
-      method: 'POST',
-      path: '/admin/access-check',
-      body: {
-        method: operation.method,
-        // A prefix endpoint is checked with a sample path inside it.
-        path: operation.target.endsWith('/*') ? operation.target.slice(0, -1) + 'example' : operation.target,
-        roles: role ? [role] : [],
-        subject: form.subject.trim() || null,
-        candidate: form.candidate ? Number(form.candidate) : null,
-        ...conditions,
+    const answer = await admin.send(
+      {
+        method: 'POST',
+        path: '/admin/access-check',
+        body: {
+          method: operation.method,
+          // A prefix endpoint is checked with a sample path inside it.
+          path: operation.target.endsWith('/*') ? operation.target.slice(0, -1) + 'example' : operation.target,
+          roles: role ? [role] : [],
+          subject: form.subject.trim() || null,
+          candidate: form.candidate ? Number(form.candidate) : null,
+          ...conditions,
+        },
       },
-    })
+      decodeAccessAnswer,
+    )
     if (question !== asked.current) return
     setPending(false)
     setSent(conditions)

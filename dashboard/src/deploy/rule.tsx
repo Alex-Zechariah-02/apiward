@@ -1,15 +1,16 @@
+// Adding a temporary rule: what each rule does, in words, and the step-by-step dialog.
+
 import { useId, useState, type ReactNode } from 'react'
 import { newKey } from '../shared/http'
 import type { Outcome, Override, Policy, Reply } from '../shared/api'
 import { useMutation } from '../shared/hooks'
+import { decodeOutcome } from '../shared/decode'
 import { MutationResult, Problem, Receipt } from '../shared/replies'
 import { Badge, fieldError, MoreDetails } from '../shared/ui'
 import { Wizard } from '../shared/dialogs'
 import { duration, Time } from '../shared/time'
 import type { ViewProps } from '../app/views'
 import { kinds, type Kind, type Preset, RuleAction, RuleLifetime, RuleTarget } from './rule-steps'
-
-// Adding a temporary rule: what each rule does, in words, and the step-by-step dialog.
 
 // An exception widens what the base allows and a containment narrows it; the
 // Dashboard calls them allowing and restricting temporarily.
@@ -61,7 +62,7 @@ export function AddRule(props: {
   const [step, setStep] = useState(0)
   const [check, setCheck] = useState<Reply<Outcome> | null>(null)
   const [checking, setChecking] = useState(false)
-  const mutation = useMutation(props.admin, props.created)
+  const mutation = useMutation(props.admin, decodeOutcome, props.created)
 
   const [control, type] = kind.split('-') as [string, string]
   const lastReply = mutation.phase.state === 'replied' ? mutation.phase.reply : (check ?? undefined)
@@ -83,7 +84,7 @@ export function AddRule(props: {
 
   async function validate() {
     setChecking(true)
-    setCheck(await props.admin.send<Outcome>({ method: 'POST', path: '/admin/overrides/validate', body: body(), ifMatch: props.etag ?? undefined }))
+    setCheck(await props.admin.send({ method: 'POST', path: '/admin/overrides/validate', body: body(), ifMatch: props.etag ?? undefined }, decodeOutcome))
     setChecking(false)
   }
 

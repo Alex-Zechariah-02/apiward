@@ -1,5 +1,8 @@
+// Unresolved administrative changes whose answers were lost or arrived after leaving the view.
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { committedAnyway, committedMessage, describe, explain, type HistoryEntry, type MutationRequest, type Reply } from '../shared/api'
+import { committedAnyway, committedMessage, describe, explain, type MutationRequest, type Reply } from '../shared/api'
+import { anyBody, decodeHistoryEntry } from '../shared/decode'
 import type { Admin } from '../shared/http'
 import { useGatewayState, type OutcomeRegister, type Unresolved } from '../shared/hooks'
 import { Glyph } from '../shared/ui'
@@ -96,7 +99,7 @@ export function UnresolvedChanges(props: { admin: Admin; name: string; register:
         return
       }
       mark(item.id, true)
-      const reply = await admin.get<HistoryEntry>(`/admin/history/${encodeURIComponent(item.id)}`)
+      const reply = await admin.get(`/admin/history/${encodeURIComponent(item.id)}`, decodeHistoryEntry)
       mark(item.id, false)
       if (reply.kind === 'ok') {
         const entry = reply.body
@@ -137,7 +140,7 @@ export function UnresolvedChanges(props: { admin: Admin; name: string; register:
 
   async function resend(item: Unresolved) {
     mark(item.id, true)
-    const reply = await admin.send(item.request)
+    const reply = await admin.send(item.request, anyBody)
     mark(item.id, false)
     if (reply.kind === 'unknown') {
       register.update(item.id, { checked: { at: new Date(), text: `Sent again, and again no answer came (${reply.message}).` } })

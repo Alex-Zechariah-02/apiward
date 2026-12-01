@@ -1,7 +1,11 @@
+// The Blocking page: blocked accounts and accounts seen in traffic, and the
+// blocked client addresses.
+
 import { useId, useState } from 'react'
 import { newKey } from '../shared/http'
-import type { Page } from '../shared/api'
+import { decodeList, decodePage } from '../shared/decode'
 import { useMutation, useResource } from '../shared/hooks'
+import { memoryKey } from '../shared/memory'
 import { AccountLink, XRef } from '../shared/links'
 import { Badge, Field, ListToolbar, matches, TableScroll } from '../shared/ui'
 import { Confirm } from '../shared/dialogs'
@@ -9,22 +13,15 @@ import { MutationResult, Problem } from '../shared/replies'
 import { PageHeader } from '../app/header'
 import { ReadStamp, Time, Zone } from '../shared/time'
 import type { ViewProps } from '../app/views'
+import { decodeRequestEvent } from '../monitor/decode'
 import { reasonOf, RequestLine, type RequestEvent } from '../monitor/requests'
 import { addressHandoff, AddressesPanel, BlockedSwitch, useHandoff } from './addresses'
-
-// The Blocking page: blocked accounts and accounts seen in traffic, and the
-// blocked client addresses.
+import { decodeBlockedAccount, decodeUnblockedAccount } from './decode'
 
 // blockHandoff is the page memory's key for an account another page asks to
 // block; this page then opens its usual block confirmation for it.
-export const blockHandoff = 'block-account'
+export const blockHandoff = memoryKey<string>('block-account')
 
-interface BlockedAccount {
-  subject: string
-  reason: string
-  blocked_by: string
-  blocked_at: string
-}
 // BlockingView blocks and unblocks accounts instantly. A block is not a
 // policy change: no trial, no rollback, and it lasts until an explicit unblock.
 // Accounts recently seen in traffic, with the roles their tokens carried, are
@@ -34,18 +31,18 @@ export function BlockingView(props: ViewProps) {
   const id = useId()
   const [view, setView] = useState<'accounts' | 'addresses'>('accounts')
   const [handedAddress, setHandedAddress] = useState<string | null>(null)
-  const list = useResource<{ items: BlockedAccount[] }>((signal) => admin.get('/admin/blocked-accounts', signal), [])
+  const list = useResource((signal) => admin.get('/admin/blocked-accounts', decodeList(decodeBlockedAccount), signal), [])
   const [query, setQuery] = useState('')
   const [show, setShow] = useState<'all' | 'blocked' | 'seen'>('all')
   // The latest 100 requests show who is active now without reading the
   // whole security log.
-  const recent = useResource<Page<RequestEvent>>((signal) => admin.get('/admin/events?limit=100', signal), [])
+  const recent = useResource((signal) => admin.get('/admin/events?limit=100', decodePage(decodeRequestEvent), signal), [])
   const refresh = () => {
     list.refresh()
     recent.refresh()
   }
-  const block = useMutation<BlockedAccount>(admin, list.refresh)
-  const unblock = useMutation<{ subject: string; unblocked: boolean }>(admin, list.refresh)
+  const block = useMutation(admin, decodeBlockedAccount, list.refresh)
+  const unblock = useMutation(admin, decodeUnblockedAccount, list.refresh)
   const [blocking, setBlocking] = useState(false)
   const [subject, setSubject] = useState('')
   const [reason, setReason] = useState('')

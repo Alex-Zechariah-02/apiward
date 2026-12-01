@@ -1,10 +1,10 @@
 // Limits page: shows the gateway's built-in limits, current usage and limit behavior.
 
+import { decodeLimits } from '../shared/decode'
 import { useResource } from '../shared/hooks'
 import { Badge, TableScroll } from '../shared/ui'
 import { PageHeader } from '../app/header'
 import { ReplyView } from '../shared/replies'
-import type { Limit } from '../shared/limits'
 import { ReadStamp } from '../shared/time'
 import type { ViewProps } from '../app/views'
 
@@ -27,7 +27,7 @@ function amount(value: number, bytes?: boolean): string {
 }
 
 export function LimitsView({ admin }: ViewProps) {
-  const limits = useResource<Record<string, Limit>>((signal) => admin.get('/admin/limits', signal), [])
+  const limits = useResource((signal) => admin.get('/admin/limits', decodeLimits, signal), [])
   return (
     <>
       <PageHeader title="Limits" lede="The gateway's built-in limits, how much of each is in use, and what happens at the limit.">

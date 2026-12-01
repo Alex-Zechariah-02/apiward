@@ -1,6 +1,10 @@
-import type { Activation, OverridesView, Page, Revision, Status } from '../shared/api'
+// The Overview page: gateway health, active policy, trial/rules status and recent traffic.
+
+import type { Status } from '../shared/api'
 import { useContext } from 'react'
-import { useGatewayState, useRemembered, useResource, ViewMemory } from '../shared/hooks'
+import { decodeActivation, decodeOverrides, decodePage, decodeRevision } from '../shared/decode'
+import { useGatewayState, useResource } from '../shared/hooks'
+import { memoryKey, useRemembered, ViewMemory } from '../shared/memory'
 import { Alerts } from '../policy/advice'
 import { overrideChange } from '../deploy/rule'
 import { OverviewLive } from './activity'
@@ -43,8 +47,8 @@ export function Overview({ admin, can, open }: ViewProps) {
 // StatusStrip is the three things an operator checks first: which policy is
 // in force, whether a change is on trial, and which temporary rules apply.
 function StatusStrip({ admin, can, status }: Pick<ViewProps, 'admin' | 'can'> & { status: Status }) {
-  const policy = useResource<Revision>((signal) => admin.get('/admin/policy', signal), [status.confirmed])
-  const overrides = useResource<OverridesView>((signal) => admin.get('/admin/overrides', signal), [status.generation])
+  const policy = useResource((signal) => admin.get('/admin/policy', decodeRevision, signal), [status.confirmed])
+  const overrides = useResource((signal) => admin.get('/admin/overrides', decodeOverrides, signal), [status.generation])
   // A read answered for another version or generation than the status shows
   // (a change landed between the reads) is not shown until it is read again.
   const revision = policy.reply?.kind === 'ok' && policy.reply.body.id === status.confirmed ? policy.reply.body : undefined
@@ -129,16 +133,16 @@ function Admission({ status }: { status: Status }) {
 // guideHidden is the page-memory key for the Getting started guide: true
 // hides it, false (set by My account) shows it even when every step is done,
 // and unset shows it until then. Nothing is stored in the browser.
-export const guideHidden = 'overview.guide.hidden'
+export const guideHidden = memoryKey<boolean | undefined>('overview.guide.hidden')
 
 // GettingStarted is the first-time guide once a policy is active: three
 // steps to a first kept or undone change, each ticked from what the gateway
 // reports. It links to the pages that do each step and changes nothing itself,
 // and to Connect an API for putting another service behind the gateway.
 function GettingStarted({ admin, can, status, open }: ViewProps & { status: Status }) {
-  const [hidden, setHidden] = useRemembered<boolean | undefined>(guideHidden, undefined)
+  const [hidden, setHidden] = useRemembered(guideHidden, undefined)
   const memory = useContext(ViewMemory)
-  const trials = useResource<Page<Activation>>((signal) => admin.get('/admin/activations?limit=1', signal), [status.revision])
+  const trials = useResource((signal) => admin.get('/admin/activations?limit=1', decodePage(decodeActivation), signal), [status.revision])
   // Until the trials are read, the steps are unknown: nothing is shown, so
   // a finished guide never flashes before it hides itself.
   if (hidden || !trials.reply) return null

@@ -2,6 +2,7 @@
 
 import { useId, useState, type FormEvent } from 'react'
 import { request } from '../shared/http'
+import { anyBody, decodeHealth, decodeSession } from '../shared/decode'
 import type { Reply, SessionInfo } from '../shared/api'
 import { useResource } from '../shared/hooks'
 import { describedBy, Field } from '../shared/ui'
@@ -19,7 +20,7 @@ const gatewayStates: Record<string, string> = {
 // SignIn offers the two ways in: a password sign-in, and the first sign-in of
 // an enrolled administrator with the one-time secret the operator was given.
 export function SignIn(props: { signedIn: (session: SessionInfo) => void }) {
-  const health = useResource<{ state: string }>((signal) => request('GET', '/admin/health', {}, signal), [])
+  const health = useResource((signal) => request('GET', '/admin/health', decodeHealth, {}, signal), [])
   const [mode, setMode] = useState<'password' | 'enrol'>('password')
 
   return (
@@ -61,7 +62,7 @@ function PasswordForm(props: { signedIn: (session: SessionInfo) => void }) {
     event.preventDefault()
     if (pending) return
     setPending(true)
-    const result = await request<SessionInfo>('POST', '/admin/session', {
+    const result = await request('POST', '/admin/session', decodeSession, {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, password }),
     })
@@ -119,7 +120,7 @@ function EnrolForm(props: { enrolled: () => void }) {
     event.preventDefault()
     if (pending || mismatch || length) return
     setPending(true)
-    const result = await request('POST', '/admin/enrol', {
+    const result = await request('POST', '/admin/enrol', anyBody, {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, secret, password }),
     })

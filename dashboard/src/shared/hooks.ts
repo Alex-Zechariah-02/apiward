@@ -1,39 +1,51 @@
+// Shared Dashboard hooks and signed-in context: scoped server reads, paged
+// lists, polling with inactivity pause, serialized mutations and gateway state.
+
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Admin } from './http'
 import type { MutationRequest, Outcome, Permission, Reply, Status } from './api'
+import { decodePage, type Decoder } from './decode'
 import type { Handoff, View } from '../app/views'
+
+function sameDeps(a: unknown[], b: unknown[]): boolean {
+  return a.length === b.length && a.every((value, i) => Object.is(value, b[i]))
+}
 
 // useResource loads one server read when the view opens and on refresh. A
 // newer load or leaving the view aborts the older one, so an earlier answer
 // can never replace a later one. It also keeps the last successful answer
 // and when it arrived, so a view can go on showing it, marked with its age,
-// after a later read fails. A change of deps (another window, another item)
-// forgets both it and the latest reply: an answer about something else is
-// never shown as this one.
+// after a later read fails. Reply and retained success are tagged with their
+// deps scope, so changing deps hides the previous scope's answer during the
+// first render instead of waiting for a passive effect.
 export function useResource<T>(load: (signal: AbortSignal) => Promise<Reply<T>>, deps: unknown[]) {
-  const [reply, setReply] = useState<Reply<T> | null>(null)
-  const [last, setLast] = useState<{ body: T; at: Date; date?: number } | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [state, setState] = useState<{
+    scope: unknown[]
+    reply: Reply<T> | null
+    last: { body: T; at: Date; date?: number } | null
+    loading: boolean
+  }>({ scope: deps, reply: null, last: null, loading: true })
   const [tick, setTick] = useState(0)
-  const scope = useRef(deps)
 
   useEffect(() => {
     const controller = new AbortController()
-    if (scope.current.length !== deps.length || scope.current.some((value, i) => !Object.is(value, deps[i]))) {
-      scope.current = deps
-      setLast(null)
-      setReply(null)
-    }
-    setLoading(true)
+    setState((prev) => (sameDeps(prev.scope, deps) ? { ...prev, loading: true } : { scope: deps, reply: null, last: null, loading: true }))
     load(controller.signal).then((r) => {
       if (controller.signal.aborted || r.kind === 'aborted') return
-      setReply(r)
-      if (r.kind === 'ok') setLast({ body: r.body, at: new Date(), date: r.date })
-      setLoading(false)
+      setState((prev) => ({
+        scope: deps,
+        reply: r,
+        last: r.kind === 'ok' ? { body: r.body, at: new Date(), date: r.date } : sameDeps(prev.scope, deps) ? prev.last : null,
+        loading: false,
+      }))
     })
     return () => controller.abort()
   }, [...deps, tick])
 
+  const match = sameDeps(state.scope, deps)
+  const reply = match ? state.reply : null
+  const last = match ? state.last : null
+  const loading = match ? state.loading : true
   return { reply, last, loading, failed: reply !== null && reply.kind !== 'ok', refresh: () => setTick((t) => t + 1) }
 }
 
@@ -55,7 +67,7 @@ export function useRereadWhen(key: unknown, refresh: () => void) {
 // path (another filter or order) empties the list until its first page
 // arrives: rows read for one question are never shown as the answer to
 // another. current says the rows belong to path.
-export function usePaged<T>(admin: Admin, path: string, deps: unknown[]) {
+export function usePaged<T>(admin: Admin, path: string, decodeItem: Decoder<T>, deps: unknown[]) {
   const [items, setItems] = useState<T[]>([])
   const [next, setNext] = useState<string | undefined>(undefined)
   const [current, setCurrent] = useState(false)
@@ -65,7 +77,8 @@ export function usePaged<T>(admin: Admin, path: string, deps: unknown[]) {
   // first counts first-page reads, so a later page that arrives after a
   // refresh is not appended to the new list.
   const first = useRef(0)
-  const resource = useResource<{ items: T[]; next?: string }>((signal) => admin.get(path, signal), deps)
+  const pageDecoder = decodePage(decodeItem)
+  const resource = useResource((signal) => admin.get(path, pageDecoder, signal), deps)
   useEffect(() => {
     first.current++
     setPageProblem(null)
@@ -94,7 +107,7 @@ export function usePaged<T>(admin: Admin, path: string, deps: unknown[]) {
     setPaging(true)
     setPageProblem(null)
     for (let page = 0; cursor && page < pages; page++) {
-      const reply = await admin.get<{ items: T[]; next?: string }>(`${path}${separator}after=${encodeURIComponent(cursor)}`)
+      const reply = await admin.get(`${path}${separator}after=${encodeURIComponent(cursor)}`, pageDecoder)
       if (list !== first.current) break
       if (reply.kind !== 'ok') {
         if (reply.kind !== 'aborted') setPageProblem(reply)
@@ -170,7 +183,7 @@ type Phase<T> =
 // there too, because the view that would have shown it is gone. run resolves
 // with the reply (nothing when another request was already in flight), also
 // after the view was left.
-export function useMutation<T = Outcome>(admin: Admin, onSettled: () => void) {
+export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSettled: () => void) {
   const [phase, setPhase] = useState<Phase<T>>({ state: 'idle' })
   const busy = useRef(false)
   const shown = useRef(true)
@@ -191,7 +204,7 @@ export function useMutation<T = Outcome>(admin: Admin, onSettled: () => void) {
     // administrator signs out before the answer arrives, the answer belongs
     // to a page state that no longer exists and changes nothing on screen.
     const since = outcomes?.lifetime()
-    const reply = await admin.send<T>(request)
+    const reply = await admin.send(request, decode)
     busy.current = false
     if (outcomes && since !== outcomes.lifetime()) return reply
     setPhase({ state: 'replied', request, reply })
@@ -268,11 +281,6 @@ export function useGatewayState(): Gateway {
   return state
 }
 
-// ViewMemory keeps a view's choices, such as search filters, while the
-// administrator moves between views. It belongs to the signed-in shell, so
-// signing out or a new sign-in forgets it; nothing goes to browser storage.
-export const ViewMemory = createContext<Map<string, unknown> | null>(null)
-
 // Navigate opens a view from a part of the page that is not a view itself,
 // such as the header's search.
 export const Navigate = createContext<((view: View, handoff?: Handoff) => void) | null>(null)
@@ -281,13 +289,3 @@ export const Navigate = createContext<((view: View, handoff?: Handoff) => void) 
 // and account links, the signed-in administrator's permissions. Like a view's
 // can(), it only decides what to offer; the server decides what is allowed.
 export const Can = createContext<(permission: Permission) => boolean>(() => false)
-
-export function useRemembered<T>(key: string, initial: T): [T, (value: T) => void] {
-  const memory = useContext(ViewMemory)
-  const [value, setValue] = useState<T>(() => (memory?.has(key) ? (memory.get(key) as T) : initial))
-  const remember = (next: T) => {
-    memory?.set(key, next)
-    setValue(next)
-  }
-  return [value, remember]
-}

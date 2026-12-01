@@ -1,13 +1,14 @@
+// One opened history record, shown field by field.
+
 import { useEffect, useRef } from 'react'
 import { explain, type HistoryEntry } from '../shared/api'
+import { decodeHistoryEntry } from '../shared/decode'
 import { useResource } from '../shared/hooks'
 import { ReplyView } from '../shared/replies'
 import { CodeBlock } from '../shared/ui'
 import { Time } from '../shared/time'
 import type { ViewProps } from '../app/views'
 import { kinds } from './history'
-
-// One opened history record, shown field by field.
 
 const entryFields: [keyof HistoryEntry, string][] = [
   ['seq', 'Sequence'],
@@ -28,7 +29,7 @@ const entryFields: [keyof HistoryEntry, string][] = [
 
 export function Entry({ admin, id }: { admin: ViewProps['admin']; id: string }) {
   const heading = useRef<HTMLHeadingElement>(null)
-  const entry = useResource<HistoryEntry>((signal) => admin.get(`/admin/history/${encodeURIComponent(id)}`, signal), [id])
+  const entry = useResource((signal) => admin.get(`/admin/history/${encodeURIComponent(id)}`, decodeHistoryEntry, signal), [id])
   useEffect(() => {
     heading.current?.focus()
   }, [])

@@ -1,9 +1,9 @@
-import { type Message, messages } from './messages'
-import type { ApiEntry, When } from './rules'
-
 // The protected Admin API's types, and the words for its codes and changes.
 // Nothing here decides what an administrator may do; the server checks
 // every call.
+
+import { type Message, messages } from './messages'
+import type { ApiEntry, When } from './rules'
 
 export type Permission = 'read' | 'read_history' | 'manage_subjects' | 'manage_policy'
 
@@ -220,17 +220,20 @@ export type Reply<T> =
 
 // MutationRequest is a complete state-changing call. Resending the same
 // object resends the same Idempotency-Key and body, which the server answers
-// with its recorded receipt instead of acting twice.
-export interface MutationRequest {
+// with its recorded receipt instead of acting twice. body and rawBody are
+// mutually exclusive; rawBody is sent byte for byte so the server's strict
+// decoder judges the administrator's own text.
+interface MutationBase {
   method: 'POST' | 'PUT' | 'DELETE'
   path: string
-  body?: unknown
-  // rawBody is sent byte for byte instead of body, so the server's strict
-  // decoder judges the administrator's own text.
-  rawBody?: string
   ifMatch?: string
   key?: string
 }
+
+export type MutationRequest =
+  | (MutationBase & { body?: undefined; rawBody?: undefined })
+  | (MutationBase & { body: unknown; rawBody?: undefined })
+  | (MutationBase & { rawBody: string; body?: undefined })
 
 const unknownCode: Message = {
   title: 'The gateway refused this',
