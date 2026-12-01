@@ -78,7 +78,7 @@ func TestEvictionRecordsBeforeDeleting(t *testing.T) {
 	var files []RotatedFile
 	commitUntil(t, a, func() bool {
 		files, _ = RotatedFiles(path, archive)
-		return len(files) > 0 && files[0].Dir == archive
+		return len(files) > 1 && files[0].Dir == archive && files[1].Dir == archive
 	})
 	oldest, err := os.ReadFile(files[0].Path())
 	if err != nil {
@@ -100,6 +100,10 @@ func TestEvictionRecordsBeforeDeleting(t *testing.T) {
 	}
 	if err := a.Close(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+	// A closed log refuses the record, so the next file must stay.
+	if err := a.archive.evict(files, 1, evictArchive); err == nil || !fileExists(files[1].Path()) {
+		t.Fatalf("an eviction whose record failed removed the file (%v)", err)
 	}
 	sum := sha256.Sum256(oldest)
 	// The archiver keeps writing, so the record may be in a rotated file.
