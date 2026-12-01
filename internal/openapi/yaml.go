@@ -161,13 +161,37 @@ func scalar(node *yaml.Node) (any, error) {
 	case coreHex.MatchString(text):
 		return integer(text[2:], 16)
 	case coreFloat.MatchString(text):
-		number, err := strconv.ParseFloat(text, 64)
-		if err != nil {
+		if _, err := strconv.ParseFloat(text, 64); err != nil {
 			return nil, fmt.Errorf("line %d: number out of range", node.Line)
 		}
-		return json.Number(strconv.FormatFloat(number, 'g', -1, 64)), nil
+		return float(text), nil
 	}
 	return text, nil
+}
+
+// float writes a core-schema float as a JSON number, keeping its fraction digits.
+func float(text string) json.Number {
+	text = strings.TrimPrefix(text, "+")
+	mantissa, exponent := text, ""
+	if at := strings.IndexAny(mantissa, "eE"); at >= 0 {
+		mantissa, exponent = mantissa[:at], mantissa[at:]
+	}
+	sign := ""
+	if strings.HasPrefix(mantissa, "-") {
+		sign, mantissa = "-", mantissa[1:]
+	}
+	whole, fraction, dot := strings.Cut(mantissa, ".")
+	whole = strings.TrimLeft(whole, "0")
+	if whole == "" {
+		whole = "0"
+	}
+	if dot && fraction == "" {
+		fraction = "0"
+	}
+	if dot {
+		whole += "." + fraction
+	}
+	return json.Number(sign + whole + exponent)
 }
 
 func isNumber(text string) bool {

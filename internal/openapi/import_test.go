@@ -250,6 +250,25 @@ func TestImportOpenAPI(t *testing.T) {
 	})
 }
 
+func TestImportRefusesMalformedScopes(t *testing.T) {
+	for _, scopes := range []string{`"read"`, `[1]`} {
+		spec := `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"components":{"securitySchemes":{"b":{"type":"http","scheme":"bearer"}}},"paths":{"/x":{"get":{"operationId":"x","security":[{"b":` + scopes + `}]}}}}`
+		report := imported(t, spec, testOptions())
+		if len(report.Refused) != 1 || report.Refused[0].Code != CodeSecurity {
+			t.Errorf("scopes %s: refused %+v, want one %s", scopes, report.Refused, CodeSecurity)
+		}
+	}
+}
+
+func TestImportRefusesMistypedBodyRequired(t *testing.T) {
+	spec := `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{"/x":{"post":{"operationId":"x","security":[],"requestBody":{"required":"true","content":{"application/json":{"schema":{"type":"object"}}}}}}}}`
+	report := imported(t, spec, testOptions())
+	field := "#/paths/~1x/post/requestBody/required"
+	if len(report.Refused) != 1 || report.Refused[0].Code != CodeKeyword || report.Refused[0].Field != field {
+		t.Fatalf("refused %+v, want one %s at %s", report.Refused, CodeKeyword, field)
+	}
+}
+
 func sameJSON(t *testing.T, name string, got json.RawMessage, want string) {
 	t.Helper()
 	if want == "" {

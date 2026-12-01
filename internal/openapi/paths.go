@@ -187,6 +187,10 @@ func targetOf(path string) (string, bool, *refusal) {
 		if !strings.Contains(segment, "{") {
 			continue
 		}
+		exact := len(segment) > 2 && strings.HasPrefix(segment, "{") && strings.HasSuffix(segment, "}")
+		if !exact || strings.ContainsAny(segment[1:len(segment)-1], "{}") {
+			return "", false, refuse(CodePathTemplate, "", "A templated segment that is not exactly one {name} cannot be expressed.")
+		}
 		if i != len(segments)-1 {
 			return "", false, refuse(CodePathTemplate, "", "A templated segment followed by more segments cannot be expressed.")
 		}

@@ -1,8 +1,8 @@
 // What the import reports instead of dropping silently: JSON beside other
 // media types, roles read without --with-permits, unknown members, applied
 // settings and a changed upstream; and what it refuses per operation: two
-// spellings of one header, a non-string header, a path outside the forward
-// prefix.
+// spellings of one header, a non-string header, a non-JSON media type,
+// a partial path template and a path outside the forward prefix.
 
 package openapi
 
@@ -78,12 +78,13 @@ func TestImportRefusesPerOperation(t *testing.T) {
 			"/orders/count": {"get": {"operationId": "count", "parameters": [
 				{"name": "X-Count", "in": "header", "schema": {"type": "integer"}}]}},
 			"/orders/form": {"post": {"operationId": "form", "requestBody": {"content": {"text/plain": {}}}}},
+			"/orders/item{id}.json": {"get": {"operationId": "item"}},
 			"/outside": {"get": {"operationId": "outside"}},
 			"/orders/fine": {"get": {"operationId": "fine"}}
 		}}`
 	report := imported(t, spec, testOptions())
 	for path, code := range map[string]string{"/orders/twice": CodeKeyword, "/orders/count": CodeKeyword,
-		"/orders/form": CodeMediaType, "/outside": CodeCompiler} {
+		"/orders/form": CodeMediaType, "/orders/item{id}.json": CodePathTemplate, "/outside": CodeCompiler} {
 		if got := refusedCode(report, path); got != code {
 			t.Errorf("%s: refused %q, want %q", path, got, code)
 		}

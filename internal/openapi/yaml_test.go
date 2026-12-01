@@ -80,7 +80,8 @@ func TestImportYAML(t *testing.T) {
 	})
 
 	t.Run("core schema scalars", func(t *testing.T) {
-		spec := "a: yes\nb: 0777\nc: 0o17\nd: 0x1F\ne: 1.50\nf: +3\ng: ~\nh: Null\ni: TRUE\nj: 1_000\nk: .5\nl: '3'\nm: \"null\"\nn: 1e3\no: -0\np:\nq: |\n  text\n"
+		spec := "a: yes\nb: 0777\nc: 0o17\nd: 0x1F\ne: 1.50\nf: +3\ng: ~\nh: Null\ni: TRUE\nj: 1_000\nk: .5\nl: '3'\nm: \"null\"\nn: 1e3\no: -0\np:\nq: |\n  text\n" +
+			"r: .50\ns: 5.00\nt: +1.50\nu: 5.\n"
 		got, err := decode([]byte(spec), YAML)
 		if err != nil {
 			t.Fatal(err)
@@ -90,6 +91,7 @@ func TestImportYAML(t *testing.T) {
 			"e": json.Number("1.50"), "f": json.Number("3"), "g": nil, "h": nil, "i": true,
 			"j": "1_000", "k": json.Number("0.5"), "l": "3", "m": "null", "n": json.Number("1e3"),
 			"o": json.Number("-0"), "p": nil, "q": "text\n",
+			"r": json.Number("0.50"), "s": json.Number("5.00"), "t": json.Number("1.50"), "u": json.Number("5.0"),
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("got %#v", got)

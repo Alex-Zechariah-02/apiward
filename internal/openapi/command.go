@@ -186,6 +186,9 @@ func runExport(values map[string]string, limits policy.Limits, stderr io.Writer)
 	if err != nil {
 		return ExitFailed, err
 	}
+	if err := fits(data, format); err != nil {
+		return ExitFailed, err
+	}
 	if err := write(values["out"], json.RawMessage(data), values["report"], report); err != nil {
 		return ExitFailed, err
 	}

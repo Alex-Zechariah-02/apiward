@@ -244,6 +244,33 @@ func TestExportFlags(t *testing.T) {
 	}
 }
 
+// The written bytes are measured: compact JSON exactly at the limit indents over it.
+func TestExportWrittenSize(t *testing.T) {
+	document := map[string]any{"openapi": "3.1.0", "info": map[string]any{"title": "t", "version": "1"}, "paths": map[string]any{}, "pad": ""}
+	compact, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document["pad"] = strings.Repeat("x", MaxSpecBytes-len(compact))
+	compact, err = json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(compact) != MaxSpecBytes {
+		t.Fatalf("compact %d bytes, want %d", len(compact), MaxSpecBytes)
+	}
+	written, err := encode(document, JSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(written) <= MaxSpecBytes {
+		t.Fatalf("written %d bytes, want over %d", len(written), MaxSpecBytes)
+	}
+	if err := fits(written, JSON); err == nil || !strings.Contains(err.Error(), "larger than 1 MiB") {
+		t.Fatalf("error %v, want the written size refusal", err)
+	}
+}
+
 // The refusal schema is built per call: a change through one description
 // cannot reach another operation's or export's.
 func TestRefusalSchemaPerCall(t *testing.T) {

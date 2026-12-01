@@ -1,4 +1,4 @@
-// Reading limits: a description over the size limit is refused before it is parsed.
+// Reading limits and internal reference resolution: size, format and RFC 6901 fragment rules.
 
 package openapi
 
@@ -21,5 +21,36 @@ func TestDecodeLimit(t *testing.T) {
 func TestDecodeRefusesUnknownFormat(t *testing.T) {
 	if _, err := decode([]byte(`{"openapi": "3.1.0"}`), Format("xml")); err == nil {
 		t.Fatal("an unknown format was decoded")
+	}
+}
+
+func TestResolveFragment(t *testing.T) {
+	root := map[string]any{"components": map[string]any{"schemas": map[string]any{
+		"a/b": "slash", "percent%key": "percent", "list": []any{"zero", "one"},
+	}}}
+	cases := []struct {
+		ref   string
+		want  any
+		valid bool
+	}{
+		{"#/components/schemas/a~1b", "slash", true},
+		{"#/components/schemas/percent%25key", "percent", true},
+		{"#/components/schemas/list/0", "zero", true},
+		{"#/components/schemas/list/1", "one", true},
+		{"#/components/schemas/list/01", nil, false},
+		{"#/components/schemas/list/+0", nil, false},
+		{"#/components/schemas/list/-0", nil, false},
+		{"#/components/schemas/list/%2B0", nil, false},
+		{"#/components/schemas/list/%", nil, false},
+	}
+	for _, c := range cases {
+		_, got, refused := resolve(root, c.ref, "#/test")
+		if c.valid {
+			if refused != nil || got != c.want {
+				t.Errorf("%s: got %v, refusal %v; want %v", c.ref, got, refused, c.want)
+			}
+		} else if refused == nil {
+			t.Errorf("%s: got %v without a refusal", c.ref, got)
+		}
 	}
 }

@@ -49,11 +49,16 @@ func (m *mapper) security(object map[string]any, c *candidate) *refusal {
 			if refused := m.scheme(defined, name); refused != nil {
 				return refused
 			}
-			scopes, _ := requirement[name].([]any)
+			scopes, isList := requirement[name].([]any)
+			if !isList {
+				return refuse(CodeSecurity, "", "The security requirement for %q must be a list of scope names.", policy.Clip(name))
+			}
 			for _, scope := range scopes {
-				if text, ok := scope.(string); ok {
-					c.scopes = append(c.scopes, policy.Clip(text))
+				text, isString := scope.(string)
+				if !isString {
+					return refuse(CodeSecurity, "", "The security requirement for %q must be a list of scope names.", policy.Clip(name))
 				}
+				c.scopes = append(c.scopes, policy.Clip(text))
 			}
 		}
 	}
@@ -195,6 +200,10 @@ func (m *mapper) body(object map[string]any, pointer string, c *candidate, s *sc
 		return refused
 	}
 	requestBody, _ := node.(map[string]any)
+	_, requiredOK := requestBody["required"].(bool)
+	if _, present := requestBody["required"]; present && !requiredOK {
+		return refuse(CodeKeyword, at+"/required", "The request body's required member must be true or false.")
+	}
 	content, _ := requestBody["content"].(map[string]any)
 	if len(content) == 0 {
 		return refuse(CodeMediaType, "", "The request body names no media type.")

@@ -4,6 +4,7 @@ package openapi
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -147,6 +148,11 @@ func resolve(root map[string]any, ref any, pointer string) (string, any, *refusa
 	if !internal {
 		return "", nil, refuse(CodeExternalRef, pointer, "The reference %s points outside this file; nothing is fetched.", policy.Clip(name))
 	}
+	fragment, err := url.PathUnescape(path)
+	if err != nil {
+		return "", nil, refuse(CodeRefInvalid, pointer, "The reference %s does not exist in this file.", policy.Clip(name))
+	}
+	path = fragment
 	var node any = root
 	for _, part := range strings.Split(path, "/") {
 		part = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
@@ -154,9 +160,9 @@ func resolve(root map[string]any, ref any, pointer string) (string, any, *refusa
 		case map[string]any:
 			node, ok = container[part]
 		case []any:
-			index, err := strconv.Atoi(part)
-			// An index outside the array would panic; a non-number part names no node.
-			ok = err == nil && index >= 0 && index < len(container)
+			index, valid := arrayIndex(part)
+			// An index outside the array would panic; a token outside the array-index form names no node.
+			ok = valid && index < len(container)
 			if ok {
 				node = container[index]
 			}
@@ -167,7 +173,24 @@ func resolve(root map[string]any, ref any, pointer string) (string, any, *refusa
 			return "", nil, refuse(CodeRefInvalid, pointer, "The reference %s does not exist in this file.", policy.Clip(name))
 		}
 	}
-	return name, node, nil
+	return "#/" + fragment, node, nil
+}
+
+// RFC 6901 array indexes are 0, or digits with no leading zero.
+func arrayIndex(text string) (int, bool) {
+	if text == "" || len(text) > 1 && text[0] == '0' {
+		return 0, false
+	}
+	for i := 0; i < len(text); i++ {
+		if text[i] < '0' || text[i] > '9' {
+			return 0, false
+		}
+	}
+	index, err := strconv.Atoi(text)
+	if err != nil {
+		return 0, false
+	}
+	return index, true
 }
 
 func hasType(value any, name string) bool {

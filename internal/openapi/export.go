@@ -268,6 +268,15 @@ func readable(document map[string]any) error {
 	return nil
 }
 
+// fits refuses written bytes the import would refuse for their size: the
+// indented encoding is larger than the compact one readable measured.
+func fits(written []byte, format Format) error {
+	if len(written) > MaxSpecBytes {
+		return fmt.Errorf("the description would not be accepted by the import: the %s encoding is larger than %d MiB", format, MaxSpecBytes>>20)
+	}
+	return nil
+}
+
 // apiSettings returns the exchange root members of an API's settings that
 // are present.
 func apiSettings(api policy.API) map[string]any {
