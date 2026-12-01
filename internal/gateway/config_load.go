@@ -82,12 +82,9 @@ func PolicyLimits(path string) (policy.Limits, error) {
 // name the database, the audit log and the trusted keys, so the file is
 // trusted as a key is: no other local account may rewrite it.
 func readSettings(path string) ([]byte, error) {
-	named, err := os.Stat(path)
+	named, err := filecheck.Regular(path)
 	if err != nil {
-		return nil, err
-	}
-	if !named.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s must name a regular file, not a device or directory", path)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := filecheck.Trusted(named); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

@@ -15,6 +15,10 @@ import (
 // ErrTooLarge refuses a file over Read's limit.
 var ErrTooLarge = errors.New("the file is larger")
 
+// ErrNotRegular refuses a directory, pipe, device or socket where a regular
+// file must be.
+var ErrNotRegular = errors.New("the path must name a regular file")
+
 // Regular returns the information of the file at path, refusing anything
 // but a regular file (a directory, pipe, device or socket) without opening
 // it.
@@ -24,7 +28,7 @@ func Regular(path string) (os.FileInfo, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, errors.New("the path must name a regular file")
+		return nil, ErrNotRegular
 	}
 	return info, nil
 }

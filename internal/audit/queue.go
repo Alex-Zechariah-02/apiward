@@ -45,7 +45,7 @@ func (a *AuditLog) Commit(ctx context.Context, e Event) error {
 	}
 	entry := &auditEntry{event: e, done: make(chan error, 1)}
 	if err := a.enqueue(entry); err != nil {
-		return fmt.Errorf("%w: %v", errAuditFailed, err)
+		return fmt.Errorf("%w: %w", errAuditFailed, err)
 	}
 	start := time.Now()
 	select {

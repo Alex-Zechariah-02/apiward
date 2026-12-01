@@ -4,10 +4,13 @@
 package gateway
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 )
 
 func TestSettingsFileRead(t *testing.T) {
@@ -18,7 +21,7 @@ func TestSettingsFileRead(t *testing.T) {
 	if err := os.WriteFile(path, []byte(valid), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readNativeConfig(filepath.Dir(path)); err == nil || !strings.Contains(err.Error(), "must name a regular file") {
+	if _, err := readNativeConfig(filepath.Dir(path)); !errors.Is(err, filecheck.ErrNotRegular) {
 		t.Errorf("a directory: got %v", err)
 	}
 	link := filepath.Join(t.TempDir(), "link.json")

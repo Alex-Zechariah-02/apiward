@@ -19,10 +19,10 @@ func TestAuditQueueIsBounded(t *testing.T) {
 	a := &AuditLog{boot: "test", queue: make(chan *auditEntry, 1), done: make(chan struct{})}
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	if err := a.Commit(ctx, Event{Kind: "request.admitted"}); !errors.Is(err, errAuditFailed) || !strings.Contains(err.Error(), "timed out") {
+	if err := a.Commit(ctx, Event{Kind: "request.admitted"}); !errors.Is(err, ErrTimedOut) {
 		t.Fatalf("queued but unwritten: %v", err)
 	}
-	if err := a.Commit(context.Background(), Event{Kind: "request.admitted"}); !errors.Is(err, errAuditFailed) || !strings.Contains(err.Error(), "queue full") {
+	if err := a.Commit(context.Background(), Event{Kind: "request.admitted"}); !errors.Is(err, errAuditFailed) || !errors.Is(err, errQueueFull) {
 		t.Fatalf("queue full: %v", err)
 	}
 	a.Record(Event{Kind: "request.rejected"})

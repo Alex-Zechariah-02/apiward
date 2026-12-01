@@ -10,12 +10,13 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
 )
 
@@ -126,7 +127,7 @@ func TestSignerFileSize(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadSigner(path); err == nil || !strings.Contains(err.Error(), "larger than") {
+	if _, err := LoadSigner(path); !errors.Is(err, filecheck.ErrTooLarge) {
 		t.Fatalf("over-size key: %v", err)
 	}
 	if err := os.WriteFile(path, data[:len(data)-64<<10], 0o600); err != nil {
