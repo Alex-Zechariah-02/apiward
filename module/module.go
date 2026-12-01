@@ -258,15 +258,15 @@ func Registered() []Info {
 // Extensions returns the registered modules that are not built in, sorted
 // by phase and then ID: the ones whose checks the pipeline runs and whose
 // policy members the gateway reads. The sorted list is kept until the next
-// Register, so a policy decode reads it without the lock or a sort; callers
-// must not change it.
+// Register, so a policy decode reads it without the lock or a sort; each
+// caller gets its own copy, so none can reorder the kept list.
 func Extensions() []Control {
 	if list := extensions.Load(); list != nil {
-		return *list
+		return slices.Clone(*list)
 	}
 	list := sorted(false)
 	extensions.Store(&list)
-	return list
+	return slices.Clone(list)
 }
 
 // extensions holds Extensions' result; Register clears it.
