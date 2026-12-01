@@ -16,10 +16,12 @@ import (
 // A full cache drops its oldest entry, so 64 keeps one profile's map small.
 const maxSessions = 64
 
-// sessionCache is a tls.ClientSessionCache whose entries expire.
+// sessionCache is a tls.ClientSessionCache whose entries expire by its
+// clock, now, which is read and replaced only under mu.
 type sessionCache struct {
 	lifetime time.Duration
 	mu       sync.Mutex
+	now      func() time.Time
 	entries  map[string]session
 }
 
@@ -29,7 +31,7 @@ type session struct {
 }
 
 func newSessionCache(lifetime time.Duration) *sessionCache {
-	return &sessionCache{lifetime: lifetime, entries: map[string]session{}}
+	return &sessionCache{lifetime: lifetime, now: time.Now, entries: map[string]session{}}
 }
 
 // Get returns the session for key unless it has outlived the lifetime.
@@ -40,7 +42,7 @@ func (c *sessionCache) Get(key string) (*tls.ClientSessionState, bool) {
 	if !ok {
 		return nil, false
 	}
-	if time.Since(s.added) >= c.lifetime {
+	if c.now().Sub(s.added) >= c.lifetime {
 		delete(c.entries, key)
 		return nil, false
 	}
@@ -59,7 +61,7 @@ func (c *sessionCache) Put(key string, state *tls.ClientSessionState) {
 	if _, ok := c.entries[key]; !ok && len(c.entries) >= maxSessions {
 		c.dropOldest()
 	}
-	c.entries[key] = session{state: state, added: time.Now()}
+	c.entries[key] = session{state: state, added: c.now()}
 }
 
 func (c *sessionCache) dropOldest() {

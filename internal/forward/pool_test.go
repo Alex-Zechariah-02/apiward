@@ -168,15 +168,13 @@ func TestPoolNeverResends(t *testing.T) {
 	}
 }
 
-// age makes every session n holds look d older, so a test does not depend
-// on how finely the clock resolves the time between two connections.
+// age moves every session cache's clock of n forward by d, so a test does
+// not depend on how finely the clock resolves the time between connections.
 func age(n *Network, d time.Duration) {
 	for _, cache := range n.sessions {
 		cache.mu.Lock()
-		for key, s := range cache.entries {
-			s.added = s.added.Add(-d)
-			cache.entries[key] = s
-		}
+		now := cache.now
+		cache.now = func() time.Time { return now().Add(d) }
 		cache.mu.Unlock()
 	}
 }
