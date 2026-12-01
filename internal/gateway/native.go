@@ -128,8 +128,7 @@ func startNative(cfg nativeConfig, logger *slog.Logger) (*nativeGateway, error) 
 	}
 	redirectListener, err := listenRedirect(cfg.redirect)
 	if err != nil {
-		listener.Close()
-		return nil, errors.Join(err, c.Stop())
+		return nil, errors.Join(err, listener.Close(), c.Stop())
 	}
 	serving := admin.ServesTLS
 	if d.certificate == nil {
@@ -137,8 +136,7 @@ func startNative(cfg nativeConfig, logger *slog.Logger) (*nativeGateway, error) 
 	}
 	metricsListener, healthListener, err := d.listen(serving)
 	if err != nil {
-		closeListeners(listener, redirectListener)
-		return nil, errors.Join(err, c.Stop())
+		return nil, errors.Join(err, closeListeners(listener, redirectListener), c.Stop())
 	}
 	listener = connections.CapPerAddress(listener, cfg.maxConnections, cfg.perAddress, c.Observations().ConnectionRefused)
 	if redirectListener != nil {

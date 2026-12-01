@@ -105,16 +105,12 @@ jobs:
       # Correctness checks beyond go vet, on both build variants.
       - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
       - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags faultinject ./...
-      # Security checks on the shipped code. Two rules are left out after a
-      # review of every finding: G104 (unchecked errors) flags only cleanup,
-      # writes to a client that has gone and audit writes that record their
-      # own failure; G304 (file path from a variable) flags only paths from
-      # the operator's configuration and command line. The test-support
-      # packages are left out because they run commands and open files by
-      # design.
+      # Security checks on the shipped code, every rule on; each accepted
+      # finding carries a #nosec with its reason on its own line. The
+      # test-support packages are left out because they run commands and open
+      # files by design.
       - run: >-
           go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 -quiet
-          -exclude=G104,G304
           -exclude-dir=dashboard
           -exclude-dir=internal/gatewaytest
           -exclude-dir=internal/testfixture

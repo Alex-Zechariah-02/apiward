@@ -43,6 +43,7 @@ func sameFile(a, b string) bool {
 // fileDigest reads a regular file through one handle and returns its
 // SHA-256, size and identity, which samePath checks again later.
 func fileDigest(path string) (string, int64, os.FileInfo, error) {
+	// #nosec G304 -- a backup file an operator command names
 	file, err := os.Open(path)
 	if err != nil {
 		return "", 0, nil, err
@@ -81,6 +82,7 @@ func samePath(path string, info os.FileInfo) error {
 
 // readBounded reads a file of at most limit bytes and refuses a larger one.
 func readBounded(path string, limit int64) ([]byte, error) {
+	// #nosec G304 -- a file an operator command names, read bounded
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -99,15 +101,14 @@ func readBounded(path string, limit int64) ([]byte, error) {
 // writeNewFile writes value as JSON to a file that must not exist yet.
 func writeNewFile(path string, value any) error {
 	// 0600 keeps the manifest owner-only where mode bits apply; O_EXCL never replaces.
+	// #nosec G304 -- a manifest path an operator command names
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
-		file.Close()
-		os.Remove(path)
-		return err
+		return errors.Join(err, file.Close(), os.Remove(path))
 	}
 	_, err = file.Write(append(data, '\n'))
 	if err == nil {
@@ -115,7 +116,7 @@ func writeNewFile(path string, value any) error {
 	}
 	err = errors.Join(err, file.Close())
 	if err != nil {
-		os.Remove(path)
+		err = errors.Join(err, os.Remove(path))
 	}
 	return err
 }

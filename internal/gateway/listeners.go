@@ -168,14 +168,16 @@ func (s *servingCertificate) config(http2 bool) *tls.Config {
 	}
 }
 
-// closeListeners closes the listeners bound so far; an optional one that
-// was not configured is nil and skipped.
-func closeListeners(listeners ...net.Listener) {
+// closeListeners closes the listeners bound so far and returns their close
+// errors; an optional one that was not configured is nil and skipped.
+func closeListeners(listeners ...net.Listener) error {
+	var err error
 	for _, l := range listeners {
 		if l != nil {
-			l.Close()
+			err = errors.Join(err, l.Close())
 		}
 	}
+	return err
 }
 
 // checkHealth runs the health command: it asks the configured metrics
@@ -205,6 +207,7 @@ func checkHealth(configPath string, logger *slog.Logger) int {
 		logger.Error("not ready", "error", err)
 		return exitFailed
 	}
+	// #nosec G104 -- the probe reads only the status, which a close error cannot change
 	reply.Body.Close()
 	if reply.StatusCode != http.StatusOK {
 		logger.Error("not ready", "status", reply.StatusCode)

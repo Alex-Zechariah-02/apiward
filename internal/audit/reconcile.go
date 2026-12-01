@@ -41,6 +41,7 @@ type scanned struct {
 // did not decode, and whether the file ended with audit.closed and its chain
 // record. An empty file counts as closed.
 func unfinished(path string, end int64, window time.Duration) ([]scanned, int, bool, error) {
+	// #nosec G304 -- a file in the configured audit folder
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, 0, false, err

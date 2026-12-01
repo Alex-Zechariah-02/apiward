@@ -30,8 +30,7 @@ func OpenForMigration(path string) (*DB, int, error) {
 	}
 	version, err := migratable(db)
 	if err != nil {
-		db.Close()
-		return nil, version, err
+		return nil, version, errors.Join(err, db.Close())
 	}
 	return &DB{db: db, path: path}, version, nil
 }

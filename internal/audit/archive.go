@@ -232,6 +232,7 @@ func copyFile(src, dst string) error {
 	}
 	defer in.Close()
 	// 0600 keeps an archived file readable only by the gateway's user.
+	// #nosec G304 -- a copy in the configured archive folder
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -250,6 +251,7 @@ func (r *archiver) probe() error {
 		return err
 	}
 	path := filepath.Join(r.dir, ".probe")
+	// #nosec G304 -- the probe in the configured archive folder
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err

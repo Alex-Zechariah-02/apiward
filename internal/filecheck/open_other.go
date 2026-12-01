@@ -7,5 +7,6 @@ package filecheck
 import "os"
 
 func openRead(path string) (*os.File, error) {
+	// #nosec G304 -- callers pass operator-configured paths
 	return os.Open(path)
 }

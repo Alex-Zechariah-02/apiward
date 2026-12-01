@@ -205,6 +205,7 @@ func fileDigest(path string) (string, error) {
 // tombstone writes the empty, synced file <name>.evicted in dir.
 func tombstone(dir, name string) error {
 	// 0600: the tombstone is the gateway's own file.
+	// #nosec G304 -- a tombstone in the configured audit folder
 	file, err := os.OpenFile(filepath.Join(dir, name+evictedSuffix), os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err

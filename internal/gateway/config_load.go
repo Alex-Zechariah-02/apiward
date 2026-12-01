@@ -92,6 +92,7 @@ func readSettings(path string) ([]byte, error) {
 	if err := filecheck.Trusted(named); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	// #nosec G304 -- the operator's settings file, checked as a key is
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err

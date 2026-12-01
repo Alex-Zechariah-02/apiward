@@ -51,11 +51,10 @@ func Connect(path, journal string) (*sql.DB, error) {
 	db.SetMaxOpenConns(1)
 
 	if _, err := db.Exec("BEGIN IMMEDIATE; COMMIT"); err != nil {
-		db.Close()
 		if isBusy(err) {
-			return nil, fmt.Errorf("database %q is %w: %w", path, ErrHeld, err)
+			return nil, errors.Join(fmt.Errorf("database %q is %w: %w", path, ErrHeld, err), db.Close())
 		}
-		return nil, fmt.Errorf("%w: opening database: %v", ErrUnavailable, err)
+		return nil, errors.Join(fmt.Errorf("%w: opening database: %v", ErrUnavailable, err), db.Close())
 	}
 	return db, nil
 }
@@ -80,8 +79,7 @@ func OpenStore(path string) (*DB, error) {
 		return nil, err
 	}
 	if err := Verify(db); err != nil {
-		db.Close()
-		return nil, err
+		return nil, errors.Join(err, db.Close())
 	}
 	return &DB{db: db, path: path}, nil
 }
@@ -137,13 +135,11 @@ func CreateStore(ctx context.Context, path, installation string, first Enrolment
 		return nil, err
 	}
 	if _, err := db.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL; VACUUM"); err != nil {
-		db.Close()
-		return nil, err
+		return nil, errors.Join(err, db.Close())
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		db.Close()
-		return nil, err
+		return nil, errors.Join(err, db.Close())
 	}
 	defer tx.Rollback()
 
@@ -174,8 +170,7 @@ func CreateStore(ctx context.Context, path, installation string, first Enrolment
 		err = Verify(db)
 	}
 	if err != nil {
-		db.Close()
-		return nil, err
+		return nil, errors.Join(err, db.Close())
 	}
 	return &DB{db: db, path: path}, nil
 }
@@ -185,6 +180,7 @@ func CreateStore(ctx context.Context, path, installation string, first Enrolment
 // It fails if the file exists, so nothing is ever replaced. SQLite
 // writes a database or VACUUM INTO output into the empty file it finds.
 func CreatePrivate(path string) error {
+	// #nosec G304 -- an operator-configured database or backup path
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err

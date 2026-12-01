@@ -20,6 +20,7 @@ func LockDeployment(database string) (*os.File, error) {
 	if err := RegularPath(path); err != nil {
 		return nil, err
 	}
+	// #nosec G304 -- the lock file beside the operator-configured database
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
@@ -31,12 +32,10 @@ func LockDeployment(database string) (*os.File, error) {
 		err = filecheck.Private(info)
 	}
 	if err != nil {
-		file.Close()
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, errors.Join(fmt.Errorf("%s: %w", path, err), file.Close())
 	}
 	if err := lockFile(file); err != nil {
-		file.Close()
-		return nil, fmt.Errorf("database %q is %w: %w", database, ErrHeld, err)
+		return nil, errors.Join(fmt.Errorf("database %q is %w: %w", database, ErrHeld, err), file.Close())
 	}
 	return file, nil
 }

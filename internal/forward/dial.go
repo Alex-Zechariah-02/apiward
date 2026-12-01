@@ -84,7 +84,7 @@ func (p *upstreamProxy) dialTLS(ctx context.Context, network, address string) (n
 	}
 	session := tls.Client(conn, config)
 	if err := session.HandshakeContext(ctx); err != nil {
-		conn.Close()
+		err = errors.Join(err, conn.Close())
 		if _, invalid := errors.AsType[*tls.CertificateVerificationError](err); invalid {
 			return nil, fmt.Errorf("%w: %w", errCertificate, err)
 		}

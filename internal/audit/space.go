@@ -29,6 +29,7 @@ func (a *AuditLog) enterNoSpace(err error) {
 		// An append may have left part of the batch past the logical end;
 		// shrinking needs no space.
 		if truncErr := a.file.Truncate(a.size); truncErr != nil {
+			// #nosec G104 -- failWrite records the failure and always returns errDown
 			a.failWrite(errors.Join(err, truncErr), "sync_failed")
 			return
 		}

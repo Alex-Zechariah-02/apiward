@@ -235,8 +235,7 @@ func (c *Controller) Open() error {
 	}
 	st, err := store.OpenStore(cfg.Database)
 	if err != nil && !errors.Is(err, store.ErrUnavailable) {
-		ownership.Close()
-		return c.abandonOpen(err)
+		return c.abandonOpen(errors.Join(err, ownership.Close()))
 	}
 	auditSigner := cfg.AuditSigner
 	if auditSigner == nil && c.signer.Load() != nil {

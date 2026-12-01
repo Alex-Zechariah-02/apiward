@@ -83,6 +83,7 @@ func (p *connPool) take(key poolKey) *pooledConn {
 		if c.conn.Reserve() == nil {
 			return c
 		}
+		// #nosec G104 -- a dropped idle connection: no request waits on its close
 		c.conn.Close()
 	}
 }
@@ -114,6 +115,7 @@ func (p *connPool) pop(key poolKey) *pooledConn {
 func (p *connPool) changed(c *pooledConn) {
 	if c.conn.Err() != nil {
 		p.unlist(c)
+		// #nosec G104 -- the connection already failed; its exchange reported that
 		c.conn.Close()
 		return
 	}
@@ -127,6 +129,7 @@ func (p *connPool) changed(c *pooledConn) {
 	}
 	if p.closed || c.key.network != p.current || len(p.idle[c.key]) >= p.settings.MaxIdle {
 		p.mu.Unlock()
+		// #nosec G104 -- a connection the pool cannot keep: no request waits on its close
 		c.conn.Close()
 		return
 	}
@@ -240,6 +243,7 @@ func (p *connPool) close() {
 
 func closeAll(conns []*pooledConn) {
 	for _, c := range conns {
+		// #nosec G104 -- idle connections being dropped: no request waits on their close
 		c.conn.Close()
 	}
 }

@@ -1,3 +1,6 @@
+// Command testfixture runs one fixture service (orders, inventory or
+// reports) on loopback addresses until interrupted, with the control secret
+// read from a file.
 package main
 
 import (
@@ -30,6 +33,7 @@ func run(name, listen, control, secretFile string) error {
 	if err != nil {
 		return err
 	}
+	// #nosec G304 -- the secret file the fixture's own flag names
 	secret, err := os.ReadFile(secretFile)
 	if err != nil {
 		return fmt.Errorf("reading control secret: %w", err)

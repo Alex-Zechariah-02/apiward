@@ -217,8 +217,7 @@ func (d *deployment) listen(serving admin.Serving) (metrics, health net.Listener
 	if d.config.healthListen != "" {
 		health, err = net.Listen("tcp", d.config.healthListen)
 		if err != nil {
-			metrics.Close()
-			return nil, nil, classify(ErrListen, fmt.Errorf("health listener: %w", err))
+			return nil, nil, errors.Join(classify(ErrListen, fmt.Errorf("health listener: %w", err)), metrics.Close())
 		}
 		d.healthListen = health.Addr().String()
 		health = connections.Cap(health, connections.Auxiliary, d.controller.Observations().Refuser(monitor.ListenerHealth))
@@ -232,8 +231,7 @@ func (d *deployment) listen(serving admin.Serving) (metrics, health net.Listener
 		jwksFn = func() []byte { return d.controller.Signer().JWKS() }
 	}
 	if err := d.controller.Start(admin.New(admin.Deps{Control: d.controller, Limiter: d.limiter, UI: ui, Serving: serving, Logger: d.logger, JWKS: jwksFn}).Handler()); err != nil {
-		closeListeners(metrics, health)
-		return nil, nil, classify(ErrListen, fmt.Errorf("admin listener: %w", err))
+		return nil, nil, errors.Join(classify(ErrListen, fmt.Errorf("admin listener: %w", err)), closeListeners(metrics, health))
 	}
 	// Every listener is bound by now: the native data listener before this.
 	recordStart(d.controller, d.config)

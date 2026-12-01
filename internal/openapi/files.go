@@ -88,6 +88,7 @@ func writeNew(files []newFile) error {
 	}
 	defer func() {
 		for _, temporary := range temps {
+			// #nosec G104 -- a temporary left behind is hidden and a retry ignores it
 			os.Remove(temporary)
 		}
 	}()

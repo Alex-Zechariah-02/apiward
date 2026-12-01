@@ -59,6 +59,7 @@ func (a *AuditLog) run() {
 			a.writeSummary()
 		case <-checkpoints.C:
 			if e, ok := a.checkpoint(a.head); ok {
+				// #nosec G104 -- write records a failure in the log's health; no caller waits on a checkpoint
 				a.write([]*auditEntry{{event: e}}, internalBatch)
 			}
 		case <-retry.C:

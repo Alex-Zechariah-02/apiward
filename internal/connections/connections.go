@@ -96,6 +96,7 @@ func (l *listener) Accept() (net.Conn, error) {
 			}
 		}
 		l.open.Add(-1)
+		// #nosec G104 -- a refused connection: the refusal is counted below
 		conn.Close()
 		l.refused()
 	}

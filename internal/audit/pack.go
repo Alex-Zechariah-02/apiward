@@ -114,6 +114,7 @@ func writePacked(src, temporary string, e Event) (int64, error) {
 	}
 	defer in.Close()
 	// 0600 keeps an archived file readable only by the gateway's user.
+	// #nosec G304 -- a temporary in the configured audit folder
 	out, err := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 0, err

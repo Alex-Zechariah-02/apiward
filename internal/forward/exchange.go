@@ -72,12 +72,12 @@ func (p *connPool) dial(ctx context.Context, key poolKey) (*pooledConn, error) {
 		return nil, err
 	}
 	if err := conn.Reserve(); err != nil {
-		conn.Close()
-		return nil, err
+		return nil, errors.Join(err, conn.Close())
 	}
 	c := &pooledConn{conn: conn, key: key}
 	c.timer = time.AfterFunc(p.settings.IdleTimeout, func() {
 		if p.expire(c, time.Now()) {
+			// #nosec G104 -- an expired idle connection: no request waits on its close
 			c.conn.Close()
 		}
 	})

@@ -12,5 +12,6 @@ import (
 )
 
 func openRead(path string) (*os.File, error) {
+	// #nosec G304 -- callers pass operator-configured paths
 	return os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 }

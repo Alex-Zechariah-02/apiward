@@ -17,6 +17,7 @@ func SyncDir(dir string) error {
 	if runtime.GOOS == "windows" {
 		return nil
 	}
+	// #nosec G304 -- the folder of a file the gateway wrote
 	handle, err := os.Open(dir)
 	if err != nil {
 		return err

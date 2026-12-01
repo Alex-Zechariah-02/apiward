@@ -114,7 +114,7 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 	incomplete, err := a.open()
 	if err != nil {
 		if a.file != nil {
-			a.file.Close()
+			err = errors.Join(err, a.file.Close())
 			a.file = nil
 		}
 		a.openErr = err
