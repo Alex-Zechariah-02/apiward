@@ -216,7 +216,7 @@ func DecodePolicy(document []byte, limits Limits) (Policy, error) {
 		return Policy{}, Invalid(CodeSchemaVersion, "schema_version")
 	}
 	for i, members := range taken {
-		if len(members) > 0 && i < len(p.Operations) {
+		if len(members) > 0 {
 			p.Operations[i].Modules = members
 		}
 	}

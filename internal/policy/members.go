@@ -118,7 +118,7 @@ func (c *container) member(name string) error {
 		return Invalid(CodeUnknownField, "%s", Clip(name))
 	}
 	if c.names[name] {
-		return Invalid(CodeDuplicateMember, "%s", name)
+		return Invalid(CodeDuplicateMember, "%s", Clip(name))
 	}
 	if c.names == nil {
 		c.names = map[string]bool{}

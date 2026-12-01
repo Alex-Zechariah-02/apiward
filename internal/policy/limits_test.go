@@ -13,10 +13,10 @@ func TestClip(t *testing.T) {
 		name, text, want string
 	}{
 		{"short text unchanged", "orders", "orders"},
-		{"exactly the limit unchanged", strings.Repeat("a", 256), strings.Repeat("a", 256)},
-		{"long text cut at the limit", strings.Repeat("a", 300), strings.Repeat("a", 256) + "…"},
-		{"sequence across the limit kept whole", strings.Repeat("a", 255) + "é" + strings.Repeat("a", 10), strings.Repeat("a", 255) + "…"},
-		{"sequence ending at the limit kept", strings.Repeat("a", 254) + "é" + "b", strings.Repeat("a", 254) + "é" + "…"},
+		{"exactly the limit unchanged", strings.Repeat("a", ClipBytes), strings.Repeat("a", ClipBytes)},
+		{"long text cut at the limit", strings.Repeat("a", ClipBytes+44), strings.Repeat("a", ClipBytes) + "…"},
+		{"sequence across the limit kept whole", strings.Repeat("a", ClipBytes-1) + "é" + strings.Repeat("a", 10), strings.Repeat("a", ClipBytes-1) + "…"},
+		{"sequence ending at the limit kept", strings.Repeat("a", ClipBytes-2) + "é" + "b", strings.Repeat("a", ClipBytes-2) + "é" + "…"},
 	}
 	for _, c := range cases {
 		got := Clip(c.text)

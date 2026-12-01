@@ -77,14 +77,16 @@ func CheckID(id, field string, args ...any) error {
 	return nil
 }
 
-// Clip shortens untrusted text to 256 bytes, without splitting a UTF-8
+// ClipBytes is the most bytes of untrusted text Clip keeps.
+const ClipBytes = 256
+
+// Clip shortens untrusted text to ClipBytes bytes, without splitting a UTF-8
 // sequence, before it is echoed in a report or an error.
 func Clip(text string) string {
-	const limit = 256
-	if len(text) <= limit {
+	if len(text) <= ClipBytes {
 		return text
 	}
-	cut := limit
+	cut := ClipBytes
 	for cut > 0 && text[cut]&0xc0 == 0x80 {
 		cut--
 	}
