@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -108,18 +109,17 @@ func WriteAudit(file *os.File, data []byte, offset int64, sync func(*os.File) er
 		file.WriteAt(data[:len(data)/2], offset)
 		os.Exit(faultExitCode)
 	}
-	if _, err := file.WriteAt(data, offset); err != nil {
-		return err
-	}
-	switch {
-	case faultEnabled("audit-sync"):
-		return errors.New("injected audit sync failure")
-	case faultEnabled("audit-crash-before-sync") && admission:
-		os.Exit(faultExitCode)
-	case faultEnabled("audit-slow-sync") && admission:
-		time.Sleep(3 * time.Second)
-	}
-	return sync(file)
+	return writeAudit(file, data, offset, func(file *os.File) error {
+		switch {
+		case faultEnabled("audit-sync"):
+			return errors.New("injected audit sync failure")
+		case faultEnabled("audit-crash-before-sync") && admission:
+			os.Exit(faultExitCode)
+		case faultEnabled("audit-slow-sync") && admission:
+			time.Sleep(3 * time.Second)
+		}
+		return sync(file)
+	})
 }
 
 // noSpace is the error a full disk gives a write to file: ENOSPC, or
@@ -147,7 +147,8 @@ func evictReserveExists(file *os.File) bool {
 // holdAudit holds the writer before a write while the file GATEWAY_AUDIT_HOLD
 // names exists, so a test can queue events behind a writer held at a known
 // point and decide when it continues. Once held, the writer creates the
-// file's ".held" companion.
+// file's ".held" companion and waits, for at most ten seconds, for the hold
+// file to go away.
 func holdAudit() {
 	hold := os.Getenv("GATEWAY_AUDIT_HOLD")
 	if hold == "" {
@@ -156,8 +157,10 @@ func holdAudit() {
 	if _, err := os.Stat(hold); err != nil {
 		return
 	}
-	os.WriteFile(hold+".held", nil, 0o600)
-	for {
+	if err := os.WriteFile(hold+".held", nil, 0o600); err != nil {
+		os.Exit(faultExitCode)
+	}
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		if _, err := os.Stat(hold); err != nil {
 			return
 		}
@@ -197,6 +200,11 @@ func WallOffset() time.Duration {
 	if err != nil {
 		return 0
 	}
+	const maxOffset = math.MaxInt64 / int64(time.Millisecond)
+	const minOffset = math.MinInt64 / int64(time.Millisecond)
+	if ms > maxOffset || ms < minOffset {
+		os.Exit(faultExitCode)
+	}
 	return time.Duration(ms) * time.Millisecond
 }
 
@@ -225,10 +233,14 @@ func SignalCapture(path, generation string) {
 	// Owner-only mode, so other users of the host cannot read the capture points.
 	file, err := os.OpenFile(os.Getenv("GATEWAY_HOLD_FILE"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
-		return
+		os.Exit(faultExitCode)
 	}
-	file.WriteString(generation + "\n")
-	file.Close()
+	if _, err := file.WriteString(generation + "\n"); err != nil {
+		os.Exit(faultExitCode)
+	}
+	if err := file.Close(); err != nil {
+		os.Exit(faultExitCode)
+	}
 
 	release := os.Getenv("GATEWAY_HOLD_RELEASE")
 	if release == "" {

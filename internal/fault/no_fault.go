@@ -16,10 +16,7 @@ func CrashPoint(string) {}
 
 // WriteAudit writes data at offset and makes it durable with sync.
 func WriteAudit(file *os.File, data []byte, offset int64, sync func(*os.File) error) error {
-	if _, err := file.WriteAt(data, offset); err != nil {
-		return err
-	}
-	return sync(file)
+	return writeAudit(file, data, offset, sync)
 }
 
 func RateClockFault() (int64, bool) { return 0, false }
