@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -60,7 +59,7 @@ func TestNativeStartAndStopRelease(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if g, err := startNative(cfg, logger); err == nil || !strings.Contains(err.Error(), name+" listener") {
+		if g, err := startNative(cfg, logger); !refusedAddress(err, addr) {
 			if g != nil {
 				g.stop()
 			}
@@ -69,6 +68,12 @@ func TestNativeStartAndStopRelease(t *testing.T) {
 		l.Close()
 		assertNativeReleased(t, e, writers, admins, servers)
 	}
+}
+
+// refusedAddress reports whether err is a listener failure at addr.
+func refusedAddress(err error, addr string) bool {
+	opErr, ok := errors.AsType[*net.OpError](err)
+	return errors.Is(err, ErrListen) && ok && opErr.Addr != nil && opErr.Addr.String() == addr
 }
 
 // assertNativeReleased fails unless no native gateway of e's deployment holds

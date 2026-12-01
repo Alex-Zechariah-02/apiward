@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
@@ -279,7 +280,7 @@ func TestNativeForwardingRefusalsReachNoUpstream(t *testing.T) {
 	e.AssertReceipts(3, 0, 0)
 	// Stopped, the controller has written every record it still can; the
 	// failed log is reported.
-	if err := c.Stop(); err == nil || !strings.Contains(err.Error(), "audit log incomplete") {
+	if err := c.Stop(); !errors.Is(err, audit.ErrIncomplete) {
 		t.Fatalf("stop with a failed audit log: %v", err)
 	}
 	for name, text := range map[string]string{"audit log": fmt.Sprint(e.AuditEvents()), "proxy log": logs.String()} {

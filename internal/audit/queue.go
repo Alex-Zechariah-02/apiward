@@ -4,6 +4,7 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -29,6 +30,10 @@ const (
 	entryTaken
 	entryWithdrawn
 )
+
+// ErrIncomplete is Close's error when accepted events or the count of
+// refused events were not written.
+var ErrIncomplete = errors.New("audit log incomplete")
 
 // ErrTimedOut is Commit's error when its wait ended before the record was
 // synced. The record was withdrawn, or, if the writer had already taken it,
@@ -184,7 +189,7 @@ func (a *AuditLog) Close(ctx context.Context) error {
 		return fmt.Errorf("audit log never opened: %w", a.openErr)
 	}
 	if events, lost := a.Unconfirmed(); events > 0 || lost > 0 {
-		return fmt.Errorf("audit log incomplete: %d accepted events and the count of %d refused events not written", events, lost)
+		return fmt.Errorf("%w: %d accepted events and the count of %d refused events not written", ErrIncomplete, events, lost)
 	}
 	return a.fileErr
 }
