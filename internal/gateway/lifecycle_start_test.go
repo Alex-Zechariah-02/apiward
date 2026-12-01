@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
@@ -86,11 +87,15 @@ func TestSecondControllerCannotOwnDeployment(t *testing.T) {
 	// Serial: counts gateway goroutines across the whole test process.
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
+	before := goroutines(auditWriter)
 	first, _ := own(e, controllerConfig(e))
 	if err := first.Start(testAdmin(first)); err != nil {
 		t.Fatal(err)
 	}
 	g := first.Current()
+	// The first controller's writer starts on its own goroutine: the count
+	// is taken once it runs, so it cannot appear after the baseline.
+	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "the first audit writer", func() bool { return goroutines(auditWriter) > before })
 
 	second := controllerConfig(e)
 	second.AuditLog = filepath.Join(e.Dir, "second-audit.log")
