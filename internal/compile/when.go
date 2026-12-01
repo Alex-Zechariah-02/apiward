@@ -8,6 +8,7 @@ package compile
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net"
 	"net/http"
 	"slices"
@@ -70,14 +71,9 @@ func hostPattern(host string) bool {
 	if name == "" || len(name) > maxDNS {
 		return false
 	}
-	for _, label := range strings.Split(name, ".") {
-		if label == "" || len(label) > maxLabel || label[0] == '-' || label[len(label)-1] == '-' {
+	for label := range strings.SplitSeq(name, ".") {
+		if !isLabel(label) {
 			return false
-		}
-		for _, c := range []byte(label) {
-			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
-				return false
-			}
 		}
 	}
 	return true
@@ -166,8 +162,10 @@ func (c *condition) overlaps(o *condition) bool {
 // It sorts each variant list most conditions first and points each variant
 // with an unconditioned sibling at that sibling's rate counter.
 func checkVariants(targets map[string]*target, ops []policy.Operation) error {
-	for _, t := range targets {
-		for method, variants := range t.variants {
+	for _, pattern := range slices.Sorted(maps.Keys(targets)) {
+		t := targets[pattern]
+		for _, method := range slices.Sorted(maps.Keys(t.variants)) {
+			variants := t.variants[method]
 			slices.SortStableFunc(variants, func(a, b *Rule) int { return b.when.count() - a.when.count() })
 			if err := checkCollisions(variants); err != nil {
 				return err

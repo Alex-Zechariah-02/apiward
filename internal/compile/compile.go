@@ -105,45 +105,53 @@ func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.
 	if !notAfter.IsZero() {
 		g.notAfter = notAfter.Round(0)
 	}
+	targets, rules, err := compileOperations(p, apis, endpoints)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkAPIs(p, apis, rules); err != nil {
+		return nil, err
+	}
+	if g.roles, err = checkPermits(p, rules); err != nil {
+		return nil, err
+	}
+	if err := checkVariants(targets, p.Operations); err != nil {
+		return nil, err
+	}
+	g.place(targets)
+	if g.document, err = json.Marshal(p); err != nil {
+		return nil, policy.Invalid(policy.CodeSchemaInvalid, "")
+	}
+	g.id = g.identify()
+	return g, nil
+}
+
+// compileOperations compiles each operation into its rule, keyed by
+// operation ID, and groups the rules by target: a conditioned rule among its
+// method's variants, an unconditioned one as the method's rule.
+func compileOperations(p policy.Policy, apis map[string]*apiRule, endpoints map[string]*Endpoint) (map[string]*target, map[string]*Rule, error) {
 	targets := map[string]*target{}
 	rules := map[string]*Rule{}
 	schemas := schemaSet{}
 	extensions := module.Extensions()
 	for i, op := range p.Operations {
 		if err := policy.CheckID(op.ID, "operations[%d].id", i); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if _, exists := rules[op.ID]; exists {
-			return nil, policy.Invalid(policy.CodeDuplicateID, "operations[%d].id", i)
+			return nil, nil, policy.Invalid(policy.CodeDuplicateID, "operations[%d].id", i)
 		}
-		api, ok := apis[op.API]
-		if !ok {
-			return nil, policy.Invalid(policy.CodeUnknownReference, "operations[%d].api", i)
+		api, prefix, err := checkOperation(op, i, apis)
+		if err != nil {
+			return nil, nil, err
 		}
-		if !policy.IsMethod(op.Method) {
-			return nil, policy.Invalid("INVALID_METHOD", "operations[%d].method", i)
-		}
-		prefix, ok := parseTarget(op.Target)
-		if !ok {
-			return nil, policy.Invalid("INVALID_TARGET", "operations[%d].target", i)
-		}
-		if !api.forward.under(op.Target) {
-			return nil, policy.Invalid(policy.CodeRewriteInvalid, "operations[%d].target", i)
-		}
-		if op.Access != "allow" && op.Access != "deny" {
-			return nil, policy.Invalid(policy.CodeInvalidValue, "operations[%d].access", i)
-		}
-		if op.Auth != "required" && op.Auth != "none" {
-			return nil, policy.Invalid(policy.CodeInvalidValue, "operations[%d].auth", i)
-		}
-
 		t := targets[op.Target]
 		if t == nil {
 			t = &target{pattern: op.Target, prefix: prefix, methods: map[string]*Rule{}, variants: map[string][]*Rule{}}
 			targets[op.Target] = t
 		}
 		if _, exists := t.methods[op.Method]; exists && op.When == nil {
-			return nil, policy.Invalid("DUPLICATE_OPERATION", "operations[%d]", i)
+			return nil, nil, policy.Invalid("DUPLICATE_OPERATION", "operations[%d]", i)
 		}
 		r := &Rule{
 			operation: op.ID,
@@ -159,10 +167,10 @@ func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.
 			roles:     map[string]bool{},
 		}
 		if err := compileControls(op, i, r, schemas); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if err := compileModules(op, i, r, extensions); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if op.When == nil {
 			t.methods[op.Method] = r
@@ -171,19 +179,39 @@ func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.
 		}
 		rules[op.ID] = r
 	}
+	return targets, rules, nil
+}
 
-	if err := checkAPIs(p, apis, rules); err != nil {
-		return nil, err
+// checkOperation checks an operation's API reference, method, target,
+// access and auth, and returns its API and its target's prefix (empty for
+// an exact target).
+func checkOperation(op policy.Operation, i int, apis map[string]*apiRule) (*apiRule, string, error) {
+	api, ok := apis[op.API]
+	if !ok {
+		return nil, "", policy.Invalid(policy.CodeUnknownReference, "operations[%d].api", i)
 	}
-	roles, err := checkPermits(p, rules)
-	if err != nil {
-		return nil, err
+	if !policy.IsMethod(op.Method) {
+		return nil, "", policy.Invalid("INVALID_METHOD", "operations[%d].method", i)
 	}
-	g.roles = roles
-	if err := checkVariants(targets, p.Operations); err != nil {
-		return nil, err
+	prefix, ok := parseTarget(op.Target)
+	if !ok {
+		return nil, "", policy.Invalid("INVALID_TARGET", "operations[%d].target", i)
 	}
+	if !api.forward.under(op.Target) {
+		return nil, "", policy.Invalid(policy.CodeRewriteInvalid, "operations[%d].target", i)
+	}
+	if op.Access != "allow" && op.Access != "deny" {
+		return nil, "", policy.Invalid(policy.CodeInvalidValue, "operations[%d].access", i)
+	}
+	if op.Auth != "required" && op.Auth != "none" {
+		return nil, "", policy.Invalid(policy.CodeInvalidValue, "operations[%d].auth", i)
+	}
+	return api, prefix, nil
+}
 
+// place sets each target's Allow header and CORS rule and files it under
+// the exact targets or the prefixes, most specific prefix first.
+func (g *Generation) place(targets map[string]*target) {
 	for _, t := range targets {
 		methods := slices.Collect(maps.Keys(t.methods))
 		for m := range t.variants {
@@ -209,12 +237,6 @@ func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.
 	// length alone selects the most specific one regardless of declaration
 	// order.
 	sort.Slice(g.prefixes, func(i, j int) bool { return len(g.prefixes[i].prefix) > len(g.prefixes[j].prefix) })
-
-	if g.document, err = json.Marshal(p); err != nil {
-		return nil, policy.Invalid(policy.CodeSchemaInvalid, "")
-	}
-	g.id = g.identify()
-	return g, nil
 }
 
 // compileControls compiles an operation's body schema, header schema and rate

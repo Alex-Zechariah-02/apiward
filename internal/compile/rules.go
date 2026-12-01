@@ -5,6 +5,7 @@ package compile
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
@@ -51,7 +52,7 @@ func CompileRate(rule policy.RateRule, field string) (*RateRule, error) {
 	if rule.WindowSeconds < 1 || rule.WindowSeconds > MaxRateWindowSec {
 		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.window_seconds", field)
 	}
-	return &RateRule{count: rule.Count, window: rule.WindowSeconds * 1000}, nil
+	return &RateRule{count: rule.Count, window: rule.WindowSeconds * time.Second.Milliseconds()}, nil
 }
 
 // IsGatewayHeader reports whether only the gateway may set the named header.

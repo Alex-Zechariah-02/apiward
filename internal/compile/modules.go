@@ -5,6 +5,7 @@ package compile
 import (
 	"encoding/json"
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 
@@ -18,9 +19,11 @@ type ModuleCheck struct {
 	Check module.Check
 }
 
-// Checks returns the module checks of the rule that run in phase, in ID
+// Checks yields the module checks of the rule that run in phase, in ID
 // order; none for a module not configured for the operation.
-func (r *Rule) Checks(phase module.Phase) []ModuleCheck { return r.checks[phase] }
+func (r *Rule) Checks(phase module.Phase) iter.Seq[ModuleCheck] {
+	return slices.Values(r.checks[phase])
+}
 
 // hasChecks reports whether any module checks the rule's requests.
 func (r *Rule) hasChecks() bool {

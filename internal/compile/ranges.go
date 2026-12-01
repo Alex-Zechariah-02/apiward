@@ -58,7 +58,7 @@ func lastAddr(p netip.Prefix) netip.Addr {
 
 // contains reports whether addr lies in one of the ranges.
 func (r ranges) contains(addr netip.Addr) bool {
-	i, _ := slices.BinarySearchFunc(r, addr, func(s span, target netip.Addr) int {
+	_, found := slices.BinarySearchFunc(r, addr, func(s span, target netip.Addr) int {
 		if s.last.Less(target) {
 			return -1
 		}
@@ -67,5 +67,5 @@ func (r ranges) contains(addr netip.Addr) bool {
 		}
 		return 0
 	})
-	return i < len(r) && !addr.Less(r[i].first) && !r[i].last.Less(addr)
+	return found
 }

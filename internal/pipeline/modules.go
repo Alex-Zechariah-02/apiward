@@ -5,6 +5,7 @@ package pipeline
 
 import (
 	"context"
+	"iter"
 	"net/http"
 	"slices"
 
@@ -56,18 +57,17 @@ func (h *Handler) runModules(q *request, r *http.Request, phase module.Phase, v 
 	if len(h.extensions) == 0 {
 		return true
 	}
-	checks := h.ingress
+	checks := slices.Values(h.ingress)
 	if v.rule != nil {
 		checks = v.rule.Checks(phase)
 	}
 	for _, info := range h.extensions {
-		configured := slices.ContainsFunc(checks, func(c compile.ModuleCheck) bool { return c.ID == info.ID })
-		if info.Phase == phase && !configured {
+		if info.Phase == phase && !hasCheck(checks, info.ID) {
 			q.event.Modules[info.ID] = audit.StageNotApplicable
 		}
 	}
 	stage := phaseStage[phase]
-	if len(checks) == 0 {
+	if none(checks) {
 		return true
 	}
 	// One phase is bounded by the data plane's write limit, past which no
@@ -75,7 +75,7 @@ func (h *Handler) runModules(q *request, r *http.Request, phase module.Phase, v 
 	ctx, cancel := context.WithTimeout(r.Context(), h.moduleTimeout)
 	defer cancel()
 	view := moduleRequest(q, r, v)
-	for _, c := range checks {
+	for c := range checks {
 		request := *view
 		request.Roles = slices.Clone(view.Roles)
 		result := runCheck(ctx, c.Check, &request)
@@ -96,6 +96,24 @@ func (h *Handler) runModules(q *request, r *http.Request, phase module.Phase, v 
 			q.fail(stage, "module "+c.ID+": "+result.Reason())
 			return false
 		}
+	}
+	return true
+}
+
+// hasCheck reports whether checks holds the check of the module id.
+func hasCheck(checks iter.Seq[compile.ModuleCheck], id string) bool {
+	for c := range checks {
+		if c.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// none reports whether checks yields nothing.
+func none(checks iter.Seq[compile.ModuleCheck]) bool {
+	for range checks {
+		return false
 	}
 	return true
 }

@@ -74,7 +74,7 @@ func NewQuestion(method, path, host string, headers map[string]string, roles []s
 		}
 		header.Set(name, value)
 	}
-	return Question{method: method, path: canonical, inbound: Inbound{Host: host, Header: header}, roles: roles}, ""
+	return Question{method: method, path: canonical, inbound: Inbound{Host: host, Header: header}, roles: slices.Clone(roles)}, ""
 }
 
 // checkedPath applies the request handler's canonical-path check to a path

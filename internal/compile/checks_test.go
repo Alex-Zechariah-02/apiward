@@ -153,3 +153,28 @@ func TestDecideRefusals(t *testing.T) {
 		}
 	}
 }
+
+// A checked question keeps the roles it was checked with: a caller that
+// reuses its slice afterwards cannot change the answer.
+func TestQuestionKeepsItsRoles(t *testing.T) {
+	t.Parallel()
+	g, err := Compile(policy.Policy{
+		SchemaVersion: policy.SchemaVersion, Profile: policy.ProfileCore,
+		Upstreams: []policy.Upstream{{ID: "A", Dial: "127.0.0.1:9"}}, APIs: []policy.API{{ID: "a", Upstream: "A"}},
+		Roles:      []policy.Role{{ID: "READER"}, {ID: "OTHER"}},
+		Operations: []policy.Operation{{ID: "read", API: "a", Method: "GET", Target: "/a/x", Access: "allow", Auth: "required"}},
+		Permits:    []policy.Permit{{Role: "READER", Operation: "read"}},
+	}, 1, time.Time{}, policy.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles := []string{"READER"}
+	q, field := NewQuestion("GET", "/a/x", "", nil, roles)
+	if field != "" {
+		t.Fatalf("question refused at %s", field)
+	}
+	roles[0] = "OTHER"
+	if a := g.Decide(q, func() bool { return false }); !a.Allowed {
+		t.Fatalf("refused at %q with %q after the caller reused its roles", a.Check, a.Code)
+	}
+}

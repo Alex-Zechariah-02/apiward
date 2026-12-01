@@ -23,27 +23,7 @@ func checkArrayKeywords(schema map[string]any, field string) error {
 	if err := checkSchema(items, field+".items"); err != nil {
 		return err
 	}
-	lower, upper := int64(0), int64(policy.MaxJSONValues)
-	for _, keyword := range []string{"minItems", "maxItems"} {
-		value, present := schema[keyword]
-		if !present {
-			continue
-		}
-		number, _ := value.(json.Number)
-		n, err := strconv.ParseInt(string(number), 10, 64)
-		if err != nil || n < 0 || n > policy.MaxJSONValues {
-			return policy.Invalid(policy.CodeInvalidValue, "%s.%s", field, keyword)
-		}
-		if keyword == "minItems" {
-			lower = n
-		} else {
-			upper = n
-		}
-	}
-	if lower > upper {
-		return policy.Invalid(policy.CodeInvalidValue, "%s.minItems", field)
-	}
-	return nil
+	return checkSizes(schema, field, "minItems", "maxItems", policy.MaxJSONValues)
 }
 
 // checkTypes accepts a supported type name or a non-empty array of distinct
@@ -141,25 +121,31 @@ func checkEnum(schema map[string]any, field string) error {
 }
 
 func checkLengths(schema map[string]any, field string) error {
-	lower, upper := int64(0), int64(policy.MaxSchemaLength)
-	for _, keyword := range []string{"minLength", "maxLength"} {
+	return checkSizes(schema, field, "minLength", "maxLength", policy.MaxSchemaLength)
+}
+
+// checkSizes accepts the integer keywords least and most, each from 0 to
+// limit, with least not above most.
+func checkSizes(schema map[string]any, field, least, most string, limit int64) error {
+	lower, upper := int64(0), limit
+	for _, keyword := range []string{least, most} {
 		value, present := schema[keyword]
 		if !present {
 			continue
 		}
 		number, _ := value.(json.Number)
 		n, err := strconv.ParseInt(string(number), 10, 64)
-		if err != nil || n < 0 || n > policy.MaxSchemaLength {
+		if err != nil || n < 0 || n > limit {
 			return policy.Invalid(policy.CodeInvalidValue, "%s.%s", field, keyword)
 		}
-		if keyword == "minLength" {
+		if keyword == least {
 			lower = n
 		} else {
 			upper = n
 		}
 	}
 	if lower > upper {
-		return policy.Invalid(policy.CodeInvalidValue, "%s.minLength", field)
+		return policy.Invalid(policy.CodeInvalidValue, "%s.%s", field, least)
 	}
 	return nil
 }
