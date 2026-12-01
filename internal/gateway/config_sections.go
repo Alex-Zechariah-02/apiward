@@ -30,15 +30,16 @@ func (f nativeFile) checkRequired() error {
 		{"data.listen", d.Listen},
 	} {
 		if required.value == "" {
-			return fmt.Errorf("%s is required", required.name)
+			return refuse(required.name, fmt.Errorf("%s is required", required.name))
 		}
 	}
 	if len(g.JWT.Keys) == 0 || len(g.JWT.Keys) > pipeline.MaxKeys {
-		return fmt.Errorf("gateway.jwt.keys must contain 1 to %d keys", pipeline.MaxKeys)
+		return refuse("gateway.jwt.keys", fmt.Errorf("gateway.jwt.keys must contain 1 to %d keys", pipeline.MaxKeys))
 	}
 	for i, key := range g.JWT.Keys {
 		if key.PublicKeyFile == "" || !filepath.IsAbs(key.PublicKeyFile) {
-			return fmt.Errorf("gateway.jwt.keys[%d].public_key_file must be an absolute path", i)
+			name := fmt.Sprintf("gateway.jwt.keys[%d].public_key_file", i)
+			return refuse(name, fmt.Errorf("%s must be an absolute path", name))
 		}
 	}
 	// A relative path would depend on the directory the gateway is started
@@ -54,7 +55,7 @@ func (f nativeFile) checkRequired() error {
 		{"upstream.retiring_identity_key", u.RetiringIdentityKey},
 	} {
 		if file.value != nil && !filepath.IsAbs(*file.value) {
-			return fmt.Errorf("%s must be an absolute path", file.name)
+			return refuse(file.name, fmt.Errorf("%s must be an absolute path", file.name))
 		}
 	}
 	return nil
@@ -128,7 +129,7 @@ func (f nativeFile) checkDurations(cfg *nativeConfig) error {
 	}
 	// The header must arrive within the time allowed for the whole request.
 	if cfg.readHeaderTimeout > cfg.readTimeout {
-		return errors.New("data.read_header_timeout must not exceed data.read_timeout")
+		return refuse("data.read_header_timeout", errors.New("data.read_header_timeout must not exceed data.read_timeout"))
 	}
 	// A request lives at most from its header to the end of its write
 	// limit: the window the log reconciles after an unclean stop.
@@ -177,7 +178,7 @@ func (f nativeFile) checkCapacities(cfg *nativeConfig) error {
 		return err
 	}
 	if cfg.limits.TrustedProxies, err = pipeline.ParseProxies(d.TrustedProxies); err != nil {
-		return fmt.Errorf("data.trusted_proxies: %w", err)
+		return refuse("data.trusted_proxies", fmt.Errorf("data.trusted_proxies: %w", err))
 	}
 	if cfg.maxConnections, err = numberSetting("data.max_connections", d.MaxConnections, defaultMaxConnections, 16, maxConnectionsLimit); err != nil {
 		return err
@@ -208,10 +209,10 @@ func (f nativeFile) checkUpstream(cfg *nativeConfig) error {
 		return err
 	}
 	if u.UnsignedIdentity && u.IdentityKey != nil {
-		return errors.New("upstream.identity_key and upstream.unsigned_identity exclude each other")
+		return refuse("upstream.identity_key", errors.New("upstream.identity_key and upstream.unsigned_identity exclude each other"))
 	}
 	if u.UnsignedIdentity && u.RetiringIdentityKey != nil {
-		return errors.New("upstream.retiring_identity_key and upstream.unsigned_identity exclude each other")
+		return refuse("upstream.retiring_identity_key", errors.New("upstream.retiring_identity_key and upstream.unsigned_identity exclude each other"))
 	}
 
 	return nil

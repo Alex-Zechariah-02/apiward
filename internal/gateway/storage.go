@@ -30,7 +30,7 @@ func auditStorage(g gatewaySettings) (audit.Storage, error) {
 	s := audit.Storage{Archive: filepath.Join(filepath.Dir(g.AuditLog), "archive"), Plain: g.AuditCompress != nil && !*g.AuditCompress}
 	if g.AuditArchive != nil {
 		if !filepath.IsAbs(*g.AuditArchive) {
-			return audit.Storage{}, errors.New("gateway.audit_archive must be an absolute path")
+			return audit.Storage{}, refuse("gateway.audit_archive", errors.New("gateway.audit_archive must be an absolute path"))
 		}
 		s.Archive = *g.AuditArchive
 	}

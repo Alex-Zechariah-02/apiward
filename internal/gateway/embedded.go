@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -53,7 +52,11 @@ func OpenEmbedded(settings Settings, logger *slog.Logger) (*Embedded, error) {
 		return nil, classify(ErrConfig, errors.New("a logger is required"))
 	}
 	if unapplied := hostIgnored(settings.native.file.Data); len(unapplied) > 0 {
-		return nil, classify(ErrConfig, fmt.Errorf("the host program serves the data plane, so these settings would not apply: %s", strings.Join(unapplied, ", ")))
+		refused := make([]error, 0, len(unapplied))
+		for _, name := range unapplied {
+			refused = append(refused, refuse(name, fmt.Errorf("%s would not apply: the host program serves the data plane", name)))
+		}
+		return nil, classify(ErrConfig, errors.Join(refused...))
 	}
 	d, err := openDeployment(*settings.native, logger)
 	if err != nil {

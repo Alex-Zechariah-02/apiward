@@ -16,7 +16,7 @@ func checkDataListen(listen string, all bool) error {
 	addr, err := netip.ParseAddrPort(listen)
 	ip := addr.Addr().Unmap()
 	if err != nil || addr.Port() == 0 || (ip.IsUnspecified() && !all) || ip.IsMulticast() {
-		return fmt.Errorf("data.listen %q must be a literal IP address of one interface with a port (all interfaces only with data.listen_all_interfaces)", listen)
+		return refuse("data.listen", fmt.Errorf("data.listen %q must be a literal IP address of one interface with a port (all interfaces only with data.listen_all_interfaces)", listen))
 	}
 	return nil
 }
@@ -34,7 +34,7 @@ func checkDistinct(d dataSettings, admin, metrics, health string) error {
 	for i, a := range listeners {
 		for _, b := range listeners[:i] {
 			if overlap(a.address, b.address) {
-				return fmt.Errorf("%s and %s must not share an address and port", b.name, a.name)
+				return refuse(a.name, fmt.Errorf("%s and %s must not share an address and port", b.name, a.name))
 			}
 		}
 	}

@@ -169,7 +169,7 @@ func decodeNativeFile(data []byte) (nativeFile, error) {
 	}
 	var version int
 	if err := json.Unmarshal(header["version"], &version); err != nil || version != nativeConfigVersion {
-		return nativeFile{}, fmt.Errorf("version must be %d, the only configuration version this gateway reads", nativeConfigVersion)
+		return nativeFile{}, refuse("version", fmt.Errorf("version must be %d, the only configuration version this gateway reads", nativeConfigVersion))
 	}
 	data, err := resolveReferences(data)
 	if err != nil {
@@ -179,7 +179,7 @@ func decodeNativeFile(data []byte) (nativeFile, error) {
 	var settings nativeFile
 	if err := policy.DecodeStrict(data, &settings); err != nil {
 		if typeErr, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
-			return nativeFile{}, fmt.Errorf("%s: a JSON %s is not a valid value", typeErr.Field, typeErr.Value)
+			return nativeFile{}, refuse(typeErr.Field, fmt.Errorf("%s: a JSON %s is not a valid value", typeErr.Field, typeErr.Value))
 		}
 		return nativeFile{}, errors.New(strings.TrimPrefix(err.Error(), "json: "))
 	}
@@ -246,12 +246,12 @@ func resolveString(s, at string) (string, error) {
 		}
 		length := strings.IndexByte(s[start:], '}')
 		if length < 0 || !variableName.MatchString(s[start+2:start+length]) {
-			return "", fmt.Errorf("%s: a ${ must start a reference ${NAME} to an environment variable (write $${ for a literal ${)", at)
+			return "", refuse(at, fmt.Errorf("%s: a ${ must start a reference ${NAME} to an environment variable (write $${ for a literal ${)", at))
 		}
 		name := s[start+2 : start+length]
 		value, set := os.LookupEnv(name)
 		if !set {
-			return "", fmt.Errorf("%s: the environment variable %s is not set", at, name)
+			return "", refuse(at, fmt.Errorf("%s: the environment variable %s is not set", at, name))
 		}
 		out.WriteString(s[:start])
 		out.WriteString(value)
