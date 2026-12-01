@@ -1,11 +1,9 @@
 // The Team page's Gateway Build section: which binary is running and which
 // controls are compiled into it, read from the status reply.
 
-import { decodeStatus } from '../shared/decode'
-import { useResource } from '../shared/hooks'
+import { useGatewayState } from '../shared/hooks'
 import { ReplyView } from '../shared/replies'
 import { TableScroll } from '../shared/ui'
-import type { ViewProps } from '../app/views'
 
 // runsAt names each module phase as the request pipeline shows it.
 const runsAt: Record<string, string> = {
@@ -18,8 +16,8 @@ const runsAt: Record<string, string> = {
 
 // GatewayBuild is read-only: a build changes only when the operator installs
 // another binary.
-export function GatewayBuild({ admin }: Pick<ViewProps, 'admin'>) {
-  const status = useResource((signal) => admin.get('/admin/status', decodeStatus, signal), [])
+export function GatewayBuild() {
+  const status = useGatewayState()
   return (
     <section className="section card" aria-labelledby="build-title">
       <div className="card-head card-head-pad">
@@ -63,7 +61,7 @@ export function GatewayBuild({ admin }: Pick<ViewProps, 'admin'>) {
                         <td>
                           <code>{m.id}</code>
                         </td>
-                        <td>{runsAt[m.phase] ?? m.phase}</td>
+                        <td>{Object.hasOwn(runsAt, m.phase) ? runsAt[m.phase] : m.phase}</td>
                         <td>
                           <code className="soft">{m.version}</code>
                         </td>

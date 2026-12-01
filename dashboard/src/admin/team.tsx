@@ -187,7 +187,7 @@ export function TeamView({ admin, can }: ViewProps) {
         Signing keys are read from the gateway host, not the policy, so a policy rollback never restores a retired key. Before retiring a key, check it is no longer in use: tokens it signed are refused once it is retired.
       </p>
       <ServiceProfiles profiles={profiles} />
-      <GatewayBuild admin={admin} />
+      <GatewayBuild />
     </>
   )
 }

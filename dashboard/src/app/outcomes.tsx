@@ -8,6 +8,7 @@ import { useGatewayState, type OutcomeRegister, type Unresolved } from '../share
 import { Glyph } from '../shared/ui'
 import { Time } from '../shared/time'
 import { permissionWords } from '../shared/checks'
+import { historyEntryPath } from '../admin/entry'
 
 // transitionOf names the transition the gateway records a keyed request
 // under: the administrator's name and the request key.
@@ -99,7 +100,7 @@ export function UnresolvedChanges(props: { admin: Admin; name: string; register:
         return
       }
       mark(item.id, true)
-      const reply = await admin.get(`/admin/history/${encodeURIComponent(item.id)}`, decodeHistoryEntry)
+      const reply = await admin.get(historyEntryPath(item.id), decodeHistoryEntry)
       mark(item.id, false)
       if (reply.kind === 'ok') {
         const entry = reply.body

@@ -67,7 +67,11 @@ export const kinds: Record<string, { label: string; area: Area }> = {
   'operator.migrate': { label: 'Database Migrated by the Operator', area: 'operator' },
 }
 
-const areas: { id: Area | 'all'; label: string }[] = [
+export function kindLabel(kind: string): string {
+  return Object.hasOwn(kinds, kind) ? kinds[kind].label : kind
+}
+
+const areas: readonly { id: Area | 'all'; label: string }[] = [
   { id: 'all', label: 'All Areas' },
   { id: 'policy', label: 'Policy Lifecycle' },
   { id: 'overrides', label: 'Temporary Rules' },
@@ -77,16 +81,24 @@ const areas: { id: Area | 'all'; label: string }[] = [
   { id: 'operator', label: 'Operator' },
 ]
 
+type OutcomeFilter = 'all' | 'committed' | 'rejected'
+const outcomes: readonly { id: OutcomeFilter; label: string }[] = [
+  { id: 'all', label: 'All Outcomes' },
+  { id: 'committed', label: 'Applied' },
+  { id: 'rejected', label: 'Refused' },
+]
+
 // The most pages "Load all" reads at once: 2000 entries at 100 a page, so
 // one click cannot read an unbounded history into the browser. A page of 100
 // keeps each read, and each wait for it, small.
+const pageSize = 100
 const allPages = 20
 
 // historyPath asks the gateway for one page of the history in the chosen
 // order, with the filters applied by the gateway, so a count of matches
 // covers the whole history rather than the entries read so far.
 function historyPath(filters: HistoryFilters): string {
-  const query = new URLSearchParams({ limit: '100', order: filters.newestFirst ? 'desc' : 'asc' })
+  const query = new URLSearchParams({ limit: String(pageSize), order: filters.newestFirst ? 'desc' : 'asc' })
   if (filters.area !== 'all') {
     query.set(
       'kind',
@@ -97,14 +109,14 @@ function historyPath(filters: HistoryFilters): string {
     )
   }
   if (filters.outcome !== 'all') query.set('outcome', filters.outcome)
-  if (filters.actor !== 'all') query.set('actor', filters.actor)
+  if (filters.actor !== null) query.set('actor', filters.actor)
   return `/admin/history?${query}`
 }
 
 interface HistoryFilters {
   area: Area | 'all'
-  outcome: string
-  actor: string
+  outcome: OutcomeFilter
+  actor: string | null
   newestFirst: boolean
 }
 
@@ -121,7 +133,7 @@ const decodeActorName = (raw: unknown) => {
 // newest first unless asked otherwise, and the gateway applies the filters.
 export function History({ admin }: ViewProps) {
   const id = useId()
-  const [filters, setFilters] = useRemembered(historyFiltersKey, { area: 'all', outcome: 'all', actor: 'all', newestFirst: true })
+  const [filters, setFilters] = useRemembered(historyFiltersKey, { area: 'all', outcome: 'all', actor: null, newestFirst: true })
   const path = historyPath(filters)
   const history = usePaged(admin, path, decodeHistoryEntry, [path])
   // answered: the history was read once, so the filters exist to be used, also while another page is read or fails.
@@ -136,9 +148,9 @@ export function History({ admin }: ViewProps) {
 
   // The administrators, anyone else seen in the entries read (the operator
   // and the gateway itself) and the current choice.
-  const actors = [...new Set([...(team.last?.body.items.map((a) => a.name) ?? []), ...history.items.map((h) => h.actor), ...(actor === 'all' ? [] : [actor])])].sort()
+  const actors = [...new Set([...(team.last?.body.items.map((a) => a.name) ?? []), ...history.items.map((h) => h.actor), ...(actor === null ? [] : [actor])])].sort()
   const shown = history.items
-  const filtered = area !== 'all' || outcome !== 'all' || actor !== 'all'
+  const filtered = area !== 'all' || outcome !== 'all' || actor !== null
 
   return (
     <>
@@ -159,31 +171,27 @@ export function History({ admin }: ViewProps) {
             <div className="filters" role="group" aria-label="Filter the history">
               <div className="field">
                 <label htmlFor={`${id}-area`}>Area</label>
-                <select id={`${id}-area`} className="input" value={area} onChange={(e) => choose({ area: e.target.value as Area | 'all' })}>
-                  {areas.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.label}
-                    </option>
-                  ))}
+                <select id={`${id}-area`} className="input" value={area} onChange={(e) => {
+                  const found = areas.find((a) => a.id === e.target.value)
+                  if (found) choose({ area: found.id })
+                }}>
+                  {areas.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
                 </select>
               </div>
               <div className="field">
                 <label htmlFor={`${id}-outcome`}>Outcome</label>
-                <select id={`${id}-outcome`} className="input" value={outcome} onChange={(e) => choose({ outcome: e.target.value })}>
-                  <option value="all">All Outcomes</option>
-                  <option value="committed">Applied</option>
-                  <option value="rejected">Refused</option>
+                <select id={`${id}-outcome`} className="input" value={outcome} onChange={(e) => {
+                  const found = outcomes.find((o) => o.id === e.target.value)
+                  if (found) choose({ outcome: found.id })
+                }}>
+                  {outcomes.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
                 </select>
               </div>
               <div className="field">
                 <label htmlFor={`${id}-actor`}>By</label>
-                <select id={`${id}-actor`} className="input" value={actor} onChange={(e) => choose({ actor: e.target.value })}>
-                  <option value="all">Anyone</option>
-                  {actors.map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
+                <select id={`${id}-actor`} className="input" value={actor ?? ''} onChange={(e) => choose({ actor: e.target.value || null })}>
+                  <option value="">Anyone</option>
+                  {actors.map((a) => <option key={a} value={a}>{a}</option>)}
                 </select>
               </div>
               <label className="check">
@@ -228,7 +236,7 @@ export function History({ admin }: ViewProps) {
                     <tr aria-current={selected === h.transition_id ? 'true' : undefined}>
                       <td className="num">{h.seq}</td>
                       <td>
-                        <span className="cell-main">{kinds[h.kind]?.label ?? h.kind}</span>
+                        <span className="cell-main">{kindLabel(h.kind)}</span>
                         <code className="cell-sub">{h.kind}</code>
                       </td>
                       <td>{actorName(h.actor)}</td>

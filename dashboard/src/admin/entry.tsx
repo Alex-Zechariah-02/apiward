@@ -8,28 +8,32 @@ import { ReplyView } from '../shared/replies'
 import { CodeBlock } from '../shared/ui'
 import { Time } from '../shared/time'
 import type { ViewProps } from '../app/views'
-import { kinds } from './history'
+import { kindLabel } from './history'
 
-const entryFields: [keyof HistoryEntry, string][] = [
-  ['seq', 'Sequence'],
-  ['transition_id', 'Transition'],
-  ['kind', 'Kind'],
-  ['actor', 'By'],
-  ['target', 'Target'],
-  ['expected_revision', 'Based on version'],
-  ['outcome', 'Outcome'],
-  ['reason', 'Reason'],
-  ['revision', 'Resulting Version'],
-  ['candidate', 'Draft Change'],
-  ['recorded_at', 'Recorded'],
-  ['published_at', 'Published'],
-  ['published_by', 'Published by'],
-  ['audited_at', 'Recorded in the security log'],
+export function historyEntryPath(id: string): string {
+  return `/admin/history/${encodeURIComponent(id)}`
+}
+
+const entryFields: readonly { key: keyof HistoryEntry; label: string; time?: true }[] = [
+  { key: 'seq', label: 'Sequence' },
+  { key: 'transition_id', label: 'Transition' },
+  { key: 'kind', label: 'Kind' },
+  { key: 'actor', label: 'By' },
+  { key: 'target', label: 'Target' },
+  { key: 'expected_revision', label: 'Based on version' },
+  { key: 'outcome', label: 'Outcome' },
+  { key: 'reason', label: 'Reason' },
+  { key: 'revision', label: 'Resulting Version' },
+  { key: 'candidate', label: 'Draft Change' },
+  { key: 'recorded_at', label: 'Recorded', time: true },
+  { key: 'published_at', label: 'Published', time: true },
+  { key: 'published_by', label: 'Published by' },
+  { key: 'audited_at', label: 'Recorded in the security log', time: true },
 ]
 
 export function Entry({ admin, id }: { admin: ViewProps['admin']; id: string }) {
   const heading = useRef<HTMLHeadingElement>(null)
-  const entry = useResource((signal) => admin.get(`/admin/history/${encodeURIComponent(id)}`, decodeHistoryEntry, signal), [id])
+  const entry = useResource((signal) => admin.get(historyEntryPath(id), decodeHistoryEntry, signal), [id])
   useEffect(() => {
     heading.current?.focus()
   }, [])
@@ -41,15 +45,15 @@ export function Entry({ admin, id }: { admin: ViewProps['admin']; id: string }) 
       <ReplyView reply={entry.reply}>
         {(h) => (
           <>
-            <p className="entry-what">{kinds[h.kind]?.label ?? h.kind}</p>
+            <p className="entry-what">{kindLabel(h.kind)}</p>
             {h.reason && explain(h.reason) ? <p className="hint">{explain(h.reason)}</p> : null}
             <dl className="facts">
               {entryFields
-                .filter(([key]) => h[key] !== undefined && h[key] !== '')
-                .map(([key, label]) => (
+                .filter(({ key }) => h[key] !== undefined && h[key] !== '')
+                .map(({ key, label, time }) => (
                   <div key={key} className="fact">
                     <dt>{label}</dt>
-                    <dd>{key.endsWith('_at') ? <Time value={String(h[key])} /> : <code>{String(h[key])}</code>}</dd>
+                    <dd>{time ? <Time value={String(h[key])} /> : <code>{String(h[key])}</code>}</dd>
                   </div>
                 ))}
             </dl>
