@@ -64,7 +64,7 @@ func dashboard(files fs.FS) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		body, size, encoding, err := frontendFile(files, name, acceptsGzip(r.Header.Get("Accept-Encoding")))
+		body, size, encoding, err := frontendFile(files, name, acceptsGzip(strings.Join(r.Header.Values("Accept-Encoding"), ",")))
 		if err != nil {
 			http.NotFound(w, r)
 			return

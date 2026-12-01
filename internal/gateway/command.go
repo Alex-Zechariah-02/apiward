@@ -49,8 +49,11 @@ func Main(args []string) int {
 	case "version":
 		return printVersion(args[1:], logger)
 	case "help", "-h", "--help":
-		// Asked for: the usage on standard output, and no failure.
-		fmt.Println(nativeUsage)
+		// Asked for: the usage on standard output; it exits 0 only when written.
+		if _, err := fmt.Println(nativeUsage); err != nil {
+			logger.Error("help not written", "error", err)
+			return exitFailed
+		}
 		return 0
 	}
 	options := []string{"config"}

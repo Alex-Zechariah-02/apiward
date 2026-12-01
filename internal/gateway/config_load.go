@@ -194,12 +194,8 @@ var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // resolveReferences replaces every ${NAME} in the document's string values
 // with the environment variable NAME, as Docker Compose does; "$${" writes a
 // literal "${". An unset variable or a malformed reference is refused, so a
-// setting never silently becomes empty. A document without "${" is returned
-// unchanged.
+// setting never silently becomes empty.
 func resolveReferences(data []byte) ([]byte, error) {
-	if !bytes.Contains(data, []byte("${")) {
-		return data, nil
-	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	var document any
