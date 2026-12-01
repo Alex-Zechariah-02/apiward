@@ -2,30 +2,50 @@
 // gateway refuses at once, before any other check, with no policy change.
 
 import { useContext, useEffect, useId, useState } from 'react'
-import { newKey } from '../shared/http'
 import { decodeList } from '../shared/decode'
-import { useMutation, useResource } from '../shared/hooks'
+import { useResource } from '../shared/hooks'
 import { memoryKey, ViewMemory, type MemoryKey } from '../shared/memory'
 import { Badge, Field, TableScroll } from '../shared/ui'
 import { Confirm } from '../shared/dialogs'
 import { MutationResult, Problem } from '../shared/replies'
 import { Time, Zone } from '../shared/time'
 import type { ViewProps } from '../app/views'
+import { maxReasonChars, useBlockAction } from './block-action'
 import { decodeBlockedAddress, decodeUnblockedAddress } from './decode'
 
 // addressHandoff is the page memory's key for an address another page asks
 // to block; the Blocking page then opens this view and its block dialog.
 export const addressHandoff = memoryKey<string>('block-address')
 
+// 43 characters hold the longest range, an IPv6 address with /128 (39 + 4).
+const maxRangeChars = 43
+
+type ExpiryChoice = 'never' | '1h' | '24h' | '7d' | 'custom'
+
 // Shortcut expiries give a block an end without typing a date; Custom takes
 // any time the gateway accepts, 1 minute to 30 days ahead.
-const expiries: [string, string, number | null][] = [
-  ['never', 'Never', null],
-  ['1h', '1 Hour', 60 * 60_000],
-  ['24h', '24 Hours', 24 * 60 * 60_000],
-  ['7d', '7 Days', 7 * 24 * 60 * 60_000],
-  ['custom', 'Custom', null],
+const expiries: { value: ExpiryChoice; label: string; aheadMs?: number }[] = [
+  { value: 'never', label: 'Never' },
+  { value: '1h', label: '1 Hour', aheadMs: 60 * 60_000 },
+  { value: '24h', label: '24 Hours', aheadMs: 24 * 60 * 60_000 },
+  { value: '7d', label: '7 Days', aheadMs: 7 * 24 * 60 * 60_000 },
+  { value: 'custom', label: 'Custom' },
 ]
+
+function isExpiryChoice(value: string): value is ExpiryChoice {
+  return expiries.some((option) => option.value === value)
+}
+
+function resolveExpiry(choice: ExpiryChoice, until: string): { ok: true; expiresAt?: string } | { ok: false } {
+  if (choice === 'never') return { ok: true }
+  if (choice === 'custom') {
+    if (!until) return { ok: false }
+    const date = new Date(until)
+    return Number.isNaN(date.getTime()) ? { ok: false } : { ok: true, expiresAt: date.toISOString() }
+  }
+  const ahead = expiries.find((option) => option.value === choice)?.aheadMs
+  return ahead !== undefined ? { ok: true, expiresAt: new Date(Date.now() + ahead).toISOString() } : { ok: false }
+}
 
 // asRange turns a single address into its one-address range; anything else
 // is sent as typed, and the gateway decides whether it is a valid range.
@@ -72,41 +92,38 @@ export function BlockedSwitch({ view, onView }: { view: 'accounts' | 'addresses'
 export function AddressesPanel({ admin, can, handed, onTaken }: ViewProps & { handed: string | null; onTaken: () => void }) {
   const id = useId()
   const list = useResource((signal) => admin.get('/admin/blocked-addresses', decodeList(decodeBlockedAddress), signal), [])
-  const block = useMutation(admin, decodeBlockedAddress, list.refresh)
-  const unblock = useMutation(admin, decodeUnblockedAddress, list.refresh)
+  const action = useBlockAction({
+    admin,
+    endpoint: '/admin/blocked-addresses',
+    decodeBlock: decodeBlockedAddress,
+    decodeUnblock: decodeUnblockedAddress,
+    onSettled: list.refresh,
+  })
   const manage = can('manage_subjects')
-  const [blocking, setBlocking] = useState(false)
-  const [address, setAddress] = useState('')
-  const [reason, setReason] = useState('')
-  const [expiry, setExpiry] = useState('never')
+  const [expiry, setExpiry] = useState<ExpiryChoice>('never')
   const [until, setUntil] = useState('')
-  const [confirming, setConfirming] = useState<string | null>(null)
   const items = list.reply?.kind === 'ok' ? list.reply.body.items : []
   const openBlock = (value = '') => {
-    setAddress(value)
-    setReason('')
     setExpiry('never')
-    setBlocking(true)
+    setUntil('')
+    action.openBlock(value)
   }
   useEffect(() => {
     if (handed === null) return
     if (manage) openBlock(handed)
     onTaken()
   }, [handed])
+  const resolved = resolveExpiry(expiry, until)
   const submit = () => {
-    if (!address.trim() || !reason.trim()) return
-    setBlocking(false)
-    const ahead = expiries.find(([value]) => value === expiry)?.[2]
-    const end = expiry === 'custom' && until ? new Date(until) : ahead ? new Date(Date.now() + ahead) : null
-    const body = end ? { reason: reason.trim(), expires_at: end.toISOString() } : { reason: reason.trim() }
-    void block.run({ method: 'PUT', path: `/admin/blocked-addresses/${encodeURIComponent(asRange(address))}`, body, key: newKey() })
+    if (!resolved.ok) return
+    action.submitBlock(asRange(action.target), resolved.expiresAt ? { expires_at: resolved.expiresAt } : undefined)
   }
 
   return (
     <>
       {list.reply && list.reply.kind !== 'ok' ? <Problem reply={list.reply} /> : null}
       <MutationResult
-        mutation={block}
+        mutation={action.block}
         onRefresh={list.refresh}
         success={(b) => (
           <p className="notice-title">
@@ -115,7 +132,7 @@ export function AddressesPanel({ admin, can, handed, onTaken }: ViewProps & { ha
         )}
       />
       <MutationResult
-        mutation={unblock}
+        mutation={action.unblock}
         onRefresh={list.refresh}
         success={(u) => (
           <p className="notice-title">
@@ -169,7 +186,7 @@ export function AddressesPanel({ admin, can, handed, onTaken }: ViewProps & { ha
                       <td className="nowrap">{entry.expires_at ? <Time value={entry.expires_at} compact /> : <Badge tone="refused">Never</Badge>}</td>
                       {manage ? (
                         <td className="row-actions">
-                          <button type="button" className="btn btn-small" onClick={() => setConfirming(entry.range)} disabled={unblock.pending}>
+                          <button type="button" className="btn btn-small" onClick={() => action.setConfirming(entry.range)} disabled={action.unblock.pending}>
                             Unblock
                             <span className="visually-hidden"> {entry.range}</span>
                           </button>
@@ -185,31 +202,35 @@ export function AddressesPanel({ admin, can, handed, onTaken }: ViewProps & { ha
       </section>
       {manage ? (
         <Confirm
-          open={blocking}
+          open={action.blocking}
           title="Block an Address"
           confirmLabel="Block Now"
           danger
-          disabled={block.pending || !address.trim() || !reason.trim() || (expiry === 'custom' && !until)}
-          onCancel={() => setBlocking(false)}
+          disabled={action.block.pending || !action.target.trim() || !action.reason.trim() || !resolved.ok}
+          onCancel={() => action.setBlocking(false)}
           onConfirm={submit}
         >
           <p>Every request from this address or range is refused at once, at every endpoint, until it is unblocked or expires.</p>
-          {/* 43 characters hold the longest range, an IPv6 address with /128
-              (39 + 4). 200 characters never pass the gateway's 800-byte
-              reason limit. */}
           <Field id={`${id}-address`} label="Address or Range" hint="For example 203.0.113.7 or 203.0.113.0/24.">
-            <input id={`${id}-address`} className="input mono" value={address} onChange={(e) => setAddress(e.target.value)} maxLength={43}
+            <input id={`${id}-address`} className="input mono" value={action.target} onChange={(e) => action.setTarget(e.target.value)} maxLength={maxRangeChars}
               spellCheck={false} autoComplete="off" aria-describedby={`${id}-address-hint`} />
           </Field>
           <Field id={`${id}-reason`} label="Reason" hint="Recorded in the history with your name.">
-            <input id={`${id}-reason`} className="input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200}
+            <input id={`${id}-reason`} className="input" value={action.reason} onChange={(e) => action.setReason(e.target.value)} maxLength={maxReasonChars}
               aria-describedby={`${id}-reason-hint`} />
           </Field>
           <Field id={`${id}-expiry`} label="Expires">
-            <select id={`${id}-expiry`} className="input" value={expiry} onChange={(e) => setExpiry(e.target.value)}>
-              {expiries.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
+            <select
+              id={`${id}-expiry`}
+              className="input"
+              value={expiry}
+              onChange={(e) => {
+                if (isExpiryChoice(e.target.value)) setExpiry(e.target.value)
+              }}
+            >
+              {expiries.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
                 </option>
               ))}
             </select>
@@ -223,17 +244,14 @@ export function AddressesPanel({ admin, can, handed, onTaken }: ViewProps & { ha
         </Confirm>
       ) : null}
       <Confirm
-        open={confirming !== null}
+        open={action.confirming !== null}
         title="Unblock this address?"
         confirmLabel="Unblock"
-        onCancel={() => setConfirming(null)}
-        onConfirm={() => {
-          if (confirming) void unblock.run({ method: 'DELETE', path: `/admin/blocked-addresses/${encodeURIComponent(confirming)}`, key: newKey() })
-          setConfirming(null)
-        }}
+        onCancel={() => action.setConfirming(null)}
+        onConfirm={action.confirmUnblock}
       >
         <p>
-          Requests from <code>{confirming}</code> are checked as usual again at once.
+          Requests from <code>{action.confirming}</code> are checked as usual again at once.
         </p>
       </Confirm>
     </>

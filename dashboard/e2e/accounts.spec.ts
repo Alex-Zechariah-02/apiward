@@ -1,10 +1,10 @@
+// Blocking and unblocking accounts, request checks and unknown outcomes.
+// Each file starts its own gateway; setup.ts builds the state the tests read.
+
 import { expect, test } from '@playwright/test'
 import { adminURL, raw, siteURL } from './env'
 import { activate, confirmTrial, dialogButton, go, record, resolve, shot, signIn, stage } from './pages'
 import { admin, adminCall, adminContext, adjust, demo, enrolled, establish, finish, listAll, open, password, propose, signedInPage, status } from './setup'
-
-// Blocking and unblocking accounts, request checks and unknown outcomes.
-// Each file starts its own gateway; setup.ts builds the state the tests read.
 
 test.describe.serial('dashboard', () => {
   test.beforeAll(async ({ browser }) => {
@@ -231,6 +231,8 @@ test.describe.serial('dashboard', () => {
     const dialog = admin.getByRole('dialog', { name: 'Block an Address' })
     await expect(dialog.getByLabel('Address or Range')).toHaveValue(seen.client_address)
     await dialog.getByLabel('Reason').fill('Scanning the shop')
+    await dialog.getByLabel('Expires').selectOption('custom')
+    await expect(dialog.getByRole('button', { name: 'Block Now' })).toBeDisabled()
     await dialog.getByLabel('Expires').selectOption('1h')
     await dialog.getByRole('button', { name: 'Block Now' }).click()
     const range = seen.client_address.includes(':') ? `${seen.client_address}/128` : `${seen.client_address}/32`

@@ -2,9 +2,8 @@
 // blocked client addresses.
 
 import { useId, useState } from 'react'
-import { newKey } from '../shared/http'
 import { decodeList, decodePage } from '../shared/decode'
-import { useMutation, useResource } from '../shared/hooks'
+import { useResource } from '../shared/hooks'
 import { memoryKey } from '../shared/memory'
 import { AccountLink, XRef } from '../shared/links'
 import { Badge, Field, ListToolbar, matches, TableScroll } from '../shared/ui'
@@ -16,11 +15,17 @@ import type { ViewProps } from '../app/views'
 import { decodeRequestEvent } from '../monitor/decode'
 import { reasonOf, RequestLine, type RequestEvent } from '../monitor/requests'
 import { addressHandoff, AddressesPanel, BlockedSwitch, useHandoff } from './addresses'
+import { maxReasonChars, useBlockAction } from './block-action'
 import { decodeBlockedAccount, decodeUnblockedAccount } from './decode'
 
 // blockHandoff is the page memory's key for an account another page asks to
 // block; this page then opens its usual block confirmation for it.
 export const blockHandoff = memoryKey<string>('block-account')
+
+// The latest requests shown for recently active accounts without reading the whole security log.
+const recentLimit = 100
+// The gateway's account ID limit.
+const maxSubjectChars = 128
 
 // BlockingView blocks and unblocks accounts instantly. A block is not a
 // policy change: no trial, no rollback, and it lasts until an explicit unblock.
@@ -34,36 +39,28 @@ export function BlockingView(props: ViewProps) {
   const list = useResource((signal) => admin.get('/admin/blocked-accounts', decodeList(decodeBlockedAccount), signal), [])
   const [query, setQuery] = useState('')
   const [show, setShow] = useState<'all' | 'blocked' | 'seen'>('all')
-  // The latest 100 requests show who is active now without reading the
-  // whole security log.
-  const recent = useResource((signal) => admin.get('/admin/events?limit=100', decodePage(decodeRequestEvent), signal), [])
+  const recent = useResource((signal) => admin.get(`/admin/events?limit=${recentLimit}`, decodePage(decodeRequestEvent), signal), [])
   const refresh = () => {
     list.refresh()
     recent.refresh()
   }
-  const block = useMutation(admin, decodeBlockedAccount, list.refresh)
-  const unblock = useMutation(admin, decodeUnblockedAccount, list.refresh)
-  const [blocking, setBlocking] = useState(false)
-  const [subject, setSubject] = useState('')
-  const [reason, setReason] = useState('')
-  const [confirming, setConfirming] = useState<string | null>(null)
+  const action = useBlockAction({
+    admin,
+    endpoint: '/admin/blocked-accounts',
+    decodeBlock: decodeBlockedAccount,
+    decodeUnblock: decodeUnblockedAccount,
+    onSettled: list.refresh,
+  })
   const manage = can('manage_subjects')
   const blockedList = list.reply?.kind === 'ok' ? list.reply.body.items : []
   const blocked = new Map(blockedList.map((b) => [b.subject, b]))
-  const openBlock = (account = '') => {
-    setSubject(account)
-    setReason('')
-    setBlocking(true)
-  }
-  useHandoff(blockHandoff, (account) => manage && openBlock(account))
+  useHandoff(blockHandoff, (account) => manage && action.openBlock(account))
   useHandoff(addressHandoff, (address) => {
     setView('addresses')
     setHandedAddress(address)
   })
   const submit = () => {
-    if (!subject.trim() || !reason.trim()) return
-    setBlocking(false)
-    void block.run({ method: 'PUT', path: `/admin/blocked-accounts/${encodeURIComponent(subject.trim())}`, body: { reason: reason.trim() }, key: newKey() })
+    action.submitBlock(action.target)
   }
 
   // Every account the gateway knows about in one list: the blocked ones
@@ -94,7 +91,7 @@ export function BlockingView(props: ViewProps) {
       <PageHeader title="Blocking" lede="Block or unblock accounts and client addresses; a block applies at every endpoint at once.">
         <ReadStamp okAt={list.last?.at ?? null} failed={list.failed} loading={list.loading} onRefresh={refresh} />
         {manage && view === 'accounts' ? (
-          <button type="button" className="btn btn-primary btn-small" onClick={() => openBlock()}>
+          <button type="button" className="btn btn-primary btn-small" onClick={() => action.openBlock()}>
             Block an Account
           </button>
         ) : null}
@@ -104,7 +101,7 @@ export function BlockingView(props: ViewProps) {
       {view === 'accounts' && list.reply && list.reply.kind !== 'ok' ? <Problem reply={list.reply} /> : null}
       {view === 'accounts' && recent.reply && recent.reply.kind !== 'ok' ? <Problem reply={recent.reply} /> : null}
       <MutationResult
-        mutation={block}
+        mutation={action.block}
         onRefresh={list.refresh}
         success={(b) => (
           <p className="notice-title">
@@ -113,7 +110,7 @@ export function BlockingView(props: ViewProps) {
         )}
       />
       <MutationResult
-        mutation={unblock}
+        mutation={action.unblock}
         onRefresh={list.refresh}
         success={(u) => (
           <>
@@ -206,19 +203,19 @@ export function BlockingView(props: ViewProps) {
                               </span>
                             </>
                           ) : (
-                            <span className="muted">Not in the latest 100 requests</span>
+                            <span className="muted">Not in the latest {recentLimit} requests</span>
                           )}
                         </td>
                         <td className="nowrap muted">{e ? <Time value={e.time} compact /> : '—'}</td>
                         {manage ? (
                           <td className="row-actions">
                             {b ? (
-                              <button type="button" className="btn btn-small" onClick={() => setConfirming(account)} disabled={unblock.pending}>
+                              <button type="button" className="btn btn-small" onClick={() => action.setConfirming(account)} disabled={action.unblock.pending}>
                                 Unblock
                                 <span className="visually-hidden"> {account}</span>
                               </button>
                             ) : (
-                              <button type="button" className="btn btn-small" onClick={() => openBlock(account)}>
+                              <button type="button" className="btn btn-small" onClick={() => action.openBlock(account)}>
                                 Block…
                                 <span className="visually-hidden"> {account}</span>
                               </button>
@@ -236,24 +233,22 @@ export function BlockingView(props: ViewProps) {
       </section>
       {manage ? (
         <Confirm
-          open={blocking}
+          open={action.blocking}
           title="Block an Account"
           confirmLabel="Block Now"
           danger
-          disabled={block.pending || !subject.trim() || !reason.trim()}
-          onCancel={() => setBlocking(false)}
+          disabled={action.block.pending || !action.target.trim() || !action.reason.trim()}
+          onCancel={() => action.setBlocking(false)}
           onConfirm={submit}
         >
           <p>Every request from this account is refused at once, at every endpoint, until it is unblocked.</p>
-          {/* The gateway's limits: an account ID of 128 characters, and a
-              reason of 800 bytes, which 200 characters never pass. */}
           <Field id={`${id}-subject`} label="Account ID" hint="As shown in requests, for example cust-002.">
             <input
               id={`${id}-subject`}
               className="input mono"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              maxLength={128}
+              value={action.target}
+              onChange={(e) => action.setTarget(e.target.value)}
+              maxLength={maxSubjectChars}
               spellCheck={false}
               autoComplete="off"
               aria-describedby={`${id}-subject-hint`}
@@ -263,26 +258,23 @@ export function BlockingView(props: ViewProps) {
             <input
               id={`${id}-reason`}
               className="input"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              maxLength={200}
+              value={action.reason}
+              onChange={(e) => action.setReason(e.target.value)}
+              maxLength={maxReasonChars}
               aria-describedby={`${id}-reason-hint`}
             />
           </Field>
         </Confirm>
       ) : null}
       <Confirm
-        open={confirming !== null}
+        open={action.confirming !== null}
         title="Unblock this account?"
         confirmLabel="Unblock"
-        onCancel={() => setConfirming(null)}
-        onConfirm={() => {
-          if (confirming) void unblock.run({ method: 'DELETE', path: `/admin/blocked-accounts/${encodeURIComponent(confirming)}`, key: newKey() })
-          setConfirming(null)
-        }}
+        onCancel={() => action.setConfirming(null)}
+        onConfirm={action.confirmUnblock}
       >
         <p>
-          <code>{confirming}</code> can use Fetch again at once, with whatever roles its token carries and the policy allows.
+          <code>{action.confirming}</code> can use Fetch again at once, with whatever roles its token carries and the policy allows.
         </p>
       </Confirm>
     </>
