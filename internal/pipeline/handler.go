@@ -66,9 +66,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Overload: past maxInFlight requests, refuse before any token check, so
 	// excess load costs as little as possible.
-	if h.inFlight.Add(1) > h.maxInFlight {
-		h.inFlight.Add(-1)
-		w.Header().Set("Retry-After", "1")
+	if !reserve(&h.inFlight, h.maxInFlight) {
+		RetrySoon(w)
 		q.summarise("overloaded", http.StatusServiceUnavailable, "overloaded")
 		return
 	}

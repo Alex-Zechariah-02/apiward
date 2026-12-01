@@ -24,7 +24,7 @@ func (s *Server) scanLog(w http.ResponseWriter, r *http.Request, who caller) boo
 	case s.scans <- struct{}{}:
 		return true
 	default:
-		w.Header().Set("Retry-After", "1")
+		pipeline.RetrySoon(w)
 		s.fail(w, r, &who, "busy", monitor.FailBusy, nil)
 		return false
 	}

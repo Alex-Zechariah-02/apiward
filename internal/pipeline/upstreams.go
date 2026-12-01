@@ -31,11 +31,25 @@ func (s *upstreamSlots) take(upstream string) *atomic.Int64 {
 	if !ok {
 		return nil
 	}
-	if count.Add(1) > s.max {
-		count.Add(-1)
+	if !reserve(count, s.max) {
 		return nil
 	}
 	return count
+}
+
+// reserve takes one place in count when fewer than max are held. It adds
+// only below max, so a refused contender never shows a place it does not
+// hold to the next one.
+func reserve(count *atomic.Int64, max int64) bool {
+	for {
+		held := count.Load()
+		if held >= max {
+			return false
+		}
+		if count.CompareAndSwap(held, held+1) {
+			return true
+		}
+	}
 }
 
 // takeUpstream reserves q's place at its upstream before admission, or
@@ -44,7 +58,7 @@ func (s *upstreamSlots) take(upstream string) *atomic.Int64 {
 func (h *Handler) takeUpstream(q *request, upstream string) *atomic.Int64 {
 	slot := h.upstreams.take(upstream)
 	if slot == nil {
-		q.w.Header().Set("Retry-After", "1")
+		RetrySoon(q.w)
 		q.event.Reason = "upstream_busy"
 		q.reject(audit.StageAudit, http.StatusServiceUnavailable, "upstream_busy")
 	}
