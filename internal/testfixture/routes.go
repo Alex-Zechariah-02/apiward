@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -38,10 +39,13 @@ func (s *Service) route(r *http.Request, body []byte, readErr error) result {
 	}
 
 	op, id := s.find(r.Method, r.URL.Path)
+	_, tooLarge := errors.AsType[*http.MaxBytesError](readErr)
 	var res result
 	switch {
-	case readErr != nil:
+	case tooLarge:
 		res = result{status: http.StatusRequestEntityTooLarge, body: errorBody("payload_too_large")}
+	case readErr != nil:
+		res = result{status: http.StatusBadRequest, body: errorBody("invalid_request")}
 	case op == nil:
 		res = result{status: http.StatusNotFound, body: errorBody("not_found")}
 	default:

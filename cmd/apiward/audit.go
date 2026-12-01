@@ -18,6 +18,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
+	"github.com/Alex-Zechariah-02/apiward/internal/once"
 	"github.com/go-jose/go-jose/v4"
 )
 
@@ -31,12 +32,13 @@ const maxKeySet = 1 << 20
 func auditCommand(args []string, stdout, stderr io.Writer) int {
 	set := flag.NewFlagSet("audit verify", flag.ContinueOnError)
 	set.SetOutput(io.Discard)
-	jwks := set.String("jwks", "", "key set file")
-	if len(args) == 0 || args[0] != "verify" || set.Parse(args[1:]) != nil || *jwks == "" || set.NArg() == 0 {
+	var jwks once.Flag
+	set.Var(&jwks, "jwks", "key set file")
+	if len(args) == 0 || args[0] != "verify" || set.Parse(args[1:]) != nil || jwks.String() == "" || set.NArg() == 0 {
 		fmt.Fprintln(stderr, auditUsage)
 		return 1
 	}
-	keys, err := readKeySet(*jwks)
+	keys, err := readKeySet(jwks.String())
 	if err != nil {
 		fmt.Fprintln(stderr, "apiward: key set:", err)
 		return 1
