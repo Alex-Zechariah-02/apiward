@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react'
-import { Field, describedBy } from '../../shared/ui'
-
 // The JSON editor for an endpoint's body or header schema: the text as typed,
-// parsed into the draft whenever it is a JSON object, with an issue reported
-// while it is not.
+// parsed into the draft whenever it is a JSON object it can keep exactly,
+// with an issue reported while it is not.
+
+import { useEffect, useId, useRef, useState } from 'react'
+import { jsonProblem } from '../../shared/json'
+import { Field, describedBy } from '../../shared/ui'
 
 export function SchemaEditor({
   label,
@@ -51,6 +52,8 @@ export function SchemaEditor({
           try {
             const parsed: unknown = JSON.parse(next)
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Use a JSON object.')
+            const strict = jsonProblem(next)
+            if (strict) throw new Error(strict)
             setError('')
             onIssue(null)
             sent.current = JSON.stringify(parsed, null, 2)

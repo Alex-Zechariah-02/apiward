@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Dis
 import { committedAnyway, type Candidate, type OverridesView, type Page, type Policy, type ProvisionalView, type Revision } from '../../shared/api'
 import { useGatewayState, useMutation, useResource, ViewMemory } from '../../shared/hooks'
 import { sizeProblem, usePolicyLimit } from '../../shared/limits'
+import { jsonProblem } from '../../shared/json'
 import { DesignerCanvas } from './canvas'
 import type { TracePath } from './graph'
 import { FormView, Issues } from './form'
@@ -293,6 +294,11 @@ export function Designer({
     }
     try {
       const parsed: unknown = JSON.parse(json)
+      const strict = jsonProblem(json)
+      if (strict) {
+        setJsonError(`$: ${strict}`)
+        return false
+      }
       const issue = shapeIssue(parsed)
       if (issue) {
         setJsonError(`${issue.field}: ${issue.message}`)

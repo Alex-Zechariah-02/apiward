@@ -50,6 +50,10 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await editor.fill('{ invalid again')
     await page.getByRole('button', { name: 'Apply JSON' }).click()
     await expect(page.locator('#designer-json-document-error')).toContainText('$:')
+    // JSON.parse would keep the second "apis"; the editor refuses the document.
+    await editor.fill('{"apis":[],' + JSON.stringify(document).slice(1))
+    await page.getByRole('button', { name: 'Apply JSON' }).click()
+    await expect(page.locator('#designer-json-document-error')).toContainText('The member "apis" is repeated')
     await expect(page.getByRole('button', { name: 'Discard', exact: true })).toBeEnabled()
     await discard()
     expect(JSON.parse(await editor.inputValue())).toEqual((await currentPolicy()).document)
