@@ -5,7 +5,6 @@ import { describedBy, Field } from '../shared/ui'
 
 export type Kind = 'permit-exception' | 'permit-containment' | 'rate-exception' | 'rate-containment' | 'operation-containment'
 
-// Gateway-enforced bounds for temporary rule counts and lifetimes.
 export const minRuleCount = 1
 export const maxRuleCount = 1_000_000
 export const minRuleSeconds = 1

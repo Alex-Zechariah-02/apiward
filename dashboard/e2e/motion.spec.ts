@@ -21,8 +21,7 @@ function motion(target: Locator, pseudo?: '::before'): Promise<Motion> {
   }, pseudo ?? null)
 }
 
-// moving lists properties that still move, repeating CSS transition durations
-// across properties as the browser does and rejecting unparsed durations.
+// CSS repeats a shorter transition-duration list across the properties.
 function moving(found: Motion): string[] {
   expect(found.duration.length).toBeGreaterThan(0)
   for (const seconds of found.duration) expect(Number.isFinite(seconds)).toBe(true)

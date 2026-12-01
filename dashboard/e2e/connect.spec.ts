@@ -225,7 +225,6 @@ test.describe.serial('Connect an API on the native Gateway', () => {
   })
 
   test('saving makes the gateway compile it: a refused schema names its field, and a kept one decides requests', async () => {
-    // Establish the connected analytics draft if this scenario runs alone.
     let document = await draftJson()
     if (!document.operations.some((operation) => operation.id === 'analytics.notes')) {
       await connect(schema)

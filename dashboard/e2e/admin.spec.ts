@@ -42,7 +42,6 @@ test.describe.serial('dashboard', () => {
     for (const kind of kinds) await expect(table.getByText(kind, { exact: true }).first()).toBeVisible()
     await shot(admin, '22-history')
 
-    // Until the filtered page arrives, unfiltered rows are not shown as matches.
     let answer = () => {}
     const held = new Promise<void>((resolve) => (answer = resolve))
     const filteredRead = (url: URL) => url.pathname === '/admin/history' && url.searchParams.has('kind')

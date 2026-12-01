@@ -20,8 +20,6 @@ export interface Memory {
   delete<T>(key: MemoryKey<T>): void
 }
 
-// createMemory owns one map whose entries are read and written only through
-// typed MemoryKey tokens, so a key can never return another key's type.
 export function createMemory(): Memory {
   const entries = new Map<symbol, unknown>()
   return {

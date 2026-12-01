@@ -107,7 +107,6 @@ function RateWizard({ policy, api, apply, close }: WizardProps) {
   const offered = api && policy.operations.some((item) => item.api === api) ? policy.operations.filter((item) => item.api === api) : policy.operations
   const [endpoint, setEndpoint] = useState(offered[0]?.id ?? '')
   const operation = offered.find((item) => item.id === endpoint)
-  // The endpoint's current limit, or the start rate for a new endpoint.
   const [count, setCount] = useState(String(operation?.rate?.count ?? startRate.count))
   const [seconds, setSeconds] = useState(String(operation?.rate?.window_seconds ?? startRate.window_seconds))
   const requests = wholeNumber(count)

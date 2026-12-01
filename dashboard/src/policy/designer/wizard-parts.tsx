@@ -6,8 +6,6 @@ import { differences } from '../../shared/diff'
 import { ChangeSet } from '../../shared/review'
 import { describedBy, Field } from '../../shared/ui'
 
-// api, when given, is the API whose group the wizard was opened from: a new
-// endpoint starts there, and a rate limit is chosen among its endpoints.
 export type WizardProps = { policy: Policy; api?: string; apply: (document: Policy, summary: string) => void; close: () => void }
 
 export function Review(props: { before: Policy; after: Policy; children?: ReactNode }) {

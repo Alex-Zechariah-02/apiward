@@ -44,7 +44,6 @@ test.describe.serial('dashboard', () => {
       await other.context.close()
     }
 
-    // Lost confirm answer: no automatic duplicate send; explicit resend replays.
     await stage(admin, { file: demo.path('baseline.json') })
     const second = await activate(admin, 600)
     let lostReceipt: { transition_id?: string } = {}

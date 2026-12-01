@@ -55,7 +55,6 @@ test.describe.serial('dashboard', () => {
     }
     expect((await raw('GET', adminURL + '/admin/status', { Authorization: `Bearer ${token('ops-01')}` })).status).toBe(401)
 
-    // A page on another site, in the browser that holds the session.
     await expect.poll(() => auditEvents().some((e) => e.path === '/admin/status' && e.kind === 'admin.rejected')).toBe(true)
     const attackStarted = auditEvents().length
     const read = await fromOtherSite(adminContext, async (attacker) => {

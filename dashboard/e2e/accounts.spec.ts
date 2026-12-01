@@ -58,7 +58,6 @@ test.describe.serial('dashboard', () => {
     await shot(admin, '21-drawer-blocked')
     await admin.keyboard.press('Escape')
 
-    // Header search finds an account's requests, opens a change, rejects short Refs.
     const search = admin.getByRole('searchbox', { name: 'Search', exact: true })
     await go(admin, 'Overview')
     await expect(search).toHaveAttribute('placeholder', 'Search by Ref, account or endpoint')
@@ -75,7 +74,6 @@ test.describe.serial('dashboard', () => {
     await search.press('Enter')
     await expect(admin.getByRole('heading', { name: 'Change 1', exact: true })).toBeVisible()
 
-    // Cold-start refusals never show unreached checks as passed.
     const early = (await listAll<{ request_id: string; operation: string | null; code: string | null; stage: string }>('/admin/events')).find(
       (e) => e.operation === null && e.code === 'gateway_unavailable',
     )
@@ -98,7 +96,6 @@ test.describe.serial('dashboard', () => {
     expect(rolledBack.status).toBe(403)
     expect(rolledBack.receipts).toHaveLength(0)
 
-    // A second session sees the stale list, fails to unblock, then refreshes.
     const other = await signedInPage(browser, 'admin')
     let staleText: string | null = null
     try {
@@ -128,7 +125,6 @@ test.describe.serial('dashboard', () => {
     expect(restored.receipts).toHaveLength(1)
     expect(restored.receipts[0]).toMatchObject({ subject: 'ops-01', roles: 'OPERATIONS' })
 
-    // Lost block answer: no automatic duplicate send; explicit resend replays.
     let lostReceipt: { subject?: string } = {}
     let blockSends = 0
     const countSend = (req: { method: () => string; url: () => string }) => {
@@ -251,13 +247,11 @@ test.describe.serial('dashboard', () => {
     await dialogButton(admin, 'Unblock').click()
     await expect(admin.getByText(`${range} is unblocked; its requests are checked as usual again`)).toBeVisible()
 
-    // Handed-over address opens its dialog once; revisiting Addresses leaves it closed.
     const views = admin.getByRole('group', { name: 'Show Blocked' })
     await views.getByRole('button', { name: 'Accounts' }).click()
     await views.getByRole('button', { name: 'Addresses' }).click()
     await expect(admin.getByRole('heading', { name: 'Blocked Addresses' })).toBeVisible()
     await expect(dialog).toHaveCount(0)
-    // A refusal arriving after leaving Addresses still appears at the top of every page.
     let answer = () => {}
     const held = new Promise<void>((resolve) => (answer = resolve))
     const blocks = (url: URL) => url.pathname.startsWith('/admin/blocked-addresses/')

@@ -99,7 +99,6 @@ export function OperationFields(props: {
               const target = next.operations.find((entry) => entry.id === id)
               if (!target) return
               const key = operation.auth === 'none' ? 'client_address' : 'subject'
-              // Starts with the default rate limit, like an endpoint added from the canvas.
               if (event.target.checked) target.rate = { algorithm: 'sliding-window', key, ...startRate }
               else delete target.rate
               onChange(next)

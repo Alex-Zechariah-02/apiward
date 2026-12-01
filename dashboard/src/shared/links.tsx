@@ -20,8 +20,6 @@ function subscribeHash(listener: () => void) {
   return () => window.removeEventListener('hashchange', listener)
 }
 
-// useFocus is the item the current view was opened on, derived from the
-// tracked hash snapshot so both hash changes and name changes update at render.
 export function useFocus(name: string): string | null {
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash)
   return focusParam(name, hash)

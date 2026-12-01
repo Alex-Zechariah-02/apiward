@@ -18,7 +18,6 @@ import { CandidateFacts, CandidateStatus, Stepper } from './draft'
 
 type Action = 'activate' | 'withdraw' | 'genesis' | 'recovery'
 
-// Gateway-enforced trial length bounds (seconds) and default choice.
 const minTrialSeconds = 1
 const maxTrialSeconds = 86400
 const defaultTrialSeconds = 300

@@ -36,7 +36,6 @@ export const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTION
 export const withBody = new Set<string>(['POST', 'PUT', 'PATCH'])
 // startRate is the rate limit a new endpoint starts with: 100 requests a minute.
 export const startRate = { count: 100, window_seconds: 60 }
-// Starter JSON schemas: body rules start closed, header rules start open.
 export const closedBodySchema = { type: 'object', properties: {}, additionalProperties: false }
 export const openHeaderSchema = { type: 'object', properties: {}, additionalProperties: true }
 // The words the Designer shows for each kind of box. The policy's own field
@@ -66,7 +65,6 @@ export function boxKey(text: string): BoxKey | null {
   return kind ? `${kind}:${text.slice(colon + 1)}` : null
 }
 
-// findBox looks up one box by kind and ID, correlating the kind tag with its concrete item type.
 export function findBox(policy: Policy, kind: BoxKind, id: string): SelectedBox | null {
   if (kind === 'role') {
     const item = policy.roles.find((entry) => entry.id === id)

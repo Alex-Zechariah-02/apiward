@@ -95,7 +95,6 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await expandAll()
     await expect(node('operation:inventory.stock.read')).toContainText('CUSTOMER allowed until')
     await capture('designer-temporary-permit')
-    // Require observed status polls while confirming no extra policy reads run.
     const statusReads = () => requests.filter((request) => /GET .*\/admin\/status\b/.test(request)).length
     const policyReads = () => requests.filter((request) => /GET .*\/admin\//.test(request) && !/\/admin\/status\b/.test(request)).length
     const beforeStatus = statusReads()

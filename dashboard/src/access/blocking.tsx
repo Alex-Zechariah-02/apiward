@@ -22,9 +22,7 @@ import { decodeBlockedAccount, decodeUnblockedAccount } from './decode'
 // block; this page then opens its usual block confirmation for it.
 export const blockHandoff = memoryKey<string>('block-account')
 
-// The latest requests shown for recently active accounts without reading the whole security log.
 const recentLimit = 100
-// The gateway's account ID limit.
 const maxSubjectChars = 128
 
 // BlockingView blocks and unblocks accounts instantly. A block is not a
