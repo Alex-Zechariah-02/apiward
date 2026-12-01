@@ -10,6 +10,8 @@ import (
 	"testing"
 )
 
+const benchOperations = 100
+
 // benchPolicy is a policy document with operations operations, each with a
 // body schema, a rate rule and a permit.
 func benchPolicy(b *testing.B, operations int) []byte {
@@ -33,7 +35,7 @@ func benchPolicy(b *testing.B, operations int) []byte {
 }
 
 func BenchmarkDecodePolicy(b *testing.B) {
-	document := benchPolicy(b, 100)
+	document := benchPolicy(b, benchOperations)
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := DecodePolicy(document, Limits{}); err != nil {
@@ -43,7 +45,7 @@ func BenchmarkDecodePolicy(b *testing.B) {
 }
 
 func BenchmarkCheckMembers(b *testing.B) {
-	document := benchPolicy(b, 100)
+	document := benchPolicy(b, benchOperations)
 	b.ReportAllocs()
 	for b.Loop() {
 		if err := CheckMembers(document, MaxPolicyDepth); err != nil {

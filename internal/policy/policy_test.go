@@ -50,9 +50,13 @@ func TestModuleSettingNames(t *testing.T) {
 	document := func(member string) []byte {
 		return []byte(`{"schema_version":4,"profile":"core","operations":[` + fmt.Sprintf(operation, member) + `]}`)
 	}
-	p, err := DecodePolicy(document(`"probe_settings":{"maxItems":2,"$ref":"#/x","x-Tag":{"Inner":true}}`), Limits{})
-	if err != nil || string(p.Operations[0].Modules["probe_settings"]) == "" {
+	settings := `{"maxItems":2,"$ref":"#/x","x-Tag":{"Inner":true}}`
+	p, err := DecodePolicy(document(`"probe_settings":`+settings), Limits{})
+	if err != nil {
 		t.Fatalf("module settings refused: %v", err)
+	}
+	if got := string(p.Operations[0].Modules["probe_settings"]); got != settings {
+		t.Fatalf("module settings stored %s, want %s", got, settings)
 	}
 	for name, member := range map[string]string{
 		"repeated setting":      `"probe_settings":{"maxItems":1,"maxItems":2}`,

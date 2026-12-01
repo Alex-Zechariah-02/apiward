@@ -88,7 +88,9 @@ func TestCanonicalKeepsEnumData(t *testing.T) {
 		t.Fatal(err)
 	}
 	var decoded Policy
-	json.Unmarshal(got, &decoded)
+	if err := json.Unmarshal(got, &decoded); err != nil {
+		t.Fatal(err)
+	}
 	want := `{"items":{"additionalProperties":true,"enum":[{"required":["b","a"]}],"required":["y","z"],"type":"object"},"type":"array"}`
 	if compact := compactJSON(t, decoded.Operations[0].Body.Schema); compact != want {
 		t.Fatalf("schema %s, want %s", compact, want)
