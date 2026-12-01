@@ -1,3 +1,5 @@
+// The page header: title, description, page actions and the global search.
+
 import { MagnifyingGlass } from '@phosphor-icons/react'
 import { useContext, useState, type ReactNode } from 'react'
 import { Can, Navigate, ViewMemory } from '../shared/hooks'
@@ -46,7 +48,11 @@ function GlobalSearch() {
     if (/^[0-9a-f]{32}$/i.test(value)) window.location.hash = refAddress(value.toLowerCase())
     else if (/^[0-9a-f]{4}-[0-9a-f]{4}$/i.test(value))
       return 'That is a short Ref. Ask for the full reference: the copy button beside a Ref copies all 32 characters.'
-    else if ((match = /^(?:draft\s+)?change\s*#?(\d+)$/i.exec(value))) navigate?.('changes', { candidate: Number(match[1]) })
+    else if ((match = /^(?:draft\s+)?change\s*#?(\d+)$/i.exec(value))) {
+      const candidate = Number(match[1])
+      if (!Number.isSafeInteger(candidate)) return 'No draft change has a number that large.'
+      navigate?.('changes', { candidate })
+    }
     else if (/^(?:temporary\s+)?rule\s*#?\d+$/i.test(value)) navigate?.('temporary-rules')
     else if (/^version\s*#?\d+$/i.test(value)) navigate?.('versions')
     else if (/^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+$/i.test(value)) return log({ operation: value })
