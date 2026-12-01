@@ -76,7 +76,7 @@ func (p *connPool) dial(ctx context.Context, key poolKey) (*pooledConn, error) {
 	}
 	c := &pooledConn{conn: conn, key: key}
 	c.timer = time.AfterFunc(p.settings.IdleTimeout, func() {
-		if p.unlist(c) {
+		if p.expire(c, time.Now()) {
 			c.conn.Close()
 		}
 	})

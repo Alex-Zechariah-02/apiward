@@ -84,7 +84,7 @@ func TestEjectionDoublesAndProbesOnce(t *testing.T) {
 	if !ok || token == 0 {
 		t.Fatal("a failed probe must allow a probe after twice as long")
 	}
-	e.settle("a", token, true) // the probe's client went away
+	e.settle("a", token, true, probeAt) // the probe's client went away
 	ok, token = e.admit("a", probeAt.Add(2*time.Second))
 	if !ok {
 		t.Fatal("a probe whose client left must pass its turn on")
@@ -92,6 +92,19 @@ func TestEjectionDoublesAndProbesOnce(t *testing.T) {
 	e.result("a", true, token, probeAt.Add(2*time.Second))
 	if ok, _ := e.admit("a", probeAt.Add(2*time.Second)); !ok || len(e.states) != 0 {
 		t.Fatal("a connection must reset the endpoint")
+	}
+}
+
+// A request that never connected ejects from the instant its caller passes.
+func TestSettleEjectsFromGivenInstant(t *testing.T) {
+	e := newEjector(1)
+	now := time.Unix(0, 0)
+	e.settle("a", 0, false, now)
+	if ok, _ := e.admit("a", now.Add(999*time.Millisecond)); ok {
+		t.Fatal("admitted during the ejection")
+	}
+	if ok, token := e.admit("a", now.Add(time.Second)); !ok || token == 0 {
+		t.Fatal("after the ejection time, want one probe")
 	}
 }
 
@@ -110,7 +123,7 @@ func TestStaleRequestDoesNotDisruptActiveProbe(t *testing.T) {
 		t.Fatal("probe not admitted")
 	}
 	// Stale request's client cancels or fails while probe is still in flight.
-	e.settle("a", stale, true)
+	e.settle("a", stale, true, probeAt)
 	if again, _ := e.admit("a", probeAt); again {
 		t.Fatal("stale cancel released another request's active probe")
 	}

@@ -33,13 +33,15 @@ type poolKey struct {
 	scheme, address, profile string
 }
 
-// pooledConn is one keep-alive connection. idle and its place in the pool's
-// list change only under the pool's lock; the timer runs only while idle.
+// pooledConn is one keep-alive connection. idle, deadline and its place in
+// the pool's list change only under the pool's lock; the timer runs only
+// while idle, and deadline ends the current idle interval.
 type pooledConn struct {
-	conn  *http.ClientConn
-	key   poolKey
-	timer *time.Timer
-	idle  bool
+	conn     *http.ClientConn
+	key      poolKey
+	timer    *time.Timer
+	idle     bool
+	deadline time.Time
 }
 
 // connPool lends idle connections to requests and takes them back when
@@ -129,20 +131,39 @@ func (p *connPool) changed(c *pooledConn) {
 		return
 	}
 	c.idle = true
+	c.deadline = time.Now().Add(p.settings.IdleTimeout)
 	p.idle[c.key] = append(p.idle[c.key], c)
 	c.timer.Reset(p.settings.IdleTimeout)
 	p.mu.Unlock()
 }
 
+// expire takes c out of the pool when its idle timer fires at now and
+// reports whether it did. A timer that fired for an earlier idle interval
+// finds c lent again or idle with a later deadline, and leaves it.
+func (p *connPool) expire(c *pooledConn, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !c.idle || now.Before(c.deadline) {
+		return false
+	}
+	p.remove(c)
+	return true
+}
+
 // unlist takes c out of the pool and reports whether it was idle there. A
-// connection lent to a request is not idle, so an idle timer that fires as
-// the connection is taken leaves it alone.
+// connection lent to a request is not idle, so it is left alone.
 func (p *connPool) unlist(c *pooledConn) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !c.idle {
 		return false
 	}
+	p.remove(c)
+	return true
+}
+
+// remove takes idle c out of its list; the caller holds the lock.
+func (p *connPool) remove(c *pooledConn) {
 	c.idle = false
 	c.timer.Stop()
 	list := p.idle[c.key]
@@ -159,17 +180,17 @@ func (p *connPool) unlist(c *pooledConn) bool {
 			break
 		}
 	}
-	return true
 }
 
-// retire makes n the current network. Idle connections made under another
+// retire makes n the current network when it is still the loaded one. Idle connections made under another
 // network whose profile n holds unchanged (the same CA pin and client
 // certificate, or no profile) move to n, so a reload that changes no TLS
 // material causes no redial burst; the others, which no request can reuse,
 // are closed.
 func (p *connPool) retire(n *Network) {
 	p.mu.Lock()
-	if p.current == n {
+	// A request that read the network before a reload keeps the newer one.
+	if p.current == n || n != p.network() {
 		p.mu.Unlock()
 		return
 	}

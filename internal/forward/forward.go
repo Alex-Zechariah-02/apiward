@@ -200,7 +200,7 @@ func (p *upstreamProxy) Forward(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer func() { // a request that never connected, however it ends
 		if !b.connected.Load() {
-			p.ejector.settle(address, probe, r.Context().Err() != nil)
+			p.ejector.settle(address, probe, r.Context().Err() != nil, time.Now())
 		}
 	}()
 	p.proxy.ServeHTTP(w, r.WithContext(ctx))

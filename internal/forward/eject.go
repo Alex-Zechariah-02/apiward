@@ -118,14 +118,14 @@ func (e *ejector) result(address string, connected bool, probe uint64, now time.
 // settle records a request admitted to address that never connected. One
 // whose client went away first says nothing about the endpoint; if it owned
 // the probe, it passes the probe's turn to the next request.
-func (e *ejector) settle(address string, probe uint64, clientGone bool) {
+func (e *ejector) settle(address string, probe uint64, clientGone bool, now time.Time) {
 	if clientGone {
 		if probe != 0 {
 			e.release(address, probe)
 		}
 		return
 	}
-	e.result(address, false, probe, time.Now())
+	e.result(address, false, probe, now)
 }
 
 // release passes probe's turn on address to the next request.
