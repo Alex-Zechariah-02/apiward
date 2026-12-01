@@ -105,7 +105,7 @@ func TestRoleSwapsUnderLoad(t *testing.T) {
 	}
 	e.Shutdown() // refusals over the per-address budget are counted in the stop's summary
 	events := e.AuditEvents()
-	refused := gatewaytest.SummaryRefusals(events)
+	refused := gatewaytest.SummaryRefusals(t, events)
 	for _, ev := range events {
 		if ev["kind"] != "request.rejected" {
 			continue

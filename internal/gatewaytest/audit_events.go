@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 )
@@ -74,19 +75,28 @@ func SameStages(got any, want map[string]any) bool {
 func (e *Env) IngressSummary() map[string]int {
 	e.T.Helper()
 	e.Shutdown()
-	return SummaryCounts(e.AuditEvents())
+	return SummaryCounts(e.T, e.AuditEvents())
 }
 
-// SummaryCounts adds up the ingress summaries among events by reason.
-func SummaryCounts(events []map[string]any) map[string]int {
+// SummaryCounts adds up the ingress summaries among events by reason. It
+// fails t when a summary's counts are not an object of whole numbers, so a
+// changed summary shape never reads as zero refusals.
+func SummaryCounts(t testing.TB, events []map[string]any) map[string]int {
+	t.Helper()
 	counts := map[string]int{}
 	for _, ev := range events {
 		if ev["kind"] != "audit.ingress_summary" {
 			continue
 		}
-		reasons, _ := ev["counts"].(map[string]any)
+		reasons, ok := ev["counts"].(map[string]any)
+		if !ok {
+			t.Fatalf("ingress summary without a counts object: %v", ev)
+		}
 		for reason, n := range reasons {
-			count, _ := n.(float64)
+			count, ok := n.(float64)
+			if !ok || count < 0 || count != float64(int(count)) {
+				t.Fatalf("ingress summary count %s is %v, not a whole number", reason, n)
+			}
 			counts[reason] += int(count)
 		}
 	}
@@ -96,9 +106,10 @@ func SummaryCounts(events []map[string]any) map[string]int {
 // SummaryRefusals adds up the refusals the ingress summaries among events
 // count (keys <STAGE>/<reason>/<operation>), those over a client address's
 // budget of recorded refusals a minute.
-func SummaryRefusals(events []map[string]any) int {
+func SummaryRefusals(t testing.TB, events []map[string]any) int {
+	t.Helper()
 	total := 0
-	for reason, n := range SummaryCounts(events) {
+	for reason, n := range SummaryCounts(t, events) {
 		if strings.Contains(reason, "/") {
 			total += n
 		}

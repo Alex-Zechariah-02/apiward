@@ -127,7 +127,7 @@ func TestNativeStopUnderLoad(t *testing.T) {
 			t.Fatalf("receipt %s: %d admission and %d outcome records", r.RequestID, admitted[r.RequestID], forwarded[r.RequestID])
 		}
 	}
-	if lost := unaccounted(events, refusals); lost != "" {
+	if lost := unaccounted(t, events, refusals); lost != "" {
 		t.Fatal(lost)
 	}
 	if lossOf(events) != 0 {

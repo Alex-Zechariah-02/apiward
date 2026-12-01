@@ -32,7 +32,7 @@ func checkIngressSummary(t *testing.T, e *gatewaytest.Env, c *controller.Control
 		t.Fatal(err)
 	}
 	events := e.AuditEvents()
-	if got := gatewaytest.SummaryCounts(events); !maps.Equal(got, want) {
+	if got := gatewaytest.SummaryCounts(t, events); !maps.Equal(got, want) {
 		t.Fatalf("ingress summary %v, want %v", got, want)
 	}
 	if ev := gatewaytest.RecordOf(events, ids); ev != nil {

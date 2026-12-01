@@ -101,7 +101,7 @@ func rejectedIDs(events []map[string]any) map[string]int {
 // counted in the ingress summary: a client address has a budget of recorded
 // policy refusals a minute, and the rest are only counted. It describes the
 // failure, or returns "".
-func unaccounted(events []map[string]any, ids []string) string {
+func unaccounted(t testing.TB, events []map[string]any, ids []string) string {
 	recorded := rejectedIDs(events)
 	unrecorded := 0
 	for _, id := range ids {
@@ -113,7 +113,7 @@ func unaccounted(events []map[string]any, ids []string) string {
 			return fmt.Sprintf("refusal %s recorded %d times", id, recorded[id])
 		}
 	}
-	if counted := gatewaytest.SummaryRefusals(events); unrecorded > counted {
+	if counted := gatewaytest.SummaryRefusals(t, events); unrecorded > counted {
 		return fmt.Sprintf("%d refusals neither recorded nor counted (%d counted)", unrecorded-counted, counted)
 	}
 	return ""
