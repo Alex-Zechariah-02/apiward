@@ -38,14 +38,20 @@ type issuer struct {
 
 func newIssuer(t *testing.T) issuer {
 	t.Helper()
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test CA"}, IsCA: true,
 		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cert, _ := x509.ParseCertificate(der)
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return issuer{cert, key}
 }
 
@@ -53,7 +59,10 @@ func newIssuer(t *testing.T) issuer {
 // client, and writes its chain and PKCS #8 key to files mode 0600 in dir.
 func (i issuer) leaf(t *testing.T, dir, name string, client bool, ips []net.IP, dns ...string) (certFile, keyFile string, pair tls.Certificate) {
 	t.Helper()
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	usage := x509.ExtKeyUsageServerAuth
 	if client {
 		usage = x509.ExtKeyUsageClientAuth
@@ -65,14 +74,20 @@ func (i issuer) leaf(t *testing.T, dir, name string, client bool, ips []net.IP, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkcs8, _ := x509.MarshalPKCS8PrivateKey(key)
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8})
 	certFile, keyFile = filepath.Join(dir, name+".crt"), filepath.Join(dir, name+".key")
 	if os.WriteFile(certFile, certPEM, 0o600) != nil || os.WriteFile(keyFile, keyPEM, 0o600) != nil {
 		t.Fatal("writing test certificate files")
 	}
-	pair, _ = tls.X509KeyPair(certPEM, keyPEM)
+	pair, err = tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return certFile, keyFile, pair
 }
 
@@ -92,6 +107,7 @@ func send(t *testing.T, n *Network, u policy.Upstream, host string) (string, int
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(proxy.Close)
 	r := httptest.NewRequest(http.MethodGet, "/x", nil)
 	r.Host = host
 	rec := httptest.NewRecorder()
@@ -125,10 +141,7 @@ func destination(t *testing.T, u policy.Upstream, method string) compile.Destina
 // An address is checked when the connection is made, not only at compile: a
 // public address the operator no longer allows is refused before connecting.
 func TestUpstreamConnectCheck(t *testing.T) {
-	public, err := LoadNetwork(true, nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	public := opened()
 	g, err := compile.Compile(policy.Policy{SchemaVersion: policy.LatestSchemaVersion, Profile: policy.ProfileCore,
 		Upstreams: []policy.Upstream{{ID: "u", URL: "http://192.0.2.10:9"}}}, 1, time.Time{}, policy.Limits{})
 	if err != nil || g.CheckNetwork(public) != nil {

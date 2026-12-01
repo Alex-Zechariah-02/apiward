@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -110,10 +111,8 @@ func TestPoolReusesLiveConnections(t *testing.T) {
 // connection.
 func TestPoolNeverResends(t *testing.T) {
 	cases := []struct {
-		method   string
-		reason   string
-		accepted int64
-		requests int64
+		method, reason     string
+		accepted, requests int64
 	}{
 		{http.MethodPost, "outcome_unknown", 1, 2},
 		{http.MethodGet, "", 2, 3},
@@ -126,18 +125,18 @@ func TestPoolNeverResends(t *testing.T) {
 			}
 			t.Cleanup(func() { listener.Close() })
 			var accepted, requests atomic.Int64
-			go func() {
+			var wg sync.WaitGroup
+			wg.Go(func() {
 				for {
 					conn, err := listener.Accept()
 					if err != nil {
 						return
 					}
 					accepted.Add(1)
-					go func() {
+					wg.Go(func() {
 						defer conn.Close()
 						reader := bufio.NewReader(conn)
-						// Answers the first request and closes after reading the
-						// second without answering it.
+						// Answers the first request and closes after reading the second without answering it.
 						for i := 0; ; i++ {
 							if _, err := http.ReadRequest(reader); err != nil {
 								return
@@ -148,9 +147,9 @@ func TestPoolNeverResends(t *testing.T) {
 							}
 							conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"))
 						}
-					}()
+					})
 				}
-			}()
+			})
 			proxy, send := forwarder(t, closed(), testPool, policy.Upstream{ID: "u", Dial: listener.Addr().String()}, tc.method)
 			if reason := send(); reason != "" {
 				t.Fatalf("first request: %q", reason)
@@ -159,7 +158,9 @@ func TestPoolNeverResends(t *testing.T) {
 			if reason := send(); reason != tc.reason {
 				t.Fatalf("request failing on a reused connection: %q, want %q", reason, tc.reason)
 			}
-			time.Sleep(100 * time.Millisecond) // time for a further resend to arrive, if one were made
+			listener.Close()
+			proxy.Close()
+			wg.Wait()
 			if accepted.Load() != tc.accepted || requests.Load() != tc.requests {
 				t.Fatalf("%d connections and %d requests reached the upstream, want %d and %d", accepted.Load(), requests.Load(), tc.accepted, tc.requests)
 			}
@@ -289,7 +290,10 @@ func TestPoolRetiresEarlierNetwork(t *testing.T) {
 	}
 	send()
 	waitIdle(t, proxy.pool, 1)
-	current.Store(closed())
+	current.Store(opened())
 	send()
 	waitIdle(t, proxy.pool, 1)
+	if stats := proxy.Stats(); stats.Dials != 2 || stats.Reuses != 0 {
+		t.Fatalf("the earlier connection was not retired: %d dials, %d reuses", stats.Dials, stats.Reuses)
+	}
 }

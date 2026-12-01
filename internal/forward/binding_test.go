@@ -31,6 +31,15 @@ func closed() *Network {
 	return n
 }
 
+// opened allows public addresses and has no TLS profiles.
+func opened() *Network {
+	n, err := LoadNetwork(true, nil, 0)
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
 // The proxy needs a bound for every phase of an exchange, since a zero would
 // leave that phase unbounded, and a logger.
 func TestNativeForwardingProxyRefusesIncompleteSetup(t *testing.T) {

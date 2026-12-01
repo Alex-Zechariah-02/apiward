@@ -4,6 +4,7 @@
 package forward
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"sync"
@@ -19,9 +20,20 @@ func TestEjectionAfterConnectFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	address := listener.Addr().String()
-	listener.Close() // connections to it are now refused
-	_, send := forwarder(t, closed(), PoolSettings{EjectAfter: 2}, policy.Upstream{ID: "u", Dial: address}, http.MethodGet)
+	server := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})}
+	go server.Serve(listener)
+	t.Cleanup(func() { server.Close() })
+	// The dial hook connects to the upstream only once opened: its port is
+	// bound once, at the start.
+	open := atomic.Bool{}
+	proxy, send := forwarder(t, closed(), PoolSettings{EjectAfter: 2}, policy.Upstream{ID: "u", Dial: listener.Addr().String()}, http.MethodGet)
+	dial := proxy.transport.DialContext
+	proxy.transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if !open.Load() {
+			return nil, net.ErrClosed
+		}
+		return dial(ctx, network, address)
+	}
 	for i := range 2 {
 		if reason := send(); reason != "not_sent" {
 			t.Fatalf("failure %d: %q, want not_sent", i+1, reason)
@@ -34,13 +46,7 @@ func TestEjectionAfterConnectFailures(t *testing.T) {
 	// Until the first ejection (1 s) ends every request is refused at once;
 	// then one probe is sent, the endpoint answers, and it is no longer
 	// ejected.
-	listener, err = net.Listen("tcp", address)
-	if err != nil {
-		t.Skipf("cannot listen on %s again: %v", address, err)
-	}
-	server := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})}
-	go server.Serve(listener)
-	t.Cleanup(func() { server.Close() })
+	open.Store(true)
 	deadline := time.Now().Add(ejectFirst + 5*time.Second)
 	for reason := send(); reason != ""; reason = send() {
 		if reason != "upstream_ejected" || time.Now().After(deadline) {

@@ -75,10 +75,7 @@ func TestSlowResponseStreams(t *testing.T) {
 		w.Header().Set("Content-Length", "2")
 		w.Write([]byte("a"))
 		w.(http.Flusher).Flush()
-		select {
-		case <-release:
-		case <-time.After(5 * time.Second):
-		}
+		<-release
 		w.Write([]byte("b"))
 	}))
 	t.Cleanup(upstream.Close)
