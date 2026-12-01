@@ -8,7 +8,7 @@ import { Problem } from '../shared/replies'
 import type { ViewProps } from '../app/views'
 import { decodeRequestEvent, decodeTraffic } from './decode'
 import { EventRows, type RequestEvent } from './requests'
-import { TrafficCards } from './summary'
+import { liveTrafficWindow, TrafficCards, type TrafficWindow } from './summary'
 
 // LiveTraffic streams request events as they happen and summarises a
 // chosen window. Pause keeps the list still for inspection; events that
@@ -23,7 +23,7 @@ const reads = new Set(['GET', 'HEAD', 'OPTIONS'])
 export function LiveTraffic({ admin }: ViewProps) {
   const state = useGatewayState()
   // Opens on the last minute, the gateway's default window and the closest to live.
-  const [span, setSpan] = useState(60)
+  const [span, setSpan] = useState<TrafficWindow>(liveTrafficWindow)
   const traffic = useResource((signal) => admin.get(`/admin/traffic?window=${span}`, decodeTraffic, signal), [span])
   usePoll(traffic.refresh, liveMs, state.critical)
   const [events, setEvents] = useState<RequestEvent[]>([])

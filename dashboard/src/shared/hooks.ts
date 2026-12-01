@@ -22,7 +22,7 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<Reply<T>>,
   const [state, setState] = useState<{
     scope: unknown[]
     reply: Reply<T> | null
-    last: { body: T; at: Date; date?: number } | null
+    last: { body: T; at: Date; mono: number; date?: number } | null
     loading: boolean
   }>({ scope: deps, reply: null, last: null, loading: true })
   const [tick, setTick] = useState(0)
@@ -35,7 +35,7 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<Reply<T>>,
       setState((prev) => ({
         scope: deps,
         reply: r,
-        last: r.kind === 'ok' ? { body: r.body, at: new Date(), date: r.date } : sameDeps(prev.scope, deps) ? prev.last : null,
+        last: r.kind === 'ok' ? { body: r.body, at: new Date(), mono: performance.now(), date: r.date } : sameDeps(prev.scope, deps) ? prev.last : null,
         loading: false,
       }))
     })

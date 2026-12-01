@@ -1,6 +1,6 @@
 // Adding a temporary rule: what each rule does, in words, and the step-by-step dialog.
 
-import { useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { newKey } from '../shared/http'
 import type { Outcome, Override, Policy, Reply } from '../shared/api'
 import { useMutation } from '../shared/hooks'
@@ -10,7 +10,26 @@ import { Badge, fieldError, MoreDetails } from '../shared/ui'
 import { Wizard } from '../shared/dialogs'
 import { duration, Time } from '../shared/time'
 import type { ViewProps } from '../app/views'
-import { kinds, type Kind, type Preset, RuleAction, RuleLifetime, RuleTarget } from './rule-steps'
+import {
+  defaultRuleSeconds,
+  kinds,
+  maxRuleSeconds,
+  minRuleCount,
+  minRuleSeconds,
+  RuleAction,
+  RuleLifetime,
+  RuleTarget,
+  type Kind,
+  type Preset,
+} from './rule-steps'
+
+const kindParts: Record<Kind, { control: 'permit' | 'rate' | 'operation'; type: 'exception' | 'containment' }> = {
+  'permit-exception': { control: 'permit', type: 'exception' },
+  'permit-containment': { control: 'permit', type: 'containment' },
+  'rate-exception': { control: 'rate', type: 'exception' },
+  'rate-containment': { control: 'rate', type: 'containment' },
+  'operation-containment': { control: 'operation', type: 'containment' },
+}
 
 // An exception widens what the base allows and a containment narrows it; the
 // Dashboard calls them allowing and restricting temporarily.
@@ -57,14 +76,24 @@ export function AddRule(props: {
   const [kind, setKind] = useState<Kind>('permit-exception')
   const [operation, setOperation] = useState(props.policy.operations[0]?.id ?? '')
   const [role, setRole] = useState(props.policy.roles[0]?.id ?? '')
-  const [count, setCount] = useState('1')
-  const [seconds, setSeconds] = useState('300')
+  const [count, setCount] = useState(String(minRuleCount))
+  const [seconds, setSeconds] = useState(String(defaultRuleSeconds))
   const [step, setStep] = useState(0)
   const [check, setCheck] = useState<Reply<Outcome> | null>(null)
   const [checking, setChecking] = useState(false)
+  // checkSeq tags each validation request so a late answer cannot overwrite newer choices, ETag or a closed dialog.
+  const checkSeq = useRef(0)
+  const resetCheck = () => {
+    checkSeq.current++
+    setCheck(null)
+    setChecking(false)
+  }
+  useEffect(() => {
+    resetCheck()
+  }, [props.etag, props.open])
   const mutation = useMutation(props.admin, decodeOutcome, props.created)
 
-  const [control, type] = kind.split('-') as [string, string]
+  const { control, type } = kindParts[kind]
   const lastReply = mutation.phase.state === 'replied' ? mutation.phase.reply : (check ?? undefined)
   const errors = {
     operation: fieldError(lastReply, 'operation'),
@@ -83,8 +112,11 @@ export function AddRule(props: {
   }
 
   async function validate() {
+    const seq = ++checkSeq.current
     setChecking(true)
-    setCheck(await props.admin.send({ method: 'POST', path: '/admin/overrides/validate', body: body(), ifMatch: props.etag ?? undefined }, decodeOutcome))
+    const reply = await props.admin.send({ method: 'POST', path: '/admin/overrides/validate', body: body(), ifMatch: props.etag ?? undefined }, decodeOutcome)
+    if (seq !== checkSeq.current) return
+    setCheck(reply)
     setChecking(false)
   }
 
@@ -92,17 +124,17 @@ export function AddRule(props: {
   function applyPreset(preset: Preset) {
     setKind(preset.kind)
     setOperation(preset.operation)
-    if (preset.role) setRole(preset.role)
-    if (preset.count) setCount(String(preset.count))
+    if ('role' in preset) setRole(preset.role)
+    if ('count' in preset) setCount(String(preset.count))
     setSeconds(String(preset.seconds))
-    setCheck(null)
+    resetCheck()
     setStep(3)
   }
 
   function close() {
     props.onClose()
     setStep(0)
-    setCheck(null)
+    resetCheck()
   }
 
   const base = props.policy.operations.find((op) => op.id === operation)
@@ -139,7 +171,7 @@ export function AddRule(props: {
   function edit<T>(set: (value: T) => void) {
     return (value: T) => {
       set(value)
-      setCheck(null)
+      resetCheck()
     }
   }
   const sentence = overrideChange({ type, control, operation, role, count: Number(count) })
@@ -199,8 +231,8 @@ export function AddRule(props: {
                 ? 'This policy has no endpoints.'
                 : control === 'permit' && roleNote(role)
                   ? `${role} is ${roleNote(role)} on ${operation}. Choose another role or endpoint.`
-                  : control === 'rate' && !(Number.isInteger(Number(count)) && Number(count) >= 1)
-                    ? 'Enter a whole number of requests, at least 1.'
+                  : control === 'rate' && !(Number.isInteger(Number(count)) && Number(count) >= minRuleCount)
+                    ? `Enter a whole number of requests, at least ${minRuleCount}.`
                     : undefined,
               body: (
                 <RuleTarget
@@ -223,7 +255,9 @@ export function AddRule(props: {
             {
               title: 'How Long',
               problem:
-                Number.isInteger(lifetime) && lifetime >= 1 && lifetime <= 86400 ? undefined : 'Enter a whole number of seconds from 1 to 86400.',
+                Number.isInteger(lifetime) && lifetime >= minRuleSeconds && lifetime <= maxRuleSeconds
+                  ? undefined
+                  : `Enter a whole number of seconds from ${minRuleSeconds} to ${maxRuleSeconds}.`,
               body: (
                 <RuleLifetime id={id} errors={errors} lifetime={lifetime} seconds={seconds} edit={edit} setSeconds={setSeconds} />
               ),

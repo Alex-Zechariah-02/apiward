@@ -1,9 +1,17 @@
+// The steps of the temporary-rule dialog and their choices: rule kinds, quick rules and lifetimes.
+
 import type { Policy } from '../shared/api'
 import { describedBy, Field } from '../shared/ui'
 
-// The steps of the temporary-rule dialog and their choices: rule kinds, quick rules and lifetimes.
-
 export type Kind = 'permit-exception' | 'permit-containment' | 'rate-exception' | 'rate-containment' | 'operation-containment'
+
+// Gateway-enforced bounds for temporary rule counts and lifetimes.
+export const minRuleCount = 1
+export const maxRuleCount = 1_000_000
+export const minRuleSeconds = 1
+export const maxRuleSeconds = 86400
+export const defaultRuleSeconds = 300
+const defaultRateWindow = 60
 
 // The supported override actions. Nothing else can be expressed: no other
 // control, no free-form patch and no priority.
@@ -15,15 +23,17 @@ export const kinds: { id: Kind; label: string }[] = [
   { id: 'operation-containment', label: 'Restrict Temporarily: Block an Endpoint for Everyone' },
 ]
 
-export interface Preset {
+interface PresetBase {
   label: string
   detail: (window?: number) => string
-  kind: Kind
   operation: string
-  role?: string
-  count?: number
   seconds: number
 }
+
+export type Preset =
+  | (PresetBase & { kind: 'operation-containment' })
+  | (PresetBase & { kind: 'permit-exception' | 'permit-containment'; role: string })
+  | (PresetBase & { kind: 'rate-exception' | 'rate-containment'; count: number })
 
 // Incident quick actions for the operations of the Fetch baseline policy.
 // Each is shown only when its operation (and role) is in the policy.
@@ -37,7 +47,7 @@ const presets: Preset[] = [
   },
   {
     label: 'Slow Down Sign-In Attempts',
-    detail: (window) => `3 attempts per address every ${window ?? 60} s, for 15 minutes`,
+    detail: (window) => `3 attempts per address every ${window ?? defaultRateWindow} s, for 15 minutes`,
     kind: 'rate-containment',
     operation: 'accounts.login',
     count: 3,
@@ -45,7 +55,7 @@ const presets: Preset[] = [
   },
   {
     label: 'Raise the Order Limit',
-    detail: (window) => `20 orders per customer every ${window ?? 60} s, for 30 minutes`,
+    detail: (window) => `20 orders per customer every ${window ?? defaultRateWindow} s, for 30 minutes`,
     kind: 'rate-exception',
     operation: 'orders.create',
     count: 20,
@@ -62,10 +72,10 @@ const presets: Preset[] = [
 ]
 
 const lifetimes = [
-  { seconds: 300, label: '5 min' },
+  { seconds: defaultRuleSeconds, label: '5 min' },
   { seconds: 900, label: '15 min' },
   { seconds: 3600, label: '1 hour' },
-  { seconds: 86400, label: '1 day' },
+  { seconds: maxRuleSeconds, label: '1 day' },
 ]
 
 // Edit wraps a setter so that a change forgets an earlier check.
@@ -84,11 +94,11 @@ export function RuleAction(props: {
   applyPreset: (preset: Preset) => void
 }) {
   const { id, kind, edit, setKind, applyPreset } = props
-  const available = presets.filter(
-    (p) =>
-      props.policy.operations.some((op) => op.id === p.operation && (p.kind.startsWith('rate') ? op.rate : true)) &&
-      (!p.role || props.policy.roles.some((r) => r.id === p.role)),
-  )
+  const available = presets.filter((p) => {
+    const hasOp = props.policy.operations.some((op) => op.id === p.operation && (p.kind.startsWith('rate') ? op.rate : true))
+    if (!hasOp) return false
+    return 'role' in p ? props.policy.roles.some((r) => r.id === p.role) : true
+  })
   return (
     <>
       {available.length ? (
@@ -182,8 +192,8 @@ export function RuleTarget(props: {
             type="number"
             inputMode="numeric"
             // The gateway's own range for a request count; it refuses anything outside it.
-            min={1}
-            max={1000000}
+            min={minRuleCount}
+            max={maxRuleCount}
             step={1}
             value={count}
             aria-invalid={errors.count ? true : undefined}
@@ -215,14 +225,14 @@ export function RuleLifetime(props: {
           </button>
         ))}
       </div>
-      <Field id={`${id}-seconds`} label="Lifetime (Seconds)" hint="1 to 86400. It cannot be extended; it can be revoked early." error={errors.seconds}>
+      <Field id={`${id}-seconds`} label="Lifetime (Seconds)" hint={`${minRuleSeconds} to ${maxRuleSeconds}. It cannot be extended; it can be revoked early.`} error={errors.seconds}>
         <input
           id={`${id}-seconds`}
           className="input input-number"
           type="number"
           inputMode="numeric"
-          min={1}
-          max={86400}
+          min={minRuleSeconds}
+          max={maxRuleSeconds}
           step={1}
           value={seconds}
           aria-invalid={errors.seconds ? true : undefined}

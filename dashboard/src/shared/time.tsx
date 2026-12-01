@@ -1,20 +1,23 @@
+// Times on screen: one format for instants, read stamps, ages, durations
+// and countdowns.
+
 import { ArrowsClockwise } from '@phosphor-icons/react'
 import { useEffect, useRef, useState } from 'react'
 import { activeZone, useZone } from './zone'
-
-// Times on screen: one format for instants, read stamps, ages, durations
-// and countdowns.
 
 // staleAfterMs is when a reading counts as out of date on screen and before
 // a trial is confirmed.
 export const staleAfterMs = 15_000
 
 // gatewayNow is the gateway's clock now, in milliseconds: the time it stamped
-// on a read, plus the time since that read arrived. Deadlines, starts and expiries the
-// gateway reports are measured with it, never with the browser's clock,
-// which may be minutes off. Without a stamped read it is the browser's clock.
-export function gatewayNow(read: { at: Date; date?: number } | null | undefined): number {
-  return read?.date === undefined ? Date.now() : read.date + (Date.now() - read.at.getTime())
+// on a read, plus monotonic time elapsed since that read arrived. Deadlines,
+// starts and expiries the gateway reports are measured with it, never with
+// the browser's wall clock, which may jump or be minutes off. Without a
+// stamped read it falls back to the browser's clock.
+export function gatewayNow(read: { at: Date; mono?: number; date?: number } | null | undefined): number {
+  if (read?.date === undefined) return Date.now()
+  const elapsed = read.mono !== undefined ? Math.max(0, performance.now() - read.mono) : Date.now() - read.at.getTime()
+  return read.date + elapsed
 }
 
 // age says how long ago a reading arrived, in words.

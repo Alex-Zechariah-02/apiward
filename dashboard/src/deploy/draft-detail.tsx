@@ -18,9 +18,14 @@ import { CandidateFacts, CandidateStatus, Stepper } from './draft'
 
 type Action = 'activate' | 'withdraw' | 'genesis' | 'recovery'
 
+// Gateway-enforced trial length bounds (seconds) and default choice.
+const minTrialSeconds = 1
+const maxTrialSeconds = 86400
+const defaultTrialSeconds = 300
+
 // A trial shorter than this leaves too little time for real requests to
 // arrive, for a few rereads of the trial's traffic and for a deliberate
-// decision. It is advice only: the gateway accepts 1 to 86400 seconds.
+// decision. It is advice only: the gateway accepts minTrialSeconds to maxTrialSeconds.
 const adviseTrialSeconds = 120
 const shortTrialAdvice =
   'Under 2 minutes leaves little time to observe real traffic. If not kept by the deadline, the change is undone automatically.'
@@ -41,7 +46,7 @@ export function CandidateDetail(props: {
     detail.refresh()
     props.changed()
   })
-  const [seconds, setSeconds] = useState('300')
+  const [seconds, setSeconds] = useState(String(defaultTrialSeconds))
   // step is where a usable change is in its guided path: review it, preview
   // its impact, then start its trial.
   const [step, setStep] = useState(0)
@@ -126,7 +131,7 @@ export function CandidateDetail(props: {
                   <Field
                     id={`${formId}-seconds`}
                     label="Trial Length (Seconds)"
-                    hint="1 to 86400. Unless someone keeps the change within this time, the gateway undoes it and returns to the active version now by itself."
+                    hint={`${minTrialSeconds} to ${maxTrialSeconds}. Unless someone keeps the change within this time, the gateway undoes it and returns to the active version now by itself.`}
                     error={secondsError}
                   >
                     <input
@@ -134,8 +139,8 @@ export function CandidateDetail(props: {
                       className="input input-number"
                       type="number"
                       inputMode="numeric"
-                      min={1}
-                      max={86400}
+                      min={minTrialSeconds}
+                      max={maxTrialSeconds}
                       step={1}
                       required
                       value={seconds}

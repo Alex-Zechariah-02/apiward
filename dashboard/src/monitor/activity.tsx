@@ -10,14 +10,14 @@ import { TableScroll, type Tone } from '../shared/ui'
 import { Time } from '../shared/time'
 import { decodeRequestEvent, decodeTraffic } from './decode'
 import { EventRows } from './requests'
-import { TrafficCards, type Traffic } from './summary'
+import { defaultTrafficWindow, TrafficCards, type Traffic, type TrafficWindow } from './summary'
 import { apiName } from '../policy/catalog'
 
 // OverviewLive is the Overview's live half: traffic in a chosen window, the
 // latest refusals, each API's figures and the policy timeline.
 export function OverviewLive({ admin, history }: { admin: Admin; history: boolean }) {
   const state = useGatewayState()
-  const [span, setSpan] = useState(300)
+  const [span, setSpan] = useState<TrafficWindow>(defaultTrafficWindow)
   const traffic = useResource((signal) => admin.get(`/admin/traffic?window=${span}`, decodeTraffic, signal), [span])
   const refusals = useResource((signal) => admin.get('/admin/events?decision=refused&limit=5', decodePage(decodeRequestEvent), signal), [])
   usePoll(

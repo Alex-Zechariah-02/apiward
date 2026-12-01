@@ -1,11 +1,11 @@
+// Traffic summary cards: figures, refusal reasons and busiest endpoints for a window.
+
 import type { ReactNode } from 'react'
 import type { Resource } from '../shared/hooks'
 import { AccountLink, XRef } from '../shared/links'
 import { Time } from '../shared/time'
 import { reasonOf } from './requests'
 import { TrafficChart } from './chart'
-
-// Traffic summary cards: figures, refusal reasons and busiest endpoints for a window.
 
 export interface Traffic {
   window_seconds: number
@@ -42,7 +42,7 @@ function Change({ now, before, span }: { now: number; before: number | undefined
 }
 
 function windowWords(seconds: number): string {
-  return windows.find((w) => w.seconds === seconds)?.label ?? `${seconds} s`
+  return trafficWindows.find((w) => w.seconds === seconds)?.label ?? `${seconds} s`
 }
 
 // BusiestCard lists the endpoints with the most requests in the window: a
@@ -186,16 +186,21 @@ function Reasons({ traffic }: { traffic: Traffic }) {
 }
 
 // The three windows the gateway's traffic read accepts.
-const windows = [
+export const trafficWindows = [
   { seconds: 60, label: '1 min' },
   { seconds: 300, label: '5 min' },
   { seconds: 3600, label: '1 hour' },
-]
+] as const
 
-function WindowSwitch({ value, onChange }: { value: number; onChange: (seconds: number) => void }) {
+export type TrafficWindow = (typeof trafficWindows)[number]['seconds']
+export const liveTrafficWindow: TrafficWindow = 60
+export const defaultTrafficWindow: TrafficWindow = 300
+export const maxTrafficWindow: TrafficWindow = 3600
+
+function WindowSwitch({ value, onChange }: { value: TrafficWindow; onChange: (seconds: TrafficWindow) => void }) {
   return (
     <div className="segmented" role="group" aria-label="Time Window">
-      {windows.map((w) => (
+      {trafficWindows.map((w) => (
         <button key={w.seconds} type="button" aria-pressed={value === w.seconds} onClick={() => onChange(w.seconds)}>
           {w.label}
         </button>
@@ -220,8 +225,8 @@ function windowEnd(resource: Resource<Traffic>): number {
 // fills the wide column and the narrow one stays in view beside it.
 export function TrafficCards(props: {
   resource: Resource<Traffic>
-  span: number
-  onSpan: (seconds: number) => void
+  span: TrafficWindow
+  onSpan: (seconds: TrafficWindow) => void
   main?: ReactNode
   side?: ReactNode
   stickySide?: boolean

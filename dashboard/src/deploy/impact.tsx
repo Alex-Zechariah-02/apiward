@@ -111,7 +111,7 @@ export function ImpactPreview({ admin, candidate }: { admin: Admin; candidate: n
                   </thead>
                   <tbody>
                     {result.flips.map((f) => (
-                      <tr key={`${f.operation}|${f.subject}|${f.before}|${f.after}`}>
+                      <tr key={`${f.operation}|${f.subject ?? ''}|${f.roles.join(',')}|${f.before}|${f.after}|${f.after_code ?? ''}`}>
                         <td>
                           <code>{f.operation}</code>
                         </td>
@@ -136,7 +136,7 @@ export function ImpactPreview({ admin, candidate }: { admin: Admin; candidate: n
           )}
           <p className="hint">
             Replayed {result.window.previewed.toLocaleString()} of {result.window.requests.toLocaleString()} requests from <Time value={result.window.from} /> to{' '}
-            <Time value={result.window.to} />. Not replayed: {listOf(result.not_previewed.map((n) => notPreviewed[n] ?? n))}.
+            <Time value={result.window.to} />. Not replayed: {listOf(result.not_previewed.map((n) => (Object.hasOwn(notPreviewed, n) ? notPreviewed[n] : n)))}.
           </p>
         </>
       ) : preview.phase.state === 'replied' ? (

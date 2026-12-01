@@ -6,18 +6,17 @@ import type { Admin } from '../shared/http'
 import { useResource } from '../shared/hooks'
 import { decodeTraffic } from '../monitor/decode'
 import { reasonOf } from '../monitor/requests'
-import type { Traffic } from '../monitor/summary'
+import { maxTrafficWindow, trafficWindows, type Traffic, type TrafficWindow } from '../monitor/summary'
 import { age, gatewayNow, staleAfterMs, Time } from '../shared/time'
 import { Confirm } from '../shared/dialogs'
 import { controls } from './activation'
 
 // trafficWindow is the smallest traffic window, in seconds, that reaches back
 // from now (the gateway's clock) to the start of the trial; a trial older
-// than an hour is counted over the last hour only. The three windows are the
-// ones the gateway's traffic read offers.
-export function trafficWindow(activatedAt: string, now: number): number {
+// than the widest window is counted over that window only.
+export function trafficWindow(activatedAt: string, now: number): TrafficWindow {
   const elapsed = (now - new Date(activatedAt).getTime()) / 1000
-  return elapsed <= 60 ? 60 : elapsed <= 300 ? 300 : 3600
+  return trafficWindows.find((w) => elapsed <= w.seconds)?.seconds ?? maxTrafficWindow
 }
 
 // sinceStart adds up the requests the gateway decided from the second the
@@ -75,7 +74,7 @@ export function TrialTraffic(props: { traffic: ReturnType<typeof useResource<Tra
 
 function TrafficFigures({ traffic, activatedAt, now }: { traffic: Traffic; activatedAt: string; now: number }) {
   const counts = sinceStart(traffic, activatedAt)
-  const windowWords = traffic.window_seconds === 3600 ? 'last hour' : `last ${traffic.window_seconds / 60 >= 1 ? `${traffic.window_seconds / 60} min` : `${traffic.window_seconds} s`}`
+  const windowWords = traffic.window_seconds === maxTrafficWindow ? 'last hour' : `last ${traffic.window_seconds / 60 >= 1 ? `${traffic.window_seconds / 60} min` : `${traffic.window_seconds} s`}`
   if (counts.total === 0) {
     return <p className="hint">No request has been decided since the trial started, so nothing shows yet how the change behaves.</p>
   }
@@ -83,7 +82,7 @@ function TrafficFigures({ traffic, activatedAt, now }: { traffic: Traffic; activ
     <>
       <p className="trial-counts">
         <strong>{counts.total.toLocaleString()}</strong> decided · {counts.allowed.toLocaleString()} allowed · {counts.refused.toLocaleString()} refused
-        {traffic.window_seconds === 3600 && now - new Date(activatedAt).getTime() > 3_600_000 ? ' (last hour only)' : ''}
+        {traffic.window_seconds === maxTrafficWindow && now - new Date(activatedAt).getTime() > maxTrafficWindow * 1000 ? ' (last hour only)' : ''}
       </p>
       {traffic.refusal_reasons.length > 0 ? (
         <p className="hint">
@@ -197,7 +196,7 @@ export interface Seen {
 // compares them with what the administrator was looking at. It never sends
 // anything: the administrator decides with the result in front of them.
 // refresh says the status must be reread, as the trial ended or changed.
-export async function readCheck(admin: Admin, before: Seen, whileOpen: boolean, last: { at: Date; date?: number } | null): Promise<{ check: Check; refresh: boolean }> {
+export async function readCheck(admin: Admin, before: Seen, whileOpen: boolean, last: { at: Date; mono?: number; date?: number } | null): Promise<{ check: Check; refresh: boolean }> {
   const [trial, status, figures] = await Promise.all([
     admin.get('/admin/provisional', decodeProvisional),
     admin.get('/admin/status', decodeStatus),
