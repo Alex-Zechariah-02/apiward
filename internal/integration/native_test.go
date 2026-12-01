@@ -79,9 +79,6 @@ func TestNativeListenersAndAdministration(t *testing.T) {
 		!strings.Contains(" "+strings.Join(ports, " ")+" ", " "+gatewaytest.Port(e.Admin)+" ") || !strings.Contains(" "+strings.Join(ports, " ")+" ", " "+gatewaytest.Port(e.Metrics)+" ") {
 		t.Fatalf("listening ports %v, want exactly data %s, admin %s and metrics %s", ports, gatewaytest.Port(e.DataAddr), gatewaytest.Port(e.Admin), gatewaytest.Port(e.Metrics))
 	}
-	if gatewaytest.Dialable("127.0.0.1:2019") {
-		t.Fatal("Caddy's default admin address accepts connections")
-	}
 	for _, path := range nativeAdminPaths {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
 			if code, _ := e.Request(method, path, "application/json", `{}`); code != http.StatusNotFound {

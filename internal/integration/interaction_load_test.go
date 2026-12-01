@@ -3,7 +3,9 @@
 package integration
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -75,9 +77,9 @@ func TestConcurrentOverridesAndActivation(t *testing.T) {
 	}
 	t.Logf("serial orders observed: %v", orders)
 
-	// Confirmation, rollback and an override expiry at a 2 s deadline.
+	// Confirmation, rollback and a revocation race an override's 2 s expiry: even rounds start after the recorded instant, odd rounds before.
 	confirmed := int64(1)
-	for round := range 4 {
+	for round, expiryFirst := range []bool{true, false, true, false} {
 		o := e.MustOverride(harness, gatewaytest.OperationContainment("read-b", 2), gatewaytest.RevisionTag(confirmed), fmt.Sprintf("race-expiring-%02d-x", round))
 		_, activated := e.ProvisionalFrom(harness, upstreamCandidate(e), confirmed, 2, fmt.Sprintf("race-deadline-%02d", round))
 		if round%2 == 1 {
@@ -85,7 +87,9 @@ func TestConcurrentOverridesAndActivation(t *testing.T) {
 			e.Resolve(harness, "rollback", activated.Provisional, gatewaytest.RevisionTag(confirmed), fmt.Sprintf("race-reset-%02d-xxxxx", round))
 			_, activated = e.ProvisionalFrom(harness, e.ProtectedPolicy(), confirmed, 2, fmt.Sprintf("race-deadline-b-%02d", round))
 		}
-		time.Sleep(time.Until(o.Expires.Add(-15 * time.Millisecond)))
+		if expiryFirst {
+			gatewaytest.WaitFor(t, o.Expires.Add(5*time.Second), "the recorded expiry instant", func() bool { return !time.Now().Before(o.Expires) })
+		}
 		var codes [3]int
 		var outcomes [3]controller.Outcome
 		concurrently(
@@ -99,16 +103,15 @@ func TestConcurrentOverridesAndActivation(t *testing.T) {
 				codes[2], outcomes[2], _ = revokeOverride(e, harness, o.Override, fmt.Sprintf("race-revoke-%02d-xxxx", round))
 			},
 		)
-		gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "the provisional base and override to end", func() bool {
-			s := e.Status()
-			return s.Provisional == 0 && len(s.Overrides) == 0
-		})
-		s := e.Status()
-		if s.Confirmed == activated.Provisional {
+		gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "the provisional base and override to end", func() bool { return e.Status().NotAfter.IsZero() })
+		if s := e.Status(); s.Confirmed == activated.Provisional {
 			confirmed = activated.Provisional
 		}
-		t.Logf("round %d: confirm %d %s, rollback %d %s, revoke %d %s", round, codes[0], outcomes[0].Reason+outcomes[0].Disposition,
-			codes[1], outcomes[1].Reason+outcomes[1].Disposition, codes[2], outcomes[2].Reason+outcomes[2].Disposition)
+		expired := codes[2] == http.StatusConflict && outcomes[2].Reason == "ALREADY_RESOLVED" && outcomes[2].Disposition == store.OverrideExpired
+		revoked := codes[2] == http.StatusOK && outcomes[2].Disposition == store.OverrideRevoked
+		if expired != expiryFirst || revoked == expiryFirst {
+			t.Fatalf("round %d, expiry first %v: confirm %d, rollback %d, revocation %d %+v", round, expiryFirst, codes[0], codes[1], codes[2], outcomes[2])
+		}
 	}
 
 	e.Stop()
@@ -211,34 +214,45 @@ func TestOverridesUnderLoad(t *testing.T) {
 		close(stop)
 		wg.Wait()
 	})
+	const workers = 6
+	// One kept connection per worker, as in TestRepeatedSwapsUnderLoad.
+	transport := &http.Transport{MaxIdleConnsPerHost: workers}
+	t.Cleanup(transport.CloseIdleConnections)
 	t.Cleanup(halt)
 	var unexpected sync.Map
 	var forwarded atomic.Int64
 	bobToken := "Bearer " + gatewaytest.Issuer.TokenFor(t, "bob")
 	aliceToken := "Bearer " + gatewaytest.Issuer.TokenFor(t, "alice")
-	for i := range 6 {
+	for i := range workers {
 		write := i%2 == 0
 		wg.Go(func() {
-			client := &http.Client{Timeout: 10 * time.Second}
+			client := &http.Client{Transport: transport, Timeout: 10 * time.Second}
 			for {
 				select {
 				case <-stop:
 					return
 				default:
 				}
-				req, _ := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+"/a/x", nil)
+				req, err := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+"/a/x", nil)
 				req.Header.Set("Authorization", aliceToken)
 				if write {
-					req, _ = http.NewRequest(http.MethodPost, "http://"+e.DataAddr+"/a/item", strings.NewReader(`{"n":1}`))
+					req, err = http.NewRequest(http.MethodPost, "http://"+e.DataAddr+"/a/item", strings.NewReader(`{"n":1}`))
 					req.Header.Set("Authorization", bobToken)
 					req.Header.Set("Content-Type", "application/json")
+				}
+				if err != nil {
+					unexpected.Store(err.Error(), true)
+					continue
 				}
 				resp, err := client.Do(req)
 				if err != nil {
 					unexpected.Store(err.Error(), true)
 					continue
 				}
-				resp.Body.Close()
+				_, err = io.Copy(io.Discard, resp.Body)
+				if err = errors.Join(err, resp.Body.Close()); err != nil {
+					unexpected.Store(err.Error(), true)
+				}
 				switch {
 				case resp.StatusCode == http.StatusOK:
 					forwarded.Add(1)
