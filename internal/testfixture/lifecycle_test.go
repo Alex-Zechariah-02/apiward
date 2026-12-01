@@ -1,5 +1,5 @@
-// The fixture's run lifecycle: a request still active at the shutdown deadline
-// is closed.
+// The fixture's serving lifecycle: a request still active at the shutdown
+// deadline is closed, and a client that stops reading holds no lock.
 
 package testfixture
 
@@ -9,12 +9,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 )
 
 func TestRunClosesActiveRequestAfterShutdownDeadline(t *testing.T) {
-	addresses := make([]string, 2)
 	listeners := make([]net.Listener, 2)
 	for i := range listeners {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -22,12 +23,9 @@ func TestRunClosesActiveRequestAfterShutdownDeadline(t *testing.T) {
 			t.Fatal(err)
 		}
 		listeners[i] = listener
-		addresses[i] = listener.Addr().String()
 		t.Cleanup(func() { listener.Close() })
 	}
-	for _, listener := range listeners {
-		listener.Close()
-	}
+	address := listeners[0].Addr().String()
 
 	service, err := New("orders")
 	if err != nil {
@@ -38,7 +36,7 @@ func TestRunClosesActiveRequestAfterShutdownDeadline(t *testing.T) {
 	stopped := make(chan error, 1)
 	finished := make(chan struct{})
 	go func() {
-		stopped <- Run(ctx, service, addresses[0], addresses[1], make([]byte, minSecretBytes))
+		stopped <- serve(ctx, service, listeners[0], listeners[1], make([]byte, minSecretBytes))
 		close(finished)
 	}()
 	t.Cleanup(func() {
@@ -50,16 +48,10 @@ func TestRunClosesActiveRequestAfterShutdownDeadline(t *testing.T) {
 		}
 	})
 
-	var connection net.Conn
-	deadline := time.Now().Add(5 * time.Second)
-	for connection == nil {
-		connection, err = net.DialTimeout("tcp", addresses[0], 100*time.Millisecond)
-		if err != nil {
-			if time.Now().After(deadline) {
-				t.Fatal(err)
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
+	// Bound before serve ran, the listener answers a first dial at once.
+	connection, err := net.DialTimeout("tcp", address, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
 	}
 	defer connection.Close()
 	// The declared body is never completed, so the real POST /orders stays in its body read.
@@ -68,7 +60,7 @@ func TestRunClosesActiveRequestAfterShutdownDeadline(t *testing.T) {
 	}
 	// An answer on a second connection proves the first was accepted, so shutdown waits on it.
 	probe := &http.Client{Timeout: 5 * time.Second}
-	req, err := http.NewRequest(http.MethodGet, "http://"+addresses[0]+"/orders", nil)
+	req, err := http.NewRequest(http.MethodGet, "http://"+address+"/orders", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,4 +92,53 @@ func TestRunClosesActiveRequestAfterShutdownDeadline(t *testing.T) {
 	if errors.As(err, &timeout) && timeout.Timeout() {
 		t.Fatal("Run returned with an active request connection still open")
 	}
+}
+
+// A request whose answer cannot be written must not keep the service lock,
+// or every later request stalls behind it until the write timeout.
+func TestSlowReaderDoesNotHoldTheLock(t *testing.T) {
+	s := service(t, "orders")
+	stuck := &stuckWriter{header: http.Header{}, writing: make(chan struct{}), release: make(chan struct{})}
+	done := make(chan struct{})
+	go func() {
+		s.ServeHTTP(stuck, httptest.NewRequest(http.MethodGet, "/orders", nil))
+		close(done)
+	}()
+	<-stuck.writing
+
+	rec := httptest.NewRecorder()
+	answered := make(chan struct{})
+	go func() {
+		s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/orders", nil))
+		close(answered)
+	}()
+	select {
+	case <-answered:
+		if rec.Code != http.StatusOK {
+			t.Fatalf("queued request: status %d", rec.Code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a request stalled behind a client that stopped reading")
+	}
+	close(stuck.release)
+	<-done
+}
+
+// stuckWriter stands in for a client that has stopped reading: the first
+// Write closes writing, then blocks until release is closed.
+type stuckWriter struct {
+	header  http.Header
+	writing chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (w *stuckWriter) Header() http.Header { return w.header }
+
+func (w *stuckWriter) WriteHeader(int) {}
+
+func (w *stuckWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.writing) })
+	<-w.release
+	return len(p), nil
 }

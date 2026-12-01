@@ -19,14 +19,22 @@ import (
 // without a receipt. A missing receipt alone does not establish non-arrival.
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	res := s.route(r, body, readErr)
+	if res.effect != "" && dropAfterWrite(w) {
+		return
+	}
+	s.write(w, res)
+}
 
+// route runs the matching operation and records the receipt under the
+// service lock, so a client that stalls while it is answered holds nothing.
+func (s *Service) route(r *http.Request, body []byte, readErr error) result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	// Refuse rather than accept a request whose receipt cannot be kept.
 	if len(s.receipts) >= maxReceipts {
-		s.write(w, result{status: http.StatusServiceUnavailable, body: errorBody("receipts_full")})
-		return
+		return result{status: http.StatusServiceUnavailable, body: errorBody("receipts_full")}
 	}
 
 	op, id := s.find(r.Method, r.URL.Path)
@@ -67,10 +75,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		receipt.BodySHA256 = hex.EncodeToString(sum[:])
 	}
 	s.receipts = append(s.receipts, receipt)
-	if res.effect != "" && dropAfterWrite(w) {
-		return
-	}
-	s.write(w, res)
+	return res
 }
 
 func (s *Service) find(method, path string) (*operation, string) {

@@ -175,31 +175,41 @@ func Run(ctx context.Context, s *Service, listen, control string, secret []byte)
 	if len(secret) < minSecretBytes {
 		return fmt.Errorf("control secret must be at least %d bytes", minSecretBytes)
 	}
-	servers := []*http.Server{
-		{Addr: listen, Handler: s},
-		{Addr: control, Handler: s.Control(secret)},
-	}
-	listeners := make([]net.Listener, 0, len(servers))
+	listeners := make([]net.Listener, 0, 2)
 	defer func() {
 		for _, l := range listeners {
 			l.Close()
 		}
 	}()
-	for _, server := range servers {
-		addr, err := netip.ParseAddrPort(server.Addr)
+	for _, address := range []string{listen, control} {
+		addr, err := netip.ParseAddrPort(address)
 		if err != nil || !addr.Addr().IsLoopback() {
-			return fmt.Errorf("address %q must be a literal loopback address", server.Addr)
+			return fmt.Errorf("address %q must be a literal loopback address", address)
 		}
-		listener, err := net.Listen("tcp", server.Addr)
+		listener, err := net.Listen("tcp", address)
 		if err != nil {
 			return err
 		}
 		listeners = append(listeners, listener)
+	}
+	return serve(ctx, s, listeners[0], listeners[1], secret)
+}
+
+// serve runs the API on api and the control handler on control until ctx is
+// cancelled. The caller owns the listeners; bound before the call, they can
+// be dialled before serving starts.
+func serve(ctx context.Context, s *Service, api, control net.Listener, secret []byte) error {
+	servers := []*http.Server{
+		{Addr: api.Addr().String(), Handler: s},
+		{Addr: control.Addr().String(), Handler: s.Control(secret)},
+	}
+	listeners := []net.Listener{api, control}
+	for _, server := range servers {
 		// A client that dribbles headers is cut off before a request reaches the handler.
 		server.ReadHeaderTimeout = 5 * time.Second
 		// A client that stalls mid-body has its read cut off and is answered as too large.
 		server.ReadTimeout = 10 * time.Second
-		// A client that stops reading is cut off, and the mutex it held is released.
+		// A client that stops reading is cut off.
 		server.WriteTimeout = 30 * time.Second
 	}
 
