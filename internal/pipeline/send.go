@@ -37,7 +37,7 @@ func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule 
 	// The record is written only when AUDIT passes, so it says so; q.event
 	// keeps its outcome empty until forwarding or refusal settles it.
 	admitted := q.event
-	admitted.Kind, admitted.Stage, admitted.Decision = audit.RequestAdmitted, audit.StageNames[audit.StageAudit], "admit"
+	admitted.Kind, admitted.Stage, admitted.Decision = audit.RequestAdmitted, audit.StageName(audit.StageAudit), "admit"
 	admitted.Stages[audit.StageAudit] = audit.StagePass
 	ctx, cancel := context.WithTimeout(r.Context(), h.auditTimeout)
 	err := q.audit.Commit(ctx, admitted)

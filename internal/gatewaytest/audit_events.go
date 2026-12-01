@@ -17,7 +17,7 @@ import (
 // stage was not evaluated.
 func ExpectedStages(passed []string, terminal, result string) map[string]any {
 	stages := map[string]any{}
-	for _, name := range audit.StageNames {
+	for _, name := range audit.StageNames() {
 		stages[name] = audit.StageNotRun
 	}
 	for _, name := range passed {

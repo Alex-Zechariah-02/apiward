@@ -125,7 +125,7 @@ func TestEventsCoverEveryDecisionClass(t *testing.T) {
 		// Stages after the terminal one were not evaluated.
 		stages := stagesOf(ev)
 		after := false
-		for _, name := range audit.StageNames {
+		for _, name := range audit.StageNames() {
 			if name == tc.stage {
 				after = true
 				continue

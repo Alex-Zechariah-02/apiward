@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -190,10 +191,18 @@ const (
 	stageCount
 )
 
-var StageNames = [stageCount]string{
+// stageNames are the stages' durable labels, also the keys of the stage
+// results in each record.
+var stageNames = [stageCount]string{
 	"INGRESS", "CAPTURE", "CANONICAL", "ROUTE", "ACCESS", "JWT", "RBAC",
 	"RATE", "BODY", "VALIDATION", "AUDIT", "BIND", "FORWARD",
 }
+
+// StageName is the durable label of stage, one of the Stage constants.
+func StageName(stage int) string { return stageNames[stage] }
+
+// StageNames returns a copy of the stage labels in evaluation order.
+func StageNames() []string { return slices.Clone(stageNames[:]) }
 
 // Stage results. A stage without a result was not evaluated; a stage the
 // operation does not require, such as authentication of a public operation,
@@ -224,7 +233,7 @@ func (s stages) MarshalJSON() ([]byte, error) {
 // directly, so no copy is made.
 func (s stages) appendJSON(out []byte) []byte {
 	out = append(out, '{')
-	for i, name := range StageNames {
+	for i, name := range stageNames {
 		result := s[i]
 		if result == "" {
 			result = StageNotRun

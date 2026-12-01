@@ -22,7 +22,7 @@ import (
 // forwarded.
 func allStages() map[string]any {
 	stages := map[string]any{}
-	for _, name := range audit.StageNames {
+	for _, name := range audit.StageNames() {
 		stages[name] = audit.StagePass
 	}
 	return stages
