@@ -142,11 +142,7 @@ func (s *DB) BlockedAddresses(ctx context.Context) (BlockedAddresses, error) {
 		if !ok || prefix.String() != entry.Range || !IsAdminName(entry.BlockedBy) || !ValidBlockReason(entry.Reason) {
 			return nil, errors.New("invalid blocked address")
 		}
-		entry.Prefix, entry.BlockedAt = prefix, time.UnixMilli(at).UTC()
-		if expires.Valid {
-			end := time.UnixMilli(expires.Int64).UTC()
-			entry.ExpiresAt = &end
-		}
+		entry.Prefix, entry.BlockedAt, entry.ExpiresAt = prefix, storedTime(at), optionalTime(expires)
 		result[entry.Range] = entry
 	}
 	if err := rows.Err(); err != nil {

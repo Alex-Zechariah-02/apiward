@@ -45,7 +45,7 @@ func (s *DB) Revision(ctx context.Context, id int64) (RevisionInfo, bool, error)
 	if DocumentChecksum(document) != r.Checksum {
 		return RevisionInfo{}, false, fmt.Errorf("revision %d checksum mismatch", id)
 	}
-	r.Parent, r.CreatedAt, r.Document = parent.Int64, time.UnixMilli(created).UTC(), document
+	r.Parent, r.CreatedAt, r.Document = parent.Int64, storedTime(created), document
 	return r, true, nil
 }
 
@@ -64,7 +64,7 @@ func (s *DB) Revisions(ctx context.Context, after int64, limit int) ([]RevisionI
 		if err := rows.Scan(&r.ID, &parent, &r.Origin, &r.Checksum, &r.Actor, &created); err != nil {
 			return nil, err
 		}
-		r.Parent, r.CreatedAt = parent.Int64, time.UnixMilli(created).UTC()
+		r.Parent, r.CreatedAt = parent.Int64, storedTime(created)
 		list = append(list, r)
 	}
 	return list, rows.Err()
@@ -164,17 +164,23 @@ func scanHistory(rows *sql.Rows) (HistoryEntry, error) {
 		h.Expected = &expected.Int64
 	}
 	h.Revision, h.Candidate = revision.Int64, candidate.Int64
-	h.CommittedAt = time.UnixMilli(committed).UTC()
+	h.CommittedAt = storedTime(committed)
 	h.PublishedAt = optionalTime(published)
 	h.AuditedAt = optionalTime(audited)
 	return h, nil
 }
 
+// storedTime is a stored millisecond time, read in UTC at every site.
+func storedTime(ms int64) time.Time {
+	return time.UnixMilli(ms).UTC()
+}
+
+// optionalTime is a nullable stored millisecond time.
 func optionalTime(ms sql.NullInt64) *time.Time {
 	if !ms.Valid {
 		return nil
 	}
-	t := time.UnixMilli(ms.Int64).UTC()
+	t := storedTime(ms.Int64)
 	return &t
 }
 

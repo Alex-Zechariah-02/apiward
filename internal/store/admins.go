@@ -93,7 +93,7 @@ func (s *DB) Enrolment(ctx context.Context, secretHash string) (Enrolment, bool,
 	if errors.Is(err, sql.ErrNoRows) {
 		return Enrolment{}, false, nil
 	}
-	e.ExpiresAt = time.UnixMilli(expires)
+	e.ExpiresAt = storedTime(expires)
 	return e, err == nil, err
 }
 

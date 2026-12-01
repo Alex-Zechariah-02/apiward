@@ -55,7 +55,7 @@ func (s *DB) BlockedAccounts(ctx context.Context) (BlockedAccounts, error) {
 		if !policy.IsSubjectID(entry.Subject) || !IsAdminName(entry.BlockedBy) || !ValidBlockReason(entry.Reason) {
 			return nil, errors.New("invalid blocked account")
 		}
-		entry.BlockedAt = time.UnixMilli(at).UTC()
+		entry.BlockedAt = storedTime(at)
 		result[entry.Subject] = entry
 	}
 	if err := rows.Err(); err != nil {

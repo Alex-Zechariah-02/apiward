@@ -32,7 +32,7 @@ func (s *DB) LoadPermitUse(ctx context.Context) (PermitUseState, error) {
 		return PermitUseState{}, err
 	}
 	if err == nil && sinceMS > 0 {
-		state.Since = time.UnixMilli(sinceMS).UTC()
+		state.Since = storedTime(sinceMS)
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT role, operation, last_used FROM permit_use`)
 	if err != nil {
@@ -45,7 +45,7 @@ func (s *DB) LoadPermitUse(ctx context.Context) (PermitUseState, error) {
 		if err := rows.Scan(&r.Role, &r.Operation, &lastMS); err != nil {
 			return PermitUseState{}, err
 		}
-		r.LastUsed = time.UnixMilli(lastMS).UTC()
+		r.LastUsed = storedTime(lastMS)
 		state.Used = append(state.Used, r)
 	}
 	return state, rows.Err()

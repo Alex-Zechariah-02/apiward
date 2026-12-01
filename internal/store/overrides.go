@@ -40,7 +40,7 @@ func overrides(ctx context.Context, q querier, clause string, args ...any) ([]Ov
 		if err != nil {
 			return nil, err
 		}
-		o.CreatedAt, o.ExpiresAt = time.UnixMilli(created).UTC(), time.UnixMilli(expires).UTC()
+		o.CreatedAt, o.ExpiresAt = storedTime(created), storedTime(expires)
 		o.ResolvedAt = optionalTime(resolved)
 		list = append(list, o)
 	}

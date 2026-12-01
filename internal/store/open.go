@@ -231,12 +231,12 @@ func (s *DB) Load(ctx context.Context) (Authority, error) {
 	if err != nil {
 		return Authority{}, fmt.Errorf("%w: reading base state: %v", ErrUnavailable, err)
 	}
-	a.HighWater = time.UnixMilli(highWater)
+	a.HighWater = storedTime(highWater)
 	a.Revision = a.Confirmed
 	if provisional.Valid {
 		a.Provisional = provisional.Int64
 		a.Revision = provisional.Int64
-		a.Deadline = time.UnixMilli(deadline.Int64)
+		a.Deadline = storedTime(deadline.Int64)
 	}
 	if err := checkActivation(ctx, tx, &a); err != nil {
 		return Authority{}, err

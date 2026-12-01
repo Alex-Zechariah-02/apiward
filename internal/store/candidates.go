@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 )
@@ -27,7 +26,7 @@ func (s *DB) Candidate(ctx context.Context, id int64) (CandidateRecord, bool, er
 	if errors.Is(err, sql.ErrNoRows) {
 		return CandidateRecord{}, false, nil
 	}
-	c.Parent, c.CreatedAt = parent.Int64, time.UnixMilli(created).UTC()
+	c.Parent, c.CreatedAt = parent.Int64, storedTime(created)
 	return c, err == nil, err
 }
 
@@ -47,7 +46,7 @@ func (s *DB) Candidates(ctx context.Context, after int64, limit int) ([]Candidat
 		if err := rows.Scan(&c.ID, &parent, &c.Checksum, &c.DenyAll, &c.Status, &c.Actor, &created); err != nil {
 			return nil, err
 		}
-		c.Parent, c.CreatedAt = parent.Int64, time.UnixMilli(created).UTC()
+		c.Parent, c.CreatedAt = parent.Int64, storedTime(created)
 		list = append(list, c)
 	}
 	return list, rows.Err()
@@ -111,8 +110,8 @@ func ScanActivation(rows *sql.Rows) (ActivationRecord, error) {
 	if err != nil {
 		return ActivationRecord{}, err
 	}
-	r.Deadline = time.UnixMilli(deadline).UTC()
-	r.ActivatedAt = time.UnixMilli(activated).UTC()
+	r.Deadline = storedTime(deadline)
+	r.ActivatedAt = storedTime(activated)
 	r.ResolvedAt = optionalTime(resolved)
 	return r, nil
 }
