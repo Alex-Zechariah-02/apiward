@@ -1,9 +1,8 @@
-import type { Admin } from './http'
-import { useEffect } from 'react'
-import { useResource } from './hooks'
-
 // The gateway's policy size limit, read from the gateway itself, so the
 // browser's size checks never disagree with the limit the gateway enforces.
+
+import type { Admin } from './http'
+import { usePoll, useResource } from './hooks'
 
 export interface Limit {
   used: number
@@ -12,16 +11,13 @@ export interface Limit {
 
 // usePolicyLimit is the most bytes a policy document may have, or undefined
 // until the gateway's limits are read; the gateway still refuses an oversized
-// document when it is saved. A failed read is tried again every few seconds
-// until one succeeds, so a chosen file is not refused for the page's life.
+// document when it is saved. Until a read succeeds it is tried again every
+// few seconds through the shared poll, which pauses on a hidden or inactive
+// page, so a chosen file is not refused for the page's life.
 export function usePolicyLimit(admin: Admin): number | undefined {
   const limits = useResource<Record<string, Limit>>((signal) => admin.get('/admin/limits', signal), [])
   const unread = limits.failed && !limits.last
-  useEffect(() => {
-    if (!unread) return
-    const timer = window.setTimeout(limits.refresh, limitRetry)
-    return () => window.clearTimeout(timer)
-  }, [unread, limits.reply])
+  usePoll(limits.refresh, unread ? limitRetry : null, false)
   return limits.last?.body.policy_bytes?.max
 }
 
