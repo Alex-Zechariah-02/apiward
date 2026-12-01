@@ -4,6 +4,7 @@ package pipeline
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 )
@@ -60,14 +61,23 @@ func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter 
 // Interface guard
 var _ http.Handler = (*Handler)(nil)
 
-// WriteJSON answers with value as JSON that no cache keeps. A body that
-// could not be written in full aborts the connection, so a client never
-// reads a cut-off body as a complete answer.
+// RetrySoon tells the client of a refusal that frees up within a moment to
+// try again in one second.
+func RetrySoon(w http.ResponseWriter) { w.Header().Set("Retry-After", "1") }
+
+// WriteJSON answers with value as JSON that no cache keeps. A value that
+// cannot be encoded panics before any status is written, so the handler's
+// recovery answers it; a body that could not be written in full aborts the
+// connection, so a client never reads a cut-off body as a complete answer.
 func WriteJSON(w http.ResponseWriter, status int, value any) {
+	body, err := json.Marshal(value)
+	if err != nil {
+		panic(fmt.Errorf("encoding a JSON answer: %w", err))
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	if json.NewEncoder(w).Encode(value) != nil {
+	if _, err := w.Write(append(body, '\n')); err != nil {
 		panic(http.ErrAbortHandler)
 	}
 }
