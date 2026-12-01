@@ -199,13 +199,11 @@ func UnusedPermissions(g *compile.Generation, snap PermitSnapshot, now time.Time
 // RefusalSpike applies the spike rule to the retained observations. It
 // counts without copying the window, and is withheld (nil) when the window
 // has dropped requests from inside the baseline period, whose share would
-// then be read from part of it. A request stamped after now (a clock step)
-// counts in the last minute.
+// then be read from part of it. The coverage is read when the pass ends,
+// so requests dropped while it ran are seen by the withholding check. A
+// request stamped after now (a clock step) counts in the last minute.
 func RefusalSpike(o *Observations, now time.Time) *Finding {
 	from := now.Add(-spikeWindow - spikeBaseline)
-	if oldest, dropped := o.RetainedSince(); dropped && oldest.After(from) {
-		return nil
-	}
 	var recent, recentRefused, before, beforeRefused int
 	o.Walk(from, func(event *Entry) bool {
 		age := now.Sub(event.Time)
@@ -224,6 +222,9 @@ func RefusalSpike(o *Observations, now time.Time) *Finding {
 		}
 		return true
 	})
+	if oldest, dropped := o.RetainedSince(); dropped && oldest.After(from) {
+		return nil
+	}
 	if recentRefused < spikeMinRefusals {
 		return nil
 	}

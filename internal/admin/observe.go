@@ -37,7 +37,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, who caller
 		return
 	}
 	ref, subject, operation, decision := query.Get("ref"), query.Get("subject"), query.Get("operation"), query.Get("decision")
-	validDecision := decision == "" || slices.Contains(monitor.Decisions, decision)
+	validDecision := decision == "" || monitor.ValidDecision(decision)
 	if !knownQuery(query, "ref", "subject", "operation", "decision", "limit", "after") || !validDecision {
 		adminError(w, http.StatusBadRequest, "bad_request", "")
 		return

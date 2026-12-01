@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -98,7 +97,7 @@ func ParseQuery(values map[string][]string) (Query, string) {
 	if len(q.operation) > policy.MaxIDLength {
 		return q, "operation"
 	}
-	if q.decision != "" && !slices.Contains(Decisions, q.decision) {
+	if q.decision != "" && !ValidDecision(q.decision) {
 		return q, "decision"
 	}
 	for _, field := range []struct {

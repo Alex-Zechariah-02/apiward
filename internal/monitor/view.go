@@ -50,8 +50,14 @@ const (
 	UpstreamFailed = "upstream_failed"
 )
 
-// Decisions are the view decisions a request list may be filtered by.
-var Decisions = []string{Allowed, Refused, Failed, UpstreamFailed}
+// decisions are the view decisions a request list may be filtered by.
+var decisions = []string{Allowed, Refused, Failed, UpstreamFailed}
+
+// ValidDecision reports whether text is a view decision a request list may
+// be filtered by.
+func ValidDecision(text string) bool {
+	return slices.Contains(decisions, text)
+}
 
 // keptPath is the longest path prefix an entry keeps: the displayed path's
 // bound, or one byte beyond the longest target, which tells an exact match
@@ -75,7 +81,7 @@ type Entry struct {
 	Generation    string
 	Upstream      string
 	ForwardedPath string
-	Decision      string // one of Decisions
+	Decision      string // one of decisions
 	Stage         string
 	Status        int
 	// roles holds the verified roles first, then the roles the active policy
