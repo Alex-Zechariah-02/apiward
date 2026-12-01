@@ -152,7 +152,7 @@ func TestNativeGracefulStop(t *testing.T) {
 		}
 		held <- fmt.Sprintf("%d %s", resp.StatusCode, body)
 	}()
-	waitForFile(t, holdFile)
+	waitCapture(t, holdFile)
 
 	gatewaytest.Interrupt(t, e.Process)
 	e.WaitOutput(`"msg":"stopping","signal":"interrupt"`)
@@ -204,7 +204,7 @@ func TestNativeGracefulStop(t *testing.T) {
 				resp.Body.Close()
 			}
 		}()
-		waitForFile(t, holdFile)
+		waitCapture(t, holdFile)
 		gatewaytest.Interrupt(t, e.Process)
 		e.WaitOutput(`"msg":"stopping"`)
 		gatewaytest.Interrupt(t, e.Process)

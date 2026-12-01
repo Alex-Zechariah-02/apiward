@@ -62,12 +62,15 @@ func addAdmin(e *gatewaytest.Env, binary, name, permissions string) (gatewaytest
 	return e.MustLogin(name, password), password
 }
 
-// assertAbsent stops the gateway gracefully, so every record it queued is
-// written and nothing is written during the scan, then fails if any value
-// appears in the audit files, the gateway's output or the database files.
+// assertAbsent fails if any value appears in the audit files, the gateway's
+// output or the database files of e's gateway, which must have stopped
+// (Env.Shutdown), so every record it queued is written and nothing is
+// written during the scan.
 func assertAbsent(t *testing.T, e *gatewaytest.Env, values ...string) {
 	t.Helper()
-	e.Shutdown()
+	if e.Process != nil {
+		t.Fatal("assertAbsent reads the files of a stopped gateway: stop it first")
+	}
 	sources := map[string]string{"gateway output": e.Output.String()}
 	// Audit files are read decompressed: a compressed copy hides its text.
 	for _, file := range append(gatewaytest.RotatedAudit(t, e.AuditLog), e.AuditLog) {
@@ -227,5 +230,6 @@ func TestBootstrapIsLocalAndOneTime(t *testing.T) {
 	if !strings.HasPrefix(hash, gatewaytest.PasswordPrefix) {
 		t.Fatalf("stored credential is not an argon2id hash with the configured parameters: %.20s", hash)
 	}
+	e.Shutdown()
 	assertAbsent(t, e, secret, password)
 }

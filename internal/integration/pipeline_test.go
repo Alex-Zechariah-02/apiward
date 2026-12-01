@@ -165,7 +165,7 @@ func TestValidationRefusalDuringPublication(t *testing.T) {
 		status, body := e.Request(http.MethodPost, "/orders", "application/json", extra, gatewaytest.Bearer(t, "cust-001")...)
 		result <- reply{status, body}
 	}()
-	waitForFile(t, holdFile)
+	waitCapture(t, holdFile)
 	outcome, code := e.Publish(controller.Change{ID: "fixture-schema", Expected: 1, Policy: gatewaytest.MustJSON(fixtureWithRate(fixtures, gatewaytest.Rate(2, 60), gatewaytest.OrdersCreateSchema))})
 	if code != http.StatusOK {
 		t.Fatalf("publish: %d %+v", code, outcome)

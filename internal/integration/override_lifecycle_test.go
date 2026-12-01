@@ -196,6 +196,7 @@ func TestOverrideLifecycle(t *testing.T) {
 		revokedEvent == nil || revokedEvent["generation"] != revoked.Generation || revokedEvent["override"] != float64(1) {
 		t.Fatalf("events: created %v revoked %v", created, revokedEvent)
 	}
+	e.Shutdown()
 	assertAbsent(t, e, harness.Cookie, harness.CSRF, gatewaytest.HarnessPassword)
 	e.Stop()
 	if n := gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM revision`); n != 2 {

@@ -181,6 +181,7 @@ func TestOverrideRefusals(t *testing.T) {
 		t.Fatal("enforcement changed")
 	}
 	e.AssertReceipts(0, 1, 0)
+	e.Shutdown()
 	assertAbsent(t, e, apiToken, harness.Cookie, harness.CSRF, reader.Cookie, `"forged"`)
 	e.Stop()
 	events := e.AuditEvents()

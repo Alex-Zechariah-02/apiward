@@ -45,7 +45,7 @@ func TestSchemaFollowsCapturedGeneration(t *testing.T) {
 		code, _ := e.Request(http.MethodPost, "/a/item", "application/json", `{"v":"text"}`)
 		result <- code
 	}()
-	waitForFile(t, holdFile)
+	waitCapture(t, holdFile)
 	outcome, code := e.Publish(controller.Change{ID: "numbers", Expected: 1, Policy: gatewaytest.MustJSON(withSchema(numberSchema))})
 	if code != http.StatusOK {
 		t.Fatalf("publish: %d %+v", code, outcome)

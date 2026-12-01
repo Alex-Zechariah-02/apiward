@@ -177,5 +177,6 @@ func TestCredentialRotationAndRecovery(t *testing.T) {
 	if code, _ := enrol(e, "late", late, testPassword()); code != http.StatusUnauthorized {
 		t.Fatalf("expired enrolment: %d", code)
 	}
+	e.Shutdown()
 	assertAbsent(t, e, password, changed, recovered, recovery, late)
 }

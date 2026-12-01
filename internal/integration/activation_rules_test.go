@@ -103,6 +103,7 @@ func TestLifecycleNeedsAuthorisedAdministrator(t *testing.T) {
 	if gatewaytest.CountKind(events, "admin.denied") == 0 || gatewaytest.CountKind(events, "admin.rejected") == 0 {
 		t.Fatal("refused administration calls were not recorded")
 	}
+	e.Shutdown()
 	assertAbsent(t, e, apiToken[len("Bearer "):], harness.Cookie, reader.Cookie, harness.CSRF)
 }
 

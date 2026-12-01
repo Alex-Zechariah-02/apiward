@@ -82,6 +82,7 @@ func TestAdminInputBounds(t *testing.T) {
 			t.Fatal("an injected record appeared in the audit log")
 		}
 	}
+	e.Shutdown()
 	assertAbsent(t, e, "BEGIN PRIVATE KEY", token)
 }
 

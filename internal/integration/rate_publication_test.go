@@ -148,7 +148,7 @@ func TestInFlightRequestKeepsCapturedRateRule(t *testing.T) {
 		code, _ := e.Request(http.MethodGet, "/a/held", "", "", gatewaytest.Bearer(t, "alice")...)
 		result <- code
 	}()
-	waitForFile(t, holdFile)
+	waitCapture(t, holdFile)
 	if outcome, code := e.Publish(controller.Change{ID: "count-10", Expected: 1, Policy: gatewaytest.MustJSON(ratePolicy(e, gatewaytest.Rate(10, 60), nil))}); code != http.StatusOK {
 		t.Fatalf("publish: %d %+v", code, outcome)
 	}
@@ -162,18 +162,6 @@ func TestInFlightRequestKeepsCapturedRateRule(t *testing.T) {
 		t.Fatalf("new request under the count-10 generation: %v", got)
 	}
 	e.AssertReceipts(2, 0, 0)
-}
-
-func waitForFile(t *testing.T, path string) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(path); err == nil {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("%s never appeared", path)
 }
 
 // Counters live in the gateway process: a restart starts them empty, and no

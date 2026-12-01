@@ -97,15 +97,20 @@ func holdRequest(t *testing.T, e *gatewaytest.Env, holdFile, token string) (net.
 		credential = "Authorization: Bearer " + token + "\r\n"
 	}
 	fmt.Fprintf(conn, "POST /a/item HTTP/1.1\r\nHost: gw\r\n%sContent-Type: application/json\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{\"held\":true}", credential)
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if data, err := os.ReadFile(holdFile); err == nil && len(data) > 0 {
-			return conn, strings.TrimSpace(string(data))
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatal("request never captured a generation")
-	return nil, ""
+	return conn, waitCapture(t, holdFile)
+}
+
+// waitCapture waits until the gateway has written a captured generation to
+// holdFile (fault.SignalCapture) and returns the first one.
+func waitCapture(t *testing.T, holdFile string) string {
+	t.Helper()
+	var line string
+	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "a captured generation in "+holdFile, func() bool {
+		data, err := os.ReadFile(holdFile)
+		line, _, _ = strings.Cut(string(data), "\n")
+		return err == nil && line != ""
+	})
+	return line
 }
 
 func TestInFlightRequestKeepsCapturedGeneration(t *testing.T) {

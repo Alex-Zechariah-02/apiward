@@ -82,7 +82,10 @@ func holdWriter(e *gatewaytest.Env) (string, string) {
 		e.T.Fatal(err)
 	}
 	held := refuse(e, 1)[0]
-	waitForFile(e.T, hold+".held")
+	gatewaytest.WaitFor(e.T, time.Now().Add(10*time.Second), hold+".held", func() bool {
+		_, err := os.Stat(hold + ".held")
+		return err == nil
+	})
 	return hold, held
 }
 

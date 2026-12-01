@@ -183,5 +183,6 @@ func TestLifecycleAuditFailure(t *testing.T) {
 			t.Fatalf("forged record %v", ev)
 		}
 	}
+	e.Shutdown()
 	assertAbsent(t, e, token, "BEGIN PRIVATE KEY", gatewaytest.HarnessPassword)
 }

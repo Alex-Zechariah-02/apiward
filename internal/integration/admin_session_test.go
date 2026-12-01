@@ -88,6 +88,7 @@ func TestAdminSessions(t *testing.T) {
 				t.Fatalf("refusal event %v", ev)
 			}
 		}
+		e.Shutdown()
 		assertAbsent(t, e, "not-the-password-at-all", gatewaytest.HarnessPassword)
 	})
 
@@ -269,5 +270,6 @@ func TestAdminEventsAreSecretSafe(t *testing.T) {
 			t.Errorf("no %s event", kind)
 		}
 	}
+	e.Shutdown()
 	assertAbsent(t, e, secret, password, changed, "a-wrong-password-value", root.Cookie, root.CSRF)
 }

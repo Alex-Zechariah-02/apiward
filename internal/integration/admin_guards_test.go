@@ -106,6 +106,7 @@ func TestLoginThrottling(t *testing.T) {
 	if !complete(reasons) {
 		t.Fatalf("refusal reasons recorded: %v", reasons)
 	}
+	e.Shutdown()
 	assertAbsent(t, e, "wrong-password-guess", secondPassword)
 }
 

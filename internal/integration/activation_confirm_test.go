@@ -185,6 +185,7 @@ func TestActivationAndConfirmation(t *testing.T) {
 	if confirmedEvent["revision"] != float64(2) || confirmedEvent["generation"] != confirmed.Generation {
 		t.Fatalf("confirmation event %v", confirmedEvent)
 	}
+	e.Shutdown()
 	assertAbsent(t, e, harness.Cookie, harness.CSRF, gatewaytest.HarnessPassword)
 
 	// Durable state: one activation, confirmed by the harness administrator
