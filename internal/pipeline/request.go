@@ -38,12 +38,24 @@ type request struct {
 	addr         netip.Addr
 	rateAddress  string
 	forwardedFor string
+	// outcome is whether the request's outcome record is written.
+	outcome outcome
 	// unread is a declared HTTP/1 request body validation has not consumed,
 	// nil once it has. HTTP/2 needs no connection close for it: the server
 	// resets the stream, and "Connection: close" would end every stream on
 	// the connection (a GOAWAY).
 	unread io.Reader
 }
+
+// outcome is how far a request's outcome record has got: open until it is
+// written, recorded after. A panic while open is recorded and answered 500;
+// one after may have a response under way, so its connection is aborted.
+type outcome uint8
+
+const (
+	outcomeOpen outcome = iota
+	outcomeRecorded
+)
 
 func (q *request) pass(stage int) { q.event.Stages[stage] = audit.StagePass }
 
@@ -66,6 +78,7 @@ func (q *request) refuse(stage int, result string, status int, code, recorded st
 	} else {
 		q.audit.Record(q.event)
 	}
+	q.outcome = outcomeRecorded
 	q.answer(status, code)
 }
 
@@ -90,6 +103,7 @@ func (q *request) summarise(reason string, status int, code string) {
 	q.event.Reason = reason
 	q.settle(audit.StageIngress, audit.StageReject, status, code)
 	q.audit.Summarise(reason, q.event.ClientAddress)
+	q.outcome = outcomeRecorded
 	q.answer(status, code)
 }
 
@@ -154,6 +168,7 @@ func (q *request) forwarded(status int, decision, code string) {
 	outcome := q.event
 	clear(outcome.Stages[:])
 	q.audit.Record(outcome)
+	q.outcome = outcomeRecorded
 	q.observations.Record(q.event)
 }
 
@@ -180,6 +195,7 @@ func (q *request) answered(decision, code, result string) {
 	} else {
 		q.audit.Record(q.event)
 	}
+	q.outcome = outcomeRecorded
 	q.observations.Record(q.event)
 	q.w.WriteHeader(http.StatusNoContent)
 }
@@ -200,7 +216,7 @@ func (q *request) recoverPanic() {
 		panic(recovered)
 	}
 	slog.Error("panic in request", "request_id", q.event.RequestID, "panic", fmt.Sprint(recovered), "stack", string(debug.Stack()))
-	if q.event.Kind != "" {
+	if q.outcome == outcomeRecorded {
 		panic(http.ErrAbortHandler)
 	}
 	q.event.Kind, q.event.Decision = audit.RequestRejected, audit.DecisionFailed

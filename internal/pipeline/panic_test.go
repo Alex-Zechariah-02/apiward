@@ -61,3 +61,25 @@ func TestPanicLeavesFailedRecord(t *testing.T) {
 		t.Fatalf("record %+v, want a failed internal_error outcome", e)
 	}
 }
+
+// A panic after a refusal is settled but before its record is written is
+// recorded and answered 500, not aborted with no outcome.
+func TestPanicBeforeRecordIsAnswered(t *testing.T) {
+	log := audit.OpenAudit(filepath.Join(t.TempDir(), "audit.log"), audit.Settings{MaxBytes: 1 << 20, MaxFiles: 2})
+	t.Cleanup(func() { log.Close(context.Background()) })
+	rec := httptest.NewRecorder()
+	q := &request{w: rec, audit: log, observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), started: time.Now()}
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("the panic aborted the request: %v", r)
+			}
+		}()
+		defer q.recoverPanic()
+		q.settle(audit.StageRBAC, audit.StageReject, http.StatusForbidden, "forbidden")
+		panic("while recording")
+	}()
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status %d, want 500", rec.Code)
+	}
+}
