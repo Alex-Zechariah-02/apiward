@@ -117,13 +117,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		q.reject(audit.StageRoute, http.StatusNotFound, code)
 		return
 	}
-	var mfLeft uint64
-	var hasMF, mfRefused bool
+	var hops maxForwards
 	if r.Method == http.MethodOptions {
-		mfLeft, hasMF, mfRefused = parseMaxForwards(q, r)
-		if mfRefused {
+		parsed, err := parseMaxForwards(r)
+		if err != nil {
+			q.event.Reason = "max_forwards"
+			q.reject(audit.StageRoute, http.StatusBadRequest, compile.CodeBadRequest)
 			return
 		}
+		hops = parsed
 	}
 	if code == compile.CodeMethod {
 		w.Header().Set("Allow", t.Allow())
@@ -241,7 +243,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		q.event.ForwardedPath = destination.Path()
 	}
 
-	if hasMF && applyMaxForwards(q, r, mfLeft, t.Allow()) {
+	if hops.apply(q, r, t.Allow()) {
 		return
 	}
 

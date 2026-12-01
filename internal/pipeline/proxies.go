@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
-	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
@@ -112,27 +111,36 @@ func forwardedChain(hops []string, peer netip.Addr) string {
 // errMaxForwards is a Max-Forwards field that is not one decimal number.
 var errMaxForwards = errors.New("invalid Max-Forwards")
 
-// parseMaxForwards reads Max-Forwards on an OPTIONS request (RFC 9110
-// section 7.6.2). A malformed field is refused 400 at ROUTE; a valid value is
-// applied only after the route's admission checks pass.
-func parseMaxForwards(q *request, r *http.Request) (uint64, bool, bool) {
+// maxForwards is an OPTIONS request's Max-Forwards field (RFC 9110 section
+// 7.6.2): whether it was sent, and the hops it still allows.
+type maxForwards struct {
+	present   bool
+	remaining uint64
+}
+
+// parseMaxForwards reads Max-Forwards on an OPTIONS request; a malformed
+// field is errMaxForwards, which the caller refuses 400 at ROUTE.
+func parseMaxForwards(r *http.Request) (maxForwards, error) {
 	values := r.Header.Values("Max-Forwards")
 	if len(values) == 0 {
-		return 0, false, false
+		return maxForwards{}, nil
 	}
 	remaining, err := forwardsLeft(values)
 	if err != nil {
-		q.event.Reason = "max_forwards"
-		q.reject(audit.StageRoute, http.StatusBadRequest, compile.CodeBadRequest)
-		return 0, false, true
+		return maxForwards{}, err
 	}
-	return remaining, true, false
+	return maxForwards{present: true, remaining: remaining}, nil
 }
 
-// applyMaxForwards finishes an admitted OPTIONS request that carried
-// Max-Forwards: 0 is answered locally with Allow, and a larger value is
-// decremented for forwarding. It reports whether the request was answered.
-func applyMaxForwards(q *request, r *http.Request, remaining uint64, allow string) bool {
+// apply finishes an admitted OPTIONS request that carried Max-Forwards: 0
+// is answered locally with Allow, and a larger value is decremented for
+// forwarding. It runs only after the route's admission checks pass, and
+// reports whether the request was answered.
+func (m maxForwards) apply(q *request, r *http.Request, allow string) bool {
+	if !m.present {
+		return false
+	}
+	remaining := m.remaining
 	if remaining > 0 {
 		r.Header.Set("Max-Forwards", strconv.FormatUint(remaining-1, 10))
 		return false
