@@ -11,8 +11,8 @@ import (
 func BenchmarkLookup(b *testing.B) {
 	table := New(time.Hour, time.Hour, MaxPerAdmin)
 	now := time.Now()
-	tokens := make([]string, 0, 64)
-	for range 64 {
+	tokens := make([]string, 0, MaxPerAdmin)
+	for range MaxPerAdmin {
 		token, _, err := table.Create("admin", 1, now)
 		if err != nil {
 			b.Fatal(err)

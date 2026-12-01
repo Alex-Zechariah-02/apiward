@@ -11,9 +11,18 @@ import (
 func TestPerAdminCap(t *testing.T) {
 	start := time.Unix(1000, 0)
 	s := New(time.Hour, 8*time.Hour, 2)
-	first, _, _ := s.Create("alice", 1, start)
-	second, _, _ := s.Create("alice", 1, start.Add(time.Second))
-	bob, _, _ := s.Create("bob", 1, start.Add(2*time.Second))
+	first, _, err := s.Create("alice", 1, start)
+	if err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	second, _, err := s.Create("alice", 1, start.Add(time.Second))
+	if err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	bob, _, err := s.Create("bob", 1, start.Add(2*time.Second))
+	if err != nil {
+		t.Fatalf("setup: %v", err)
+	}
 	held, reason := s.Lookup(first, start.Add(3*time.Second))
 	if reason != "" || s.Count(start.Add(3*time.Second)) != 3 {
 		t.Fatalf("setup: %q", reason)
@@ -64,9 +73,17 @@ func TestGlobalBound(t *testing.T) {
 func TestCountLive(t *testing.T) {
 	start := time.Unix(1000, 0)
 	s := New(time.Minute, 8*time.Hour, 8)
-	token, _, _ := s.Create("alice", 1, start)
-	held, _ := s.Lookup(token, start)
-	s.Create("bob", 1, start.Add(30*time.Second))
+	token, _, err := s.Create("alice", 1, start)
+	if err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	held, reason := s.Lookup(token, start)
+	if reason != "" {
+		t.Fatalf("setup: %q", reason)
+	}
+	if _, _, err := s.Create("bob", 1, start.Add(30*time.Second)); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
 	if n := s.Count(start.Add(30 * time.Second)); n != 2 {
 		t.Fatalf("%d live sessions, want 2", n)
 	}
