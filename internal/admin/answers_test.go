@@ -37,7 +37,7 @@ func TestHealthStatusCode(t *testing.T) {
 	// Prepared but never opened, the controller has no deployment mode.
 	c, err := controller.Prepare(controller.Config{
 		Database: filepath.Join(dir, "gateway.db"), AuditLog: filepath.Join(dir, "audit.log"), AdminListen: "127.0.0.1:1",
-		JWT: pipeline.TrustConfig{Issuer: issuertest.Name, Audience: issuertest.Audience, Keys: []pipeline.VerificationKey{{Kid: "test-a", PublicKeyFile: key}}},
+		JWT: pipeline.TrustConfig{Issuer: issuertest.Name, Audience: issuertest.Audience, Keys: []pipeline.VerificationKey{{Kid: issuertest.KeyID, PublicKeyFile: key}}},
 	}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)

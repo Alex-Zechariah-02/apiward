@@ -31,10 +31,10 @@ func (e *Env) ProtectedPolicy() policy.Policy {
 	return p
 }
 
-// TestTrust trusts one issuer and audience with the single key "test-a" read
+// TestTrust trusts one issuer and audience with the single key issuertest.KeyID read
 // from file.
 func TestTrust(issuer, audience, file string) pipeline.TrustConfig {
-	return pipeline.TrustConfig{Issuer: issuer, Audience: audience, Keys: []pipeline.VerificationKey{{Kid: "test-a", PublicKeyFile: file}}}
+	return pipeline.TrustConfig{Issuer: issuer, Audience: audience, Keys: []pipeline.VerificationKey{{Kid: issuertest.KeyID, PublicKeyFile: file}}}
 }
 
 // PolicyWithUpstream adds operation GET /z, served by its own upstream.

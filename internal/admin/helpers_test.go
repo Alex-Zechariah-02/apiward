@@ -43,7 +43,7 @@ func openSeeded(t testing.TB, opts storetest.Options, adjust func(database strin
 	c, err := controller.Prepare(controller.Config{
 		Database: database, AuditLog: filepath.Join(dir, "audit.log"), AdminListen: "127.0.0.1:1",
 		JWT: pipeline.TrustConfig{Issuer: issuertest.Name, Audience: issuertest.Audience,
-			Keys: []pipeline.VerificationKey{{Kid: "test-a", PublicKeyFile: key}}},
+			Keys: []pipeline.VerificationKey{{Kid: issuertest.KeyID, PublicKeyFile: key}}},
 	}, slog.New(slog.DiscardHandler))
 	if err == nil {
 		err = c.Open()

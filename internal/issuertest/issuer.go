@@ -26,6 +26,9 @@ import (
 const (
 	Name     = "https://issuer.test"
 	Audience = "gateway.test"
+	// KeyID is the key id Token signs with; a harness trust configuration
+	// names its public key under this id.
+	KeyID = "test-a"
 )
 
 type Issuer struct {
@@ -116,8 +119,7 @@ type Subject struct {
 // Token signs claims with go-jose's own signer, as an ordinary issuer would.
 func (i *Issuer) Token(t testing.TB, claims map[string]any) string {
 	t.Helper()
-	// RS256 with key id test-a: the harness trust names that one key id.
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: i.key}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "test-a"))
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: i.key}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", KeyID))
 	if err != nil {
 		t.Fatal(err)
 	}

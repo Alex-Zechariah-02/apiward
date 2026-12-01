@@ -23,9 +23,9 @@ func quota(count, window int64) *compile.RateRule {
 	return rule
 }
 
-// testTrust trusts one issuer and audience with the single key "test-a" read
+// testTrust trusts one issuer and audience with the single key issuertest.KeyID read
 // from file, with exact validity times (no clock skew).
 func testTrust(issuer, audience, file string) TrustConfig {
 	exact := "0s"
-	return TrustConfig{Issuer: issuer, Audience: audience, Keys: []VerificationKey{{Kid: "test-a", PublicKeyFile: file}}, ClockSkew: &exact}
+	return TrustConfig{Issuer: issuer, Audience: audience, Keys: []VerificationKey{{Kid: issuertest.KeyID, PublicKeyFile: file}}, ClockSkew: &exact}
 }

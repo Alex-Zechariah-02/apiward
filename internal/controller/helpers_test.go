@@ -42,7 +42,7 @@ func (e *env) controllerConfig() Config {
 		AuditLog:    filepath.Join(e.dir, "audit.log"),
 		AdminListen: "127.0.0.1:1",
 		JWT: pipeline.TrustConfig{Issuer: issuertest.Name, Audience: issuertest.Audience,
-			Keys: []pipeline.VerificationKey{{Kid: "test-a", PublicKeyFile: filepath.Join(e.dir, "issuer.pem")}}},
+			Keys: []pipeline.VerificationKey{{Kid: issuertest.KeyID, PublicKeyFile: filepath.Join(e.dir, "issuer.pem")}}},
 	}
 }
 

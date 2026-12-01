@@ -31,7 +31,7 @@ func TestTrustMaterialAtStartup(t *testing.T) {
 	}
 
 	trust := func(e *gatewaytest.Env, changes map[string]any) map[string]any {
-		config := map[string]any{"issuer": issuertest.Name, "audience": issuertest.Audience, "keys": []pipeline.VerificationKey{{Kid: "test-a", PublicKeyFile: e.PublicKey}}}
+		config := map[string]any{"issuer": issuertest.Name, "audience": issuertest.Audience, "keys": []pipeline.VerificationKey{{Kid: issuertest.KeyID, PublicKeyFile: e.PublicKey}}}
 		return issuertest.Changed(config, changes)
 	}
 	// cause is the part of the startup error that shows why it was refused.
