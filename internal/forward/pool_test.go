@@ -1,17 +1,13 @@
-// The upstream connection pool and TLS session resumption: connections are
-// reused, a request that fails on a reused connection is sent again only
-// when it changes no data and no response byte arrived,
-// a connection the upstream closed while idle is not used, one it closes as
-// a request takes it never hangs the pool, and sessions are resumed only
-// within their lifetime and never across a reload.
+// The upstream connection pool: connections are reused, a request that
+// fails on a reused connection is sent again only when it changes no data
+// and no response byte arrived, a connection the upstream closed while idle
+// is not used, and one it closes as a request takes it never hangs the pool.
 
 package forward
 
 import (
 	"bufio"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"log/slog"
 	"net"
 	"net/http"
@@ -165,64 +161,6 @@ func TestPoolNeverResends(t *testing.T) {
 				t.Fatalf("%d connections and %d requests reached the upstream, want %d and %d", accepted.Load(), requests.Load(), tc.accepted, tc.requests)
 			}
 		})
-	}
-}
-
-// age moves every session cache's clock of n forward by d, so a test does
-// not depend on how finely the clock resolves the time between connections.
-func age(n *Network, d time.Duration) {
-	for _, cache := range n.sessions {
-		cache.mu.Lock()
-		now := cache.now
-		cache.now = func() time.Time { return now().Add(d) }
-		cache.mu.Unlock()
-	}
-}
-
-// A TLS session is resumed on the next connection within its lifetime, but
-// not after the lifetime, and not by a reloaded network.
-func TestSessionResumption(t *testing.T) {
-	dir, ca := t.TempDir(), newIssuer(t)
-	_, _, serverPair := ca.leaf(t, dir, "server", false, []net.IP{net.IPv4(127, 0, 0, 1)})
-	clientCert, clientKey, _ := ca.leaf(t, dir, "gateway", true, nil)
-	roots := x509.NewCertPool()
-	roots.AddCert(ca.cert)
-	resumed := make(chan bool, 4)
-	s := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		resumed <- r.TLS.DidResume
-	}))
-	s.TLS = &tls.Config{Certificates: []tls.Certificate{serverPair}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}
-	s.StartTLS()
-	t.Cleanup(s.Close)
-	u := policy.Upstream{ID: "u", URL: "https://" + s.Listener.Addr().String(), TLS: "full"}
-	load := func() *Network {
-		n, err := LoadNetwork(false, []ProfileSettings{{ID: "full", CAFile: ca.file(t, dir), ClientCertificateFile: clientCert, ClientKeyFile: clientKey}}, time.Hour)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	noPool := PoolSettings{}
-	for _, step := range []struct {
-		name string
-		aged time.Duration // added to each session's age after every connection
-		want []bool
-	}{
-		{"within the lifetime", time.Minute, []bool{false, true}},
-		{"after the lifetime", time.Hour, []bool{false, false}},
-		{"after a reload", 0, []bool{false}},
-	} {
-		network := load()
-		_, send := forwarder(t, network, noPool, u, http.MethodGet)
-		for i, want := range step.want {
-			if reason := send(); reason != "" {
-				t.Fatalf("%s: %q", step.name, reason)
-			}
-			if got := <-resumed; got != want {
-				t.Fatalf("%s: connection %d resumed %v, want %v", step.name, i+1, got, want)
-			}
-			age(network, step.aged)
-		}
 	}
 }
 

@@ -17,13 +17,24 @@ import (
 const maxSessions = 64
 
 // sessionCache is a tls.ClientSessionCache whose entries expire by its
-// clock, now, which is read and replaced only under mu.
+// clock, which is read and replaced only under mu.
 type sessionCache struct {
 	lifetime time.Duration
 	mu       sync.Mutex
-	now      func() time.Time
+	clock    clock
 	entries  map[string]session
 }
+
+// clock tells a session cache the time; a value, so two loaded networks
+// with the same settings compare equal.
+type clock interface {
+	Now() time.Time
+}
+
+// wallClock is the system clock.
+type wallClock struct{}
+
+func (wallClock) Now() time.Time { return time.Now() }
 
 type session struct {
 	state *tls.ClientSessionState
@@ -31,7 +42,7 @@ type session struct {
 }
 
 func newSessionCache(lifetime time.Duration) *sessionCache {
-	return &sessionCache{lifetime: lifetime, now: time.Now, entries: map[string]session{}}
+	return &sessionCache{lifetime: lifetime, clock: wallClock{}, entries: map[string]session{}}
 }
 
 // Get returns the session for key unless it has outlived the lifetime.
@@ -42,7 +53,7 @@ func (c *sessionCache) Get(key string) (*tls.ClientSessionState, bool) {
 	if !ok {
 		return nil, false
 	}
-	if c.now().Sub(s.added) >= c.lifetime {
+	if c.clock.Now().Sub(s.added) >= c.lifetime {
 		delete(c.entries, key)
 		return nil, false
 	}
@@ -61,7 +72,7 @@ func (c *sessionCache) Put(key string, state *tls.ClientSessionState) {
 	if _, ok := c.entries[key]; !ok && len(c.entries) >= maxSessions {
 		c.dropOldest()
 	}
-	c.entries[key] = session{state: state, added: c.now()}
+	c.entries[key] = session{state: state, added: c.clock.Now()}
 }
 
 func (c *sessionCache) dropOldest() {
