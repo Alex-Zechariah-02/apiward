@@ -56,3 +56,20 @@ func TestSchemaComparison(t *testing.T) {
 		t.Fatalf("a changed constraint: %v", err)
 	}
 }
+
+// Quoting and spacing are ignored outside SQL string literals only: a
+// literal that differs in spacing or quotes is a real difference.
+func TestNormaliseKeepsLiterals(t *testing.T) {
+	if normalise("CREATE TABLE \"t\" (a  INT)") != normalise("CREATE TABLE t (a INT)") {
+		t.Error("identifier quotes or spacing outside literals changed the schema")
+	}
+	for _, pair := range [][2]string{
+		{"CHECK (s IN ('a  b'))", "CHECK (s IN ('a b'))"},
+		{"DEFAULT 'say \"hi\"'", "DEFAULT 'say hi'"},
+		{"DEFAULT 'it''s  x'", "DEFAULT 'it''s x'"},
+	} {
+		if normalise(pair[0]) == normalise(pair[1]) {
+			t.Errorf("%s and %s compare equal", pair[0], pair[1])
+		}
+	}
+}

@@ -136,29 +136,38 @@ func describe(ctx context.Context, q querier, query, name string, text *strings.
 	return rows.Err()
 }
 
-// normalise drops identifier quotes and the spacing SQLite keeps verbatim:
-// runs of white space become one space, and a space beside punctuation goes.
+// normalise drops identifier quotes and the spacing SQLite keeps verbatim
+// outside string literals: runs of white space become one space, and a
+// space beside punctuation goes. A single-quoted literal (” inside it is a
+// quote) is copied as written.
 func normalise(definition string) string {
-	definition = strings.NewReplacer("\"", "", "`", "").Replace(definition)
-	fields := strings.Fields(definition)
 	var out strings.Builder
-	for i, field := range fields {
-		if i > 0 && word(fields[i-1], true) && word(field, false) {
-			out.WriteByte(' ')
+	var last rune
+	literal, space := false, false
+	for _, r := range definition {
+		switch {
+		case literal:
+			literal = r != '\''
+		case r == '"' || r == '`':
+			continue
+		case unicode.IsSpace(r):
+			space = true
+			continue
+		default:
+			if space && out.Len() > 0 && word(last) && word(r) {
+				out.WriteByte(' ')
+			}
+			space, literal = false, r == '\''
 		}
-		out.WriteString(field)
+		out.WriteRune(r)
+		last = r
 	}
 	return out.String()
 }
 
-// word reports whether the last (end) or first rune of field is part of a
-// word, so a space beside it separates two words and is kept.
-func word(field string, end bool) bool {
-	runes := []rune(field)
-	r := runes[0]
-	if end {
-		r = runes[len(runes)-1]
-	}
+// word reports whether r is part of a word, so a space between two such
+// runes separates two words and is kept.
+func word(r rune) bool {
 	return r == '_' || r == '\'' || r == '$' || r == '%' || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
