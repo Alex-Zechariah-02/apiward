@@ -73,7 +73,7 @@ func OpenStore(path string) (*DB, error) {
 		return nil, fmt.Errorf("%w: database %q missing or empty", ErrUnavailable, path)
 	}
 	if err := CheckPrivate(path); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	db, err := Connect(path, "WAL")
 	if err != nil {

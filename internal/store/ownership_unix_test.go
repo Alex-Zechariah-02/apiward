@@ -9,9 +9,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
@@ -38,7 +38,7 @@ func TestPrivateFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err := store.OpenStore(path)
-			if !errors.Is(err, store.ErrUnavailable) || !strings.Contains(err.Error(), "group or others") {
+			if !errors.Is(err, store.ErrUnavailable) || !errors.Is(err, filecheck.ErrShared) {
 				t.Fatalf("%s readable by others: %v", tc.name, err)
 			}
 		})
@@ -51,7 +51,7 @@ func TestPrivateFiles(t *testing.T) {
 		if err := os.Chmod(path+".lock", 0o640); err != nil {
 			t.Fatal(err)
 		}
-		if lock, err := store.LockDeployment(path); err == nil || !strings.Contains(err.Error(), "group or others") {
+		if lock, err := store.LockDeployment(path); !errors.Is(err, filecheck.ErrShared) {
 			if lock != nil {
 				lock.Close()
 			}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 )
 
@@ -35,7 +36,7 @@ func OpenRegular(path string) (*os.File, os.FileInfo, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	file, err := os.Open(path)
+	file, err := openRead(path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -52,6 +53,10 @@ func OpenRegular(path string) (*os.File, os.FileInfo, error) {
 // Read reads the regular file at path, refusing one larger than limit bytes
 // unread, after check, when given, accepted the opened file's information.
 func Read(path string, limit int64, check func(os.FileInfo) error) ([]byte, error) {
+	// The bounded read below reads one byte past limit.
+	if limit < 0 || limit == math.MaxInt64 {
+		return nil, fmt.Errorf("read limit %d is outside 0 to %d", limit, int64(math.MaxInt64-1))
+	}
 	file, info, err := OpenRegular(path)
 	if err != nil {
 		return nil, err

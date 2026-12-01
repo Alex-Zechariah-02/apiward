@@ -9,11 +9,14 @@ import (
 	"runtime"
 )
 
+// ErrShared refuses a private file the group or others can read.
+var ErrShared = errors.New("the file must not be accessible to the group or others (chmod 600)")
+
 // Secret refuses a file whose mode lets the group or others read it, on
 // systems where the mode means that: a private key or the database.
 func Secret(info os.FileInfo) error {
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return errors.New("the file must not be accessible to the group or others (chmod 600)")
+		return ErrShared
 	}
 	return nil
 }
