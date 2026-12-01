@@ -114,8 +114,9 @@ func (s *Server) handleCreateOverride(w http.ResponseWriter, r *http.Request, wh
 	case http.StatusOK:
 		status = http.StatusCreated
 	case http.StatusPreconditionFailed:
-		if a, err := s.store.Load(r.Context()); err == nil && a.Mode == store.ModeNormal {
-			w.Header().Set("ETag", policyETag(a.Confirmed))
+		if err := s.staleETag(w, r); err != nil {
+			s.fail(w, r, &who, "unavailable", monitor.FailStore, err)
+			return
 		}
 	}
 	pipeline.WriteJSON(w, status, outcome)

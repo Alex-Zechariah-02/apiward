@@ -139,9 +139,23 @@ func (s *Server) writePolicyOutcome(w http.ResponseWriter, r *http.Request, outc
 	case status == http.StatusOK && outcome.Revision != 0:
 		w.Header().Set("ETag", policyETag(outcome.Revision))
 	case status == http.StatusPreconditionFailed:
-		if a, err := s.store.Load(r.Context()); err == nil && a.Mode == store.ModeNormal {
-			w.Header().Set("ETag", policyETag(a.Confirmed))
+		if err := s.staleETag(w, r); err != nil {
+			s.fail(w, r, nil, "unavailable", monitor.FailStore, err)
+			return
 		}
 	}
 	pipeline.WriteJSON(w, status, outcome)
+}
+
+// staleETag sets the confirmed policy's ETag on a stale precondition's
+// answer, so the client can retry; a failed read is returned.
+func (s *Server) staleETag(w http.ResponseWriter, r *http.Request) error {
+	a, err := s.store.Load(r.Context())
+	if err != nil {
+		return err
+	}
+	if a.Mode == store.ModeNormal {
+		w.Header().Set("ETag", policyETag(a.Confirmed))
+	}
+	return nil
 }
