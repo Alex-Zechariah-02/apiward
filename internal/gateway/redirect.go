@@ -55,17 +55,12 @@ func redirectServer(origin string, observed *monitor.Observations, data ServerSe
 // serveAuxiliary serves an auxiliary listener (metrics and health, or the
 // redirect). Its failure stops only that listener and is logged: the data
 // plane keeps serving, and a stopped health listener fails its probes.
-func serveAuxiliary(name string, server *http.Server, l net.Listener, logger *slog.Logger) {
+func serveAuxiliary(name string, server *http.Server, l net.Listener, failures *atomic.Int64, logger *slog.Logger) {
 	if err := server.Serve(l); !errors.Is(err, http.ErrServerClosed) {
-		auxiliaryFailures.Add(1)
+		failures.Add(1)
 		logger.Error("listener stopped; the data plane keeps serving", "listener", name, "error", err)
 	}
 }
-
-// auxiliaryFailures counts metrics and redirect listeners that stopped on an
-// error, for gateway_listener_failures_total: a dead redirect listener is
-// otherwise seen only in the log.
-var auxiliaryFailures atomic.Int64
 
 // listenRedirect binds the redirect listener; nil when there is none.
 func listenRedirect(r *redirectSettings) (net.Listener, error) {

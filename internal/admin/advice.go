@@ -44,8 +44,8 @@ func (s *Server) handleAdvice(w http.ResponseWriter, r *http.Request, who caller
 	}
 	now := time.Now()
 	unused := monitor.UnusedPermissions(g, s.observations.PermitUseSnapshot(now), now)
-	warnings := monitor.ConfigurationWarnings(g, s.plain)
-	if s.hostServed {
+	warnings := monitor.ConfigurationWarnings(g, s.serving == ServesPlain)
+	if s.serving == HostServes {
 		warnings = append(warnings, monitor.HostTransport())
 		monitor.SortFindings(warnings)
 	}

@@ -67,27 +67,36 @@ type Server struct {
 	hashing       chan struct{} // bounds concurrent password hashing
 	scans         chan struct{} // bounds concurrent security log scans
 	ui            http.Handler  // the dashboard files; nil when none are configured
-	plain         bool          // the gateway serves the data plane itself over plain HTTP
-	hostServed    bool          // a host program serves the data plane (library mode)
+	serving       Serving
 	jwks          func() []byte // returns the identity assertion's public key set; nil when none is signed
 	logger        *slog.Logger
 }
 
+// Serving says who serves the data plane, and how.
+type Serving int
+
+const (
+	// ServesTLS: the gateway serves the data plane itself over TLS.
+	ServesTLS Serving = iota
+	// ServesPlain: the gateway serves it over plain HTTP, so the advice
+	// warns of the plain transport.
+	ServesPlain
+	// HostServes: a host program serves it (library mode), so the advice
+	// says the gateway cannot confirm its transport.
+	HostServes
+)
+
 // Deps is what the Admin API serves: an opened controller, the data plane's
-// rate counters (for the limits view), the dashboard files (nil: none) and
-// the logger. Plain is true when the gateway serves the data plane itself
-// over plain HTTP, so HSTS is never sent; false when a host program owns it.
-// JWKS is the public key set of the identity assertion (nil: none signed).
-// HostServed is true when a host program serves the data plane, so the
-// advice says the gateway cannot confirm its transport.
+// rate counters (for the limits view), the dashboard files (nil: none), how
+// the data plane is served and the logger. JWKS is the public key set of the
+// identity assertion (nil: none signed).
 type Deps struct {
-	Control    *controller.Controller
-	Limiter    *pipeline.Limiter
-	UI         http.Handler
-	Plain      bool
-	Logger     *slog.Logger
-	JWKS       func() []byte
-	HostServed bool
+	Control *controller.Controller
+	Limiter *pipeline.Limiter
+	UI      http.Handler
+	Serving Serving
+	Logger  *slog.Logger
+	JWKS    func() []byte
 }
 
 // New returns the Admin API of d.Control.
@@ -96,7 +105,7 @@ func New(d Deps) *Server {
 	return &Server{
 		control: c, config: c.Settings(), store: c.Reads(), audit: c.Audit(),
 		observations: c.Observations(), limiter: d.Limiter, sessions: c.Sessions(),
-		throttle: newThrottle(), hashing: make(chan struct{}, maxHashing), scans: make(chan struct{}, maxLogScans), ui: d.UI, plain: d.Plain, hostServed: d.HostServed, jwks: d.JWKS, logger: d.Logger,
+		throttle: newThrottle(), hashing: make(chan struct{}, maxHashing), scans: make(chan struct{}, maxLogScans), ui: d.UI, serving: d.Serving, jwks: d.JWKS, logger: d.Logger,
 	}
 }
 

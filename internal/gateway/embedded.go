@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/admin"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
@@ -75,7 +76,7 @@ func (e *Embedded) Start() error {
 	case embedStarted:
 		return classify(ErrStarted, errors.New("the gateway was already started"))
 	}
-	metricsListener, healthListener, err := e.deployment.listen(false, true)
+	metricsListener, healthListener, err := e.deployment.listen(admin.HostServes)
 	if err != nil {
 		e.state = embedStopped
 		ctx, cancel := context.WithTimeout(context.Background(), controller.ShutdownWait)
@@ -83,9 +84,9 @@ func (e *Embedded) Start() error {
 		return errors.Join(err, e.stop(ctx))
 	}
 	e.state = embedStarted
-	go serveAuxiliary("metrics", e.deployment.metrics, metricsListener, e.logger)
+	go serveAuxiliary("metrics", e.deployment.metrics, metricsListener, &e.deployment.failures, e.logger)
 	if healthListener != nil {
-		go serveAuxiliary("health", e.deployment.health, healthListener, e.logger)
+		go serveAuxiliary("health", e.deployment.health, healthListener, &e.deployment.failures, e.logger)
 	}
 	e.deployment.enforcement.Hold(false)
 	e.logger.Info("listening", "metrics", metricsListener.Addr().String(), "health", e.deployment.healthListen, "admin", e.deployment.config.controller.AdminListen,

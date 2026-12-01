@@ -66,7 +66,7 @@ const (
 	// Equal to data.max_in_flight's default, so while that cap holds a
 	// returned connection is never closed for lack of room: closing them
 	// made the gateway redial mutual TLS hundreds of times a second.
-	defaultMaxIdle     = 1024
+	defaultMaxIdle     = pipeline.DefaultMaxInFlight
 	defaultEjectAfter  = 5 // Envoy outlier detection's consecutive_5xx default
 	maxEjectAfter      = 1000
 	maxIdlePerUpstream = 1024

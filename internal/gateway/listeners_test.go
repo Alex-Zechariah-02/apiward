@@ -263,3 +263,29 @@ func TestHealthCommand(t *testing.T) {
 		t.Fatalf("jwks with signing off: exit %d: %s", code, refused.String())
 	}
 }
+
+// The health command asks the configured listener itself: a redirect is
+// its answer, not a place to follow to a ready-looking page.
+func TestHealthCommandKeepsRedirect(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/readyz" {
+			http.Redirect(w, r, "/elsewhere", http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	document := configDocument(t, dir, func(s map[string]any) {
+		gatewaytest.Section(s, "gateway")["metrics_listen"] = server.Listener.Addr().String()
+	})
+	if err := os.WriteFile(path, document, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var logs gatewaytest.LogBuffer
+	if code := checkHealth(path, slog.New(slog.NewJSONHandler(&logs, nil))); code != exitFailed || !strings.Contains(logs.String(), `"status":302`) {
+		t.Fatalf("exit %d: %s", code, logs.String())
+	}
+}

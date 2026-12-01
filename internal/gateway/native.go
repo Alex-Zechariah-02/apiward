@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/admin"
 	"github.com/Alex-Zechariah-02/apiward/internal/connections"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
@@ -130,7 +131,11 @@ func startNative(cfg nativeConfig, logger *slog.Logger) (*nativeGateway, error) 
 		listener.Close()
 		return nil, errors.Join(err, c.Stop())
 	}
-	metricsListener, healthListener, err := d.listen(d.certificate == nil, false)
+	serving := admin.ServesTLS
+	if d.certificate == nil {
+		serving = admin.ServesPlain
+	}
+	metricsListener, healthListener, err := d.listen(serving)
 	if err != nil {
 		closeListeners(listener, redirectListener)
 		return nil, errors.Join(err, c.Stop())
@@ -159,13 +164,13 @@ func startNative(cfg nativeConfig, logger *slog.Logger) (*nativeGateway, error) 
 	// A second stop, from a signal or the run loop, returns the first's result.
 	g.stop = sync.OnceValue(g.shutdown)
 	go func() { g.served <- g.data.Serve(listener) }()
-	go serveAuxiliary("metrics", g.metrics, metricsListener, logger)
+	go serveAuxiliary("metrics", g.metrics, metricsListener, &d.failures, logger)
 	if healthListener != nil {
-		go serveAuxiliary("health", g.health, healthListener, logger)
+		go serveAuxiliary("health", g.health, healthListener, &d.failures, logger)
 	}
 	if redirectListener != nil {
 		g.redirect = redirectServer(cfg.redirect.Origin, c.Observations(), server)
-		go serveAuxiliary("redirect", g.redirect, redirectListener, logger)
+		go serveAuxiliary("redirect", g.redirect, redirectListener, &d.failures, logger)
 	}
 	if g.certificate != nil {
 		go g.certificate.watchExpiry(g.done)

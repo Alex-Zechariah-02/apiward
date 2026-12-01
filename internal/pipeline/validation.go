@@ -32,7 +32,12 @@ type turnKey struct{}
 // each hold a body of up to data.max_body_bytes at once; with it a
 // connection holds at most one, as over HTTP/1.1, and a slow upload delays
 // only its own connection's other uploads.
+// A context that already holds a turn keeps it, so settings applied twice to
+// one server still give each connection one turn.
 func ConnContext(ctx context.Context, _ net.Conn) context.Context {
+	if _, held := ctx.Value(turnKey{}).(chan struct{}); held {
+		return ctx
+	}
 	return context.WithValue(ctx, turnKey{}, make(chan struct{}, 1))
 }
 

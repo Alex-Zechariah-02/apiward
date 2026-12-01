@@ -134,8 +134,9 @@ func TestEventsDecisionFilter(t *testing.T) {
 // it cannot confirm the transport; one that serves it itself does not.
 func TestAdviceHostTransport(t *testing.T) {
 	c := openController(t)
-	for _, hosted := range []bool{false, true} {
-		s := New(Deps{Control: c, Limiter: pipeline.NewLimiter(16), Logger: slog.New(slog.DiscardHandler), HostServed: hosted})
+	for _, serving := range []Serving{ServesTLS, HostServes} {
+		hosted := serving == HostServes
+		s := New(Deps{Control: c, Limiter: pipeline.NewLimiter(16), Logger: slog.New(slog.DiscardHandler), Serving: serving})
 		reply := httptest.NewRecorder()
 		s.handleAdvice(reply, httptest.NewRequest(http.MethodGet, "/admin/advice", nil), caller{})
 		var answer struct {

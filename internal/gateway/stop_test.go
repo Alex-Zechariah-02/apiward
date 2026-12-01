@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/admin"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
@@ -49,7 +50,7 @@ func TestShutdownClosesDataBeforePolicy(t *testing.T) {
 		d.controller.Stop()
 		t.Fatal(err)
 	}
-	metricsListener, healthListener, err := d.listen(true, false)
+	metricsListener, healthListener, err := d.listen(admin.ServesPlain)
 	if err != nil {
 		dataListener.Close()
 		d.controller.Stop()
@@ -67,9 +68,9 @@ func TestShutdownClosesDataBeforePolicy(t *testing.T) {
 		g.stop()
 	})
 	go func() { g.served <- g.data.Serve(dataListener) }()
-	go serveAuxiliary("metrics", g.metrics, metricsListener, logger)
+	go serveAuxiliary("metrics", g.metrics, metricsListener, &d.failures, logger)
 	if healthListener != nil {
-		go serveAuxiliary("health", g.health, healthListener, logger)
+		go serveAuxiliary("health", g.health, healthListener, &d.failures, logger)
 	}
 
 	metricsDone := make(chan error, 1)

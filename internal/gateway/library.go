@@ -107,6 +107,10 @@ type deployment struct {
 	// draining is set when a stop begins: /readyz answers 503 from then on,
 	// while the listeners still serve for the stop's delay.
 	draining atomic.Bool
+	// failures counts this deployment's auxiliary listeners that stopped on
+	// an error, for gateway_listener_failures_total: a dead redirect listener
+	// is otherwise seen only in the log.
+	failures atomic.Int64
 }
 
 // openDeployment opens cfg's deployment and builds its handlers; it binds no
@@ -153,7 +157,7 @@ func openDeployment(cfg nativeConfig, logger *slog.Logger) (*deployment, error) 
 		upstreams:   proxy,
 	}
 	readyFn := func() bool { return !d.draining.Load() && ready(c, certificate) }
-	d.metrics = auxiliaryServer(health(monitor.Metrics(c.Observations(), func() []monitor.Gauge { return gauges(c, proxy) }), readyFn))
+	d.metrics = auxiliaryServer(health(monitor.Metrics(c.Observations(), func() []monitor.Gauge { return gauges(c, proxy, &d.failures) }), readyFn))
 	if cfg.healthListen != "" {
 		d.health = auxiliaryServer(health(http.NotFoundHandler(), readyFn))
 	}
@@ -201,11 +205,10 @@ func openController(cfg controller.Config, ui string, logger *slog.Logger) (*con
 // listen binds the metrics address, and the health address when one is
 // configured, and starts the Admin API. It returns the capped metrics
 // listener and the optional capped health listener (nil when unset), served
-// by d.metrics and d.health respectively. plain is true when the gateway
-// serves the data plane itself, over plain HTTP; hostServed when a host
-// program serves it (library mode). On an error none stays bound; the
-// caller releases the deployment.
-func (d *deployment) listen(plain, hostServed bool) (metrics, health net.Listener, err error) {
+// by d.metrics and d.health respectively; serving says who serves the data
+// plane, and how. On an error none stays bound; the caller releases the
+// deployment.
+func (d *deployment) listen(serving admin.Serving) (metrics, health net.Listener, err error) {
 	metrics, err = net.Listen("tcp", d.config.metricsListen)
 	if err != nil {
 		return nil, nil, classify(ErrListen, fmt.Errorf("metrics listener: %w", err))
@@ -228,7 +231,7 @@ func (d *deployment) listen(plain, hostServed bool) (metrics, health net.Listene
 	if d.controller.Signer() != nil {
 		jwksFn = func() []byte { return d.controller.Signer().JWKS() }
 	}
-	if err := d.controller.Start(admin.New(admin.Deps{Control: d.controller, Limiter: d.limiter, UI: ui, Plain: plain, HostServed: hostServed, Logger: d.logger, JWKS: jwksFn}).Handler()); err != nil {
+	if err := d.controller.Start(admin.New(admin.Deps{Control: d.controller, Limiter: d.limiter, UI: ui, Serving: serving, Logger: d.logger, JWKS: jwksFn}).Handler()); err != nil {
 		closeListeners(metrics, health)
 		return nil, nil, classify(ErrListen, fmt.Errorf("admin listener: %w", err))
 	}
@@ -279,12 +282,12 @@ func ready(c *controller.Controller, certificate *servingCertificate) bool {
 
 // gauges are the controller's figures with the upstream pool's and the
 // auxiliary listeners'.
-func gauges(c *controller.Controller, proxy interface{ Stats() forward.Stats }) []monitor.Gauge {
+func gauges(c *controller.Controller, proxy interface{ Stats() forward.Stats }, failures *atomic.Int64) []monitor.Gauge {
 	pool := proxy.Stats()
 	return append(c.Gauges(),
 		monitor.Gauge{Name: "gateway_upstream_connections_idle", Value: pool.Idle},
 		monitor.Gauge{Name: "gateway_upstream_dials_total", Value: pool.Dials, Counter: true},
 		monitor.Gauge{Name: "gateway_upstream_reuses_total", Value: pool.Reuses, Counter: true},
-		monitor.Gauge{Name: "gateway_listener_failures_total", Value: auxiliaryFailures.Load(), Counter: true},
+		monitor.Gauge{Name: "gateway_listener_failures_total", Value: failures.Load(), Counter: true},
 	)
 }

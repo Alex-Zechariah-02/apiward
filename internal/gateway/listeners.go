@@ -20,12 +20,8 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/forward"
+	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 )
-
-// expiryWarning is how close to its expiry the data listener's certificate
-// is reported: certificates are usually renewed about 30 days ahead, so 14
-// days left means renewal has failed.
-const expiryWarning = 14 * 24 * time.Hour
 
 // certificateFiles names a certificate chain and its private key.
 type certificateFiles struct {
@@ -137,12 +133,13 @@ func (s *servingCertificate) expiresAt() (time.Time, bool) {
 }
 
 // watchExpiry records tls.certificate_expiring at once and then daily while
-// the certificate is within expiryWarning of its expiry, until done closes.
+// the certificate is within monitor.CertWarnDays of its expiry, until done
+// closes.
 func (s *servingCertificate) watchExpiry(done <-chan struct{}) {
 	ticker := time.NewTicker(24 * time.Hour)
 	defer ticker.Stop()
 	for {
-		if leaf := s.current.Load().Leaf; time.Until(leaf.NotAfter) < expiryWarning {
+		if leaf := s.current.Load().Leaf; time.Until(leaf.NotAfter) < monitor.CertWarnDays {
 			s.audit.Record(audit.Event{Kind: "tls.certificate_expiring", Expires: leaf.NotAfter})
 			s.logger.Warn("data listener certificate expires soon", "expires", leaf.NotAfter)
 		}
@@ -191,8 +188,14 @@ func checkHealth(configPath string, logger *slog.Logger) int {
 		logger.Error("configuration refused", "error", err)
 		return exitFailed
 	}
-	// 5 s: a probe of a local listener; the image's check allows 8 s.
-	client := &http.Client{Timeout: 5 * time.Second}
+	// 5 s: a probe of a local listener; the image's check allows 8 s. The
+	// probe goes straight to the listener: no proxy, and a redirect is the
+	// answer, not a place to follow.
+	client := &http.Client{
+		Timeout:       5 * time.Second,
+		Transport:     &http.Transport{Proxy: nil},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	probe := cfg.metricsListen
 	if cfg.healthListen != "" {
 		probe = cfg.healthListen
