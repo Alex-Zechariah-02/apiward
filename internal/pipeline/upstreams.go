@@ -8,59 +8,55 @@ package pipeline
 import (
 	"net/http"
 	"sync"
-	"sync/atomic"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 )
 
-// upstreamSlots counts the requests in flight to each upstream; an upstream
-// appears on its first request and stays, bounded by the policy's upstreams.
+// upstreamSlots counts the requests in flight to each upstream. An upstream
+// has an entry only while it has requests in flight, so upstreams renamed by
+// later policies leave nothing behind.
 type upstreamSlots struct {
 	max    int64
-	counts sync.Map // upstream ID → *atomic.Int64
+	mu     sync.Mutex
+	counts map[string]int64 // upstream ID → requests in flight; guarded by mu
 }
 
-// take counts a request to upstream in, or returns nil when the upstream
+// take counts a request to upstream in, or reports false when the upstream
 // already has max in flight.
-func (s *upstreamSlots) take(upstream string) *atomic.Int64 {
-	value, ok := s.counts.Load(upstream)
-	if !ok {
-		value, _ = s.counts.LoadOrStore(upstream, new(atomic.Int64))
+func (s *upstreamSlots) take(upstream string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.counts[upstream] >= s.max {
+		return false
 	}
-	count, ok := value.(*atomic.Int64)
-	if !ok {
-		return nil
+	if s.counts == nil {
+		s.counts = map[string]int64{}
 	}
-	if !reserve(count, s.max) {
-		return nil
-	}
-	return count
+	s.counts[upstream]++
+	return true
 }
 
-// reserve takes one place in count when fewer than max are held. It adds
-// only below max, so a refused contender never shows a place it does not
-// hold to the next one.
-func reserve(count *atomic.Int64, max int64) bool {
-	for {
-		held := count.Load()
-		if held >= max {
-			return false
-		}
-		if count.CompareAndSwap(held, held+1) {
-			return true
-		}
+// release gives back a place take gave, removing the upstream's entry when
+// it was the last.
+func (s *upstreamSlots) release(upstream string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.counts[upstream] <= 1 {
+		delete(s.counts, upstream)
+		return
 	}
+	s.counts[upstream]--
 }
 
 // takeUpstream reserves q's place at its upstream before admission, or
-// refuses it 503 upstream_busy with Retry-After. The caller gives the place
-// back when the exchange ends.
-func (h *Handler) takeUpstream(q *request, upstream string) *atomic.Int64 {
-	slot := h.upstreams.take(upstream)
-	if slot == nil {
-		RetrySoon(q.w)
-		q.event.Reason = "upstream_busy"
-		q.reject(audit.StageAudit, http.StatusServiceUnavailable, "upstream_busy")
+// refuses it 503 upstream_busy with Retry-After. The caller releases the
+// place when the exchange ends.
+func (h *Handler) takeUpstream(q *request, upstream string) bool {
+	if h.upstreams.take(upstream) {
+		return true
 	}
-	return slot
+	RetrySoon(q.w)
+	q.event.Reason = "upstream_busy"
+	q.reject(audit.StageAudit, http.StatusServiceUnavailable, "upstream_busy")
+	return false
 }

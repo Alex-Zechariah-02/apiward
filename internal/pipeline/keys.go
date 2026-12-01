@@ -167,12 +167,13 @@ func (c TrustConfig) bounds() (time.Duration, int, error) {
 	return skew, minBits, nil
 }
 
-func readVerificationKey(path string, minBits int) (*rsa.PublicKey, string, error) {
+// publicBlock reads the one PEM PUBLIC KEY block of the trusted file at
+// path: no headers and nothing before or after it.
+func publicBlock(path string) (*pem.Block, error) {
 	data, err := forward.ReadPEM(path, filecheck.Trusted)
 	if err != nil {
-		return nil, "", fmt.Errorf("reading public key: %w", err)
+		return nil, fmt.Errorf("reading public key: %w", err)
 	}
-
 	// pem.Decode skips text before the first block, so leading data is
 	// checked separately.
 	block, rest := pem.Decode(data)
@@ -181,7 +182,15 @@ func readVerificationKey(path string, minBits int) (*rsa.PublicKey, string, erro
 		block.Type != "PUBLIC KEY" ||
 		len(block.Headers) != 0 ||
 		len(bytes.TrimSpace(rest)) != 0 {
-		return nil, "", errors.New("public key file must hold exactly one PEM PUBLIC KEY block")
+		return nil, errors.New("public key file must hold exactly one PEM PUBLIC KEY block")
+	}
+	return block, nil
+}
+
+func readVerificationKey(path string, minBits int) (*rsa.PublicKey, string, error) {
+	block, err := publicBlock(path)
+	if err != nil {
+		return nil, "", err
 	}
 	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {

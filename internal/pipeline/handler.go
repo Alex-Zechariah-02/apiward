@@ -5,6 +5,7 @@ package pipeline
 import (
 	"net/http"
 	"net/netip"
+	"sync/atomic"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -279,4 +280,19 @@ func (h *Handler) check(q *request, r *http.Request, body []byte, rule *compile.
 		q.pass(audit.StageValidation)
 	}
 	return h.runModules(q, r, module.Validate, view)
+}
+
+// reserve takes one place in count when fewer than max are held. It adds
+// only below max, so a refused contender never shows a place it does not
+// hold to the next one.
+func reserve(count *atomic.Int64, max int64) bool {
+	for {
+		held := count.Load()
+		if held >= max {
+			return false
+		}
+		if count.CompareAndSwap(held, held+1) {
+			return true
+		}
+	}
 }

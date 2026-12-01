@@ -24,11 +24,10 @@ import (
 // destination and records the outcome.
 func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule *compile.Rule, roles []string, destination compile.Destination) {
 	w := q.w
-	slot := h.takeUpstream(q, rule.Upstream())
-	if slot == nil {
+	if !h.takeUpstream(q, rule.Upstream()) {
 		return
 	}
-	defer slot.Add(-1)
+	defer h.upstreams.release(rule.Upstream())
 	assertion, ok := h.assert(q, rule, roles, r.Method, destination.Path())
 	if !ok {
 		return
@@ -71,12 +70,13 @@ func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule 
 	finished := false
 	defer func() {
 		if !finished {
+			q.event.UpstreamMS = upstreamMS(r.Context())
 			q.abandoned(recover(), recorder)
 		}
 	}()
 	forwardErr := h.forward(recorder, r)
 	finished = true
-	q.event.UpstreamMS = float64(forward.UpstreamTime(r.Context())) / float64(time.Millisecond)
+	q.event.UpstreamMS = upstreamMS(r.Context())
 	if forwardErr != nil {
 		status, code := forward.ForwardFailure(forwardErr)
 		q.event.Reason = forward.FailureReason(forwardErr)
@@ -116,4 +116,10 @@ func (q *request) abandoned(recovered any, recorder *statusRecorder) {
 	}
 	q.forwarded(http.StatusInternalServerError, audit.DecisionFailed, codeInternal)
 	writeError(recorder.ResponseWriter, http.StatusInternalServerError, codeInternal, q.event.RequestID)
+}
+
+// upstreamMS is the upstream time the exchange bound to ctx measured, in
+// milliseconds, for every terminal event of a forward.
+func upstreamMS(ctx context.Context) float64 {
+	return float64(forward.UpstreamTime(ctx)) / float64(time.Millisecond)
 }

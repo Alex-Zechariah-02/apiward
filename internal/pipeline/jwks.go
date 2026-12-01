@@ -3,7 +3,6 @@
 package pipeline
 
 import (
-	"bytes"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -11,12 +10,8 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
-
-	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
-	"github.com/Alex-Zechariah-02/apiward/internal/forward"
 )
 
 // WithRetiringKey returns a copy of s that also publishes the public key at
@@ -26,13 +21,9 @@ func (s *Signer) WithRetiringKey(path string) (*Signer, error) {
 	if path == "" {
 		return s, nil
 	}
-	data, err := forward.ReadPEM(path, filecheck.Trusted)
+	block, err := publicBlock(path)
 	if err != nil {
 		return nil, err
-	}
-	block, rest := pem.Decode(data)
-	if block == nil || block.Type != "PUBLIC KEY" || len(bytes.TrimSpace(rest)) != 0 {
-		return nil, errors.New("the file must hold exactly one PEM PUBLIC KEY block")
 	}
 	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {

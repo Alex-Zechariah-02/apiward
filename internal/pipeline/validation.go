@@ -42,7 +42,7 @@ func ConnContext(ctx context.Context, _ net.Conn) context.Context {
 }
 
 // bufferBody reads a declared request body completely, within the global
-// ceiling, and replaces r.Body with the bytes read. It returns nil when the
+// ceiling; readBody gives the forwarded request the bytes. It returns nil when the
 // request declares no body, and a non-nil slice (possibly empty) when it
 // does. The ceiling bounds the bytes read as well as the declared length: a
 // chunked body, or an HTTP/2 body without a content-length field, declares
@@ -71,7 +71,6 @@ func bufferBody(r *http.Request, maxBytes int64) ([]byte, *rejection) {
 	if body == nil {
 		body = []byte{}
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
 	return body, nil
 }
 
