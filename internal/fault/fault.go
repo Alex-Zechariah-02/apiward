@@ -142,10 +142,15 @@ func evictReserveExists(file *os.File) bool {
 	return err == nil
 }
 
+// holdLimit outlasts the queueing a test does behind a held writer on a
+// loaded machine: a hold that ended early freed queue places and changed
+// what the test counted.
+const holdLimit = 2 * time.Minute
+
 // holdAudit holds the writer before a write while the file GATEWAY_AUDIT_HOLD
 // names exists, so a test can queue events behind a writer held at a known
 // point and decide when it continues. Once held, the writer creates the
-// file's ".held" companion and waits, for at most ten seconds, for the hold
+// file's ".held" companion and waits, for at most holdLimit, for the hold
 // file to go away.
 func holdAudit() {
 	hold := os.Getenv("GATEWAY_AUDIT_HOLD")
@@ -158,7 +163,7 @@ func holdAudit() {
 	if err := os.WriteFile(hold+".held", nil, 0o600); err != nil {
 		os.Exit(ExitCode)
 	}
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+	for deadline := time.Now().Add(holdLimit); time.Now().Before(deadline); {
 		if _, err := os.Stat(hold); err != nil {
 			return
 		}
