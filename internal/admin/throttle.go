@@ -88,10 +88,20 @@ type attempt struct {
 	name, source string
 }
 
+// refusal is why begin refused a sign-in attempt; its text is the reason the
+// refusal is recorded with.
+type refusal string
+
+const (
+	admitted  refusal = ""
+	throttled refusal = "throttled"
+	locked    refusal = "locked"
+)
+
 // begin admits an attempt on name from the request's client address, or
-// returns the refusal reason: "throttled" for the address or a full table,
-// "locked" for the name.
-func (t *throttle) begin(name string, r *http.Request, now time.Time) (attempt, string) {
+// returns the refusal: throttled for the address or a full table, locked for
+// the name.
+func (t *throttle) begin(name string, r *http.Request, now time.Time) (attempt, refusal) {
 	key, source := nameKey(name), clientAddress(r)
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -99,18 +109,18 @@ func (t *throttle) begin(name string, r *http.Request, now time.Time) (attempt, 
 		t.prune(now)
 	}
 	if !t.fits(key, source) {
-		return attempt{}, "throttled"
+		return attempt{}, throttled
 	}
 	byName, bySource := t.entry(t.names, key), t.entry(t.sources, source)
 	if !bySource.open(now, maxSourceFailures) {
-		return attempt{}, "throttled"
+		return attempt{}, throttled
 	}
 	if !byName.open(now, maxNameFailures) {
-		return attempt{}, "locked"
+		return attempt{}, locked
 	}
 	byName.pending++
 	bySource.pending++
-	return attempt{throttle: t, name: key, source: source}, ""
+	return attempt{throttle: t, name: key, source: source}, admitted
 }
 
 // fits reports whether the counters of key and source, those not yet held,

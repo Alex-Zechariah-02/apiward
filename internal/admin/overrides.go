@@ -57,7 +57,7 @@ func (s *Server) handleOverride(w http.ResponseWriter, r *http.Request, who call
 
 // handleOverrideHistory lists every override with its final disposition.
 func (s *Server) handleOverrideHistory(w http.ResponseWriter, r *http.Request, who caller) {
-	after, limit, ok := page(w, r)
+	after, limit, _, ok := page(w, r)
 	if !ok {
 		return
 	}

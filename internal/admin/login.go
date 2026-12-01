@@ -54,8 +54,8 @@ func (s *Server) handleEnrol(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	// Enrolment and password change share the sign-in counters, so guesses there are throttled too.
 	try, reason := s.throttle.begin(body.Name, r, now)
-	if reason != "" {
-		s.refuse(w, r, http.StatusTooManyRequests, "too_many_attempts", reason, nil)
+	if reason != admitted {
+		s.refuse(w, r, http.StatusTooManyRequests, "too_many_attempts", string(reason), nil)
 		return
 	}
 	e, found, err := s.store.Enrolment(r.Context(), session.Hash(body.Secret))
@@ -105,8 +105,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	try, reason := s.throttle.begin(body.Name, r, now)
-	if reason != "" {
-		s.refuse(w, r, http.StatusTooManyRequests, "too_many_attempts", reason, nil)
+	if reason != admitted {
+		s.refuse(w, r, http.StatusTooManyRequests, "too_many_attempts", string(reason), nil)
 		return
 	}
 	admin, found, err := s.store.Administrator(r.Context(), body.Name)
@@ -119,14 +119,15 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// An unknown or quarantined name is verified against a dummy hash, so the
 	// answer and its timing are the same as for a wrong password.
 	active := found && admin.Status == store.AdminActive
-	encoded := dummyHash()
-	if active {
-		encoded = admin.Password
-	}
 	if !s.acquireHashing() {
 		try.abandoned()
 		s.fail(w, r, nil, "busy", monitor.FailBusy, nil)
 		return
+	}
+	// The dummy hash is made inside the slot: its first use runs argon2.
+	encoded := admin.Password
+	if !active {
+		encoded = dummyHash()
 	}
 	verified := verifyPassword(encoded, body.Password) && active
 	s.releaseHashing()
@@ -213,8 +214,8 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request, who call
 	}
 	now := time.Now()
 	try, reason := s.throttle.begin(who.admin.Name, r, now)
-	if reason != "" {
-		s.refuse(w, r, http.StatusTooManyRequests, "too_many_attempts", reason, &who)
+	if reason != admitted {
+		s.refuse(w, r, http.StatusTooManyRequests, "too_many_attempts", string(reason), &who)
 		return
 	}
 	if !s.acquireHashing() {

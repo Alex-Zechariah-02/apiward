@@ -183,7 +183,7 @@ func (c *Controller) Publish(ctx context.Context, actor string, change Change) (
 	if result, status, done := c.replay(ctx, t); done {
 		return result, status
 	}
-	a, settled := c.settle(ctx, now, false)
+	a, settled := c.settle(ctx, now, overridesOnly)
 	if !settled {
 		return c.unavailableOutcome(t.ID, t.Actor)
 	}

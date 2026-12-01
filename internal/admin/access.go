@@ -63,13 +63,13 @@ func (s *Server) handleAccessCheck(w http.ResponseWriter, r *http.Request, who c
 		return
 	}
 
-	g := s.control.Current()
+	var g *compile.Generation
 	if check.Candidate != nil {
 		var ok bool
 		if _, g, ok = s.candidateGeneration(w, r, who, *check.Candidate); !ok {
 			return
 		}
-	} else if g == nil || g.Lapsed() {
+	} else if g = s.control.Current(); g == nil || g.Lapsed() {
 		adminError(w, http.StatusServiceUnavailable, "gateway_unavailable", "")
 		return
 	}
@@ -82,7 +82,7 @@ func (s *Server) handleAccessCheck(w http.ResponseWriter, r *http.Request, who c
 		if check.Subject == nil {
 			return false
 		}
-		_, found := (*blocked)[*check.Subject]
+		_, found := blocked.Find(*check.Subject)
 		return found
 	})
 	pipeline.WriteJSON(w, http.StatusOK, newAccessAnswer(decision, g.ID(), check.Candidate))

@@ -158,7 +158,7 @@ func (s *DB) CommitOverrideEnd(ctx context.Context, t TransitionRecord, id int64
 // timeout names a transition, the provisional base of a times out. Each
 // ending keeps its own committed transition; if any guarded update fails,
 // none is committed.
-func (s *DB) CommitExpiries(ctx context.Context, a Authority, expiries []TransitionRecord, timeout TransitionRecord, now time.Time) error {
+func (s *DB) CommitExpiries(ctx context.Context, a Authority, expiries []TransitionRecord, timeout *TransitionRecord, now time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -170,8 +170,8 @@ func (s *DB) CommitExpiries(ctx context.Context, a Authority, expiries []Transit
 			return err
 		}
 	}
-	if timeout.ID != "" {
-		if err := resolveProvisional(ctx, tx, timeout, a, DispositionTimedOut, now); err != nil {
+	if timeout != nil {
+		if err := resolveProvisional(ctx, tx, *timeout, a, DispositionTimedOut, now); err != nil {
 			return err
 		}
 	}

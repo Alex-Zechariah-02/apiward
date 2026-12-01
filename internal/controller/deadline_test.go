@@ -51,7 +51,7 @@ func TestSettleSeveralExpired(t *testing.T) {
 	if c.timer != nil {
 		c.timer.Stop()
 	}
-	a, settled := c.settle(context.Background(), compile.TrustedNow().Add(2*overrideTTL*time.Second), false)
+	a, settled := c.settle(context.Background(), compile.TrustedNow().Add(2*overrideTTL*time.Second), overridesOnly)
 	c.mu.Unlock()
 	if !settled || len(a.Overrides) != 0 || a.Revision != 1 {
 		t.Fatalf("settled %v: revision %d overrides %+v", settled, a.Revision, a.Overrides)
@@ -125,7 +125,7 @@ func TestExpiryNamesPendingBase(t *testing.T) {
 	if c.timer != nil {
 		c.timer.Stop()
 	}
-	_, settled := c.settle(ctx, compile.TrustedNow().Add(2*overrideTTL*time.Second), false)
+	_, settled := c.settle(ctx, compile.TrustedNow().Add(2*overrideTTL*time.Second), overridesOnly)
 	c.mu.Unlock()
 	if !settled {
 		t.Fatal("the expiry was not settled")
@@ -168,7 +168,7 @@ func TestTimeoutReturnsStoredAuthority(t *testing.T) {
 	if c.timer != nil {
 		c.timer.Stop()
 	}
-	a, settled := c.settle(context.Background(), deadline.Add(time.Second), true)
+	a, settled := c.settle(context.Background(), deadline.Add(time.Second), withProvisional)
 	c.mu.Unlock()
 	if !settled || a.Provisional != 0 || a.Confirmed != 1 {
 		t.Fatalf("settled %v: provisional %d, confirmed %d; want no base pending and revision 1 confirmed", settled, a.Provisional, a.Confirmed)

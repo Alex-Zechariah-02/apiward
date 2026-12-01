@@ -77,7 +77,7 @@ func (c *Controller) Gauges() []monitor.Gauge {
 		revision, overrides = generation.Revision(), int64(len(generation.Overrides()))
 	}
 	if accounts := c.blocked.Load(); accounts != nil {
-		blocked = int64(len(*accounts))
+		blocked = int64(accounts.Len())
 	}
 	var addresses int64
 	if list := c.addresses.Load(); list != nil {

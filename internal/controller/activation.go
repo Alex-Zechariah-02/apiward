@@ -13,11 +13,24 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
+// BaseKind names the base EstablishBase confirms: the first one (genesis) or
+// the one that ends a recovery.
+type BaseKind string
+
+const (
+	GenesisBase  BaseKind = store.KindGenesis
+	RecoveryBase BaseKind = store.KindRecovery
+)
+
 // EstablishBase confirms a validated deny-all candidate as the first
 // confirmed base of an installation (genesis) or as the base that ends a
 // declared recovery. Each has one server-chosen identity, so a retried or
 // duplicated request can never create a second base.
-func (c *Controller) EstablishBase(ctx context.Context, kind, actor string, candidate int64, checksum string) (Outcome, int) {
+func (c *Controller) EstablishBase(ctx context.Context, base BaseKind, actor string, candidate int64, checksum string) (Outcome, int) {
+	if base != GenesisBase && base != RecoveryBase {
+		panic(fmt.Sprintf("controller: unknown base kind %q", base))
+	}
+	kind := string(base)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := compile.TrustedNow()
@@ -189,7 +202,7 @@ func (c *Controller) Resolve(ctx context.Context, t store.TransitionRecord, prov
 	}
 	if !now.Before(a.Deadline) {
 		result, status := c.reject(ctx, t, reasonDeadlinePassed, "", now)
-		c.endDue(ctx, a, now, true)
+		c.endDue(ctx, a, now, withProvisional)
 		return result, status
 	}
 	return c.endProvisional(ctx, t, a, disposition, now)

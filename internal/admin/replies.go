@@ -29,8 +29,9 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, status int, code
 // cause, counts it in the metrics and records the refusal.
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, who *caller, code string, f monitor.AdminFailure, err error) {
 	// A read whose client left ended for that reason, not a failure: nothing
-	// is logged, counted or recorded, and nobody reads an answer.
-	if errors.Is(r.Context().Err(), context.Canceled) {
+	// is logged, counted or recorded, and nobody reads an answer. Any other
+	// cause is still a failure, even when the client has gone too.
+	if errors.Is(err, context.Canceled) && errors.Is(r.Context().Err(), context.Canceled) {
 		return
 	}
 	if err != nil {

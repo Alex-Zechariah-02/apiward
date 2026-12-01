@@ -47,17 +47,28 @@ func ifMatch(w http.ResponseWriter, r *http.Request) (sql.NullInt64, bool) {
 		adminError(w, http.StatusPreconditionRequired, "precondition_required", "")
 		return sql.NullInt64{}, false
 	}
-	text, ok := strings.CutPrefix(values[0], `"r`)
-	text, closed := strings.CutSuffix(text, `"`)
-	revision, err := strconv.ParseInt(text, 10, 64)
-	if len(values) != 1 || !ok || !closed || err != nil || revision < 0 || strconv.FormatInt(revision, 10) != text {
+	revision, ok := parseETag(values[0])
+	if len(values) != 1 || !ok {
 		adminError(w, http.StatusBadRequest, "bad_request", "if_match")
 		return sql.NullInt64{}, false
 	}
 	return sql.NullInt64{Int64: revision, Valid: true}, true
 }
 
+// policyETag is the entity tag of a policy revision: "r<N>".
 func policyETag(revision int64) string { return fmt.Sprintf(`"r%d"`, revision) }
+
+// parseETag reads the revision of an entity tag that policyETag writes; any
+// other form, including a non-canonical number, is refused.
+func parseETag(tag string) (int64, bool) {
+	text, ok := strings.CutPrefix(tag, `"r`)
+	text, closed := strings.CutSuffix(text, `"`)
+	revision, err := strconv.ParseInt(text, 10, 64)
+	if !ok || !closed || err != nil || revision < 0 || strconv.FormatInt(revision, 10) != text {
+		return 0, false
+	}
+	return revision, true
+}
 
 // idempotencyKey reads the required Idempotency-Key header.
 func idempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -95,10 +106,11 @@ func (s *Server) transition(w http.ResponseWriter, r *http.Request, who caller, 
 
 // page reads the list parameters: limit (1 to 100) and an optional cursor.
 // Any other parameter is refused, except those named in extra, which the
-// caller reads and checks; every parameter may appear only once. A query that
-// does not parse is refused too: URL.Query would drop its malformed pairs,
-// and the listing would then answer for parameters the client never meant.
-func page(w http.ResponseWriter, r *http.Request, extra ...string) (string, int, bool) {
+// caller reads and checks in the query page returns; every parameter may
+// appear only once. A query that does not parse is refused too: URL.Query
+// would drop its malformed pairs, and the listing would then answer for
+// parameters the client never meant.
+func page(w http.ResponseWriter, r *http.Request, extra ...string) (string, int, url.Values, bool) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	valid := err == nil && knownQuery(query, append([]string{"limit", "after"}, extra...)...)
 	limit, after := 0, ""
@@ -110,9 +122,9 @@ func page(w http.ResponseWriter, r *http.Request, extra ...string) (string, int,
 	}
 	if !valid {
 		adminError(w, http.StatusBadRequest, "bad_request", "page")
-		return "", 0, false
+		return "", 0, nil, false
 	}
-	return after, limit, true
+	return after, limit, query, true
 }
 
 // pageLimit reads limit from query, whose names knownQuery has checked: a

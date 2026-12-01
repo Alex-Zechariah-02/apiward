@@ -68,7 +68,8 @@ func warnSettings(cfg nativeConfig, logger *slog.Logger) {
 // records than the defaults: eviction deletes the oldest rotated file, and
 // reads added to the ignored ones write no admin.read record.
 func warnAudit(cfg controller.Config, logger *slog.Logger) {
-	if extra := slices.DeleteFunc(slices.Clone(cfg.IgnoredReads), func(path string) bool { return slices.Contains(controller.DefaultIgnoredReads, path) }); len(extra) > 0 {
+	defaults := controller.DefaultIgnoredReads()
+	if extra := slices.DeleteFunc(slices.Clone(cfg.IgnoredReads), func(path string) bool { return slices.Contains(defaults, path) }); len(extra) > 0 {
 		logger.Warn("security log skips more reads (gateway.audit_ignore_reads): these reads write no admin.read record", "paths", extra)
 	}
 }

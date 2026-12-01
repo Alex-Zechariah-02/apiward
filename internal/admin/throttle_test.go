@@ -23,7 +23,7 @@ func TestThrottle(t *testing.T) {
 		t.Helper()
 		for range times {
 			try, reason := th.begin(name, r, now)
-			if reason != "" {
+			if reason != admitted {
 				t.Fatalf("attempt on %s refused early: %s", name, reason)
 			}
 			try.failed(now)
@@ -35,10 +35,10 @@ func TestThrottle(t *testing.T) {
 	t.Run("unknown names lock", func(t *testing.T) {
 		th := newThrottle()
 		fail(t, th, "nobody", local, maxNameFailures)
-		if _, reason := th.begin("nobody", local, now); reason != "locked" {
+		if _, reason := th.begin("nobody", local, now); reason != locked {
 			t.Fatalf("after %d failures: %q", maxNameFailures, reason)
 		}
-		if _, reason := th.begin("nobody", local, now.Add(lockoutPeriod)); reason != "" {
+		if _, reason := th.begin("nobody", local, now.Add(lockoutPeriod)); reason != admitted {
 			t.Fatalf("after the lockout: %q", reason)
 		}
 	})
@@ -50,18 +50,18 @@ func TestThrottle(t *testing.T) {
 		var open []attempt
 		for range maxNameFailures {
 			try, reason := th.begin("alice", local, now)
-			if reason != "" {
+			if reason != admitted {
 				t.Fatalf("attempt refused early: %s", reason)
 			}
 			open = append(open, try)
 		}
-		if _, reason := th.begin("alice", local, now); reason != "locked" {
+		if _, reason := th.begin("alice", local, now); reason != locked {
 			t.Fatalf("attempt beyond those in progress: %q", reason)
 		}
 		for _, try := range open {
 			try.abandoned()
 		}
-		if _, reason := th.begin("alice", local, now); reason != "" {
+		if _, reason := th.begin("alice", local, now); reason != admitted {
 			t.Fatalf("after the attempts were abandoned: %q", reason)
 		}
 	})
@@ -71,12 +71,12 @@ func TestThrottle(t *testing.T) {
 		th := newThrottle()
 		fail(t, th, "alice", local, maxNameFailures-1)
 		try, reason := th.begin("alice", local, now)
-		if reason != "" {
+		if reason != admitted {
 			t.Fatalf("attempt refused: %s", reason)
 		}
 		try.succeeded()
 		fail(t, th, "alice", local, maxNameFailures-1)
-		if _, reason := th.begin("alice", local, now); reason != "" {
+		if _, reason := th.begin("alice", local, now); reason != admitted {
 			t.Fatalf("failures before the success still count: %q", reason)
 		}
 	})
@@ -87,10 +87,10 @@ func TestThrottle(t *testing.T) {
 		for i := range maxSourceFailures {
 			fail(t, th, fmt.Sprintf("name-%d", i), local, 1)
 		}
-		if _, reason := th.begin("alice", local, now); reason != "throttled" {
+		if _, reason := th.begin("alice", local, now); reason != throttled {
 			t.Fatalf("address after %d failures: %q", maxSourceFailures, reason)
 		}
-		if _, reason := th.begin("alice", from("127.0.0.2"), now); reason != "" {
+		if _, reason := th.begin("alice", from("127.0.0.2"), now); reason != admitted {
 			t.Fatalf("another address: %q", reason)
 		}
 	})
@@ -102,19 +102,19 @@ func TestThrottle(t *testing.T) {
 		var open []attempt
 		for range maxNameFailures {
 			try, reason := th.begin("alice", local, now)
-			if reason != "" {
+			if reason != admitted {
 				t.Fatalf("attempt refused early: %s", reason)
 			}
 			open = append(open, try)
 		}
 		later := now.Add(failureWindow)
-		if _, reason := th.begin("alice", local, later); reason != "locked" {
+		if _, reason := th.begin("alice", local, later); reason != locked {
 			t.Fatalf("attempt in the next window while %d are in progress: %q", len(open), reason)
 		}
 		for _, try := range open {
 			try.failed(later)
 		}
-		if _, reason := th.begin("alice", local, later); reason != "locked" {
+		if _, reason := th.begin("alice", local, later); reason != locked {
 			t.Fatalf("after %d failures across the boundary: %q", len(open), reason)
 		}
 	})
@@ -142,7 +142,7 @@ func TestThrottle(t *testing.T) {
 		var open []attempt
 		for range maxNameFailures {
 			try, reason := th.begin("alice", local, now)
-			if reason != "" {
+			if reason != admitted {
 				t.Fatalf("attempt refused early: %s", reason)
 			}
 			open = append(open, try)
@@ -151,7 +151,7 @@ func TestThrottle(t *testing.T) {
 		for _, try := range open[1:] {
 			try.abandoned()
 		}
-		if _, reason := th.begin("alice", local, now); reason != "locked" {
+		if _, reason := th.begin("alice", local, now); reason != locked {
 			t.Fatalf("after a failure with %d attempts in progress: %q", len(open)-1, reason)
 		}
 	})
@@ -167,7 +167,7 @@ func TestThrottle(t *testing.T) {
 		}
 		r := httptest.NewRequest(http.MethodPost, "/admin/session", nil)
 		r.RemoteAddr = "127.0.0.1:50000"
-		if _, reason := th.begin("alice", r, now); reason != "throttled" {
+		if _, reason := th.begin("alice", r, now); reason != throttled {
 			t.Fatalf("a new port after %d failures from the address: %q", maxSourceFailures, reason)
 		}
 	})
@@ -178,7 +178,7 @@ func TestThrottle(t *testing.T) {
 		th := newThrottle()
 		for i := range maxEntries - 2 {
 			try, reason := th.begin("", from(fmt.Sprintf("10.%d.%d.%d", i>>16&255, i>>8&255, i&255)), now)
-			if reason != "" {
+			if reason != admitted {
 				t.Fatalf("entry %d refused while filling: %s", i, reason)
 			}
 			try.abandoned()
@@ -186,7 +186,7 @@ func TestThrottle(t *testing.T) {
 		if size := len(th.names) + len(th.sources); size != maxEntries-1 {
 			t.Fatalf("filled to %d entries, want %d", size, maxEntries-1)
 		}
-		if _, reason := th.begin("alice", from("192.0.2.1"), now.Add(failureWindow)); reason != "" {
+		if _, reason := th.begin("alice", from("192.0.2.1"), now.Add(failureWindow)); reason != admitted {
 			t.Fatalf("a full table of idle counters refused: %q", reason)
 		}
 	})
@@ -197,18 +197,18 @@ func TestThrottle(t *testing.T) {
 		th := newThrottle()
 		for i := range maxEntries - 2 {
 			try, reason := th.begin("", from(fmt.Sprintf("10.%d.%d.%d", i>>16&255, i>>8&255, i&255)), now)
-			if reason != "" {
+			if reason != admitted {
 				t.Fatalf("entry %d refused while filling: %s", i, reason)
 			}
 			try.abandoned()
 		}
-		if _, reason := th.begin("", from("10.0.0.0"), now); reason != "" {
+		if _, reason := th.begin("", from("10.0.0.0"), now); reason != admitted {
 			t.Fatalf("a full table refused an attempt on counters it holds: %q", reason)
 		}
-		if _, reason := th.begin("alice", from("10.0.0.0"), now); reason != "" {
+		if _, reason := th.begin("alice", from("10.0.0.0"), now); reason != admitted {
 			t.Fatalf("the last free counter was refused: %q", reason)
 		}
-		if _, reason := th.begin("alice", from("192.0.2.1"), now); reason != "throttled" {
+		if _, reason := th.begin("alice", from("192.0.2.1"), now); reason != throttled {
 			t.Fatalf("a full table admitted an attempt that needs a new counter: %q", reason)
 		}
 	})

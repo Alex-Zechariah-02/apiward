@@ -21,7 +21,7 @@ import (
 // transition path; nothing here publishes a generation or commits a
 // transition on its own, except Publish (see TestPublishOnlyInTests).
 var exported = []string{
-	"AdminWriteTimeout", "CandidateGeneration", "Change", "Config", "Config.Check", "Controller",
+	"AdminWriteTimeout", "BaseKind", "CandidateGeneration", "Change", "Config", "Config.Check", "Controller",
 	"Controller.Activate", "Controller.AddressIndex", "Controller.Addresses", "Controller.Admission", "Controller.Audit",
 	"Controller.BeginStop", "Controller.Block", "Controller.BlockAddress", "Controller.Blocked",
 	"Controller.Capture", "Controller.ChangePassword", "Controller.CreateOverride", "Controller.Current",
@@ -31,8 +31,8 @@ var exported = []string{
 	"Controller.Settings", "Controller.Signer", "Controller.StageCandidate", "Controller.Start", "Controller.State",
 	"Controller.Stop", "Controller.StopWithin", "Controller.Unblock", "Controller.UnblockAddress",
 	"Controller.ValidateOverride", "Controller.Verifier", "Controller.WithdrawCandidate",
-	"DefaultAuditWait", "DefaultHistory", "DefaultIdle", "DefaultIgnoredReads", "DefaultLifetime", "MaxAuditFiles",
-	"MaxAuditWait", "MaxHistory", "MaxSession", "MinAuditBytes", "MinAuditWait", "MinHistory", "MinSession", "Outcome", "OverrideRequest", "Prepare", "ShutdownWait",
+	"DefaultAuditWait", "DefaultHistory", "DefaultIdle", "DefaultIgnoredReads", "DefaultLifetime", "GenesisBase", "MaxAuditFiles",
+	"MaxAuditWait", "MaxHistory", "MaxSession", "MinAuditBytes", "MinAuditWait", "MinHistory", "MinSession", "Outcome", "OverrideRequest", "Prepare", "RecoveryBase", "ShutdownWait",
 }
 
 // A new exported name is a new way into the authority, so it is listed here

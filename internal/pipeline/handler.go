@@ -238,7 +238,7 @@ func (h *Handler) identify(q *request, r *http.Request, g *compile.Generation, r
 		return nil, false
 	}
 	roles, ignored, reason := g.Admit(verified.roles, rule, func() bool {
-		_, found := (*blocked)[q.event.Subject]
+		_, found := blocked.Find(q.event.Subject)
 		return found
 	})
 	q.event.Roles, q.event.IgnoredRoles = roles, ignored

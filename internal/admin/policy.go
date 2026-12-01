@@ -95,7 +95,7 @@ func matchesETag(fields []string, tag string) bool {
 }
 
 func (s *Server) handleRevisions(w http.ResponseWriter, r *http.Request, who caller) {
-	after, limit, ok := page(w, r)
+	after, limit, _, ok := page(w, r)
 	if !ok {
 		return
 	}

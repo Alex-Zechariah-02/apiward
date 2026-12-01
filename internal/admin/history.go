@@ -4,6 +4,7 @@ package admin
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -19,7 +20,7 @@ import (
 // actor given. Filters apply before the page limit, and the cursor is the
 // last entry's seq in the chosen order.
 func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request, who caller) {
-	after, limit, ok := page(w, r, "order", "kind", "outcome", "actor")
+	after, limit, query, ok := page(w, r, "order", "kind", "outcome", "actor")
 	if !ok {
 		return
 	}
@@ -27,7 +28,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request, who calle
 	if !ok {
 		return
 	}
-	filter, ok := historyFilterOf(r)
+	filter, ok := historyFilterOf(query)
 	if !ok {
 		adminError(w, http.StatusBadRequest, "bad_request", "page")
 		return
@@ -46,8 +47,7 @@ const maxHistoryKinds = 16
 
 // historyFilterOf reads the history order and filters, which page has
 // admitted as single parameters. A parameter that is present must be valid.
-func historyFilterOf(r *http.Request) (store.HistoryFilter, bool) {
-	query := r.URL.Query()
+func historyFilterOf(query url.Values) (store.HistoryFilter, bool) {
 	var filter store.HistoryFilter
 	if query.Has("order") {
 		switch query.Get("order") {
@@ -59,7 +59,7 @@ func historyFilterOf(r *http.Request) (store.HistoryFilter, bool) {
 		}
 	}
 	if query.Has("kind") {
-		filter.Kinds = strings.Split(query.Get("kind"), ",")
+		filter.Kinds = strings.SplitN(query.Get("kind"), ",", maxHistoryKinds+1)
 		invalid := func(kind string) bool { return !historyKind(kind) }
 		if len(filter.Kinds) > maxHistoryKinds || slices.ContainsFunc(filter.Kinds, invalid) {
 			return filter, false

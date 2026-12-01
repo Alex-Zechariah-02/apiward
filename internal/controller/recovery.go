@@ -40,7 +40,7 @@ func (c *Controller) reconcile(now time.Time) {
 	// A provisional base or an override whose time ran out while the gateway
 	// was stopped is ended before anything is served; it is never published
 	// again.
-	a, settled := c.settle(ctx, now, true)
+	a, settled := c.settle(ctx, now, withProvisional)
 	if !settled {
 		return
 	}
@@ -86,15 +86,21 @@ func (c *Controller) reconcileAudit(ctx context.Context, now time.Time) error {
 		return err
 	}
 	for _, id := range ids {
-		t, _, err := c.store.Transition(ctx, id)
+		t, found, err := c.store.Transition(ctx, id)
 		if err != nil {
-			return err
+			return fmt.Errorf("transition %s: %w", id, err)
+		}
+		if !found {
+			return fmt.Errorf("transition %s is listed as unaudited but not stored", id)
 		}
 		event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Target: t.Target, Revision: t.Revision, Candidate: t.Candidate, Reason: "reconciled"}
 		if strings.HasPrefix(t.Kind, "tpo.") {
 			o, found, err := c.store.OverrideOf(ctx, t.ID)
-			if err != nil || !found {
-				return fmt.Errorf("override of transition %s: %v", t.ID, err)
+			if err != nil {
+				return fmt.Errorf("override of transition %s: %w", t.ID, err)
+			}
+			if !found {
+				return fmt.Errorf("transition %s has no stored override", t.ID)
 			}
 			event.Override, event.Target, event.Expires = o.ID, o.Target, o.ExpiresAt
 		}
@@ -133,8 +139,11 @@ func (c *Controller) replay(ctx context.Context, t store.TransitionRecord) (Outc
 	if strings.HasPrefix(previous.Kind, "cpa.") {
 		// The activation record holds the rest of a lifecycle receipt.
 		a, found, err := c.store.Activation(ctx, store.ByCandidate, previous.Candidate)
-		if err != nil || !found {
-			result, status := c.storeFailure(t.ID, fmt.Errorf("activation of candidate %d: %v", previous.Candidate, err))
+		if err == nil && !found {
+			err = fmt.Errorf("candidate %d has no stored activation", previous.Candidate)
+		}
+		if err != nil {
+			result, status := c.storeFailure(t.ID, fmt.Errorf("activation of candidate %d: %w", previous.Candidate, err))
 			return result, status, true
 		}
 		result.Provisional, result.RollbackTarget, result.Deadline = a.Revision, a.RollbackTarget, a.Deadline
@@ -145,8 +154,11 @@ func (c *Controller) replay(ctx context.Context, t store.TransitionRecord) (Outc
 	if strings.HasPrefix(previous.Kind, "tpo.") {
 		// The override record holds the rest of an override receipt.
 		o, found, err := c.store.OverrideOf(ctx, previous.ID)
-		if err != nil || !found {
-			result, status := c.storeFailure(t.ID, fmt.Errorf("override of transition %s: %v", previous.ID, err))
+		if err == nil && !found {
+			err = fmt.Errorf("transition %s has no stored override", previous.ID)
+		}
+		if err != nil {
+			result, status := c.storeFailure(t.ID, fmt.Errorf("override of transition %s: %w", previous.ID, err))
 			return result, status, true
 		}
 		result.Override, result.Target, result.Expires = o.ID, o.Target, o.ExpiresAt

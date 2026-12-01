@@ -17,42 +17,53 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
+// settlement names what a check may end: overrides alone, or also a
+// provisional base past its deadline.
+type settlement int
+
+const (
+	overridesOnly settlement = iota
+	withProvisional
+)
+
+// expiry is one override whose expiry time has passed and the transition
+// that ends it.
+type expiry struct {
+	override store.Override
+	record   store.TransitionRecord
+}
+
 // due is the set of endings due together at one check.
 type due struct {
-	ended    []store.Override         // overrides whose expiry time has passed, in expiry order
-	expiries []store.TransitionRecord // one per ended override, in the same order
-	timeout  store.TransitionRecord   // the provisional base's timeout; ID empty if none
-	next     []store.Override         // overrides still active after the endings
+	ended   []expiry                // in expiry order
+	timeout *store.TransitionRecord // the provisional base's timeout; nil if none
+	next    []store.Override        // overrides still active after the endings
 }
 
 // settle ends, together, every override whose expiry time has passed at now
-// and, when withProvisional is set, a provisional base whose deadline has
+// and, when scope is withProvisional, a provisional base whose deadline has
 // passed. Mutation requests settle overrides only, so a request about a
 // provisional base past its deadline is still answered as such. settle
 // returns the stored authority once nothing more is due, and false when the
 // endings could not be completed or the store could not be read; protected
 // admission has then stopped.
-func (c *Controller) settle(ctx context.Context, now time.Time, withProvisional bool) (store.Authority, bool) {
+func (c *Controller) settle(ctx context.Context, now time.Time, scope settlement) (store.Authority, bool) {
 	a, err := c.store.Load(ctx)
 	if err != nil {
 		c.unavailable(stateStore, err.Error())
 		return store.Authority{}, false
 	}
-	return c.endDue(ctx, a, now, withProvisional)
+	return c.endDue(ctx, a, now, scope)
 }
 
 // dueAt computes the endings of a due at now.
-func dueAt(a store.Authority, now time.Time, withProvisional bool) due {
+func dueAt(a store.Authority, now time.Time, scope settlement) due {
 	d := due{next: make([]store.Override, 0, len(a.Overrides))}
 	for _, o := range a.Overrides {
 		if now.Before(o.ExpiresAt) {
 			d.next = append(d.next, o)
 			continue
 		}
-		d.ended = append(d.ended, o)
-	}
-	slices.SortStableFunc(d.ended, func(x, y store.Override) int { return x.ExpiresAt.Compare(y.ExpiresAt) })
-	for _, o := range d.ended {
 		t := store.TransitionRecord{
 			ID:       fmt.Sprintf("auto-expire:%d", o.ID),
 			Kind:     store.KindExpire,
@@ -61,10 +72,11 @@ func dueAt(a store.Authority, now time.Time, withProvisional bool) due {
 			Override: o.ID,
 		}
 		t.Digest = t.ID
-		d.expiries = append(d.expiries, t)
+		d.ended = append(d.ended, expiry{override: o, record: t})
 	}
-	if withProvisional && a.Provisional != 0 && !now.Before(a.Deadline) {
-		d.timeout = store.TransitionRecord{
+	slices.SortStableFunc(d.ended, func(x, y expiry) int { return x.override.ExpiresAt.Compare(y.override.ExpiresAt) })
+	if scope == withProvisional && a.Provisional != 0 && !now.Before(a.Deadline) {
+		d.timeout = &store.TransitionRecord{
 			ID:        fmt.Sprintf("auto-rollback:%d", a.Provisional),
 			Kind:      store.KindTimeout,
 			Actor:     "controller",
@@ -78,12 +90,21 @@ func dueAt(a store.Authority, now time.Time, withProvisional bool) due {
 	return d
 }
 
+// expiries lists the ended overrides' transitions, in expiry order.
+func (d due) expiries() []store.TransitionRecord {
+	records := make([]store.TransitionRecord, 0, len(d.ended)+1)
+	for _, e := range d.ended {
+		records = append(records, e.record)
+	}
+	return records
+}
+
 // records lists every ending's transition: the expiries, then the timeout.
 func (d due) records() []store.TransitionRecord {
-	if d.timeout.ID == "" {
-		return d.expiries
+	if d.timeout == nil {
+		return d.expiries()
 	}
-	return append(slices.Clone(d.expiries), d.timeout)
+	return append(d.expiries(), *d.timeout)
 }
 
 // endDue ends the endings of a due at now under their deterministic
@@ -92,8 +113,8 @@ func (d due) records() []store.TransitionRecord {
 // published once, and every outcome names it. Anything that cannot be
 // completed stops protected admission rather than keep serving an override or
 // provisional base that is being withdrawn.
-func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Time, withProvisional bool) (store.Authority, bool) {
-	d := dueAt(a, now, withProvisional)
+func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Time, scope settlement) (store.Authority, bool) {
+	d := dueAt(a, now, scope)
 	records := d.records()
 	if len(records) == 0 {
 		return a, true
@@ -107,7 +128,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 		return store.Authority{}, false
 	}
 	stage := "tpo-expire"
-	if d.timeout.ID != "" {
+	if d.timeout != nil {
 		stage = "timeout"
 	}
 
@@ -128,7 +149,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 		}
 	}
 	fault.CrashPoint(stage + "-before-commit")
-	if err := c.store.CommitExpiries(ctx, a, d.expiries, d.timeout, now); err != nil {
+	if err := c.store.CommitExpiries(ctx, a, d.expiries(), d.timeout, now); err != nil {
 		for _, id := range ids {
 			if auditErr := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionFailed, Transition: id, Reason: reasonStoreError}); auditErr != nil {
 				c.logger.Error("failure event not recorded", "transition", id, "error", auditErr)
@@ -142,7 +163,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 	c.publishGeneration(g)
 	c.state.Store(store.ModeNormal)
 	c.scheduleDeadline(g)
-	if d.timeout.ID != "" {
+	if d.timeout != nil {
 		c.warn(g)
 	}
 	fault.CrashPoint(stage + "-after-swap")
@@ -157,7 +178,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 		return store.Authority{}, false
 	}
 
-	if d.timeout.ID == "" {
+	if d.timeout == nil {
 		a.Overrides = d.next
 		return a, true
 	}
@@ -175,7 +196,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 // rollback target when the provisional base times out, otherwise the active
 // base of a, each with the overrides still active.
 func (c *Controller) compileDue(ctx context.Context, a store.Authority, d due) (*compile.Generation, error) {
-	if d.timeout.ID == "" {
+	if d.timeout == nil {
 		return authorityGeneration(c.network.Load(), a, d.next, c.config.Limits)
 	}
 	g, err := c.compileEffective(ctx, a.Confirmed, time.Time{}, d.next)
@@ -189,21 +210,21 @@ func (c *Controller) compileDue(ctx context.Context, a store.Authority, d due) (
 // generation g published for them all. A provisional base that stays pending
 // is named in the override outcomes.
 func (c *Controller) finishDue(ctx context.Context, a store.Authority, d due, g *compile.Generation) {
-	for i, o := range d.ended {
-		t := d.expiries[i]
+	for _, e := range d.ended {
+		o, t := e.override, e.record
 		result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Revision: g.Revision(), Generation: g.ID(),
 			Override: o.ID, Target: o.Target, Expires: o.ExpiresAt, Disposition: store.OverrideExpired}
 		event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Revision: g.Revision(), Generation: g.ID(),
 			Override: o.ID, Target: o.Target, Expires: o.ExpiresAt}
-		if a.Provisional != 0 && d.timeout.ID == "" {
+		if a.Provisional != 0 && d.timeout == nil {
 			event.Provisional, event.RollbackTarget, event.Deadline = a.Provisional, a.Confirmed, a.Deadline.UTC()
 		}
 		c.finish(ctx, result, event)
 	}
-	if d.timeout.ID == "" {
+	if d.timeout == nil {
 		return
 	}
-	t := d.timeout
+	t := *d.timeout
 	result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Revision: a.Confirmed, Generation: g.ID(), Candidate: a.Candidate,
 		Provisional: a.Provisional, RollbackTarget: a.Confirmed, Disposition: store.DispositionTimedOut}
 	event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Revision: a.Confirmed, Generation: g.ID(),

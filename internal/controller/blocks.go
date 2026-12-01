@@ -11,7 +11,6 @@ import (
 	"errors"
 	"maps"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -56,11 +55,22 @@ func (c *Controller) rejectControl(ctx context.Context, t store.TransitionRecord
 	return controlError(strings.ToLower(outcome.Reason)), status
 }
 
+// command is one control change: its transition, the receipt it answers
+// with, the store change it commits (nil: none) and the publication that puts
+// it in force.
+type command struct {
+	record  store.TransitionRecord
+	receipt any
+	change  func(*sql.Tx) error
+	publish func()
+}
+
 // finishControl follows the same durable intent, commit, publication and audit
 // sequence as policy mutations. A lost acknowledgement is retried by identity;
 // it never re-applies a block or re-reads keys as a hidden retry.
-func (c *Controller) finishControl(ctx context.Context, t store.TransitionRecord, result any, change func(*sql.Tx) error, publish func(), now time.Time) (json.RawMessage, int) {
-	body, err := json.Marshal(result)
+func (c *Controller) finishControl(ctx context.Context, cmd command, now time.Time) (json.RawMessage, int) {
+	t := cmd.record
+	body, err := json.Marshal(cmd.receipt)
 	if err != nil {
 		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
 	}
@@ -68,12 +78,12 @@ func (c *Controller) finishControl(ctx context.Context, t store.TransitionRecord
 		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
 	}
 	fault.CrashPoint("before-commit")
-	if err := c.store.CommitControl(ctx, t, body, change, now); err != nil {
+	if err := c.store.CommitControl(ctx, t, body, cmd.change, now); err != nil {
 		c.commitFailure(ctx, t.ID, err)
 		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
 	}
 	fault.CrashPoint("after-commit")
-	publish()
+	cmd.publish()
 	fault.CrashPoint("after-swap")
 	if err := c.store.MarkPublished(ctx, t.ID, "publisher", now); err != nil {
 		c.logger.Error("recording control publication receipt", "error", err)
@@ -112,10 +122,11 @@ func (c *Controller) reloadKeys(ctx context.Context, t store.TransitionRecord) (
 	for _, warning := range warnings {
 		c.logger.Warn("keys reloaded with settings left for a restart", "warning", warning)
 	}
-	return c.finishControl(ctx, t, struct {
+	receipt := struct {
 		Items    []pipeline.KeyInfo `json:"items"`
 		Warnings []string           `json:"warnings,omitempty"`
-	}{loaded.Keys(), warnings}, nil, func() {
+	}{loaded.Keys(), warnings}
+	return c.finishControl(ctx, command{record: t, receipt: receipt, publish: func() {
 		loaded.AdoptUses(c.verifier.Load())
 		c.verifier.Store(loaded)
 		c.network.Store(network)
@@ -125,7 +136,7 @@ func (c *Controller) reloadKeys(ctx context.Context, t store.TransitionRecord) (
 		if c.config.Reloaded != nil {
 			c.audit.Record(c.config.Reloaded())
 		}
-	}, now)
+	}}, now)
 }
 
 // readKeys reads the trust, upstream network and identity key settings again
@@ -163,30 +174,30 @@ func (c *Controller) changeBlock(ctx context.Context, t store.TransitionRecord, 
 	if current == nil {
 		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
 	}
-	previous, found := (*current)[t.Target]
-	next := maps.Clone(*current)
-	var result any
-	var change func(*sql.Tx) error
+	previous, found := current.Find(t.Target)
+	var next store.BlockedAccounts
+	cmd := command{record: t}
 	if t.Kind == store.KindAccountBlock {
-		if !found && len(next) >= store.MaxBlockedAccounts {
+		if !found && current.Len() >= store.MaxBlockedAccounts {
 			return c.rejectControl(ctx, t, reasonLimitExceeded, now)
 		}
 		entry := store.BlockedAccount{Subject: t.Target, Reason: reason, BlockedBy: t.Actor, BlockedAt: now}
 		if found && previous.Reason == reason {
 			entry = previous
 		}
-		next[t.Target] = entry
-		result = entry
-		change = func(tx *sql.Tx) error { return store.SaveBlockedAccount(ctx, tx, entry) }
+		next = current.With(entry)
+		cmd.receipt = entry
+		cmd.change = func(tx *sql.Tx) error { return store.SaveBlockedAccount(ctx, tx, entry) }
 	} else {
 		if !found {
 			return c.rejectControl(ctx, t, reasonNotFound, now)
 		}
-		delete(next, t.Target)
-		result = map[string]any{"subject": t.Target, "unblocked": true}
-		change = func(tx *sql.Tx) error { return store.DeleteBlockedAccount(ctx, tx, t.Target) }
+		next = current.Without(t.Target)
+		cmd.receipt = map[string]any{"subject": t.Target, "unblocked": true}
+		cmd.change = func(tx *sql.Tx) error { return store.DeleteBlockedAccount(ctx, tx, t.Target) }
 	}
-	return c.finishControl(ctx, t, result, change, func() { c.blocked.Store(&next) }, now)
+	cmd.publish = func() { c.blocked.Store(&next) }
+	return c.finishControl(ctx, cmd, now)
 }
 
 // changeAddress blocks or unblocks one range. Expired entries are dropped
@@ -206,8 +217,7 @@ func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord
 	next := maps.Clone(*current)
 	maps.DeleteFunc(next, func(_ string, e store.BlockedAddress) bool { return !e.Active(now) })
 	previous, found := next[entry.Range]
-	var result any
-	var change func(*sql.Tx) error
+	cmd := command{record: t}
 	if t.Kind == store.KindAddressBlock {
 		if !expiryAhead(entry, now) {
 			body, _ := json.Marshal(map[string]string{"error": "bad_request", "field": "expires_at"})
@@ -217,21 +227,22 @@ func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord
 			return c.rejectControl(ctx, t, reasonLimitExceeded, now)
 		}
 		entry.BlockedBy, entry.BlockedAt = t.Actor, now
-		if found && previous.Reason == entry.Reason && slices.Equal(expiry(previous), expiry(entry)) {
+		if found && previous.Reason == entry.Reason && sameExpiry(previous.ExpiresAt, entry.ExpiresAt) {
 			entry = previous
 		}
 		next[entry.Range] = entry
-		result = entry
-		change = func(tx *sql.Tx) error { return store.SaveBlockedAddress(ctx, tx, entry, now) }
+		cmd.receipt = entry
+		cmd.change = func(tx *sql.Tx) error { return store.SaveBlockedAddress(ctx, tx, entry, now) }
 	} else {
 		if !found {
 			return c.rejectControl(ctx, t, reasonNotFound, now)
 		}
 		delete(next, entry.Range)
-		result = map[string]any{"range": entry.Range, "unblocked": true}
-		change = func(tx *sql.Tx) error { return store.DeleteBlockedAddress(ctx, tx, entry.Range, now) }
+		cmd.receipt = map[string]any{"range": entry.Range, "unblocked": true}
+		cmd.change = func(tx *sql.Tx) error { return store.DeleteBlockedAddress(ctx, tx, entry.Range, now) }
 	}
-	return c.finishControl(ctx, t, result, change, func() { c.publishAddresses(next) }, now)
+	cmd.publish = func() { c.publishAddresses(next) }
+	return c.finishControl(ctx, cmd, now)
 }
 
 // expiryAhead reports whether entry has no expiry or one a minute to 30 days
@@ -244,12 +255,13 @@ func expiryAhead(entry store.BlockedAddress, now time.Time) bool {
 	return ahead >= store.MinAddressExpiry && ahead <= store.MaxAddressExpiry
 }
 
-// expiry is an entry's expiry as a comparable list: empty when it has none.
-func expiry(entry store.BlockedAddress) []time.Time {
-	if entry.ExpiresAt == nil {
-		return nil
+// sameExpiry reports whether two optional expiries are both absent or name
+// the same instant, whatever their time zones.
+func sameExpiry(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
 	}
-	return []time.Time{*entry.ExpiresAt}
+	return a.Equal(*b)
 }
 
 // Block adds t's subject to the blocked accounts, or keeps an entry with the

@@ -36,7 +36,7 @@ func TestEnforcementRefusals(t *testing.T) {
 	p.Permits = append(p.Permits, policy.Permit{Role: "WRITER", Operation: "strict"})
 	gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})
 	controller, _ := own(e, controllerConfig(e))
-	blocked := store.BlockedAccounts{"carol": {Subject: "carol", Reason: "test containment"}}
+	blocked := store.BlockedAccounts{}.With(store.BlockedAccount{Subject: "carol", Reason: "test containment"})
 	f := serveAuthority(e, controller, fixedAuthority{Controller: controller, blocked: &blocked})
 
 	bearer := func(subject string) string { return "Bearer " + gatewaytest.Issuer.TokenFor(t, subject) }

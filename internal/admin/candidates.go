@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
+	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
@@ -25,7 +26,7 @@ type candidateView struct {
 }
 
 func (s *Server) handleCandidates(w http.ResponseWriter, r *http.Request, who caller) {
-	after, limit, ok := page(w, r)
+	after, limit, _, ok := page(w, r)
 	if !ok {
 		return
 	}
@@ -127,7 +128,7 @@ func (s *Server) handleWithdrawCandidate(w http.ResponseWriter, r *http.Request,
 // handleEstablish confirms a deny-all candidate as the first base (genesis)
 // or the base that ends a recovery. The checksum shows the administrator
 // confirmed the exact document.
-func (s *Server) handleEstablish(kind string) adminHandler {
+func (s *Server) handleEstablish(kind controller.BaseKind) adminHandler {
 	return func(w http.ResponseWriter, r *http.Request, who caller) {
 		var body struct {
 			Candidate int64  `json:"candidate"`
@@ -236,7 +237,7 @@ func (s *Server) handleProvisional(w http.ResponseWriter, r *http.Request, who c
 
 // handleActivations lists every provisional base with its final disposition.
 func (s *Server) handleActivations(w http.ResponseWriter, r *http.Request, who caller) {
-	after, limit, ok := page(w, r)
+	after, limit, _, ok := page(w, r)
 	if !ok {
 		return
 	}

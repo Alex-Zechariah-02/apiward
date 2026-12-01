@@ -4,7 +4,6 @@ package admin
 
 import (
 	"database/sql"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -93,7 +92,7 @@ func (s *Server) handleBlockedAccounts(w http.ResponseWriter, r *http.Request, w
 	}
 	// The list is answered whole: it is the published set the gateway holds
 	// in memory and checks on every request.
-	items := slices.Collect(maps.Values(*current))
+	items := slices.Collect(current.All())
 	if items == nil {
 		items = []store.BlockedAccount{}
 	}

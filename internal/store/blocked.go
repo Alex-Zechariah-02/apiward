@@ -7,6 +7,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"iter"
+	"maps"
 	"time"
 	"unicode/utf8"
 
@@ -21,8 +23,40 @@ type BlockedAccount struct {
 	BlockedAt time.Time `json:"blocked_at"`
 }
 
-// BlockedAccounts is immutable after publication, independently of policy.
-type BlockedAccounts map[string]BlockedAccount
+// BlockedAccounts is an immutable set of blocked accounts keyed by subject,
+// published independently of policy. With and Without return changed copies;
+// the zero value is the empty set.
+type BlockedAccounts struct {
+	entries map[string]BlockedAccount
+}
+
+// Find returns the blocked account of subject, if it is blocked.
+func (b BlockedAccounts) Find(subject string) (BlockedAccount, bool) {
+	entry, found := b.entries[subject]
+	return entry, found
+}
+
+// Len is the number of blocked accounts.
+func (b BlockedAccounts) Len() int { return len(b.entries) }
+
+// All yields the blocked accounts in no particular order.
+func (b BlockedAccounts) All() iter.Seq[BlockedAccount] { return maps.Values(b.entries) }
+
+// With returns a copy of the set holding entry in place of any earlier
+// entry for its subject.
+func (b BlockedAccounts) With(entry BlockedAccount) BlockedAccounts {
+	next := make(map[string]BlockedAccount, len(b.entries)+1)
+	maps.Copy(next, b.entries)
+	next[entry.Subject] = entry
+	return BlockedAccounts{entries: next}
+}
+
+// Without returns a copy of the set without subject.
+func (b BlockedAccounts) Without(subject string) BlockedAccounts {
+	next := maps.Clone(b.entries)
+	delete(next, subject)
+	return BlockedAccounts{entries: next}
+}
 
 const maxReason = 200
 
@@ -42,29 +76,29 @@ const MaxBlockedAccounts = 10000
 func (s *DB) BlockedAccounts(ctx context.Context) (BlockedAccounts, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT subject, reason, blocked_by, blocked_at FROM blocked_account LIMIT ?`, MaxBlockedAccounts+1)
 	if err != nil {
-		return nil, err
+		return BlockedAccounts{}, err
 	}
 	defer rows.Close()
-	result := BlockedAccounts{}
+	result := map[string]BlockedAccount{}
 	for rows.Next() {
 		var entry BlockedAccount
 		var at int64
 		if err := rows.Scan(&entry.Subject, &entry.Reason, &entry.BlockedBy, &at); err != nil {
-			return nil, err
+			return BlockedAccounts{}, err
 		}
 		if !policy.IsSubjectID(entry.Subject) || !IsAdminName(entry.BlockedBy) || !ValidBlockReason(entry.Reason) {
-			return nil, errors.New("invalid blocked account")
+			return BlockedAccounts{}, errors.New("invalid blocked account")
 		}
 		entry.BlockedAt = storedTime(at)
 		result[entry.Subject] = entry
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return BlockedAccounts{}, err
 	}
 	if len(result) > MaxBlockedAccounts {
-		return nil, errors.New("too many blocked accounts")
+		return BlockedAccounts{}, errors.New("too many blocked accounts")
 	}
-	return result, nil
+	return BlockedAccounts{entries: result}, nil
 }
 
 // SaveBlockedAccount writes or replaces one blocked account in tx.

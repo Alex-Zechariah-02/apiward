@@ -4,6 +4,7 @@ package controller
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -62,5 +63,37 @@ func TestBlockAddressExpiryWindow(t *testing.T) {
 	time.Sleep(margin + 500*time.Millisecond)
 	if body, status := c.BlockAddress(t.Context(), record, entry); status != http.StatusOK || string(body) != first {
 		t.Fatalf("retry after the window moved: %d %s, want %s", status, body, first)
+	}
+}
+
+// A repeated timed block with the same reason and the same expiry instant,
+// written in another time zone, keeps the entry already in force.
+func TestBlockAddressSameExpiryKept(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	storetest.Seed(t, e.database, storetest.Protected(), storetest.Options{Administrator: "root"})
+	c := e.own(e.controllerConfig())
+	prefix := netip.MustParsePrefix("198.51.100.200/32")
+	at := time.Now().Add(time.Hour).UTC().Truncate(time.Millisecond)
+	blockedAt := func(id string, expires time.Time) time.Time {
+		entry := store.BlockedAddress{Range: prefix.String(), Prefix: prefix, Reason: "scan", ExpiresAt: &expires}
+		digest, err := store.Digest("address.block", entry.Range, sql.NullInt64{}, entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record := store.TransitionRecord{ID: "admin:root:" + id, Kind: "address.block", Actor: "root", Target: entry.Range, Digest: digest}
+		body, status := c.BlockAddress(t.Context(), record, entry)
+		var got struct {
+			BlockedAt time.Time `json:"blocked_at"`
+		}
+		if status != http.StatusOK || json.Unmarshal(body, &got) != nil {
+			t.Fatalf("%s: %d %s", id, status, body)
+		}
+		return got.BlockedAt
+	}
+	first := blockedAt("same-expiry-1", at)
+	time.Sleep(5 * time.Millisecond)
+	if again := blockedAt("same-expiry-2", at.In(time.FixedZone("UTC+8", 8*3600))); !again.Equal(first) {
+		t.Fatalf("the same expiry in another zone replaced the entry: blocked at %v, first %v", again, first)
 	}
 }

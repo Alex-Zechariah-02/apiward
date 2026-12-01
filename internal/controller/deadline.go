@@ -59,7 +59,7 @@ func (c *Controller) expire(g *compile.Generation) {
 		c.scheduleDeadline(g)
 		return
 	}
-	if _, settled := c.settle(context.Background(), now, true); !settled {
+	if _, settled := c.settle(context.Background(), now, withProvisional); !settled {
 		return
 	}
 	// The generation expired, so a stored deadline must have passed and been
@@ -74,7 +74,7 @@ func (c *Controller) expire(g *compile.Generation) {
 // not be completed or read, and err a failed read outside normal mode.
 func (c *Controller) prepare(ctx context.Context, now time.Time) (a store.Authority, settled bool, err error) {
 	if c.mode() == store.ModeNormal {
-		a, settled = c.settle(ctx, now, false)
+		a, settled = c.settle(ctx, now, overridesOnly)
 		return a, settled, nil
 	}
 	a, err = c.store.Load(ctx)

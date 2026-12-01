@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -26,51 +27,51 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	for _, entry := range []route{
-		{"GET /admin/session", 0, false, s.handleWhoAmI},
-		{"DELETE /admin/session", 0, false, s.handleLogout},
-		{"PUT /admin/password", 0, false, s.handlePassword},
-		{"GET /admin/status", store.PermRead, false, s.handleStatus},
-		{"GET /admin/policy", store.PermRead, false, s.handlePolicy},
-		{"GET /admin/revisions", store.PermRead, false, s.handleRevisions},
-		{"GET /admin/revisions/{id}", store.PermRead, false, s.handleRevision},
-		{"GET /admin/keys", store.PermRead, false, s.handleKeys},
-		{"POST /admin/keys/reload", store.PermManagePolicy, false, s.handleReloadKeys},
-		{"GET /admin/tls-profiles", store.PermRead, false, s.handleProfiles},
-		{"GET /admin/blocked-accounts", store.PermRead, false, s.handleBlockedAccounts},
-		{"PUT /admin/blocked-accounts/{subject}", store.PermManageSubjects, false, s.handleBlockAccount},
-		{"DELETE /admin/blocked-accounts/{subject}", store.PermManageSubjects, false, s.handleUnblockAccount},
-		{"GET /admin/blocked-addresses", store.PermRead, false, s.handleBlockedAddresses},
-		{"PUT /admin/blocked-addresses/{range}", store.PermManageSubjects, false, s.handleBlockAddress},
-		{"DELETE /admin/blocked-addresses/{range}", store.PermManageSubjects, false, s.handleUnblockAddress},
-		{"GET /admin/administrators", store.PermRead, false, s.handleAdministrators},
-		{"GET /admin/events", store.PermRead, false, s.handleEvents},
-		{"GET /admin/events/stream", store.PermRead, false, s.handleEventStream},
-		{"GET /admin/traffic", store.PermRead, false, s.handleTraffic},
-		{"GET /admin/limits", store.PermRead, false, s.handleLimits},
-		{"POST /admin/access-check", store.PermRead, true, s.handleAccessCheck},
-		{"GET /admin/advice", store.PermRead, false, s.handleAdvice},
-		{"GET /admin/alerts", store.PermRead, false, s.handleAlerts},
-		{"POST /admin/candidates/{id}/impact", store.PermRead, true, s.handleImpact},
-		{"GET /admin/candidates", store.PermRead, false, s.handleCandidates},
-		{"GET /admin/candidates/{id}", store.PermRead, false, s.handleCandidate},
-		{"POST /admin/candidates", store.PermManagePolicy, false, s.handlePostCandidate},
-		{"DELETE /admin/candidates/{id}", store.PermManagePolicy, false, s.handleWithdrawCandidate},
-		{"POST /admin/genesis", store.PermManagePolicy, false, s.handleEstablish(store.KindGenesis)},
-		{"POST /admin/recovery-base", store.PermManagePolicy, false, s.handleEstablish(store.KindRecovery)},
-		{"GET /admin/provisional", store.PermRead, false, s.handleProvisional},
-		{"POST /admin/provisional", store.PermManagePolicy, false, s.handleActivate},
-		{"POST /admin/provisional/confirm", store.PermManagePolicy, false, s.handleResolve(store.KindConfirm, store.DispositionConfirmed)},
-		{"POST /admin/provisional/rollback", store.PermManagePolicy, false, s.handleResolve(store.KindRollback, store.DispositionRolledBack)},
-		{"GET /admin/activations", store.PermReadHistory, false, s.handleActivations},
-		{"GET /admin/overrides", store.PermRead, false, s.handleOverrides},
-		{"GET /admin/overrides/history", store.PermReadHistory, false, s.handleOverrideHistory},
-		{"GET /admin/overrides/{id}", store.PermRead, false, s.handleOverride},
-		{"POST /admin/overrides/validate", store.PermManagePolicy, true, s.handleValidateOverride},
-		{"POST /admin/overrides", store.PermManagePolicy, false, s.handleCreateOverride},
-		{"DELETE /admin/overrides/{id}", store.PermManagePolicy, false, s.handleRevokeOverride},
-		{"GET /admin/history", store.PermReadHistory, false, s.handleHistory},
-		{"GET /admin/history/{id}", store.PermReadHistory, false, s.handleHistoryEntry},
-		{"GET /admin/security-log", store.PermReadHistory, false, s.handleSecurityLog},
+		{"GET /admin/session", 0, byMethod, s.handleWhoAmI},
+		{"DELETE /admin/session", 0, byMethod, s.handleLogout},
+		{"PUT /admin/password", 0, byMethod, s.handlePassword},
+		{"GET /admin/status", store.PermRead, byMethod, s.handleStatus},
+		{"GET /admin/policy", store.PermRead, byMethod, s.handlePolicy},
+		{"GET /admin/revisions", store.PermRead, byMethod, s.handleRevisions},
+		{"GET /admin/revisions/{id}", store.PermRead, byMethod, s.handleRevision},
+		{"GET /admin/keys", store.PermRead, byMethod, s.handleKeys},
+		{"POST /admin/keys/reload", store.PermManagePolicy, byMethod, s.handleReloadKeys},
+		{"GET /admin/tls-profiles", store.PermRead, byMethod, s.handleProfiles},
+		{"GET /admin/blocked-accounts", store.PermRead, byMethod, s.handleBlockedAccounts},
+		{"PUT /admin/blocked-accounts/{subject}", store.PermManageSubjects, byMethod, s.handleBlockAccount},
+		{"DELETE /admin/blocked-accounts/{subject}", store.PermManageSubjects, byMethod, s.handleUnblockAccount},
+		{"GET /admin/blocked-addresses", store.PermRead, byMethod, s.handleBlockedAddresses},
+		{"PUT /admin/blocked-addresses/{range}", store.PermManageSubjects, byMethod, s.handleBlockAddress},
+		{"DELETE /admin/blocked-addresses/{range}", store.PermManageSubjects, byMethod, s.handleUnblockAddress},
+		{"GET /admin/administrators", store.PermRead, byMethod, s.handleAdministrators},
+		{"GET /admin/events", store.PermRead, byMethod, s.handleEvents},
+		{"GET /admin/events/stream", store.PermRead, byMethod, s.handleEventStream},
+		{"GET /admin/traffic", store.PermRead, byMethod, s.handleTraffic},
+		{"GET /admin/limits", store.PermRead, byMethod, s.handleLimits},
+		{"POST /admin/access-check", store.PermRead, asks, s.handleAccessCheck},
+		{"GET /admin/advice", store.PermRead, byMethod, s.handleAdvice},
+		{"GET /admin/alerts", store.PermRead, byMethod, s.handleAlerts},
+		{"POST /admin/candidates/{id}/impact", store.PermRead, asks, s.handleImpact},
+		{"GET /admin/candidates", store.PermRead, byMethod, s.handleCandidates},
+		{"GET /admin/candidates/{id}", store.PermRead, byMethod, s.handleCandidate},
+		{"POST /admin/candidates", store.PermManagePolicy, byMethod, s.handlePostCandidate},
+		{"DELETE /admin/candidates/{id}", store.PermManagePolicy, byMethod, s.handleWithdrawCandidate},
+		{"POST /admin/genesis", store.PermManagePolicy, byMethod, s.handleEstablish(controller.GenesisBase)},
+		{"POST /admin/recovery-base", store.PermManagePolicy, byMethod, s.handleEstablish(controller.RecoveryBase)},
+		{"GET /admin/provisional", store.PermRead, byMethod, s.handleProvisional},
+		{"POST /admin/provisional", store.PermManagePolicy, byMethod, s.handleActivate},
+		{"POST /admin/provisional/confirm", store.PermManagePolicy, byMethod, s.handleResolve(store.KindConfirm, store.DispositionConfirmed)},
+		{"POST /admin/provisional/rollback", store.PermManagePolicy, byMethod, s.handleResolve(store.KindRollback, store.DispositionRolledBack)},
+		{"GET /admin/activations", store.PermReadHistory, byMethod, s.handleActivations},
+		{"GET /admin/overrides", store.PermRead, byMethod, s.handleOverrides},
+		{"GET /admin/overrides/history", store.PermReadHistory, byMethod, s.handleOverrideHistory},
+		{"GET /admin/overrides/{id}", store.PermRead, byMethod, s.handleOverride},
+		{"POST /admin/overrides/validate", store.PermManagePolicy, asks, s.handleValidateOverride},
+		{"POST /admin/overrides", store.PermManagePolicy, byMethod, s.handleCreateOverride},
+		{"DELETE /admin/overrides/{id}", store.PermManagePolicy, byMethod, s.handleRevokeOverride},
+		{"GET /admin/history", store.PermReadHistory, byMethod, s.handleHistory},
+		{"GET /admin/history/{id}", store.PermReadHistory, byMethod, s.handleHistoryEntry},
+		{"GET /admin/security-log", store.PermReadHistory, byMethod, s.handleSecurityLog},
 	} {
 		s.route(mux, entry)
 	}
@@ -85,15 +86,25 @@ func (s *Server) Handler() http.Handler {
 }
 
 // route is one authenticated endpoint: its pattern, the permission it needs
-// (0: any administrator, for their own session) and its handler. read marks
-// a POST that changes nothing, sent as POST only because its question is a
-// request body; it is recorded as a read like any GET.
+// (0: any administrator, for their own session), its effect and its
+// handler.
 type route struct {
 	pattern  string
 	required store.Permission
-	read     bool
+	effect   effect
 	handler  adminHandler
 }
+
+// effect says how a route's requests are recorded.
+type effect int
+
+const (
+	// byMethod records a safe method as a read and any other as a change.
+	byMethod effect = iota
+	// asks marks a POST that changes nothing, sent as POST only because its
+	// question is a request body; it is recorded as a read like any GET.
+	asks
+)
 
 // route registers a handler that runs only for an authenticated administrator
 // holding the required permission. A state-changing request also needs the
@@ -121,7 +132,7 @@ func (s *Server) route(mux *http.ServeMux, entry route) {
 			return
 		}
 		quiet := r.Method == http.MethodGet && slices.Contains(s.config.IgnoredReads, r.URL.Path)
-		if (!unsafeMethod(r.Method) || entry.read) && !quiet {
+		if (!unsafeMethod(r.Method) || entry.effect == asks) && !quiet {
 			s.audit.Record(audit.Event{Kind: "admin.read", Method: r.Method, Path: r.URL.Path, Actor: who.admin.Name, Session: who.session.Reference})
 		}
 		handler(w, r, who)

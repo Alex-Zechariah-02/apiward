@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -34,9 +35,13 @@ const (
 	MaxSession      = 24 * time.Hour
 )
 
-// DefaultIgnoredReads are the reads the Dashboard repeats every second on a
+// defaultIgnoredReads are the reads the Dashboard repeats every second on a
 // visible page; recording each would write one record per second per page.
-var DefaultIgnoredReads = []string{"/admin/status", "/admin/traffic", "/admin/events"}
+var defaultIgnoredReads = []string{"/admin/status", "/admin/traffic", "/admin/events"}
+
+// DefaultIgnoredReads returns a copy of the reads a configuration without
+// its own list does not record.
+func DefaultIgnoredReads() []string { return slices.Clone(defaultIgnoredReads) }
 
 // Check checks the settings the controller needs before it opens anything.
 func (cfg Config) Check() error {
@@ -69,7 +74,7 @@ func (cfg *Config) applyDefaults() error {
 		cfg.AuditWhenFull = audit.FullEvict
 	}
 	if cfg.IgnoredReads == nil {
-		cfg.IgnoredReads = DefaultIgnoredReads
+		cfg.IgnoredReads = DefaultIgnoredReads()
 	}
 	if cfg.AdminIdleTimeout == 0 {
 		cfg.AdminIdleTimeout = DefaultIdle

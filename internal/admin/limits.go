@@ -5,6 +5,7 @@ package admin
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -24,7 +25,7 @@ func (s *Server) handleLimits(w http.ResponseWriter, r *http.Request, who caller
 		active = len(g.Overrides())
 	}
 	if list := s.control.Blocked(); list != nil {
-		blocked = len(*list)
+		blocked = list.Len()
 	}
 	if list := s.control.Addresses(); list != nil {
 		addresses = len(*list)
@@ -68,9 +69,12 @@ func (s *Server) confirmedBytes(ctx context.Context) (int64, error) {
 	if known := s.confirmedSize.Load(); known != nil && known.id == a.Confirmed {
 		return known.bytes, nil
 	}
-	revision, _, err := s.store.Revision(ctx, a.Confirmed)
+	revision, found, err := s.store.Revision(ctx, a.Confirmed)
 	if err != nil {
 		return 0, err
+	}
+	if !found {
+		return 0, fmt.Errorf("confirmed revision %d is not stored", a.Confirmed)
 	}
 	size := int64(len(revision.Document))
 	s.confirmedSize.Store(&revisionSize{a.Confirmed, size})

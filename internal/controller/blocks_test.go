@@ -50,7 +50,7 @@ func TestStoreErrorOnResendDoesNotMeanNothingChanged(t *testing.T) {
 	if failures.Value != 1 {
 		t.Fatalf("failure metric %+v, want gateway_control_store_failures_total 1", failures)
 	}
-	if _, inForce := (*c.Blocked())["cust-500"]; !inForce {
+	if _, inForce := c.Blocked().Find("cust-500"); !inForce {
 		t.Fatal("the committed block is no longer in force")
 	}
 	if body, status := c.Block(t.Context(), block, reason); status != http.StatusOK || string(body) != string(receipt) {
