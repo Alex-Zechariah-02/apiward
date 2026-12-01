@@ -1,8 +1,12 @@
+// The Account page: the signed-in administrator's permissions, session,
+// time zone and password change.
+
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import type { Admin } from '../shared/http'
 import type { SessionInfo } from '../shared/api'
 import { useMutation } from '../shared/hooks'
 import { describedBy, Field, fieldError } from '../shared/ui'
+import { passwordHint, passwordLength } from '../shared/password'
 import { MutationResult } from '../shared/replies'
 import { PageHeader } from '../app/header'
 import { Time, zoneLabel } from '../shared/time'
@@ -19,14 +23,11 @@ export function Account(props: { admin: Admin; session: SessionInfo; signedOut: 
   const [submitted, setSubmitted] = useState('')
   const mutation = useMutation<unknown>(props.admin, () => undefined)
   const lastReply = mutation.phase.state === 'replied' ? mutation.phase.reply : undefined
-  // 15 to 256 bytes is the gateway's password rule; checking it here saves
-  // a request the gateway would refuse.
-  const bytes = new TextEncoder().encode(next).length
-  const lengthBad = next !== '' && (bytes < 15 || bytes > 256)
+  const lengthBad = passwordLength(next)
   // With the length checked here, the gateway refuses a new password only
   // when it is on its list of common passwords; the note lasts until it is changed.
   const common = next === submitted && fieldError(lastReply, 'new_password') ? 'This password is too common. Choose another.' : undefined
-  const lengthError = lengthBad ? 'Use 15 to 256 bytes.' : common
+  const lengthError = lengthBad ?? common
   const repeatError = repeat !== '' && repeat !== next ? 'The two passwords differ.' : undefined
   // The client has already confirmed the session is live, so a 401 here can
   // only mean the current password was wrong.
@@ -108,7 +109,7 @@ export function Account(props: { admin: Admin; session: SessionInfo; signedOut: 
               onChange={(e) => setCurrent(e.target.value)}
             />
           </Field>
-          <Field id={`${id}-next`} label="New Password" hint="15 to 256 bytes; not a commonly used password." error={lengthError}>
+          <Field id={`${id}-next`} label="New Password" hint={passwordHint} error={lengthError}>
             <input
               id={`${id}-next`}
               className="input"

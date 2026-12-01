@@ -49,8 +49,12 @@ test.describe.serial('dashboard', () => {
     await page.getByRole('button', { name: 'First Sign-In with an Enrolment Secret' }).click()
     const newPassword = page.getByLabel('New Password', { exact: true })
     await newPassword.fill('short')
-    await expect(page.getByText('Use 15 to 256 bytes.')).toBeVisible()
+    await expect(page.getByText('Use at least 15 characters.')).toBeVisible()
     expect(await newPassword.getAttribute('aria-describedby')).toContain('-error')
+    // The gateway counts characters, not bytes: ten characters are too few
+    // even when they take 30 bytes.
+    await newPassword.fill('パスワードパスワード')
+    await expect(page.getByText('Use at least 15 characters.')).toBeVisible()
     await scan(page, 'first sign-in with an error')
     await shot(page, '24-enrol-error')
     await page.getByRole('button', { name: 'Password', exact: true }).click()

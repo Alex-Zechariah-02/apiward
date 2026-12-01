@@ -1,8 +1,11 @@
+// The sign-in page: password sign-in and first sign-in by enrolment.
+
 import { useId, useState, type FormEvent } from 'react'
 import { request } from '../shared/http'
 import type { Reply, SessionInfo } from '../shared/api'
 import { useResource } from '../shared/hooks'
 import { describedBy, Field } from '../shared/ui'
+import { passwordHint, passwordLength } from '../shared/password'
 import { Problem } from '../shared/replies'
 
 // The gateway's state in plain words; the exact value stays beside it.
@@ -104,11 +107,8 @@ function EnrolForm(props: { enrolled: () => void }) {
   const [repeat, setRepeat] = useState('')
   const [pending, setPending] = useState(false)
   const [reply, setReply] = useState<Reply<unknown> | null>(null)
-  const passwordBytes = new TextEncoder().encode(password).length
   const mismatch = repeat !== '' && repeat !== password ? 'The two passwords differ.' : undefined
-  // 15 to 256 bytes is the gateway's password rule; checking it here saves a
-  // request the gateway would refuse.
-  const length = password !== '' && (passwordBytes < 15 || passwordBytes > 256) ? 'Use 15 to 256 bytes.' : undefined
+  const length = passwordLength(password)
   // With the length checked here, the gateway refuses the password only when
   // it is on its list of common passwords; the note lasts until a new one is typed.
   const commonReply = reply?.kind === 'refused' && reply.field === 'password'
@@ -140,7 +140,7 @@ function EnrolForm(props: { enrolled: () => void }) {
         <Field id={`${id}-secret`} label="Enrolment Secret">
           <input id={`${id}-secret`} className="input" type="password" autoComplete="off" required value={secret} onChange={(e) => setSecret(e.target.value)} />
         </Field>
-        <Field id={`${id}-password`} label="New Password" hint="15 to 256 bytes; not a commonly used password." error={passwordError}>
+        <Field id={`${id}-password`} label="New Password" hint={passwordHint} error={passwordError}>
           <input
             id={`${id}-password`}
             className="input"
