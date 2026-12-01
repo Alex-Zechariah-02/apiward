@@ -1,7 +1,7 @@
 // Advice page and Overview alerts: fixed policy warnings, unused permissions and active alerts.
 
 import { useContext, useId, useState } from 'react'
-import { bad, decodeArray, decodeCandidate, decodePage, isRecord, nullableStr, num, ok, str, type Decoder } from '../shared/decode'
+import { bad, decodeArray, isRecord, nullableStr, num, ok, str, type Decoder } from '../shared/decode'
 import { Can, usePoll, useResource } from '../shared/hooks'
 import { ViewMemory } from '../shared/memory'
 import { searchLog } from '../shared/links'
@@ -10,6 +10,7 @@ import { PageHeader } from '../app/header'
 import { Problem, ReplyView } from '../shared/replies'
 import { ReadStamp, Time } from '../shared/time'
 import type { ViewProps } from '../app/views'
+import { parseCandidateChoice, useValidatedCandidates } from './candidates'
 
 interface Finding {
   id: string
@@ -18,12 +19,12 @@ interface Finding {
   message: string
 }
 
-const severities = new Set<Finding['severity']>(['critical', 'high', 'medium', 'low', 'info'])
+const severityList: readonly Finding['severity'][] = ['critical', 'high', 'medium', 'low', 'info']
 
 const decodeFinding: Decoder<Finding> = (raw) => {
   if (!isRecord(raw)) return bad
   const id = str(raw.id), object = str(raw.object), message = str(raw.message)
-  const severity = typeof raw.severity === 'string' && severities.has(raw.severity as Finding['severity']) ? (raw.severity as Finding['severity']) : undefined
+  const severity = severityList.find((s) => s === raw.severity)
   return id !== undefined && severity && object !== undefined && message !== undefined ? ok({ id, severity, object, message }) : bad
 }
 
@@ -101,10 +102,9 @@ const decodeAdvice: Decoder<AdviceAnswer> = (raw) => {
 
 export function AdviceView({ admin }: ViewProps) {
   const id = useId()
-  const [candidate, setCandidate] = useState('')
-  const drafts = useResource((signal) => admin.get('/admin/candidates', decodePage(decodeCandidate), signal), [])
-  const advice = useResource((signal) => admin.get(`/admin/advice${candidate ? `?candidate=${candidate}` : ''}`, decodeAdvice, signal), [candidate])
-  const open = drafts.reply?.kind === 'ok' ? drafts.reply.body.items.filter((c) => c.status === 'validated') : []
+  const [candidate, setCandidate] = useState<number | null>(null)
+  const open = useValidatedCandidates(admin)
+  const advice = useResource((signal) => admin.get(`/admin/advice${candidate !== null ? `?candidate=${candidate}` : ''}`, decodeAdvice, signal), [candidate])
   return (
     <>
       <PageHeader title="Advice" lede="Settings worth a second look and permissions no request has used. Advice only.">
@@ -112,7 +112,7 @@ export function AdviceView({ admin }: ViewProps) {
       </PageHeader>
       <div className="section card card-pad log-form">
         <Field id={`${id}-policy`} label="Policy">
-          <select id={`${id}-policy`} className="input" value={candidate} onChange={(e) => setCandidate(e.target.value)}>
+          <select id={`${id}-policy`} className="input" value={candidate ?? ''} onChange={(e) => setCandidate(parseCandidateChoice(e.target.value, open))}>
             <option value="">The policy in force</option>
             {open.map((c) => (
               <option key={c.id} value={c.id}>

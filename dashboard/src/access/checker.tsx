@@ -2,13 +2,14 @@
 
 import { useId, useRef, useState, type FormEvent } from 'react'
 import type { Candidate, Operation, Reply, Revision } from '../shared/api'
-import { decodeCandidate, decodePage, decodeRevision } from '../shared/decode'
+import { decodeCandidate, decodeRevision } from '../shared/decode'
 import { useResource } from '../shared/hooks'
 import { Badge, Field } from '../shared/ui'
 import { uncheckedWords } from '../shared/checks'
 import { PageHeader } from '../app/header'
 import { Problem } from '../shared/replies'
 import type { ViewProps } from '../app/views'
+import { parseCandidateChoice, useValidatedCandidates } from '../policy/candidates'
 import { decodeAccessAnswer, type AccessAnswer } from './decode'
 
 const checkWords: Record<string, string> = {
@@ -32,8 +33,13 @@ function conditionsOf(operation: Operation): { host: string; headers: Record<str
 
 export function AccessCheckView({ admin }: ViewProps) {
   const id = useId()
-  const drafts = useResource((signal) => admin.get('/admin/candidates', decodePage(decodeCandidate), signal), [])
-  const [form, setFields] = useState({ role: '', subject: '', endpoint: '', candidate: '' })
+  const open = useValidatedCandidates(admin)
+  const [form, setFields] = useState<{ role: string; subject: string; endpoint: string; candidate: number | null }>({
+    role: '',
+    subject: '',
+    endpoint: '',
+    candidate: null,
+  })
   // asked counts the questions put: an answer is shown only while it answers
   // the form as it stands, so a changed form drops the verdict on screen and
   // any answer still on its way.
@@ -47,7 +53,7 @@ export function AccessCheckView({ admin }: ViewProps) {
   // The endpoints and roles offered are those of the policy being checked.
   const policy = useResource<Revision | Candidate>(
     (signal) =>
-      form.candidate
+      form.candidate !== null
         ? admin.get(`/admin/candidates/${form.candidate}`, decodeCandidate, signal)
         : admin.get('/admin/policy', decodeRevision, signal),
     [form.candidate],
@@ -60,7 +66,6 @@ export function AccessCheckView({ admin }: ViewProps) {
   // The role asked about is one the chosen policy defines: a role kept from
   // another policy is neither shown nor sent.
   const role = document?.roles.some((r) => r.id === form.role) ? form.role : ''
-  const open = drafts.reply?.kind === 'ok' ? drafts.reply.body.items.filter((c) => c.status === 'validated') : []
 
   async function check(event: FormEvent) {
     event.preventDefault()
@@ -79,7 +84,7 @@ export function AccessCheckView({ admin }: ViewProps) {
           path: operation.target.endsWith('/*') ? operation.target.slice(0, -1) + 'example' : operation.target,
           roles: role ? [role] : [],
           subject: form.subject.trim() || null,
-          candidate: form.candidate ? Number(form.candidate) : null,
+          candidate: form.candidate,
           ...conditions,
         },
       },
@@ -96,7 +101,12 @@ export function AccessCheckView({ admin }: ViewProps) {
       <PageHeader title="Access Checker" lede="Ask the gateway whether a role may call an endpoint, and which check decides." />
       <form className="section card card-pad log-form" onSubmit={check} aria-label="Check Access">
         <Field id={`${id}-candidate`} label="Policy">
-          <select id={`${id}-candidate`} className="input" value={form.candidate} onChange={(e) => setForm({ ...form, candidate: e.target.value })}>
+          <select
+            id={`${id}-candidate`}
+            className="input"
+            value={form.candidate ?? ''}
+            onChange={(e) => setForm({ ...form, candidate: parseCandidateChoice(e.target.value, open) })}
+          >
             <option value="">The policy in force</option>
             {open.map((c) => (
               <option key={c.id} value={c.id}>
