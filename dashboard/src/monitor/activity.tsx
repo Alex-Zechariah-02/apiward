@@ -13,13 +13,16 @@ import { EventRows } from './requests'
 import { defaultTrafficWindow, TrafficCards, type Traffic, type TrafficWindow } from './summary'
 import { apiName } from '../policy/catalog'
 
+const recentRefusalsLimit = 5
+const timelineLimit = 6
+
 // OverviewLive is the Overview's live half: traffic in a chosen window, the
 // latest refusals, each API's figures and the policy timeline.
 export function OverviewLive({ admin, history }: { admin: Admin; history: boolean }) {
   const state = useGatewayState()
   const [span, setSpan] = useState<TrafficWindow>(defaultTrafficWindow)
   const traffic = useResource((signal) => admin.get(`/admin/traffic?window=${span}`, decodeTraffic, signal), [span])
-  const refusals = useResource((signal) => admin.get('/admin/events?decision=refused&limit=5', decodePage(decodeRequestEvent), signal), [])
+  const refusals = useResource((signal) => admin.get(`/admin/events?decision=refused&limit=${recentRefusalsLimit}`, decodePage(decodeRequestEvent), signal), [])
   usePoll(
     () => {
       traffic.refresh()
@@ -154,7 +157,7 @@ function timelineName(entry: HistoryEntry, kind: { name: string }): string {
 
 // The timeline is one read: the gateway lists the newest committed entries
 // of the timeline's kinds itself, however long the history is.
-const timelinePath = `/admin/history?order=desc&outcome=committed&limit=6&kind=${Object.keys(timelineKinds).join(',')}`
+const timelinePath = `/admin/history?order=desc&outcome=committed&limit=${timelineLimit}&kind=${Object.keys(timelineKinds).join(',')}`
 
 // PolicyTimeline lists the latest policy events from the administrative
 // history, newest first: trials, confirmations, rollbacks, temporary

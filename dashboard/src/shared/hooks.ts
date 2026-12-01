@@ -18,16 +18,21 @@ function sameDeps(a: unknown[], b: unknown[]): boolean {
 // after a later read fails. Reply and retained success are tagged with their
 // deps scope, so changing deps hides the previous scope's answer during the
 // first render instead of waiting for a passive effect.
-export function useResource<T>(load: (signal: AbortSignal) => Promise<Reply<T>>, deps: unknown[]) {
+export function useResource<T>(load: ((signal: AbortSignal) => Promise<Reply<T>>) | null, deps: unknown[]) {
+  const enabled = load !== null
   const [state, setState] = useState<{
     scope: unknown[]
     reply: Reply<T> | null
     last: { body: T; at: Date; mono: number; date?: number } | null
     loading: boolean
-  }>({ scope: deps, reply: null, last: null, loading: true })
+  }>({ scope: deps, reply: null, last: null, loading: enabled })
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
+    if (!load) {
+      setState({ scope: deps, reply: null, last: null, loading: false })
+      return
+    }
     const controller = new AbortController()
     setState((prev) => (sameDeps(prev.scope, deps) ? { ...prev, loading: true } : { scope: deps, reply: null, last: null, loading: true }))
     load(controller.signal).then((r) => {
@@ -40,12 +45,12 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<Reply<T>>,
       }))
     })
     return () => controller.abort()
-  }, [...deps, tick])
+  }, [enabled, ...deps, tick])
 
-  const match = sameDeps(state.scope, deps)
+  const match = enabled && sameDeps(state.scope, deps)
   const reply = match ? state.reply : null
   const last = match ? state.last : null
-  const loading = match ? state.loading : true
+  const loading = enabled ? (match ? state.loading : true) : false
   return { reply, last, loading, failed: reply !== null && reply.kind !== 'ok', refresh: () => setTick((t) => t + 1) }
 }
 

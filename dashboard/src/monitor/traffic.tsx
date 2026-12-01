@@ -6,7 +6,7 @@ import { useGatewayState, liveMs, usePoll, useResource } from '../shared/hooks'
 import { PageHeader } from '../app/header'
 import { Problem } from '../shared/replies'
 import type { ViewProps } from '../app/views'
-import { decodeRequestEvent, decodeTraffic } from './decode'
+import { decodeDropped, decodeRequestEvent, decodeStreamData, decodeTraffic } from './decode'
 import { EventRows, type RequestEvent } from './requests'
 import { liveTrafficWindow, TrafficCards, type TrafficWindow } from './summary'
 
@@ -30,6 +30,7 @@ export function LiveTraffic({ admin }: ViewProps) {
   const [paused, setPaused] = useState(false)
   const [held, setHeld] = useState(0)
   const [dropped, setDropped] = useState(0)
+  const [badFrames, setBadFrames] = useState(0)
   const [reconnected, setReconnected] = useState(false)
   const [stream, setStream] = useState<'connecting' | 'live' | 'closed'>('connecting')
   const [only, setOnly] = useState<'all' | 'changes' | 'refused'>('all')
@@ -50,15 +51,26 @@ export function LiveTraffic({ admin }: ViewProps) {
     }
     source.onerror = () => setStream(source.readyState === EventSource.CLOSED ? 'closed' : 'connecting')
     source.addEventListener('request', (message) => {
-      const event = JSON.parse((message as MessageEvent<string>).data) as RequestEvent
+      if (!(message instanceof MessageEvent)) return
+      const decoded = decodeStreamData(message.data, decodeRequestEvent)
+      if (!decoded.ok) {
+        setBadFrames((n) => n + 1)
+        return
+      }
+      const event = decoded.value
       if (pausedRef.current) {
         waiting.current = [event, ...waiting.current].slice(0, keptEvents)
         setHeld((n) => n + 1)
       } else setEvents((list) => [event, ...list].slice(0, keptEvents))
     })
     source.addEventListener('dropped', (message) => {
-      const { count } = JSON.parse((message as MessageEvent<string>).data) as { count: number }
-      setDropped((n) => n + count)
+      if (!(message instanceof MessageEvent)) return
+      const decoded = decodeStreamData(message.data, decodeDropped)
+      if (!decoded.ok) {
+        setBadFrames((n) => n + 1)
+        return
+      }
+      setDropped((n) => n + decoded.value.count)
     })
     return () => source.close()
   }, [])
@@ -131,6 +143,11 @@ export function LiveTraffic({ admin }: ViewProps) {
             ) : null}
             {dropped > 0 ? (
               <p className="notice tone-pending card-notice">This view fell behind and skipped {dropped} events. The security log has every request.</p>
+            ) : null}
+            {badFrames > 0 ? (
+              <p className="notice tone-pending card-notice">
+                This view ignored {badFrames} unreadable stream {badFrames === 1 ? 'event' : 'events'}. The security log has every request.
+              </p>
             ) : null}
             <div className="card-body">
               {shown.length ? (

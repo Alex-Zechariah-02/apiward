@@ -51,6 +51,13 @@ export function to(view: View, focus?: Record<string, string | number>): string 
   return text ? `#/${view}?${text}` : `#/${view}`
 }
 
+// A full Ref is the gateway's 32-hex-character request ID.
+const fullRef = /^[0-9a-f]{32}$/i
+
+export function parseFullRef(value: string): string | null {
+  return fullRef.test(value) ? value.toLowerCase() : null
+}
+
 // refAddress is a page's address, the current one by default, with one
 // request's drawer open over it (#/live-traffic?ref=8e72...) or, for null,
 // with the drawer closed. Back closes a drawer opened from its page.

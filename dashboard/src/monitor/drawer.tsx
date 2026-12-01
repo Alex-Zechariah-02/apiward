@@ -11,7 +11,7 @@ import { ViewMemory, type MemoryKey } from '../shared/memory'
 import { useFocus } from '../shared/links'
 import { Problem } from '../shared/replies'
 import { keepTabInside } from '../shared/dialogs'
-import { refAddress } from '../app/views'
+import { parseFullRef, refAddress } from '../app/views'
 import { blockHandoff } from '../access/blocking'
 import { addressHandoff } from '../access/addresses'
 import { decodeBlockedAccount } from '../access/decode'
@@ -19,16 +19,11 @@ import { decodeRequestEvent } from './decode'
 import { RequestLine, type RequestEvent } from './requests'
 import { RequestFacts } from './facts'
 
-// A Ref is the gateway's request ID, 32 lowercase hex characters; anything else is never sent as a query.
-const fullRef = /^[0-9a-f]{32}$/
-
 interface Found {
   event: RequestEvent | null
   // log says the Security Log was searched as well as the latest requests.
   log: boolean
 }
-
-const nothing: Reply<null> = { kind: 'ok', status: 200, body: null, etag: null }
 
 // findRequest reads a request by its Ref from the latest requests and, for an
 // administrator who may read it, then from the Security Log.
@@ -52,8 +47,10 @@ export function RequestDrawer({ admin }: { admin: Admin }) {
   // Back closes a drawer opened from its page; a pasted or reloaded address
   // has no earlier entry to go back to, so Close replaces it instead.
   const pushed = useRef(false)
-  const ref = useFocus('ref')?.toLowerCase() ?? null
-  const valid = ref !== null && fullRef.test(ref)
+  const rawRef = useFocus('ref')
+  const parsedRef = rawRef !== null ? parseFullRef(rawRef) : null
+  const ref = parsedRef ?? rawRef?.toLowerCase() ?? null
+  const valid = parsedRef !== null
   const history = can('read_history')
   const manage = can('manage_subjects')
   // handOff opens the Blocking page with a block dialog for value.
@@ -61,11 +58,11 @@ export function RequestDrawer({ admin }: { admin: Admin }) {
     memory?.set(key, value)
     navigate?.('blocking')
   }
-  const found = useResource<Found | null>((signal) => (valid ? findRequest(admin, ref, history, signal) : Promise.resolve(nothing)), [ref, history])
+  const found = useResource<Found>(parsedRef ? (signal) => findRequest(admin, parsedRef, history, signal) : null, [parsedRef, history])
   // The whole blocked list is read: the gateway's read of it has no paging.
-  const blocked = useResource<{ items: { subject: string }[] } | null>(
-    (signal) => (valid && manage ? admin.get('/admin/blocked-accounts', decodeList(decodeBlockedAccount), signal) : Promise.resolve(nothing)),
-    [ref, manage],
+  const blocked = useResource<{ items: { subject: string }[] }>(
+    parsedRef && manage ? (signal) => admin.get('/admin/blocked-accounts', decodeList(decodeBlockedAccount), signal) : null,
+    [parsedRef, manage],
   )
 
   useEffect(() => {

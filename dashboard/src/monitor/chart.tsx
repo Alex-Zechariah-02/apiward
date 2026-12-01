@@ -1,10 +1,10 @@
+// The traffic chart: requests per interval with response times under the bars.
+
 import { useId, useMemo, useState } from 'react'
 import { Empty, TableScroll } from '../shared/ui'
 import { axis, Time, Zone } from '../shared/time'
 import { useZone } from '../shared/zone'
 import type { Traffic } from './summary'
-
-// The traffic chart: requests per interval with response times under the bars.
 
 // intervals spreads the gateway's per-second counts, which list only the
 // seconds that saw requests, over 60 equal intervals ending with the one that
@@ -19,7 +19,9 @@ function intervals(traffic: Traffic, end: number) {
   const first = last - (count - 1) * step
   // Intervals that start before the gateway's window still holds every
   // request have no data: drawing them as zero would show a quiet gateway.
-  const covered = traffic.complete === false && traffic.covers_from ? Date.parse(traffic.covers_from) : -Infinity
+  // An unparseable or missing covers_from when complete is false marks all bars unknown.
+  const parsedCovers = traffic.covers_from ? Date.parse(traffic.covers_from) : Number.NaN
+  const covered = traffic.complete === false ? (Number.isFinite(parsedCovers) ? parsedCovers : Infinity) : -Infinity
   const bars = Array.from({ length: count }, (_, n) => ({
     at: new Date(first + n * step).toISOString(),
     to: new Date(first + (n + 1) * step).toISOString(),
@@ -30,14 +32,18 @@ function intervals(traffic: Traffic, end: number) {
     p95: null as number | null,
   }))
   for (const p of traffic.per_second) {
-    const n = Math.floor((Date.parse(p.at) - first) / step)
+    const at = Date.parse(p.at)
+    if (!Number.isFinite(at)) continue
+    const n = Math.floor((at - first) / step)
     if (n < 0 || n >= count) continue
     bars[n].allowed += p.allowed
     bars[n].refused += p.refused
   }
   // The gateway gives response times on the same intervals.
   for (const l of traffic.latency ?? []) {
-    const n = Math.floor((Date.parse(l.at) - first) / step)
+    const at = Date.parse(l.at)
+    if (!Number.isFinite(at)) continue
+    const n = Math.floor((at - first) / step)
     if (n < 0 || n >= count) continue
     bars[n].p50 = l.p50_ms
     bars[n].p95 = l.p95_ms

@@ -5,9 +5,7 @@ import { useContext, useState, type ReactNode } from 'react'
 import { Can, Navigate } from '../shared/hooks'
 import { ViewMemory } from '../shared/memory'
 import { searchLog, type LogFilter } from '../shared/links'
-import { refAddress } from './views'
-
-// The page header and the global search in it.
+import { parseFullRef, refAddress } from './views'
 
 // PageHeader is the bar at the top of every view: its one short title (h1)
 // with a one-line description of what the page is for beneath it, the
@@ -46,7 +44,8 @@ function GlobalSearch() {
   }
   const find = (value: string) => {
     let match: RegExpExecArray | null
-    if (/^[0-9a-f]{32}$/i.test(value)) window.location.hash = refAddress(value.toLowerCase())
+    const full = parseFullRef(value)
+    if (full) window.location.hash = refAddress(full)
     else if (/^[0-9a-f]{4}-[0-9a-f]{4}$/i.test(value))
       return 'That is a short Ref. Ask for the full reference: the copy button beside a Ref copies all 32 characters.'
     else if ((match = /^(?:draft\s+)?change\s*#?(\d+)$/i.exec(value))) {
