@@ -293,7 +293,7 @@ func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
 	if r.usable.Load() {
 		t.Fatal("archive still marked usable after archive failure")
 	}
-	r.note(true)
+	r.note(nil)
 	if !strings.Contains(logs.String(), "archive folder unavailable") || !strings.Contains(logs.String(), "archive folder available again") {
 		t.Fatalf("missing archive state transition logs: %s", logs.String())
 	}

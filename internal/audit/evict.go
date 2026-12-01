@@ -216,7 +216,11 @@ func tombstone(dir, name string) error {
 // those older than the oldest file present, whose gap is never checked.
 func (r *archiver) sweep(files []RotatedFile) {
 	names, err := Tombstones(r.log.path)
-	if err != nil || len(names) == 0 {
+	if err != nil {
+		slog.Error("listing security log tombstones; swept at the next pass", "error", err)
+		return
+	}
+	if len(names) == 0 {
 		return
 	}
 	base := filepath.Base(r.log.path)

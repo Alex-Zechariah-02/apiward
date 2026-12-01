@@ -178,7 +178,7 @@ func (r *archiver) archive(f RotatedFile) error {
 	}
 	if err != nil {
 		if target == r.dir {
-			r.note(false)
+			r.note(err)
 		}
 		return err
 	}
@@ -244,30 +244,31 @@ func copyFile(src, dst string) error {
 }
 
 // probe checks the archive folder takes a synced write, creating it first.
-func (r *archiver) probe() bool {
+func (r *archiver) probe() error {
 	// 0700 keeps the archive folder the gateway's own.
 	if err := os.MkdirAll(r.dir, 0o700); err != nil {
-		return false
+		return err
 	}
 	path := filepath.Join(r.dir, ".probe")
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
-		return false
+		return err
 	}
 	_, err = file.Write([]byte{'\n'})
 	if err == nil {
 		err = file.Sync()
 	}
-	err = errors.Join(err, file.Close(), os.Remove(path))
-	return err == nil
+	return errors.Join(err, file.Close(), os.Remove(path))
 }
 
-// note publishes the archive's health and logs each change once.
-func (r *archiver) note(usable bool) {
+// note publishes the archive's health, nil err meaning usable, and logs
+// each change once with its cause.
+func (r *archiver) note(err error) {
+	usable := err == nil
 	wasUsable := r.usable.Swap(usable)
 	switch {
 	case !usable && wasUsable:
-		slog.Error("security log archive folder unavailable; rotated files are compressed in the log folder until it works", "archive", r.dir)
+		slog.Error("security log archive folder unavailable; rotated files are compressed in the log folder until it works", "archive", r.dir, "error", err)
 	case usable && !wasUsable:
 		slog.Info("security log archive folder available again", "archive", r.dir)
 	}

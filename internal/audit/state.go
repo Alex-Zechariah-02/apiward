@@ -67,6 +67,7 @@ func (r *archiver) measure() {
 	}
 	files, err := RotatedFiles(r.log.path, r.dir)
 	if err != nil {
+		slog.Error("listing security log files; their sizes keep the last reading", "error", err)
 		return
 	}
 	var stored, waiting int64
