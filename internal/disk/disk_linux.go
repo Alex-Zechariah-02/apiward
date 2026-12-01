@@ -7,19 +7,27 @@ package disk
 import (
 	"math"
 	"math/bits"
+	"os"
 	"strconv"
 	"syscall"
 )
 
-// Of reports the free and total bytes of dir's file system and its identity.
+// Of reports the free and total bytes of dir's file system and its identity,
+// both read from one open descriptor, so a folder swapped between the two
+// reads cannot pair one disk's space with another's identity.
 func Of(dir string) (Space, error) {
+	fd, err := syscall.Open(dir, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return Space{}, &os.PathError{Op: "open", Path: dir, Err: err}
+	}
+	defer syscall.Close(fd)
 	var fs syscall.Statfs_t
-	if err := syscall.Statfs(dir, &fs); err != nil {
-		return Space{}, err
+	if err := syscall.Fstatfs(fd, &fs); err != nil {
+		return Space{}, &os.PathError{Op: "statfs", Path: dir, Err: err}
 	}
 	var st syscall.Stat_t
-	if err := syscall.Stat(dir, &st); err != nil {
-		return Space{}, err
+	if err := syscall.Fstat(fd, &st); err != nil {
+		return Space{}, &os.PathError{Op: "stat", Path: dir, Err: err}
 	}
 	return Space{Free: mulBytes(fs.Bavail, fs.Bsize), Total: mulBytes(fs.Blocks, fs.Bsize), ID: strconv.FormatUint(st.Dev, 10)}, nil
 }
