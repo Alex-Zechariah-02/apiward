@@ -32,7 +32,7 @@ test.describe.serial('dashboard', () => {
         const refusal = other.page.getByRole('alert').filter({ has: other.page.locator('.more-details dd code', { hasText: /^409$/ }) })
         await expect(refusal).toBeVisible()
         await expect(refusal).toHaveClass(/tone-refused/)
-        await expect(moreDetail(refusal, 'Reason Code')).toHaveText('ALREADY_RESOLVED')
+        await expect(moreDetail(refusal, 'Error code')).toHaveText('ALREADY_RESOLVED')
         refusalText = await refusal.textContent()
         await expect(other.page.getByText(/^Undone:/)).toHaveCount(0)
         await shot(other.page, '13-stale-refusal')
@@ -174,7 +174,7 @@ test.describe.serial('dashboard', () => {
       await dialogButton(admin, 'Undo Change').click()
       const refusal = admin.getByRole('alert').filter({ has: admin.locator('.more-details dd code', { hasText: /^409$/ }) })
       await expect(refusal).toBeVisible()
-      await expect(moreDetail(refusal, 'Reason Code')).toHaveText('ALREADY_RESOLVED')
+      await expect(moreDetail(refusal, 'Error code')).toHaveText('ALREADY_RESOLVED')
       expect((await status()).provisional).toBe(second)
       await resolve(admin, 'rollback')
     } finally {

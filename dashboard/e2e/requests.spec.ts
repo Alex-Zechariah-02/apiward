@@ -50,9 +50,12 @@ test.describe.serial('request drawer', () => {
     await expect(drawerFact(admin, 'Ref')).toContainText(anonymous.request_id)
     await expect(drawerFact(admin, 'Ref').getByRole('button', { name: 'Copy Ref' })).toBeVisible()
     await shot(admin, '60-drawer-overview')
+    await admin.keyboard.press('Escape')
+    await expect(drawer(admin)).toHaveCount(0)
   })
 
   test('Back closes the drawer, a reload or a pasted address opens it, and Escape or Close return focus to the row', async () => {
+    if (await drawer(admin).isVisible()) await admin.keyboard.press('Escape')
     await go(admin, 'Overview')
     const link = openLink(admin, anonymous.request_id)
     await link.click()
