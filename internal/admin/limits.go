@@ -21,7 +21,7 @@ import (
 func (s *Server) handleLimits(w http.ResponseWriter, r *http.Request, who caller) {
 	active, blocked, addresses := 0, 0, 0
 	if g := s.control.Current(); g != nil {
-		active = len(g.Overrides)
+		active = len(g.Overrides())
 	}
 	if list := s.control.Blocked(); list != nil {
 		blocked = len(*list)

@@ -23,10 +23,10 @@ func (c *Controller) scheduleDeadline(g *compile.Generation) {
 		c.timer.Stop()
 		c.timer = nil
 	}
-	if g.NotAfter.IsZero() || fault.TimerFault() {
+	if g.NotAfter().IsZero() || fault.TimerFault() {
 		return
 	}
-	c.timer = time.AfterFunc(g.NotAfter.Sub(compile.TrustedNow()), func() { c.expire(g) })
+	c.timer = time.AfterFunc(g.NotAfter().Sub(compile.TrustedNow()), func() { c.expire(g) })
 }
 
 // Expired is called by the request path when the generation it
@@ -65,7 +65,7 @@ func (c *Controller) expire(g *compile.Generation) {
 	// The generation expired, so a stored deadline must have passed and been
 	// ended above. If none had, runtime and stored state disagree.
 	if c.current.Load() == g {
-		c.unavailable("deadline_mismatch", fmt.Sprintf("generation %s expired but no stored deadline has passed", g.ID))
+		c.unavailable("deadline_mismatch", fmt.Sprintf("generation %s expired but no stored deadline has passed", g.ID()))
 	}
 }
 
@@ -141,7 +141,7 @@ func (c *Controller) endProvisional(ctx context.Context, t store.TransitionRecor
 		Transition:     t.ID,
 		Outcome:        store.OutcomeCommitted,
 		Revision:       target,
-		Generation:     g.ID,
+		Generation:     g.ID(),
 		Candidate:      a.Candidate,
 		Provisional:    a.Provisional,
 		RollbackTarget: a.Confirmed,
@@ -152,7 +152,7 @@ func (c *Controller) endProvisional(ctx context.Context, t store.TransitionRecor
 		Transition:     t.ID,
 		Actor:          t.Actor,
 		Revision:       target,
-		Generation:     g.ID,
+		Generation:     g.ID(),
 		Candidate:      a.Candidate,
 		Provisional:    a.Provisional,
 		RollbackTarget: a.Confirmed,

@@ -133,8 +133,8 @@ func TestControllerOwnedByApplication(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := c.Current()
-	if g == nil || g.ID != want.ID || g.Revision != 1 {
-		t.Fatalf("published %+v, want the canonical compilation of revision 1 (%s)", g, want.ID)
+	if g == nil || g.ID() != want.ID() || g.Revision() != 1 {
+		t.Fatalf("published %+v, want the canonical compilation of revision 1 (%s)", g, want.ID())
 	}
 	if gatewaytest.Dialable(e.Admin) {
 		t.Fatal("the admin listener is open before Start")
@@ -149,7 +149,7 @@ func TestControllerOwnedByApplication(t *testing.T) {
 	if health := e.Health(); health != store.ModeNormal {
 		t.Fatalf("health %q", health)
 	}
-	if s := e.Status(); s.State != store.ModeNormal || s.Generation != g.ID || s.Confirmed != 1 {
+	if s := e.Status(); s.State != store.ModeNormal || s.Generation != g.ID() || s.Confirmed != 1 {
 		t.Fatalf("status %+v", s)
 	}
 	if err := c.Start(testAdmin(c)); err == nil || !strings.Contains(err.Error(), "already started") {
@@ -180,8 +180,8 @@ func TestControllerOwnedByApplication(t *testing.T) {
 
 	// Another owner of the deployment serves the same committed authority.
 	again, _ := own(e, controllerConfig(e))
-	if g2 := again.Current(); g2 == nil || g2.ID != g.ID {
-		t.Fatalf("after restart %+v, want %s", g2, g.ID)
+	if g2 := again.Current(); g2 == nil || g2.ID() != g.ID() {
+		t.Fatalf("after restart %+v, want %s", g2, g.ID())
 	}
 	reconciled := func(events []map[string]any) bool { return gatewaytest.CountKind(events, "controller.reconciled") == 2 }
 	if n := gatewaytest.CountKind(e.EventsWhen(reconciled), "controller.reconciled"); n != 2 {

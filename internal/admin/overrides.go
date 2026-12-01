@@ -32,8 +32,8 @@ func (s *Server) handleOverrides(w http.ResponseWriter, r *http.Request, who cal
 		view["provisional"] = a.Provisional
 	}
 	if g := s.control.Current(); g != nil {
-		view["generation"] = g.ID
-		view["generation_overrides"] = append([]int64{}, g.Overrides...)
+		view["generation"] = g.ID()
+		view["generation_overrides"] = append([]int64{}, g.Overrides()...)
 	}
 	w.Header().Set("ETag", policyETag(a.Confirmed))
 	pipeline.WriteJSON(w, http.StatusOK, view)

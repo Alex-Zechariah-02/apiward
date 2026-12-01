@@ -44,7 +44,7 @@ func (c *Controller) publishAuthority(a store.Authority) bool {
 // log and each activation name them.
 func (c *Controller) warn(g *compile.Generation) {
 	for _, warning := range g.Warnings() {
-		c.logger.Warn("policy warning", "revision", g.Revision, "warning", warning)
+		c.logger.Warn("policy warning", "revision", g.Revision(), "warning", warning)
 	}
 }
 
@@ -105,7 +105,7 @@ func (c *Controller) publish(ctx context.Context, t store.TransitionRecord, poli
 	}
 	fault.CrashPoint("after-commit")
 
-	g := unlabelled.Relabel(revision, unlabelled.Overrides)
+	g := unlabelled.Relabel(revision, unlabelled.Overrides())
 	c.publishGeneration(g)
 	c.state.Store(store.ModeNormal)
 	c.scheduleDeadline(g)
@@ -118,8 +118,8 @@ func (c *Controller) publish(ctx context.Context, t store.TransitionRecord, poli
 	fault.CrashPoint("after-receipt")
 
 	t.Revision = revision
-	result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Revision: revision, Generation: g.ID, Candidate: change.Candidate}
-	event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Revision: revision, Generation: g.ID, Candidate: change.Candidate}
+	result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Revision: revision, Generation: g.ID(), Candidate: change.Candidate}
+	event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Revision: revision, Generation: g.ID(), Candidate: change.Candidate}
 	if !change.Deadline.IsZero() {
 		result.Provisional, result.RollbackTarget, result.Deadline = revision, change.Parent, change.Deadline.UTC()
 		event.Provisional, event.RollbackTarget, event.Deadline = revision, change.Parent, change.Deadline.UTC()

@@ -281,7 +281,7 @@ func FuzzDecodeAndCompile(f *testing.F) {
 			return
 		}
 		second, err := compile.Compile(p, 1, time.Time{}, policy.Limits{})
-		if err != nil || first.ID != second.ID {
+		if err != nil || first.ID() != second.ID() {
 			t.Fatalf("accepted policy compiled again to a different identity or failed: %v", err)
 		}
 	})

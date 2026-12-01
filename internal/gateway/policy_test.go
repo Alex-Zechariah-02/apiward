@@ -101,8 +101,8 @@ func TestValidPolicyCompilesDeterministically(t *testing.T) {
 	if err != nil {
 		t.Fatalf("recompile: %v", err)
 	}
-	if second.ID != first.ID || first.Profile != policy.ProfileCore {
-		t.Fatalf("recompile: ids %s and %s", first.ID, second.ID)
+	if second.ID() != first.ID() || first.Profile() != policy.ProfileCore {
+		t.Fatalf("recompile: ids %s and %s", first.ID(), second.ID())
 	}
 
 	// The generation shares nothing mutable with the policy it came from.
@@ -126,7 +126,7 @@ func TestValidPolicyCompilesDeterministically(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if other.ID == first.ID {
+	if other.ID() == first.ID() {
 		t.Fatal("revision is not part of the generation identity")
 	}
 }

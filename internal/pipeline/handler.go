@@ -143,9 +143,9 @@ func (h *Handler) capture(q *request, r *http.Request) (*compile.Generation, str
 		q.reject(audit.StageCapture, http.StatusServiceUnavailable, compile.CodeUnavailable)
 		return nil, "", false
 	}
-	q.event.Generation, q.event.Profile = g.ID, g.Profile
+	q.event.Generation, q.event.Profile = g.ID(), g.Profile()
 	q.pass(audit.StageCapture)
-	fault.SignalCapture(r.URL.Path, g.ID)
+	fault.SignalCapture(r.URL.Path, g.ID())
 
 	path, ok := compile.CanonicalPath(r)
 	if !ok {

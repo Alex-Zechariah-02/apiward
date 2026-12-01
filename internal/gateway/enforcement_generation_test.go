@@ -62,14 +62,14 @@ func TestEnforcementUsesCapturedGeneration(t *testing.T) {
 	default:
 		t.Fatal("nothing was published while the request was in progress")
 	}
-	if resp.StatusCode != http.StatusOK || published.Revision != 2 || c.Current().ID != published.Generation {
+	if resp.StatusCode != http.StatusOK || published.Revision != 2 || c.Current().ID() != published.Generation {
 		t.Fatalf("request during publication: %d %s; published %+v", resp.StatusCode, body, published)
 	}
 	got := f.handed()
-	if len(got) != 1 || got[0].dial != e.A.Addr || got[0].header.Get("X-Gateway-Generation") != captured.ID {
-		t.Fatalf("handed %+v, want upstream A under %s", got, captured.ID)
+	if len(got) != 1 || got[0].dial != e.A.Addr || got[0].header.Get("X-Gateway-Generation") != captured.ID() {
+		t.Fatalf("handed %+v, want upstream A under %s", got, captured.ID())
 	}
-	if ev := eventOf(e, got[0].header.Get("X-Request-Id"), 2); ev["generation"] != captured.ID || ev["upstream"] != "A" {
+	if ev := eventOf(e, got[0].header.Get("X-Request-Id"), 2); ev["generation"] != captured.ID() || ev["upstream"] != "A" {
 		t.Fatalf("outcome event %v", ev)
 	}
 
@@ -154,7 +154,7 @@ func TestEnforcementGenerationsUnderConcurrency(t *testing.T) {
 	toA, toB := e.Policy(e.A, false), e.Policy(e.B, false)
 	c, _, f := serveEnforcement(e, toA, pipeline.Limits{})
 	var dials sync.Map // generation ID -> the dial of API a in it
-	dials.Store(c.Current().ID, e.A.Addr)
+	dials.Store(c.Current().ID(), e.A.Addr)
 
 	done := make(chan struct{})
 	published := 0

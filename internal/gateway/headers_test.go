@@ -26,14 +26,14 @@ func TestHeaderSchemaRefusesUnforwardedFields(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	c, _ := serveNative(e, e.KeywordPolicy(), forwardTimeouts)
-	current := c.Current().ID
+	current := c.Current().ID()
 	for i, name := range []string{"Via", "Connection", "Content-Length", "X-Forwarded-For"} {
 		p := e.KeywordPolicy()
 		p.Operations[0].Headers = json.RawMessage(`{"type":"object","additionalProperties":true,"properties":{"` + name + `":{"type":"string"}}}`)
 		outcome, status := c.Publish(context.Background(), "test", controller.Change{ID: fmt.Sprintf("unforwarded-%d", i), Expected: 1, Policy: gatewaytest.MustJSON(p)})
 		if status == http.StatusOK || outcome.Outcome != "rejected" || outcome.Reason != "INVALID_VALUE" ||
-			outcome.Field != "operations[0].headers.properties."+name || c.Current().ID != current {
-			t.Errorf("%s: %d %+v, generation %s", name, status, outcome, c.Current().ID)
+			outcome.Field != "operations[0].headers.properties."+name || c.Current().ID() != current {
+			t.Errorf("%s: %d %+v, generation %s", name, status, outcome, c.Current().ID())
 		}
 		t.Logf("%s declared: %d %s %s at %s", name, status, outcome.Outcome, outcome.Reason, outcome.Field)
 	}

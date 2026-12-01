@@ -163,8 +163,8 @@ func TestApplyOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(first.ID, "r7+o1.2.3.4.5-") || !slices.Equal(first.Overrides, []int64{1, 2, 3, 4, 5}) {
-		t.Fatalf("generation %s overrides %v", first.ID, first.Overrides)
+	if !strings.HasPrefix(first.ID(), "r7+o1.2.3.4.5-") || !slices.Equal(first.Overrides(), []int64{1, 2, 3, 4, 5}) {
+		t.Fatalf("generation %s overrides %v", first.ID(), first.Overrides())
 	}
 	// The factoradic digits of n pick each next override, so n covers every order.
 	for n := range 120 {
@@ -176,8 +176,8 @@ func TestApplyOverrides(t *testing.T) {
 			shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
 		}
 		again, err := effectiveGeneration(closedNetwork(t), basePolicy, 7, deadline, shuffled, policy.Limits{})
-		if err != nil || again.ID != first.ID {
-			t.Fatalf("order %v gave %v %v, want %s", overrideIDs(shuffled), again, err, first.ID)
+		if err != nil || again.ID() != first.ID() {
+			t.Fatalf("order %v gave %v %v, want %s", overrideIDs(shuffled), again, err, first.ID())
 		}
 	}
 	plain, err := compile.Compile(basePolicy, 7, deadline, policy.Limits{})
@@ -185,8 +185,8 @@ func TestApplyOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	none, err := effectiveGeneration(closedNetwork(t), basePolicy, 7, deadline, nil, policy.Limits{})
-	if err != nil || none.ID != plain.ID || len(none.Overrides) != 0 {
-		t.Fatalf("no overrides: %v %v, want %s", none, err, plain.ID)
+	if err != nil || none.ID() != plain.ID() || len(none.Overrides()) != 0 {
+		t.Fatalf("no overrides: %v %v, want %s", none, err, plain.ID())
 	}
 	// A publication compiles once for an unknown revision and relabels the
 	// result: it must carry the identity a compile at the revision gives.
@@ -196,16 +196,16 @@ func TestApplyOverrides(t *testing.T) {
 		if err != nil || wantErr != nil {
 			t.Fatal(err, wantErr)
 		}
-		if got := unlabelled.Relabel(7, unlabelled.Overrides); got.ID != want.ID || got.Revision != 7 || unlabelled.Revision != 0 {
-			t.Fatalf("relabelled %s r%d (source r%d), want %s", got.ID, got.Revision, unlabelled.Revision, want.ID)
+		if got := unlabelled.Relabel(7, unlabelled.Overrides()); got.ID() != want.ID() || got.Revision() != 7 || unlabelled.Revision() != 0 {
+			t.Fatalf("relabelled %s r%d (source r%d), want %s", got.ID(), got.Revision(), unlabelled.Revision(), want.ID())
 		}
 	}
 	// The generation expires at the earliest expiry of its overrides.
 	soon := slices.Clone(all)
 	soon[2].ExpiresAt = time.UnixMilli(time.Now().Add(time.Minute).UnixMilli())
 	g, err := effectiveGeneration(closedNetwork(t), basePolicy, 7, time.UnixMilli(time.Now().Add(2*time.Minute).UnixMilli()), soon, policy.Limits{})
-	if err != nil || !g.NotAfter.Equal(soon[2].ExpiresAt) {
-		t.Fatalf("NotAfter %v, want %v (%v)", g.NotAfter, soon[2].ExpiresAt, err)
+	if err != nil || !g.NotAfter().Equal(soon[2].ExpiresAt) {
+		t.Fatalf("NotAfter %v, want %v (%v)", g.NotAfter(), soon[2].ExpiresAt, err)
 	}
 
 	// Each refusal names what no longer fits; nothing is partly applied.

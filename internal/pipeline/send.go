@@ -54,7 +54,7 @@ func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule 
 	q.pass(audit.StageAudit)
 
 	r.Header.Set("X-Request-Id", q.event.RequestID)
-	r.Header.Set("X-Gateway-Generation", g.ID)
+	r.Header.Set("X-Gateway-Generation", g.ID())
 	if !rule.Public() {
 		// The upstream can rely on these for its own object-level rules: client
 		// copies were removed at ingress.

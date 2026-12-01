@@ -51,7 +51,7 @@ func (s *Server) handleAdvice(w http.ResponseWriter, r *http.Request, who caller
 	}
 	pipeline.WriteJSON(w, http.StatusOK, map[string]any{
 		"rules":          monitor.AdviceRules,
-		"generation":     g.ID,
+		"generation":     g.ID(),
 		"candidate":      candidate,
 		"warnings":       warnings,
 		"unused_permits": unused,

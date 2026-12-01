@@ -191,9 +191,9 @@ func (c *Controller) compileDue(ctx context.Context, a store.Authority, d due) (
 func (c *Controller) finishDue(ctx context.Context, a store.Authority, d due, g *compile.Generation) {
 	for i, o := range d.ended {
 		t := d.expiries[i]
-		result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Revision: g.Revision, Generation: g.ID,
+		result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Revision: g.Revision(), Generation: g.ID(),
 			Override: o.ID, Target: o.Target, Expires: o.ExpiresAt, Disposition: store.OverrideExpired}
-		event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Revision: g.Revision, Generation: g.ID,
+		event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Revision: g.Revision(), Generation: g.ID(),
 			Override: o.ID, Target: o.Target, Expires: o.ExpiresAt}
 		if a.Provisional != 0 && d.timeout.ID == "" {
 			event.Provisional, event.RollbackTarget, event.Deadline = a.Provisional, a.Confirmed, a.Deadline.UTC()
@@ -204,9 +204,9 @@ func (c *Controller) finishDue(ctx context.Context, a store.Authority, d due, g 
 		return
 	}
 	t := d.timeout
-	result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Revision: a.Confirmed, Generation: g.ID, Candidate: a.Candidate,
+	result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Revision: a.Confirmed, Generation: g.ID(), Candidate: a.Candidate,
 		Provisional: a.Provisional, RollbackTarget: a.Confirmed, Disposition: store.DispositionTimedOut}
-	event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Revision: a.Confirmed, Generation: g.ID,
+	event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Revision: a.Confirmed, Generation: g.ID(),
 		Candidate: a.Candidate, Provisional: a.Provisional, RollbackTarget: a.Confirmed, Deadline: a.Deadline.UTC()}
 	c.finish(ctx, result, event)
 }

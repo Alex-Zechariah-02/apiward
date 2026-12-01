@@ -218,8 +218,8 @@ func TestEnforcementHandlerAdmits(t *testing.T) {
 		t.Fatalf("binding %v %q, want %q", h.bound, h.dial, e.A.Addr)
 	case h.method != http.MethodGet || h.target != "/a/x?q=1":
 		t.Fatalf("handed %s %s", h.method, h.target)
-	case h.header.Get("X-Gateway-Generation") != g.ID:
-		t.Fatalf("generation %q, want %q", h.header.Get("X-Gateway-Generation"), g.ID)
+	case h.header.Get("X-Gateway-Generation") != g.ID():
+		t.Fatalf("generation %q, want %q", h.header.Get("X-Gateway-Generation"), g.ID())
 	case h.header.Get("X-Gateway-Subject") != "alice" || h.header.Get("X-Gateway-Roles") != "WRITER":
 		t.Fatalf("identity headers %v", h.header)
 	case h.header.Get("X-Request-Id") == "" || h.header.Get("X-Request-Id") == "forged":
@@ -231,7 +231,7 @@ func TestEnforcementHandlerAdmits(t *testing.T) {
 	}
 	ev := eventOf(e, h.header.Get("X-Request-Id"), 2)
 	if ev["kind"] != "request.forwarded" || ev["decision"] != "forwarded" || ev["status"] != float64(http.StatusCreated) ||
-		ev["generation"] != g.ID || ev["upstream"] != "A" || ev["subject"] != "alice" ||
+		ev["generation"] != g.ID() || ev["upstream"] != "A" || ev["subject"] != "alice" ||
 		ev["stages"] != nil {
 		t.Fatalf("outcome event %v", ev)
 	}

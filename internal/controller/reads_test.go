@@ -21,7 +21,7 @@ func TestCaptureWithoutLock(t *testing.T) {
 	captured := make(chan error, 1)
 	go func() {
 		g, a, err := c.Capture(context.Background())
-		if err == nil && (g == nil || a.Revision != g.Revision) {
+		if err == nil && (g == nil || a.Revision != g.Revision()) {
 			t.Errorf("captured %v with revision %d", g, a.Revision)
 		}
 		captured <- err

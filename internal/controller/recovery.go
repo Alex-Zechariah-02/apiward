@@ -72,7 +72,7 @@ func (c *Controller) reconcile(now time.Time) {
 		return
 	}
 	g := c.current.Load()
-	c.audit.Record(audit.Event{Kind: "controller.reconciled", Generation: g.ID, Revision: g.Revision})
+	c.audit.Record(audit.Event{Kind: "controller.reconciled", Generation: g.ID(), Revision: g.Revision()})
 }
 
 // reconcileAudit durably records the outcome event of every committed

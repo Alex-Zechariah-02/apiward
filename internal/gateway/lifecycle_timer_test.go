@@ -55,7 +55,7 @@ func TestStopRacesDeadline(t *testing.T) {
 		// provisional base however the stop raced.
 		time.Sleep(time.Until(deadline.Add(time.Millisecond)))
 		again, _ := own(e, controllerConfig(e))
-		if g := again.Current(); g == nil || g.Revision != 1 {
+		if g := again.Current(); g == nil || g.Revision() != 1 {
 			t.Fatalf("round %d: after restart %+v", round, g)
 		}
 		if err := again.Stop(); err != nil {

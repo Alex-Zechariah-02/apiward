@@ -42,8 +42,8 @@ func TestSettleSeveralExpired(t *testing.T) {
 			t.Fatalf("override %d: %d %+v", i, status, result)
 		}
 	}
-	if g := c.Current(); len(g.Overrides) != 3 {
-		t.Fatalf("published overrides %v, want 3", g.Overrides)
+	if g := c.Current(); len(g.Overrides()) != 3 {
+		t.Fatalf("published overrides %v, want 3", g.Overrides())
 	}
 	// Without the timer, which would end each at its own expiry time, all
 	// three are due at the one check below.
@@ -57,7 +57,7 @@ func TestSettleSeveralExpired(t *testing.T) {
 		t.Fatalf("settled %v: revision %d overrides %+v", settled, a.Revision, a.Overrides)
 	}
 	g := c.Current()
-	if g == nil || len(g.Overrides) != 0 || !g.NotAfter.IsZero() {
+	if g == nil || len(g.Overrides()) != 0 || !g.NotAfter().IsZero() {
 		t.Fatalf("published %+v, want the base without overrides", g)
 	}
 	if err := c.Stop(); err != nil {
@@ -67,8 +67,8 @@ func TestSettleSeveralExpired(t *testing.T) {
 		t.Fatalf("%d expiries committed, want 3", n)
 	}
 	intents, generations := expiryRecords(t, filepath.Join(e.dir, "audit.log"))
-	if intents != 3 || len(generations) != 1 || !generations[g.ID] {
-		t.Fatalf("%d expiry intents, outcome generations %v; want 3 intents and only %s", intents, generations, g.ID)
+	if intents != 3 || len(generations) != 1 || !generations[g.ID()] {
+		t.Fatalf("%d expiry intents, outcome generations %v; want 3 intents and only %s", intents, generations, g.ID())
 	}
 	// No provisional base was pending, so no expiry record names one.
 	data, err := os.ReadFile(filepath.Join(e.dir, "audit.log"))

@@ -100,7 +100,7 @@ func TestStopWaitsForMutations(t *testing.T) {
 	}()
 	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "three publications", func() bool {
 		g := c.Current()
-		return g != nil && g.Revision >= 4
+		return g != nil && g.Revision() >= 4
 	})
 	var wg sync.WaitGroup
 	errs := make([]error, 3)
@@ -130,7 +130,7 @@ func TestStopWaitsForMutations(t *testing.T) {
 	}
 
 	again, _ := own(e, controllerConfig(e))
-	if g := again.Current(); g == nil || g.Revision != committed {
+	if g := again.Current(); g == nil || g.Revision() != committed {
 		t.Fatalf("after restart %+v, want revision %d", g, committed)
 	}
 	if err := again.Stop(); err != nil {

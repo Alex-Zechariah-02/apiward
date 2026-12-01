@@ -34,7 +34,7 @@ func TestStopEndsDeadlineTimer(t *testing.T) {
 
 	c := e.own(e.controllerConfig())
 	g := c.Current()
-	if g == nil || g.Revision != 2 || !g.NotAfter.Equal(deadline) {
+	if g == nil || g.Revision() != 2 || !g.NotAfter().Equal(deadline) {
 		t.Fatalf("published %+v, want provisional revision 2 until %s", g, deadline)
 	}
 	if err := c.Stop(); err != nil {
@@ -58,7 +58,7 @@ func TestStopEndsDeadlineTimer(t *testing.T) {
 	}
 
 	again := e.own(e.controllerConfig())
-	if g := again.Current(); g == nil || g.Revision != 1 || !g.NotAfter.IsZero() {
+	if g := again.Current(); g == nil || g.Revision() != 1 || !g.NotAfter().IsZero() {
 		t.Fatalf("after restart %+v, want confirmed revision 1", g)
 	}
 	if err := again.Stop(); err != nil {

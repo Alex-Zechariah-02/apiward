@@ -74,7 +74,7 @@ func (c *Controller) Reads() store.Reads {
 func (c *Controller) Gauges() []monitor.Gauge {
 	var revision, overrides, blocked int64
 	if generation := c.Current(); generation != nil {
-		revision, overrides = generation.Revision, int64(len(generation.Overrides))
+		revision, overrides = generation.Revision(), int64(len(generation.Overrides()))
 	}
 	if accounts := c.blocked.Load(); accounts != nil {
 		blocked = int64(len(*accounts))
@@ -167,6 +167,6 @@ func compiledFrom(g *compile.Generation, a store.Authority) bool {
 			notAfter = o.ExpiresAt
 		}
 	}
-	return a.Mode == store.ModeNormal && g.Revision == a.Revision && g.NotAfter.Equal(notAfter) &&
-		slices.Equal(g.Overrides, overrideIDs(a.Overrides))
+	return a.Mode == store.ModeNormal && g.Revision() == a.Revision && g.NotAfter().Equal(notAfter) &&
+		slices.Equal(g.Overrides(), overrideIDs(a.Overrides))
 }

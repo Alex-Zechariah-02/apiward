@@ -24,12 +24,12 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request, who caller
 		"build":            runningBuild(),
 	}
 	if g := s.control.Current(); g != nil {
-		status["revision"] = g.Revision
-		status["generation"] = g.ID
-		status["profile"] = g.Profile
-		status["overrides"] = append([]int64{}, g.Overrides...)
-		if !g.NotAfter.IsZero() {
-			status["not_after"] = g.NotAfter.UTC()
+		status["revision"] = g.Revision()
+		status["generation"] = g.ID()
+		status["profile"] = g.Profile()
+		status["overrides"] = append([]int64{}, g.Overrides()...)
+		if !g.NotAfter().IsZero() {
+			status["not_after"] = g.NotAfter().UTC()
 		}
 	}
 	// The stored base, which differs from the served generation only while

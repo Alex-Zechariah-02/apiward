@@ -22,17 +22,11 @@ const compilerVersion = "6"
 // Generation is an immutable compiled effective policy. Requests capture one
 // generation and never observe another.
 type Generation struct {
-	ID       string
-	Revision int64
-	Profile  string
-	// Overrides lists, in order, the temporary overrides applied to the base
-	// revision.
-	Overrides []int64
-	// NotAfter, when set, is the earliest persisted deadline the generation
-	// depends on (a provisional base's confirmation deadline or an override's
-	// expiry), after which it must no longer admit requests even if the
-	// controller has not yet replaced it.
-	NotAfter time.Time
+	id        string
+	revision  int64
+	profile   string
+	overrides []int64
+	notAfter  time.Time
 
 	exact     map[string]*target
 	longest   int         // the longest exact target: longer paths skip the map
@@ -104,12 +98,12 @@ func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.
 		return nil, err
 	}
 
-	g := &Generation{Revision: revision, Profile: p.Profile, exact: map[string]*target{}}
+	g := &Generation{revision: revision, profile: p.Profile, exact: map[string]*target{}}
 	for _, u := range p.Upstreams {
 		g.endpoints = append(g.endpoints, endpoints[u.ID])
 	}
 	if !notAfter.IsZero() {
-		g.NotAfter = notAfter.Round(0)
+		g.notAfter = notAfter.Round(0)
 	}
 	targets := map[string]*target{}
 	rules := map[string]*Rule{}
@@ -219,7 +213,7 @@ func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.
 	if g.document, err = json.Marshal(p); err != nil {
 		return nil, policy.Invalid(policy.CodeSchemaInvalid, "")
 	}
-	g.ID = g.identify()
+	g.id = g.identify()
 	return g, nil
 }
 

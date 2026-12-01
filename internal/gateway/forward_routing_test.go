@@ -27,7 +27,7 @@ func TestNativeForwardingUnderConcurrency(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	toA, toB := e.Policy(e.A, false), e.Policy(e.B, false)
 	c, _ := serveNative(e, toA, forwardTimeouts)
-	receiverOf := map[string]string{c.Current().ID: "A"}
+	receiverOf := map[string]string{c.Current().ID(): "A"}
 	var mu sync.Mutex
 
 	// Admitted under the starting generation: a guaranteed receipt at A

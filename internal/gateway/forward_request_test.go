@@ -25,7 +25,7 @@ func TestNativeForwardingRequestIntact(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	c, logs := serveNative(e, e.Policy(e.A, false), forwardTimeouts)
-	g := c.Current().ID
+	g := c.Current().ID()
 	e.A.Handle = func(w http.ResponseWriter, r *http.Request) bool {
 		if r.Method != http.MethodPost {
 			return false

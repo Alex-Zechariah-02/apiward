@@ -161,7 +161,7 @@ func TestNativeForwardingKeepsCapturedDestination(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	c, _ := serveNative(e, e.Policy(e.A, false), forwardTimeouts)
-	captured := c.Current().ID
+	captured := c.Current().ID()
 	entered, release := make(chan struct{}), make(chan struct{})
 	e.A.Handle = func(w http.ResponseWriter, r *http.Request) bool {
 		if r.URL.Path == "/a/slow" {

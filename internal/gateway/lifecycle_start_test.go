@@ -55,7 +55,7 @@ func TestControllerWithoutAuthorityServesNothing(t *testing.T) {
 			tc.prepare(e)
 			c, _ := own(e, controllerConfig(e))
 			if g := c.Current(); g != nil {
-				t.Fatalf("published %s without usable authority", g.ID)
+				t.Fatalf("published %s without usable authority", g.ID())
 			}
 			if err := c.Start(testAdmin(c)); err != nil {
 				t.Fatal(err)
@@ -117,8 +117,8 @@ func TestSecondControllerCannotOwnDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 	takeover, _ := own(e, second)
-	if got := takeover.Current(); got == nil || got.ID != g.ID {
-		t.Fatalf("after takeover %+v, want %s", got, g.ID)
+	if got := takeover.Current(); got == nil || got.ID() != g.ID() {
+		t.Fatalf("after takeover %+v, want %s", got, g.ID())
 	}
 }
 

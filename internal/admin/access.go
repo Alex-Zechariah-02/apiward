@@ -85,7 +85,7 @@ func (s *Server) handleAccessCheck(w http.ResponseWriter, r *http.Request, who c
 		_, found := (*blocked)[*check.Subject]
 		return found
 	})
-	pipeline.WriteJSON(w, http.StatusOK, newAccessAnswer(decision, g.ID, check.Candidate))
+	pipeline.WriteJSON(w, http.StatusOK, newAccessAnswer(decision, g.ID(), check.Candidate))
 }
 
 // newAccessAnswer puts a decision in the Admin API's answer form, where an

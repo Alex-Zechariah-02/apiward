@@ -61,6 +61,6 @@ func BenchmarkEffectiveGeneration(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		unlabelled.Relabel(7, unlabelled.Overrides)
+		unlabelled.Relabel(7, unlabelled.Overrides())
 	}
 }

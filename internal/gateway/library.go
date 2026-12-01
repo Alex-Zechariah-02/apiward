@@ -243,7 +243,7 @@ func (d *deployment) listen(plain, hostServed bool) (metrics, health net.Listene
 func (d *deployment) logAdmission(logger *slog.Logger) {
 	attrs := []any{"admission", d.controller.Admission()}
 	if current := d.controller.Current(); current != nil {
-		attrs = append(attrs, "generation", current.ID, "revision", current.Revision)
+		attrs = append(attrs, "generation", current.ID(), "revision", current.Revision())
 	}
 	logger.Info("protected admission", attrs...)
 }

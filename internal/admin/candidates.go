@@ -228,8 +228,8 @@ func (s *Server) handleProvisional(w http.ResponseWriter, r *http.Request, who c
 		return
 	}
 	view := map[string]any{"activation": record, "changes": compile.PolicyChanges(before, after)}
-	if g := s.control.Current(); g != nil && g.Revision == a.Provisional {
-		view["generation"] = g.ID
+	if g := s.control.Current(); g != nil && g.Revision() == a.Provisional {
+		view["generation"] = g.ID()
 	}
 	pipeline.WriteJSON(w, http.StatusOK, view)
 }
