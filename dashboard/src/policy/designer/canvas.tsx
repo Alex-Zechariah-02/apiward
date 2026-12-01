@@ -6,8 +6,7 @@ import {
   useNodesInitialized,
   useNodesState,
   useReactFlow,
-  applyNodeChanges,
-  type NodeChange,
+  type NodeChangeset,
   type Viewport,
 } from '@xyflow/react'
 import { CornersIn, CornersOut } from '@phosphor-icons/react'
@@ -107,10 +106,10 @@ function CanvasGraph(props: CanvasProps) {
   useEffect(() => {
     setNodes((previous) => keepMeasured(laidOut(heightsOf(previous)), previous))
   }, [graph, open, props.editable])
-  function onNodesChange(changes: NodeChange<CardNode>[]) {
+  function onNodesChange(changes: NodeChangeset<CardNode>) {
     setNodes((previous) => {
-      const updated = applyNodeChanges(changes, previous)
-      if (!changes.some((change) => change.type === 'dimensions')) return updated
+      const updated = changes.applyTo(previous)
+      if (changes.getByType('dimensions').length === 0) return updated
       // The view moves once the cards stop changing size, so it lands where
       // they end, not on a frame of their opening.
       if (refit.current) {
@@ -235,7 +234,7 @@ function CanvasGraph(props: CanvasProps) {
           edges={graph.edges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
-          colorMode="light"
+          forceColorMode="light"
           // The library's MIT licence allows its attribution to be hidden.
           proOptions={{ hideAttribution: true }}
           // Low enough that every group open still fits a short canvas.
