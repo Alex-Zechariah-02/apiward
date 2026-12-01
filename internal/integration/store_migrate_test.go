@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -40,7 +41,7 @@ func TestMigrateFromVersionOne(t *testing.T) {
 	schema := `SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name`
 	beforeSchema := gatewaytest.QueryRows(t, e.Database, schema)
 	transitions := gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM transition`)
-	if out, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=migrate-before-commit"}, "migrate"); code != crashExit {
+	if out, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=migrate-before-commit"}, "migrate"); code != fault.ExitCode {
 		t.Fatalf("interrupted migrate exited %d: %s", code, out)
 	}
 	if n := gatewaytest.QueryInt(t, e.Database, `PRAGMA user_version`); n != 1 {

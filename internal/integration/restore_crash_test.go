@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -123,7 +124,7 @@ func TestRestoreSurvivesCrash(t *testing.T) {
 			older := filepath.Join(e.Dir, "older.db")
 			writeBackup(e, older)
 
-			if _, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=" + tc.point}, "restore", "--backup", older); code != crashExit {
+			if _, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=" + tc.point}, "restore", "--backup", older); code != fault.ExitCode {
 				t.Fatalf("restore exit code %d", code)
 			}
 			if staged, err := os.Stat(e.Database + ".restore"); err == nil && staged.Size() > 0 {

@@ -28,7 +28,7 @@ func TestFetchBlockedAccountBoundaries(t *testing.T) {
 	if code, _, _ := e.As(reader, "PUT", "/admin/blocked-accounts/alice", `{"reason":"x"}`, "Idempotency-Key", "reader-cannot-block"); code != http.StatusForbidden {
 		t.Errorf("reader block: %d", code)
 	}
-	for i, body := range []string{`{}`, `{"reason":""}`, `{"reason":1}`, `{"reason":"x","reason":"y"}`, `{"Reason":"x"}`, `{"reason":"x","roles":["WRITER"]}`, `{"reason":"` + strings.Repeat("x", 201) + `"}`} {
+	for i, body := range []string{`{}`, `{"reason":""}`, `{"reason":1}`, `{"reason":"x","reason":"y"}`, `{"Reason":"x"}`, `{"reason":"x","roles":["WRITER"]}`, `{"reason":"` + strings.Repeat("x", store.MaxReason+1) + `"}`} {
 		if code, output, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", body, "Idempotency-Key", fmt.Sprintf("block-invalid-input-%02d", i)); code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", body, code, output)
 		}
@@ -38,7 +38,7 @@ func TestFetchBlockedAccountBoundaries(t *testing.T) {
 			t.Errorf("invalid Unicode accepted: %d %s", code, output)
 		}
 	}
-	for i, reason := range []string{"x", strings.Repeat("é", 200), "\x00"} {
+	for i, reason := range []string{"x", strings.Repeat("é", store.MaxReason), "\x00"} {
 		body, _ := json.Marshal(map[string]string{"reason": reason})
 		if code, output, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", string(body), "Idempotency-Key", fmt.Sprintf("block-valid-input-%02d", i)); code != http.StatusOK {
 			t.Errorf("valid reason %q: %d %s; gateway: %s", reason, code, output, e.Output.String())
@@ -218,7 +218,7 @@ func TestFetchInvalidStoredContainmentFailsClosed(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
 	db := gatewaytest.Inspect(t, e.Database)
-	if _, err := db.Exec(`INSERT INTO blocked_account(subject,reason,blocked_by,blocked_at) VALUES (?,?,?,0)`, "alice", strings.Repeat("x", 201), gatewaytest.HarnessAdmin); err != nil {
+	if _, err := db.Exec(`INSERT INTO blocked_account(subject,reason,blocked_by,blocked_at) VALUES (?,?,?,0)`, "alice", strings.Repeat("x", store.MaxReason+1), gatewaytest.HarnessAdmin); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()

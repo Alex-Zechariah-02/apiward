@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -197,7 +198,7 @@ func TestGenesisSurvivesCrash(t *testing.T) {
 			if code, outcome := establish(e, root, "/admin/genesis", denyAll.ID, denyAll.Checksum); code != 0 {
 				t.Fatalf("genesis answered %d instead of crashing: %+v", code, outcome)
 			}
-			if code := e.WaitExit(); code != crashExit {
+			if code := e.WaitExit(); code != fault.ExitCode {
 				t.Fatalf("exit code %d", code)
 			}
 

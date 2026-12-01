@@ -58,13 +58,13 @@ func (b BlockedAccounts) Without(subject string) BlockedAccounts {
 	return BlockedAccounts{entries: next}
 }
 
-const maxReason = 200
+const MaxReason = 200
 
 // SQLite bounds UTF-8 bytes because its TEXT length stops at NUL. Both HTTP
 // input and durable state enforce the contract's Unicode character bound.
 func ValidBlockReason(reason string) bool {
 	count := utf8.RuneCountInString(reason)
-	return utf8.ValidString(reason) && count >= 1 && count <= maxReason
+	return utf8.ValidString(reason) && count >= 1 && count <= MaxReason
 }
 
 // MaxBlockedAccounts bounds the published list, which is copied at every

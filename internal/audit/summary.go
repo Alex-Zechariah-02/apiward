@@ -43,11 +43,11 @@ type ingressSummary struct {
 	refusals map[string]int
 }
 
-// refusalRecords is how many policy refusals (401, 403, 429) one client
+// RefusalRecords is how many policy refusals (401, 403, 429) one client
 // address may have as full records per SummaryInterval; further ones are
 // counted in the summary, so one cheap request type cannot force a durable
 // record each and push older evidence out of the log.
-const refusalRecords = 60
+const RefusalRecords = 60
 
 // RecordRefusal records a policy refusal in full while its client address
 // has had fewer than refusalRecords this interval, and otherwise counts it
@@ -72,7 +72,7 @@ func (a *AuditLog) refusalBudget(address string) bool {
 		s.refusals = map[string]int{}
 	}
 	n, known := s.refusals[address]
-	if n >= refusalRecords || (!known && len(s.refusals) >= summaryAddresses) {
+	if n >= RefusalRecords || (!known && len(s.refusals) >= summaryAddresses) {
 		return false
 	}
 	s.refusals[address] = n + 1

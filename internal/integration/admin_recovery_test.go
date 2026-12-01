@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
@@ -33,7 +34,7 @@ func TestInterruptedBootstrap(t *testing.T) {
 			if code, body := enrol(e, "root", secret, password); code != 0 {
 				t.Fatalf("enrolment answered %d instead of crashing: %s", code, body)
 			}
-			if code := e.WaitExit(); code != crashExit {
+			if code := e.WaitExit(); code != fault.ExitCode {
 				t.Fatalf("exit code %d", code)
 			}
 
@@ -72,7 +73,7 @@ func TestInterruptedBootstrap(t *testing.T) {
 
 	t.Run("install-before-commit", func(t *testing.T) {
 		e := gatewaytest.NewEnv(t)
-		if _, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=install-before-commit"}, "install", "--admin", "root"); code != crashExit {
+		if _, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=install-before-commit"}, "install", "--admin", "root"); code != fault.ExitCode {
 			t.Fatalf("install exit code %d", code)
 		}
 		if n := gatewaytest.QueryInt(t, e.Database, `PRAGMA user_version`); n != 0 {

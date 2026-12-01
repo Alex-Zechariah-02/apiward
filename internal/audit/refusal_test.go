@@ -15,7 +15,7 @@ func TestRefusalBudgetPerAddress(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
 	a := OpenAudit(path, Settings{MaxBytes: 1 << 20, MaxFiles: 2})
 	refusal := Event{Kind: "request.rejected", Stage: "JWT", Error: "unauthorized", Reason: "invalid_signature", Operation: "list-orders", ClientAddress: "192.0.2.1"}
-	for range refusalRecords + 1 {
+	for range RefusalRecords + 1 {
 		a.RecordRefusal(refusal)
 	}
 	other := refusal
@@ -36,7 +36,7 @@ func TestRefusalBudgetPerAddress(t *testing.T) {
 			}
 		}
 	}
-	if full != refusalRecords+1 || summaries != 1 {
-		t.Fatalf("%d full records and %d summaries, want %d and 1", full, summaries, refusalRecords+1)
+	if full != RefusalRecords+1 || summaries != 1 {
+		t.Fatalf("%d full records and %d summaries, want %d and 1", full, summaries, RefusalRecords+1)
 	}
 }

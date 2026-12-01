@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -94,8 +95,8 @@ func TestExpiredProvisionalNeverServes(t *testing.T) {
 			provisional := e.Policy(e.A, true)
 			gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{Provisional: &provisional, Deadline: time.Now().Add(-time.Second)})
 			e.Launch(gatewaytest.Binaries.Fault, []string{"run", "--config", e.Config}, "GATEWAY_FAULT="+point)
-			if code := e.WaitExit(); code != crashExit {
-				t.Fatalf("exit code %d, want %d\n%s", code, crashExit, e.Output)
+			if code := e.WaitExit(); code != fault.ExitCode {
+				t.Fatalf("exit code %d, want %d\n%s", code, fault.ExitCode, e.Output)
 			}
 			e.Start(gatewaytest.Binaries.Plain)
 			if s := e.Status(); s.Revision != 1 {

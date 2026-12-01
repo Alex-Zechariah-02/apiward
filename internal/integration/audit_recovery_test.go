@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
@@ -98,7 +99,7 @@ func TestTornWriteRecovered(t *testing.T) {
 		resp.Body.Close()
 		t.Fatalf("request answered %d by a process that should have stopped", resp.StatusCode)
 	}
-	if code := e.WaitExit(); code != crashExit {
+	if code := e.WaitExit(); code != fault.ExitCode {
 		t.Fatalf("exit code %d", code)
 	}
 	raw, err := os.ReadFile(e.AuditLog)

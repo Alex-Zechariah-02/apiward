@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -47,8 +48,7 @@ func TestMigrateFromVersionTwo(t *testing.T) {
 	}
 }
 
-// version3Grant is the request that created the active override written by
-// writeVersion3Overrides.
+// version3Grant is the request that created writeVersion3Overrides' active override.
 var version3Grant = permitOverride(store.OverrideException, "READER", "write-a", 3600)
 
 // writeVersion3Overrides adds to a seeded database the override history a
@@ -158,7 +158,7 @@ func TestMigrateFromVersionThree(t *testing.T) {
 	}
 	held.Close()
 	expectVersion3("after a refused migration")
-	if out, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=migrate-before-commit"}, "migrate"); code != crashExit {
+	if out, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=migrate-before-commit"}, "migrate"); code != fault.ExitCode {
 		t.Fatalf("interrupted migrate exited %d: %s", code, out)
 	}
 	expectVersion3("after an interrupted migration")

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
@@ -145,7 +146,7 @@ func TestCrashDuringRotation(t *testing.T) {
 		}
 		resp.Body.Close()
 	}
-	if code := e.WaitExit(); code != crashExit {
+	if code := e.WaitExit(); code != fault.ExitCode {
 		t.Fatalf("exit code %d", code)
 	}
 	forwarded := e.A.Receipts()

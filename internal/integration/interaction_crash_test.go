@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -38,7 +39,7 @@ func TestOverrideTransitionsSurviveCrash(t *testing.T) {
 			if code, _, body := e.CreateOverride(harness, request, `"r1"`, "crash-create-000001"); code != 0 {
 				t.Fatalf("the gateway answered %d %s instead of crashing", code, body)
 			}
-			if code := e.WaitExit(); code != crashExit {
+			if code := e.WaitExit(); code != fault.ExitCode {
 				t.Fatalf("exit code %d", code)
 			}
 			e.Start(gatewaytest.Binaries.Plain)
@@ -85,7 +86,7 @@ func TestOverrideTransitionsSurviveCrash(t *testing.T) {
 			if code, _, body := revokeOverride(e, harness, o.Override, "crash-revoke-0000001"); code != 0 {
 				t.Fatalf("the gateway answered %d %s instead of crashing", code, body)
 			}
-			if code := e.WaitExit(); code != crashExit {
+			if code := e.WaitExit(); code != fault.ExitCode {
 				t.Fatalf("exit code %d", code)
 			}
 			e.Start(gatewaytest.Binaries.Plain)
@@ -119,7 +120,7 @@ func TestOverrideTransitionsSurviveCrash(t *testing.T) {
 			harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 			o := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 1), `"r1"`, "crash-expire-create")
 			// The expiry timer ends the override and the process dies there.
-			if code := e.WaitExit(); code != crashExit {
+			if code := e.WaitExit(); code != fault.ExitCode {
 				t.Fatalf("exit code %d", code)
 			}
 			e.Start(gatewaytest.Binaries.Plain)
@@ -206,7 +207,7 @@ func TestRestartWithOverrides(t *testing.T) {
 	if code, _, body := e.Resolve(harness, "rollback", activated.Provisional, `"r1"`, "restart-rollback-crash"); code != 0 {
 		t.Fatalf("rollback answered %d %s instead of crashing", code, body)
 	}
-	if code := e.WaitExit(); code != crashExit {
+	if code := e.WaitExit(); code != fault.ExitCode {
 		t.Fatalf("exit code %d", code)
 	}
 	e.Start(gatewaytest.Binaries.Plain)

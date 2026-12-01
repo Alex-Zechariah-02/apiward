@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -86,7 +87,7 @@ func TestCrashInsideCommit(t *testing.T) {
 	if code, body, _ := e.HarnessCall("PUT", "/admin/blocked-accounts/alice", `{"reason":"contain"}`, "Idempotency-Key", "crash-inside-commit"); code != 0 {
 		t.Fatalf("mutation answered %d: %s", code, body)
 	}
-	if code := e.WaitExit(); code != crashExit {
+	if code := e.WaitExit(); code != fault.ExitCode {
 		t.Fatalf("exit %d", code)
 	}
 	for query, want := range map[string]int{
@@ -193,7 +194,7 @@ func TestMembershipChangeSurvivesCrash(t *testing.T) {
 			if code, body, _ := e.HarnessCall("PUT", "/admin/blocked-accounts/alice", `{"reason":"contain"}`, header...); code != 0 {
 				t.Fatalf("change answered %d: %s", code, body)
 			}
-			if code := e.WaitExit(); code != crashExit {
+			if code := e.WaitExit(); code != fault.ExitCode {
 				t.Fatalf("exit %d", code)
 			}
 			wantBlocked := 0

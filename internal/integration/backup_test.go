@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -217,7 +218,7 @@ func TestBackupRefusalsAndInterruption(t *testing.T) {
 	}
 
 	interrupted := filepath.Join(e.Dir, "interrupted.db")
-	if _, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=backup-before-verify"}, "backup", "--output", interrupted); code != crashExit {
+	if _, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=backup-before-verify"}, "backup", "--output", interrupted); code != fault.ExitCode {
 		t.Fatalf("interrupted backup exit code %d", code)
 	}
 	for path, present := range map[string]bool{interrupted + ".partial": true, interrupted: false, manifestOf(interrupted): false} {

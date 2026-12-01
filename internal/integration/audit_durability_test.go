@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
@@ -54,7 +55,7 @@ func TestAdmissionWaitsForDurableAudit(t *testing.T) {
 			resp.Body.Close()
 			t.Fatalf("request answered %d by a process that should have stopped", resp.StatusCode)
 		}
-		if code := e.WaitExit(); code != crashExit {
+		if code := e.WaitExit(); code != fault.ExitCode {
 			t.Fatalf("exit code %d", code)
 		}
 		e.AssertReceipts(0, 0, 0)

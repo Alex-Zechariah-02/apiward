@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -47,7 +48,7 @@ func TestHistoricalRestoreQuarantinesOverrides(t *testing.T) {
 
 	// An interrupted restore leaves the current database, which serves the
 	// revocation.
-	if out, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=restore-before-promote"}, "restore", "--backup", backup); code != crashExit {
+	if out, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=restore-before-promote"}, "restore", "--backup", backup); code != fault.ExitCode {
 		t.Fatalf("interrupted restore exited %d: %s", code, out)
 	}
 	e.Start(gatewaytest.Binaries.Plain)
@@ -139,7 +140,7 @@ func TestHistoricalRestoreQuarantinesSeveralOverrides(t *testing.T) {
 				t.Fatalf("live mode %q", mode)
 			}
 			live := gatewaytest.FileSHA256(t, e.Database)
-			if out, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=restore-before-promote"}, "restore", "--backup", backup); code != crashExit {
+			if out, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=restore-before-promote"}, "restore", "--backup", backup); code != fault.ExitCode {
 				t.Fatalf("interrupted restore exited %d: %s", code, out)
 			}
 			if gatewaytest.FileSHA256(t, e.Database) != live {

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
@@ -160,8 +161,8 @@ func TestRoleChangeSurvivesCrash(t *testing.T) {
 			if _, code := e.Publish(change); code != 0 {
 				t.Fatalf("publication answered %d instead of crashing", code)
 			}
-			if code := e.WaitExit(); code != crashExit {
-				t.Fatalf("exit code %d, want %d\n%s", code, crashExit, e.Output)
+			if code := e.WaitExit(); code != fault.ExitCode {
+				t.Fatalf("exit code %d, want %d\n%s", code, fault.ExitCode, e.Output)
 			}
 
 			e.Start(gatewaytest.Binaries.Fault)

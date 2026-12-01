@@ -31,6 +31,9 @@ func (a verifiedAuthority) Verifier() *Verifier { return a.verifier }
 
 // budgetPolicy is the policy of the budget tests: public reads on API a and
 // one operation that needs a token and checks its body.
+// overBudget is how many refusals past the address budget each case sends.
+const overBudget = 10
+
 func budgetPolicy() policy.Policy {
 	return policy.Policy{
 		SchemaVersion: policy.SchemaVersion,
@@ -102,9 +105,10 @@ func serveRecorded(t *testing.T, p policy.Policy, v *Verifier, count int, makeRe
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
 		var ev map[string]any
-		if json.Unmarshal(scanner.Bytes(), &ev) == nil {
-			events = append(events, ev)
+		if err := json.Unmarshal(scanner.Bytes(), &ev); err != nil {
+			t.Fatalf("audit line %q: %v", scanner.Text(), err)
 		}
+		events = append(events, ev)
 	}
 	if err := scanner.Err(); err != nil {
 		t.Fatal(err)
@@ -140,8 +144,8 @@ func runBudgetRequests(t *testing.T, v *Verifier, count int, makeReq func() *htt
 
 func assertBudgeted(t *testing.T, rejected []map[string]any, summary map[string]any, stage, reason, summaryKey string) {
 	t.Helper()
-	if len(rejected) != 60 {
-		t.Fatalf("request.rejected count = %d, want 60", len(rejected))
+	if len(rejected) != audit.RefusalRecords {
+		t.Fatalf("request.rejected count = %d, want %d", len(rejected), audit.RefusalRecords)
 	}
 	for i, ev := range rejected {
 		if ev["stage"] != stage || ev["error"] != reason {
@@ -152,34 +156,34 @@ func assertBudgeted(t *testing.T, rejected []map[string]any, summary map[string]
 		t.Fatal("expected audit.ingress_summary record")
 	}
 	counts, _ := summary["counts"].(map[string]any)
-	if counts[summaryKey] != float64(10) {
-		t.Fatalf("summary counts[%q] = %v, want 10 (all=%v)", summaryKey, counts[summaryKey], counts)
+	if counts[summaryKey] != float64(overBudget) {
+		t.Fatalf("summary counts[%q] = %v, want %d (all=%v)", summaryKey, counts[summaryKey], overBudget, counts)
 	}
 }
 
 func TestRouteRefusalsShareAddressBudget(t *testing.T) {
-	rejected, summary := runBudgetRequests(t, nil, 70, func() *http.Request {
+	rejected, summary := runBudgetRequests(t, nil, audit.RefusalRecords+overBudget, func() *http.Request {
 		return httptest.NewRequest(http.MethodGet, "/no-such-route", nil)
 	}, http.StatusNotFound)
 	assertBudgeted(t, rejected, summary, "ROUTE", "not_found", "ROUTE/not_found/")
 }
 
 func TestMethodRefusalsShareAddressBudget(t *testing.T) {
-	rejected, summary := runBudgetRequests(t, nil, 70, func() *http.Request {
+	rejected, summary := runBudgetRequests(t, nil, audit.RefusalRecords+overBudget, func() *http.Request {
 		return httptest.NewRequest(http.MethodPost, "/a/item", nil)
 	}, http.StatusMethodNotAllowed)
 	assertBudgeted(t, rejected, summary, "ROUTE", "method_not_allowed", "ROUTE/method_not_allowed/")
 }
 
 func TestCanonicalRefusalsShareAddressBudget(t *testing.T) {
-	rejected, summary := runBudgetRequests(t, nil, 70, func() *http.Request {
+	rejected, summary := runBudgetRequests(t, nil, audit.RefusalRecords+overBudget, func() *http.Request {
 		return httptest.NewRequest(http.MethodGet, "/a/../b", nil)
 	}, http.StatusBadRequest)
 	assertBudgeted(t, rejected, summary, "CANONICAL", "bad_request", "CANONICAL/bad_request/")
 }
 
 func TestBadMaxForwardsRefusalsShareAddressBudget(t *testing.T) {
-	rejected, summary := runBudgetRequests(t, nil, 70, func() *http.Request {
+	rejected, summary := runBudgetRequests(t, nil, audit.RefusalRecords+overBudget, func() *http.Request {
 		req := httptest.NewRequest(http.MethodOptions, "/a/item", nil)
 		req.Header.Set("Max-Forwards", "1, 2")
 		return req
@@ -194,7 +198,7 @@ func TestValidationRefusalsStayFull(t *testing.T) {
 		t.Fatal(err)
 	}
 	token := iss.Token(t, issuertest.Changed(issuertest.ValidClaims("cust-01"), map[string]any{"roles": []string{"customer"}}))
-	rejected, summary := runBudgetRequests(t, v, 70, func() *http.Request {
+	rejected, summary := runBudgetRequests(t, v, audit.RefusalRecords+overBudget, func() *http.Request {
 		req := httptest.NewRequest(http.MethodPost, "/items", strings.NewReader(`{}`))
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")

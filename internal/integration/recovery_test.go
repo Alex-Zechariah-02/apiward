@@ -7,11 +7,10 @@ import (
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
-
-const crashExit = 86
 
 func TestCrashDuringPublication(t *testing.T) {
 	t.Parallel()
@@ -35,8 +34,8 @@ func TestCrashDuringPublication(t *testing.T) {
 			if _, code := e.Publish(change); code != 0 {
 				t.Fatalf("publication answered %d instead of crashing", code)
 			}
-			if code := e.WaitExit(); code != crashExit {
-				t.Fatalf("exit code %d, want %d\n%s", code, crashExit, e.Output)
+			if code := e.WaitExit(); code != fault.ExitCode {
+				t.Fatalf("exit code %d, want %d\n%s", code, fault.ExitCode, e.Output)
 			}
 
 			wantRevisions, wantCommitted := 1, 0
@@ -145,8 +144,8 @@ func TestLifecycleSurvivesCrash(t *testing.T) {
 			if code, _, body := send(); code != 0 {
 				t.Fatalf("answered %d instead of crashing: %s", code, body)
 			}
-			if code := e.WaitExit(); code != crashExit {
-				t.Fatalf("exit code %d, want %d\n%s", code, crashExit, e.Output)
+			if code := e.WaitExit(); code != fault.ExitCode {
+				t.Fatalf("exit code %d, want %d\n%s", code, fault.ExitCode, e.Output)
 			}
 
 			// What a restart serves: the committed state, or the earlier one.
@@ -225,8 +224,8 @@ func TestTimeoutSurvivesCrash(t *testing.T) {
 			e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT="+point)
 			harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 			e.ProvisionalFrom(harness, e.CpaCandidate(), 1, 2, "timeout-crash-case")
-			if code := e.WaitExit(); code != crashExit {
-				t.Fatalf("exit code %d, want %d\n%s", code, crashExit, e.Output)
+			if code := e.WaitExit(); code != fault.ExitCode {
+				t.Fatalf("exit code %d, want %d\n%s", code, fault.ExitCode, e.Output)
 			}
 			e.Start(gatewaytest.Binaries.Plain)
 			if s := e.Status(); s.Revision != 1 || s.Provisional != 0 || s.Confirmed != 1 {

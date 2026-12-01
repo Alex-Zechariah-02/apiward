@@ -22,8 +22,6 @@ import (
 // faultinject tag. The point to trigger is chosen by the GATEWAY_FAULT
 // environment variable.
 
-const faultExitCode = 86
-
 // faultEnabled reports whether GATEWAY_FAULT names this point. When
 // GATEWAY_FAULT_ARMED names a file, the point applies only once that file
 // exists, so a test can sign in before the security log starts failing.
@@ -68,7 +66,7 @@ func CancelPoint(ctx context.Context, name string) {
 // crash at a precise point in a transition.
 func CrashPoint(name string) {
 	if faultEnabled(name) {
-		os.Exit(faultExitCode)
+		os.Exit(ExitCode)
 	}
 }
 
@@ -107,14 +105,14 @@ func WriteAudit(file *os.File, data []byte, offset int64, sync func(*os.File) er
 		return errors.New("injected audit failure after a partial write")
 	case faultEnabled("audit-torn-crash") && admission:
 		file.WriteAt(data[:len(data)/2], offset)
-		os.Exit(faultExitCode)
+		os.Exit(ExitCode)
 	}
 	return writeAudit(file, data, offset, func(file *os.File) error {
 		switch {
 		case faultEnabled("audit-sync"):
 			return errors.New("injected audit sync failure")
 		case faultEnabled("audit-crash-before-sync") && admission:
-			os.Exit(faultExitCode)
+			os.Exit(ExitCode)
 		case faultEnabled("audit-slow-sync") && admission:
 			time.Sleep(3 * time.Second)
 		}
@@ -158,7 +156,7 @@ func holdAudit() {
 		return
 	}
 	if err := os.WriteFile(hold+".held", nil, 0o600); err != nil {
-		os.Exit(faultExitCode)
+		os.Exit(ExitCode)
 	}
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		if _, err := os.Stat(hold); err != nil {
@@ -203,7 +201,7 @@ func WallOffset() time.Duration {
 	const maxOffset = math.MaxInt64 / int64(time.Millisecond)
 	const minOffset = math.MinInt64 / int64(time.Millisecond)
 	if ms > maxOffset || ms < minOffset {
-		os.Exit(faultExitCode)
+		os.Exit(ExitCode)
 	}
 	return time.Duration(ms) * time.Millisecond
 }
@@ -233,13 +231,13 @@ func SignalCapture(path, generation string) {
 	// Owner-only mode, so other users of the host cannot read the capture points.
 	file, err := os.OpenFile(os.Getenv("GATEWAY_HOLD_FILE"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
-		os.Exit(faultExitCode)
+		os.Exit(ExitCode)
 	}
 	if _, err := file.WriteString(generation + "\n"); err != nil {
-		os.Exit(faultExitCode)
+		os.Exit(ExitCode)
 	}
 	if err := file.Close(); err != nil {
-		os.Exit(faultExitCode)
+		os.Exit(ExitCode)
 	}
 
 	release := os.Getenv("GATEWAY_HOLD_RELEASE")

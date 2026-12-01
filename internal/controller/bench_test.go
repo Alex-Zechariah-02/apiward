@@ -54,7 +54,7 @@ func BenchmarkEffectiveGeneration(b *testing.B) {
 		{ID: 3, Type: store.OverrideException, Control: store.ControlPermit, Role: "READER", Operation: "write-a", Target: "permit:READER:write-a", ExpiresAt: expires},
 		{ID: 5, Type: store.OverrideException, Control: store.ControlRate, Operation: "read-a", Count: 9, Target: "rate:read-a", ExpiresAt: expires},
 	}
-	network := closedNetwork(&testing.T{})
+	network := closedNetwork(b)
 	b.ReportAllocs()
 	for b.Loop() {
 		unlabelled, err := effectiveGeneration(network, base, 0, time.Time{}, overrides, policy.Limits{})
