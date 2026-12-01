@@ -10,13 +10,15 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 )
 
 // A file of exactly maxPinned certificates loads; one more is refused.
@@ -42,15 +44,14 @@ func TestPinnedRootsAtBound(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		data []byte
-		ok   bool
-		want string
-	}{{"at-bound.pem", atBound, true, ""}, {"over-bound.pem", full, false, fmt.Sprintf("1 to %d certificates", maxPinned)}} {
+		want error
+	}{{"at-bound.pem", atBound, nil}, {"over-bound.pem", full, errRootCount}} {
 		path := filepath.Join(dir, tc.name)
 		if err := os.WriteFile(path, tc.data, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := loadRoots(path); (err == nil) != tc.ok || err != nil && !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: %v, want loaded %v, a refusal naming %q", tc.name, err, tc.ok, tc.want)
+		if _, err := loadRoots(path); !errors.Is(err, tc.want) || (err == nil) != (tc.want == nil) {
+			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
 		}
 	}
 }
@@ -74,15 +75,14 @@ func TestPEMFileAtBound(t *testing.T) {
 	dir := t.TempDir()
 	for _, tc := range []struct {
 		size int
-		ok   bool
-		want string
-	}{{maxPEMBytes, true, ""}, {maxPEMBytes + 1, false, fmt.Sprintf("larger than %d bytes", maxPEMBytes)}} {
+		want error
+	}{{maxPEMBytes, nil}, {maxPEMBytes + 1, filecheck.ErrTooLarge}} {
 		path := filepath.Join(dir, fmt.Sprintf("%d.pem", tc.size))
 		if err := os.WriteFile(path, make([]byte, tc.size), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ReadPEM(path, nil); (err == nil) != tc.ok || err != nil && !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%d bytes: %v, want read %v, a refusal naming %q", tc.size, err, tc.ok, tc.want)
+		if _, err := ReadPEM(path, nil); !errors.Is(err, tc.want) || (err == nil) != (tc.want == nil) {
+			t.Errorf("%d bytes: %v, want %v", tc.size, err, tc.want)
 		}
 	}
 }

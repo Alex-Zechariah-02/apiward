@@ -40,6 +40,9 @@ const (
 	minRSABits = 2048
 )
 
+// errRootCount refuses a CA file outside 1 to maxPinned certificates.
+var errRootCount = fmt.Errorf("must hold 1 to %d certificates", maxPinned)
+
 // ProfileSettings is one TLS profile of the operator file.
 type ProfileSettings struct {
 	ID                    string `json:"id"`
@@ -175,7 +178,7 @@ func loadRoots(path string) (*x509.CertPool, error) {
 		count++
 	}
 	if count == 0 || count > maxPinned {
-		return nil, fmt.Errorf("must hold 1 to %d certificates", maxPinned)
+		return nil, errRootCount
 	}
 	return roots, nil
 }

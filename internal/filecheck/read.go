@@ -11,6 +11,9 @@ import (
 	"os"
 )
 
+// ErrTooLarge refuses a file over Read's limit.
+var ErrTooLarge = errors.New("the file is larger")
+
 // Regular returns the information of the file at path, refusing anything
 // but a regular file (a directory, pipe, device or socket) without opening
 // it.
@@ -61,14 +64,14 @@ func Read(path string, limit int64, check func(os.FileInfo) error) ([]byte, erro
 	}
 	// Refused before any read; the bounded read still stops a file that grows.
 	if info.Size() > limit {
-		return nil, fmt.Errorf("the file is larger than %d bytes", limit)
+		return nil, fmt.Errorf("%w than %d bytes", ErrTooLarge, limit)
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		return nil, err
 	}
 	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("the file is larger than %d bytes", limit)
+		return nil, fmt.Errorf("%w than %d bytes", ErrTooLarge, limit)
 	}
 	return data, nil
 }
