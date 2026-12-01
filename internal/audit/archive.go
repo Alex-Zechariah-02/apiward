@@ -244,10 +244,15 @@ func copyFile(src, dst string) error {
 	return errors.Join(err, out.Close())
 }
 
-// probe checks the archive folder takes a synced write, creating it first.
+// probe checks the archive folder can be listed and takes a synced write,
+// creating it first: files that cannot be listed escape the archive budget
+// and eviction.
 func (r *archiver) probe() error {
 	// 0700 keeps the archive folder the gateway's own.
 	if err := os.MkdirAll(r.dir, 0o700); err != nil {
+		return err
+	}
+	if _, err := os.ReadDir(r.dir); err != nil {
 		return err
 	}
 	path := filepath.Join(r.dir, ".probe")

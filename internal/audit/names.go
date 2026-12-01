@@ -59,7 +59,8 @@ func rotatedName(active string, at time.Time) string {
 // RotatedFiles lists the rotated files of the active file in its folder and
 // in archive ("" for none), oldest first, one entry per plain name: while a
 // file is being compressed both copies exist, and the original is listed.
-// An archive folder that cannot be read (unmounted, removed) adds nothing.
+// An archive folder that cannot be read (unmounted, removed) adds nothing;
+// the archiver's probe marks it unavailable, so nothing is moved there.
 func RotatedFiles(active, archive string) ([]RotatedFile, error) {
 	files, err := listRotated(filepath.Dir(active), filepath.Base(active))
 	if err != nil {
