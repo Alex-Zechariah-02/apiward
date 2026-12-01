@@ -131,6 +131,18 @@ func (s *Table) alive(e *entry, now time.Time) bool {
 	return now.Before(e.session.Expires) && now.Before(time.Unix(0, e.lastSeen.Load()).Add(s.idle))
 }
 
+// touch records activity at now. Lookups run in parallel under the read
+// lock, so a later one may finish first: lastSeen only moves forward.
+func (e *entry) touch(now time.Time) {
+	at := now.UnixNano()
+	for {
+		seen := e.lastSeen.Load()
+		if at <= seen || e.lastSeen.CompareAndSwap(seen, at) {
+			return
+		}
+	}
+}
+
 // Lookup returns the session for a token and records the activity. An unknown
 // token is never adopted; an expired one is removed.
 func (s *Table) Lookup(token string, now time.Time) (Session, string) {
@@ -143,7 +155,7 @@ func (s *Table) Lookup(token string, now time.Time) (Session, string) {
 	found := s.byHash[hash]
 	live := found != nil && s.alive(found, now)
 	if live {
-		found.lastSeen.Store(now.UnixNano())
+		found.touch(now)
 	}
 	s.mu.RUnlock()
 	switch {
