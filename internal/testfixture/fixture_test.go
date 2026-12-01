@@ -183,7 +183,9 @@ func TestEveryArrivalIsRecorded(t *testing.T) {
 
 func TestFullReceiptLogRefusesRequests(t *testing.T) {
 	s := service(t, "inventory")
-	s.receipts = make([]Receipt, maxReceipts)
+	for range maxReceipts {
+		s.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/inventory/items", nil))
+	}
 	rec := httptest.NewRecorder()
 	s.ServeHTTP(rec, httptest.NewRequest(http.MethodPatch, "/inventory/items/ITM-001", strings.NewReader(`{"delta":1}`)))
 	if rec.Code != http.StatusServiceUnavailable || len(s.receipts) != maxReceipts {
