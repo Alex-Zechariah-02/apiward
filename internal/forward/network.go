@@ -166,7 +166,8 @@ func loadRoots(path string) (*x509.CertPool, error) {
 		return nil, err
 	}
 	roots, count := x509.NewCertPool(), 0
-	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {
+	block, rest := pem.Decode(data)
+	for ; block != nil; block, rest = pem.Decode(rest) {
 		if block.Type != "CERTIFICATE" {
 			return nil, fmt.Errorf("holds a %s block; only CERTIFICATE blocks are allowed", block.Type)
 		}
@@ -176,6 +177,10 @@ func loadRoots(path string) (*x509.CertPool, error) {
 		}
 		roots.AddCert(certificate)
 		count++
+	}
+	// pem.Decode stops at the first damaged block; what it leaves is refused.
+	if len(bytes.TrimSpace(rest)) != 0 {
+		return nil, errors.New("holds data after its last readable certificate")
 	}
 	if count == 0 || count > maxPinned {
 		return nil, errRootCount

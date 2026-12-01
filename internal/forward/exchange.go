@@ -10,6 +10,7 @@ package forward
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptrace"
 	"sync/atomic"
@@ -47,7 +48,7 @@ func (p *connPool) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	fresh, dialErr := p.dial(req.Context(), key)
 	if dialErr != nil {
-		return nil, err
+		return nil, errors.Join(err, dialErr)
 	}
 	return fresh.conn.RoundTrip(req)
 }

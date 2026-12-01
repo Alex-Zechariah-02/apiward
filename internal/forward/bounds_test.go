@@ -56,6 +56,28 @@ func TestPinnedRootsAtBound(t *testing.T) {
 	}
 }
 
+// A CA file whose later block is damaged is refused, never loaded short.
+func TestRootsRefuseADamagedLaterBlock(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "root"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	path := filepath.Join(t.TempDir(), "damaged.pem")
+	if err := os.WriteFile(path, append(good, "-----BEGIN CERTIFICATE-----\n!!!\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadRoots(path); err == nil {
+		t.Fatal("a CA file with a damaged later block loaded")
+	}
+}
+
 // Exactly MaxProfiles TLS profiles load; one more is refused.
 func TestProfilesAtBound(t *testing.T) {
 	settings := make([]ProfileSettings, MaxProfiles+1)
