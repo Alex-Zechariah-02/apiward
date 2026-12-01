@@ -1,45 +1,17 @@
-// The module runner: the built-in controls registered as modules, and the
-// checks of other compiled-in modules run at their fixed phase.
+// The module runner: the checks of compiled-in modules run at their fixed
+// phase; the module package registers the built-in controls.
 
 package pipeline
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
-	"runtime/debug"
 	"slices"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/module"
 )
-
-// builtin is one of the controls the handler runs itself as a fixed stage.
-// It is registered so every build lists it and no other module can take its
-// ID; it compiles to no module check.
-type builtin struct{ info module.Info }
-
-func (b builtin) Info() module.Info { return b.info }
-
-func (builtin) Compile(module.Operation, json.RawMessage) (module.Check, error) { return nil, nil }
-
-func init() {
-	version := "(devel)"
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		version = info.Main.Version
-	}
-	for _, b := range []module.Info{
-		{ID: "jwt", Phase: module.Identity},
-		{ID: "rbac", Phase: module.Authorise},
-		{ID: "rate", Phase: module.Traffic},
-		{ID: "body", Phase: module.Validate},
-		{ID: "validation", Phase: module.Validate},
-	} {
-		b.Version = version
-		module.Register(builtin{b})
-	}
-}
 
 // phaseStage is the stage whose result a module refusal or failure of each
 // phase is recorded at.

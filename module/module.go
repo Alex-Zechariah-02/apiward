@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -170,8 +171,39 @@ func (r Result) Reason() string {
 // The ID is a policy operation member and appears in status and records, so it stays plain.
 var idFormat = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
-// Builtins are the IDs of the gateway's own controls.
-var builtins = []string{"jwt", "rbac", "rate", "body", "validation"}
+// builtins are the gateway's own controls, which the pipeline runs itself
+// as fixed stages. They are registered so every build lists them and no
+// other module can take their IDs; they compile to no check.
+var builtins = []Info{
+	{ID: "jwt", Phase: Identity},
+	{ID: "rbac", Phase: Authorise},
+	{ID: "rate", Phase: Traffic},
+	{ID: "body", Phase: Validate},
+	{ID: "validation", Phase: Validate},
+}
+
+// builtin is one of builtins registered as a module.
+type builtin struct{ info Info }
+
+func (b builtin) Info() Info { return b.info }
+
+func (builtin) Compile(Operation, json.RawMessage) (Check, error) { return nil, nil }
+
+func init() {
+	version := "(devel)"
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		version = info.Main.Version
+	}
+	for _, b := range builtins {
+		b.Version = version
+		Register(builtin{b})
+	}
+}
+
+// isBuiltin reports whether id names one of builtins.
+func isBuiltin(id string) bool {
+	return slices.ContainsFunc(builtins, func(b Info) bool { return b.ID == id })
+}
 
 // reserved are operation members that are not module settings.
 var reserved = []string{"id", "api", "method", "target", "access", "auth", "headers", "when"}
@@ -245,7 +277,7 @@ func sorted(withBuiltins bool) []Control {
 	defer mu.RUnlock()
 	var out []Control
 	for id, c := range controls {
-		if withBuiltins || !slices.Contains(builtins, id) {
+		if withBuiltins || !isBuiltin(id) {
 			out = append(out, c)
 		}
 	}

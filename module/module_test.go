@@ -8,6 +8,7 @@ import (
 	"flag"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -30,8 +31,8 @@ func TestRegisteredIdentityStays(t *testing.T) {
 		Register(shifting{calls: new(atomic.Int32)})
 		want := Info{ID: "shifting", Phase: Traffic}
 		for range 2 {
-			if got := Registered(); len(got) != 1 || got[0] != want {
-				t.Fatalf("registered: %v, want [%v]", got, want)
+			if got := Registered(); len(got) != len(builtins)+1 || !slices.Contains(got, want) {
+				t.Fatalf("registered: %v, want the built-ins and %v", got, want)
 			}
 			if got := Extensions(); len(got) != 1 || got[0].Info() != want {
 				t.Fatalf("extensions answer %v, want %v", got[0].Info(), want)
@@ -56,8 +57,8 @@ func (s shifting) Info() Info {
 
 func (shifting) Compile(Operation, json.RawMessage) (Check, error) { return nil, nil }
 
-// inChild runs check in a new test process, whose registry starts empty, and
-// fails t when that process fails.
+// inChild runs check in a new test process, whose registry holds only the
+// built-ins, and fails t when that process fails.
 func inChild(t *testing.T, child string, check func(*testing.T)) {
 	t.Helper()
 	if flag.Arg(0) == child {
@@ -83,7 +84,7 @@ func inChild(t *testing.T, child string, check func(*testing.T)) {
 func checkRegister(t *testing.T) {
 	t.Helper()
 	Register(named("taken"))
-	for _, id := range []string{"", "Upper", "has-dash", "target", "taken"} {
+	for _, id := range []string{"", "Upper", "has-dash", "target", "taken", "jwt"} {
 		func() {
 			defer func() {
 				if recover() == nil {
@@ -93,8 +94,8 @@ func checkRegister(t *testing.T) {
 			Register(named(id))
 		}()
 	}
-	if got := Registered(); len(got) != 1 || got[0].ID != "taken" {
-		t.Fatalf("registered: %v", got)
+	if got := Extensions(); len(got) != 1 || got[0].Info().ID != "taken" {
+		t.Fatalf("extensions: %v", got)
 	}
 }
 
