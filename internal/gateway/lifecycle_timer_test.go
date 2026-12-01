@@ -16,12 +16,18 @@ import (
 func TestStopRacesDeadline(t *testing.T) {
 	t.Parallel()
 	outcomes := map[string]int{}
+	lead := 400 * time.Millisecond
 	for round := range 10 {
 		e := gatewaytest.NewEnv(t)
 		provisional := e.Policy(e.A, true)
-		deadline := time.UnixMilli(time.Now().Add(400 * time.Millisecond).UnixMilli())
+		deadline := time.UnixMilli(time.Now().Add(lead).UnixMilli())
 		gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{Provisional: &provisional, Deadline: deadline})
 		c, _ := own(e, controllerConfig(e))
+		// An owner that started too late for the earliest stop leaves only
+		// one outcome reachable; later rounds give it a longer lead.
+		if time.Until(deadline) < 150*time.Millisecond {
+			lead = min(2*lead, 5*time.Second)
+		}
 
 		// Stop lands from 100 ms before to 80 ms after the timer: a wider
 		// window than the scheduling delay of a loaded parallel test run, so
