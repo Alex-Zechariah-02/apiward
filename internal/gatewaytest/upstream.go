@@ -23,6 +23,7 @@ type Receipt struct {
 	Authorization bool
 	Headers       http.Header
 	Body          string
+	BodyErr       error       // non-nil when the body read aborted; Body holds what arrived
 	Trailer       http.Header // request trailers, known once the body is read
 }
 
@@ -52,8 +53,9 @@ func NewReceiver(t *testing.T, name string) *Receiver {
 }
 
 func (rc *Receiver) serve(w http.ResponseWriter, r *http.Request) {
-	// The whole body, so a test can compare what arrived with what it sent.
-	body, _ := io.ReadAll(r.Body)
+	// The whole body, so a test can compare what arrived with what it sent;
+	// a cut read is recorded, not taken for the whole body.
+	body, bodyErr := io.ReadAll(r.Body)
 	rc.mu.Lock()
 	// Every receipt is kept, and read back by position, so none may be dropped.
 	rc.got = append(rc.got, Receipt{
@@ -66,6 +68,7 @@ func (rc *Receiver) serve(w http.ResponseWriter, r *http.Request) {
 		Authorization: r.Header.Get("Authorization") != "",
 		Headers:       r.Header.Clone(),
 		Body:          string(body),
+		BodyErr:       bodyErr,
 		Trailer:       r.Trailer.Clone(),
 	})
 	handle := rc.Handle

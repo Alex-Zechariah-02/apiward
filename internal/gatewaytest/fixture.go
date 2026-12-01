@@ -4,7 +4,6 @@
 package gatewaytest
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -28,7 +27,7 @@ type FixtureProcess struct {
 	Addr    string // API listener, reached only through the gateway
 	Control string // receipts, state and reset; requires the secret
 	Secret  string
-	output  *bytes.Buffer
+	output  *LogBuffer
 }
 
 // StartFixtures runs the three fixture APIs on loopback, each with its own
@@ -54,7 +53,7 @@ func StartFixtureSet(t *testing.T, binary string, extraEnv ...string) map[string
 			Addr:    FreeAddr(t),
 			Control: FreeAddr(t),
 			Secret:  hex.EncodeToString(secret),
-			output:  &bytes.Buffer{},
+			output:  &LogBuffer{},
 		}
 		secretFile := filepath.Join(dir, name+".secret")
 		// Owner-readable only: the secret authorises receipts, state and reset on the control listener.

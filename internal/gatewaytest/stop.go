@@ -4,6 +4,8 @@
 package gatewaytest
 
 import (
+	"errors"
+	"os"
 	"strings"
 	"time"
 )
@@ -17,7 +19,14 @@ func (e *Env) Stop() {
 	if e.Process == nil {
 		return
 	}
-	e.Process.Process.Kill()
+	if err := e.Process.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		// A failed kill can still race an exit already under way: wait once, bounded.
+		select {
+		case <-e.exited:
+		case <-time.After(30 * time.Second):
+		}
+		e.T.Fatalf("killing the gateway: %v\n%s", err, e.Output)
+	}
 	// A killed process always exits, so this wait needs no bound.
 	<-e.exited
 	e.Process = nil

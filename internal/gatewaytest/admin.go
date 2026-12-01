@@ -79,7 +79,9 @@ func (e *Env) Login(name, password string) (AdminSession, int) {
 	var view struct {
 		CSRF string `json:"csrf_token"`
 	}
-	json.Unmarshal([]byte(data), &view)
+	if err := json.Unmarshal([]byte(data), &view); err != nil {
+		e.T.Fatalf("login 201 body: %v: %s", err, data)
+	}
 	for _, cookie := range (&http.Response{Header: header}).Cookies() {
 		if cookie.Name == AdminCookie {
 			return AdminSession{Cookie: cookie.Value, CSRF: view.CSRF}, code
@@ -177,7 +179,9 @@ func (e *Env) Status() Status {
 		e.T.Fatalf("status: %d %s", code, body)
 	}
 	var s Status
-	json.Unmarshal([]byte(body), &s)
+	if err := json.Unmarshal([]byte(body), &s); err != nil {
+		e.T.Fatalf("status 200 body: %v: %s", err, body)
+	}
 	return s
 }
 

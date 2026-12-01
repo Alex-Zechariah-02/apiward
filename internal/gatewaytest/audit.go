@@ -109,8 +109,25 @@ func ParseAudit(data []byte, file string) ([]map[string]any, error) {
 		case json.Unmarshal(line, &ev) != nil:
 			broken = append(broken, offset)
 		default:
-			if at, ok := ev["offset"].(float64); ok && ev["kind"] == "audit.recovered" && ev["file"] == file {
-				recovered[int(at)] = true
+			if ev["kind"] == "audit.recovered" && ev["file"] == file {
+				// ev decodes numbers as float64, so the offset is decoded
+				// integrally on its own: int() truncation could name another record.
+				var rec struct {
+					Offset json.Number `json:"offset"`
+				}
+				if err := json.Unmarshal(line, &rec); err != nil {
+					return nil, fmt.Errorf("audit.recovered offset is not a number: %w", err)
+				}
+				if rec.Offset != "" {
+					at, err := rec.Offset.Int64()
+					if err != nil {
+						return nil, fmt.Errorf("audit.recovered offset %q is not an integer", rec.Offset)
+					}
+					if at < 0 || at >= int64(len(data)) {
+						return nil, fmt.Errorf("audit.recovered offset %d is not within %s", at, file)
+					}
+					recovered[int(at)] = true
+				}
 			}
 			if kind, _ := ev["kind"].(string); !LogOwn(kind) {
 				events = append(events, ev)

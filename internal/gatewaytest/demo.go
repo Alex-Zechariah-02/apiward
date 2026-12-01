@@ -72,7 +72,10 @@ func StartDemo(t *testing.T, dir, web string) (*exec.Cmd, io.WriteCloser, <-chan
 	t.Cleanup(func() {
 		input.Close()
 		select {
-		case <-exited:
+		case err := <-exited:
+			if err != nil {
+				t.Errorf("demo exited with %v\n%s", err, output)
+			}
 		case <-time.After(demoStopWait):
 			stopDemoGroup(t, group, exited)
 			t.Errorf("demo cleanup exceeded its bound: %s", output)
@@ -111,7 +114,12 @@ func startDemoGroup(t *testing.T, cmd *exec.Cmd) (*processGroup, <-chan error) {
 func stopDemoGroup(t *testing.T, group *processGroup, exited <-chan error) {
 	t.Helper()
 	if err := group.kill(); err != nil {
-		t.Errorf("stopping the demo process group: %v", err)
+		// A failed kill can still race an exit already under way: wait once, bounded.
+		select {
+		case <-exited:
+		case <-time.After(demoStopWait):
+		}
+		t.Fatalf("stopping the demo process group: %v", err)
 	}
 	<-exited
 }

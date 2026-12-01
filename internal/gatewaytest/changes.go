@@ -19,7 +19,9 @@ func (e *Env) Activate(s AdminSession, c store.CandidateRecord, seconds int64, i
 	body := string(MustJSON(map[string]any{"candidate": c.ID, "checksum": c.Checksum, "confirm_within_seconds": seconds}))
 	code, data, _ := e.As(s, http.MethodPost, "/admin/provisional", body, "If-Match", ifMatch, "Idempotency-Key", key)
 	var outcome controller.Outcome
-	json.Unmarshal([]byte(data), &outcome)
+	if err := json.Unmarshal([]byte(data), &outcome); err != nil && code == http.StatusOK {
+		e.T.Fatalf("activation 200 body: %v: %s", err, data)
+	}
 	return code, outcome, data
 }
 
@@ -30,7 +32,9 @@ func (e *Env) Resolve(s AdminSession, action string, revision int64, ifMatch, ke
 	body := string(MustJSON(map[string]any{"revision": revision}))
 	code, data, _ := e.As(s, http.MethodPost, "/admin/provisional/"+action, body, "If-Match", ifMatch, "Idempotency-Key", key)
 	var outcome controller.Outcome
-	json.Unmarshal([]byte(data), &outcome)
+	if err := json.Unmarshal([]byte(data), &outcome); err != nil && code == http.StatusOK {
+		e.T.Fatalf("%s 200 body: %v: %s", action, err, data)
+	}
 	return code, outcome, data
 }
 
@@ -76,7 +80,9 @@ func (e *Env) Stage(s AdminSession, policy any, ifMatch, key string) (int, Stage
 	body := string(MustJSON(map[string]any{"policy": policy}))
 	code, data, _ := e.As(s, http.MethodPost, "/admin/candidates", body, "If-Match", ifMatch, "Idempotency-Key", key)
 	var reply StagedCandidate
-	json.Unmarshal([]byte(data), &reply)
+	if err := json.Unmarshal([]byte(data), &reply); err != nil && code == http.StatusCreated {
+		e.T.Fatalf("staging 201 body: %v: %s", err, data)
+	}
 	return code, reply, data
 }
 

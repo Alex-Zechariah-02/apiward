@@ -1,5 +1,6 @@
-// Test port issue: a port returns to the pool when the test that took it
-// ends, and test processes of one package draw from separate sub-blocks.
+// Harness checks needing no built binaries: test-port issue (a port returns
+// to the pool when the test that took it ends, test processes of one package
+// draw from separate sub-blocks) and the body helpers' size guards.
 
 package gatewaytest
 
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 // usePorts sets the port block of this process for one test and restores
@@ -156,4 +158,35 @@ func TestPortBlockChild(t *testing.T) {
 	}
 	fmt.Println("holding")
 	io.Copy(io.Discard, os.Stdin)
+}
+
+// TestClaimPortsRejectsANarrowBlock: a block under twice the shares cannot
+// give each share a lock port and one to draw, so it must be refused rather
+// than leave the share loop with a span under 2.
+func TestClaimPortsRejectsANarrowBlock(t *testing.T) {
+	err := claimPorts(30600, 30609)
+	if err == nil {
+		t.Fatal("claimPorts accepted a block narrower than the minimum")
+	}
+	if !strings.Contains(err.Error(), "20") {
+		t.Fatalf("claimPorts error does not name the minimum: %v", err)
+	}
+}
+
+// TestChunkedBodyRejectsBadSize: a chunk size under one must fail at once,
+// not loop forever on a body that never shrinks.
+func TestChunkedBodyRejectsBadSize(t *testing.T) {
+	done := make(chan bool, 1)
+	go func() {
+		defer func() { done <- recover() != nil }()
+		ChunkedBody(`{"a":1}`, 0)
+	}()
+	select {
+	case panicked := <-done:
+		if !panicked {
+			t.Error("ChunkedBody returned without a failure for a chunk size of zero")
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("ChunkedBody with a chunk size of zero did not fail")
+	}
 }

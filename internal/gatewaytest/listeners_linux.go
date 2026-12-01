@@ -22,7 +22,13 @@ func ListeningPorts(t *testing.T, pid int) []string {
 	for line := range strings.SplitSeq(string(out), "\n") {
 		fields := strings.Fields(line)
 		// ss -H prints six fields: state, two queues, local and peer addresses, then the owner.
-		if len(fields) >= 6 && fields[0] == "LISTEN" && strings.Contains(fields[5], owner) {
+		if len(fields) == 0 || fields[0] != "LISTEN" {
+			continue
+		}
+		if len(fields) < 6 {
+			t.Fatalf("ss printed a LISTEN line without its owner column: %q", line)
+		}
+		if strings.Contains(fields[5], owner) {
 			ports = append(ports, Port(fields[3]))
 		}
 	}

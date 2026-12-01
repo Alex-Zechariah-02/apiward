@@ -184,12 +184,18 @@ func (e *Env) OpenResponse(request string) (*http.Response, net.Conn) {
 // SizedBody returns a JSON object of exactly size bytes whose only member
 // starts with tag, so that concurrent bodies can be told apart.
 func SizedBody(tag string, size int) string {
+	if size < len(tag)+8 {
+		panic(fmt.Sprintf("SizedBody: size %d is under the minimum %d for tag %q", size, len(tag)+8, tag))
+	}
 	return `{"p":"` + tag + strings.Repeat("x", size-8-len(tag)) + `"}`
 }
 
 // ChunkedBody encodes body in chunks of at most size bytes, followed by the
 // last chunk.
 func ChunkedBody(body string, size int) string {
+	if size < 1 {
+		panic(fmt.Sprintf("ChunkedBody: chunk size %d is not positive", size))
+	}
 	var b strings.Builder
 	for len(body) > 0 {
 		n := min(size, len(body))
