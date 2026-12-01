@@ -76,10 +76,13 @@ func run(ctx context.Context, config string, listener net.Listener, logger *slog
 	case <-ctx.Done():
 	case failed = <-served:
 	}
-	stopCtx, cancel := context.WithTimeout(context.Background(), stopWait)
-	defer cancel()
-	if err := server.Shutdown(stopCtx); err != nil {
-		failed = errors.Join(failed, err)
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), stopWait)
+	defer cancelShutdown()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		// Connections that outlived the drain are closed, not left open.
+		failed = errors.Join(failed, err, server.Close())
 	}
+	stopCtx, cancelStop := context.WithTimeout(context.Background(), stopWait)
+	defer cancelStop()
 	return errors.Join(failed, gw.Stop(stopCtx))
 }
