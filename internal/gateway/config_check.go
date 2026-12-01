@@ -75,15 +75,13 @@ func (f nativeFile) check() (nativeConfig, error) {
 	if g.MetricsListen != nil {
 		metrics = *g.MetricsListen
 	}
-	address, err := netip.ParseAddrPort(metrics)
-	if err != nil || (!address.Addr().IsLoopback() && !g.MetricsListenAny) || address.Port() == 0 {
-		return nativeConfig{}, errors.New("gateway.metrics_listen must be a loopback address with a nonzero port (any address only with gateway.metrics_listen_any)")
+	if err := checkLoopbackListen("gateway.metrics_listen", metrics, g.MetricsListenAny); err != nil {
+		return nativeConfig{}, err
 	}
 	cfg.metricsListen = metrics
 	if g.HealthListen != nil {
-		address, err := netip.ParseAddrPort(*g.HealthListen)
-		if err != nil || (!address.Addr().IsLoopback() && !g.HealthListenAny) || address.Port() == 0 {
-			return nativeConfig{}, errors.New("gateway.health_listen must be a loopback address with a nonzero port (any address only with gateway.health_listen_any)")
+		if err := checkLoopbackListen("gateway.health_listen", *g.HealthListen, g.HealthListenAny); err != nil {
+			return nativeConfig{}, err
 		}
 		cfg.healthListen = *g.HealthListen
 	}
@@ -119,6 +117,7 @@ func (f nativeFile) check() (nativeConfig, error) {
 		{"upstream.idle_conn_timeout", u.IdleConnTimeout, defaultIdleConn, minUpstreamTimeout, maxUpstreamTimeout, &cfg.pool.IdleTimeout},
 		{"upstream.tls_session_lifetime", u.TLSSessionLifetime, defaultSessionLife, minSessionLife, maxSessionLife, &cfg.sessionLife},
 	}
+	var err error
 	for _, s := range durations {
 		if *s.into, err = durationSetting(s.name, s.value, s.def, s.low, s.high); err != nil {
 			return nativeConfig{}, err
@@ -204,6 +203,17 @@ func (f nativeFile) check() (nativeConfig, error) {
 		cfg.adminUI = *g.AdminUI
 	}
 	return cfg, nil
+}
+
+// checkLoopbackListen checks a metrics or health listener's address: a
+// loopback address with a nonzero port, or any address when the setting's
+// any flag allows it.
+func checkLoopbackListen(name, listen string, all bool) error {
+	address, err := netip.ParseAddrPort(listen)
+	if err != nil || (!address.Addr().IsLoopback() && !all) || address.Port() == 0 {
+		return fmt.Errorf("%s must be a loopback address with a nonzero port (any address only with %s_any)", name, name)
+	}
+	return nil
 }
 
 // check resolves the capacity ceilings: each omitted one takes its default,
