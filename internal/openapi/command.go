@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
+	"github.com/Alex-Zechariah-02/apiward/internal/once"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
@@ -94,24 +95,8 @@ func (c command) start(values map[string]string, read LimitsReader, stderr io.Wr
 // errUsage marks an error that the command line itself caused.
 var errUsage = errors.New("invalid command line")
 
-// single is a flag value that may be given only once.
-type single struct {
-	value string
-	set   bool
-}
-
-func (f *single) String() string { return f.value }
-
-func (f *single) Set(value string) error {
-	if f.set {
-		return errors.New("given more than once")
-	}
-	f.value, f.set = value, true
-	return nil
-}
-
 // toggle is a switch that may be given only once.
-type toggle struct{ single }
+type toggle struct{ once.Flag }
 
 func (f *toggle) IsBoolFlag() bool { return true }
 
@@ -122,7 +107,7 @@ func (f *toggle) Set(value string) error {
 	if err != nil {
 		return errors.New("not true or false")
 	}
-	return f.single.Set(strconv.FormatBool(on))
+	return f.Flag.Set(strconv.FormatBool(on))
 }
 
 func (c command) parse(args []string) (map[string]string, error) {
@@ -130,11 +115,11 @@ func (c command) parse(args []string) (map[string]string, error) {
 	set.SetOutput(io.Discard)
 	values := map[string]string{}
 	for _, name := range c.required {
-		set.Var(new(single), name, name)
+		set.Var(new(once.Flag), name, name)
 	}
 	for name, value := range c.optional {
 		values[name] = value
-		set.Var(new(single), name, name)
+		set.Var(new(once.Flag), name, name)
 	}
 	for _, name := range c.switches {
 		set.Var(new(toggle), name, name)

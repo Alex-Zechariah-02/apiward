@@ -4,7 +4,6 @@
 package gateway
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -12,6 +11,7 @@ import (
 	"os"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/admin"
+	"github.com/Alex-Zechariah-02/apiward/internal/once"
 	"github.com/Alex-Zechariah-02/apiward/internal/operator"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
@@ -71,9 +71,9 @@ func Main(args []string) int {
 	}
 	set := flag.NewFlagSet(command, flag.ContinueOnError)
 	set.SetOutput(io.Discard)
-	parsed := map[string]*onceFlag{}
+	parsed := map[string]*once.Flag{}
 	for _, name := range options {
-		value := new(onceFlag)
+		value := new(once.Flag)
 		parsed[name] = value
 		set.Var(value, name, "required "+name)
 	}
@@ -84,12 +84,12 @@ func Main(args []string) int {
 	}
 	values := map[string]string{}
 	for _, name := range options {
-		if parsed[name].value == "" {
+		if parsed[name].String() == "" {
 			logger.Error("--"+name+" is required", "command", command)
 			fmt.Fprintln(os.Stderr, nativeUsage)
 			return exitFailed
 		}
-		values[name] = parsed[name].value
+		values[name] = parsed[name].String()
 	}
 	switch command {
 	case "run":
@@ -115,23 +115,6 @@ func Main(args []string) int {
 		logger.Error("command failed", "command", command, "error", err)
 	}
 	return code
-}
-
-// onceFlag is a flag that may be given only once, so a command line cannot
-// name two configuration files of which one would be silently ignored.
-type onceFlag struct {
-	value string
-	set   bool
-}
-
-func (f *onceFlag) String() string { return f.value }
-
-func (f *onceFlag) Set(value string) error {
-	if f.set {
-		return errors.New("given more than once")
-	}
-	f.value, f.set = value, true
-	return nil
 }
 
 // printVersion runs the version command, which takes no options and reads no
