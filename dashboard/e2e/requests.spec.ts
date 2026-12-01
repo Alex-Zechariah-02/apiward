@@ -1,12 +1,11 @@
+// The request drawer: one request's facts and checks, opened from every
+// request row, from the top search and from its own address.
+
 import { expect, test } from '@playwright/test'
 import { adminURL } from './env'
 import { drawer, drawerFact, full, openLink, send, type RequestRecord } from './drawer'
 import { go, nav, record, shot } from './pages'
 import { admin, finish, open, ready } from './setup'
-
-// The request drawer: one request's facts and checks, opened from every
-// request row, from the top search and from its own address.
-// Each file starts its own gateway; setup.ts builds the state the tests read.
 
 let anonymous: RequestRecord
 let refused: RequestRecord
@@ -36,8 +35,9 @@ test.describe.serial('request drawer', () => {
     await expect(time).toHaveAttribute('datetime', anonymous.time)
     await expect(drawerFact(admin, 'Method and Path')).toContainText('GET /reports/summary')
     await expect(drawerFact(admin, 'Response')).toContainText('Refused · 401')
-    const version = /^r(\d+)/.exec(anonymous.generation)![1]
-    await expect(drawerFact(admin, 'Policy Version')).toContainText(`Version ${version}`)
+    const versionMatch = /^r(\d+)/.exec(anonymous.generation)
+    if (!versionMatch) throw new Error(`unexpected generation: ${anonymous.generation}`)
+    await expect(drawerFact(admin, 'Policy Version')).toContainText(`Version ${versionMatch[1]}`)
     await expect(drawerFact(admin, 'Policy Version')).toContainText(anonymous.generation)
     await expect(drawerFact(admin, 'Account')).toHaveText('None (no token)')
     await expect(drawerFact(admin, 'Client Address').locator('code')).toHaveText(anonymous.client_address)
@@ -53,10 +53,13 @@ test.describe.serial('request drawer', () => {
   })
 
   test('Back closes the drawer, a reload or a pasted address opens it, and Escape or Close return focus to the row', async () => {
+    await go(admin, 'Overview')
+    const link = openLink(admin, anonymous.request_id)
+    await link.click()
+    await expect(drawer(admin)).toBeVisible()
     await admin.goBack()
     await expect(drawer(admin)).toHaveCount(0)
     expect(admin.url()).toBe(`${adminURL}/#/overview`)
-    const link = openLink(admin, anonymous.request_id)
     await expect(link).toBeFocused()
 
     await link.click()

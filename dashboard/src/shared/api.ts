@@ -295,3 +295,5 @@ export function describe(request: MutationRequest): string {
   if (resource === 'keys' && id === 'reload' && action === undefined) return 'Reload the signing keys'
   return `${request.method} ${request.path}`
 }
+
+export const historyPageSize = 100

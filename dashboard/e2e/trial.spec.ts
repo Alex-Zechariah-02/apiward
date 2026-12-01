@@ -1,10 +1,10 @@
+// Concurrent sessions, lost answers, the keep guard, trial tiles and sessions ending during a trial.
+// Each file starts its own gateway; setup.ts builds the state the tests read.
+
 import { expect, test } from '@playwright/test'
 import { adminURL } from './env'
 import { activate, confirmTrial, createOverride, dialogButton, go, moreDetail, nav, record, resolve, revokeOverride, shot, signIn, stage, trial, trialStep } from './pages'
 import { admin, adminContext, admitted, demo, finish, listAll, open, password, propose, ready, sales, signedInPage, status } from './setup'
-
-// Concurrent sessions, lost answers, the keep guard, the Overview's trial and status tiles, and sessions ending during a trial.
-// Each file starts its own gateway; setup.ts builds the state the tests read.
 
 test.describe.serial('dashboard', () => {
   test.beforeAll(async ({ browser }) => {
@@ -15,58 +15,70 @@ test.describe.serial('dashboard', () => {
   test.afterAll(finish)
 
   test('concurrent sessions cannot overwrite each other and a lost answer is resolved by resending', async ({ browser }) => {
+    let refusalText: string | null = null
     const other = await signedInPage(browser, 'admin')
+    try {
+      await propose(admin, { role: 'CUSTOMER', operation: 'reports.summary' })
+      const first = await activate(admin, 600)
+      await go(other.page, 'Changes')
+      const target = (await status()).confirmed
+      await expect(other.page.getByRole('button', { name: 'Undo Change', exact: true })).toBeVisible()
+      await other.page.route('**/admin/status', (route) => route.abort())
+      try {
+        await resolve(admin, 'confirm')
+        await other.page.getByRole('main').getByRole('button', { name: 'Undo Change', exact: true }).click()
+        await expect(other.page.getByRole('dialog').getByRole('heading', { name: `Undo the change and return to version ${target}?` })).toBeVisible()
+        await dialogButton(other.page, 'Undo Change').click()
+        const refusal = other.page.getByRole('alert').filter({ has: other.page.locator('.more-details dd code', { hasText: /^409$/ }) })
+        await expect(refusal).toBeVisible()
+        await expect(refusal).toHaveClass(/tone-refused/)
+        await expect(moreDetail(refusal, 'Reason Code')).toHaveText('ALREADY_RESOLVED')
+        refusalText = await refusal.textContent()
+        await expect(other.page.getByText(/^Undone:/)).toHaveCount(0)
+        await shot(other.page, '13-stale-refusal')
+        expect(await status()).toMatchObject({ confirmed: first, revision: first })
+      } finally {
+        await other.page.unroute('**/admin/status')
+      }
+    } finally {
+      await other.context.close()
+    }
 
-    // One session confirms; the other's rollback, based on what it read
-    // earlier, is refused and shown as refused. The other session's status
-    // reads fail meanwhile (as on a dropped connection), so its page still
-    // shows the trial when its rollback reaches the gateway.
-    await propose(admin, { role: 'CUSTOMER', operation: 'reports.summary' })
-    const first = await activate(admin, 600)
-    await go(other.page, 'Changes')
-    const target = (await status()).confirmed
-    await expect(other.page.getByRole('button', { name: 'Undo Change', exact: true })).toBeVisible()
-    await other.page.route('**/admin/status', (route) => route.abort())
-    await resolve(admin, 'confirm')
-    await other.page.getByRole('main').getByRole('button', { name: 'Undo Change', exact: true }).click()
-    await expect(other.page.getByRole('dialog').getByRole('heading', { name: `Undo the change and return to version ${target}?` })).toBeVisible()
-    await dialogButton(other.page, 'Undo Change').click()
-    const refusal = other.page.getByRole('alert').filter({ has: other.page.locator('.more-details dd code', { hasText: /^4\d\d$/ }) })
-    await expect(refusal).toBeVisible()
-    await expect(refusal).toHaveClass(/tone-refused/)
-    const refusalText = await refusal.textContent()
-    await expect(other.page.getByText(/^Undone:/)).toHaveCount(0)
-    await shot(other.page, '13-stale-refusal')
-    expect(await status()).toMatchObject({ confirmed: first, revision: first })
-    await other.page.unroute('**/admin/status')
-
-    // A confirmation whose answer is lost: the gateway applies it, the page
-    // says the outcome is unknown, and resending the identical request returns
-    // the recorded receipt without a second transition.
+    // Lost confirm answer: no automatic duplicate send; explicit resend replays.
     await stage(admin, { file: demo.path('baseline.json') })
     const second = await activate(admin, 600)
     let lostReceipt: { transition_id?: string } = {}
-    await admin.route('**/admin/provisional/confirm', async (route) => {
-      const response = await route.fetch()
-      lostReceipt = await response.json()
-      await route.abort('connectionreset')
-    })
-    await go(admin, 'Changes')
-    await confirmTrial(admin)
-    await expect(admin.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
-    await expect(admin.getByText(/^Kept:/)).toHaveCount(0)
-    await shot(admin, '14-outcome-unknown')
-    expect(await status()).toMatchObject({ confirmed: second })
-    // Without sending anything again, the page looks the change up by its
-    // exact transition and finds it applied.
-    const unresolved = admin.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found)$/ })
-    await expect(unresolved).toContainText(`Keep version ${second}`)
-    await expect(unresolved.getByText(/^Applied: the gateway recorded it at /)).toBeVisible()
-    await admin.unroute('**/admin/provisional/confirm')
-    await admin.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
-    await expect(admin.getByText(`Kept: version ${second} is now the active policy.`)).toBeVisible()
-    // Changes also shows the earlier staging and trial receipts; this is the
-    // confirmation's own.
+    let confirmSends = 0
+    const countConfirm = (req: { method: () => string; url: () => string }) => {
+      if (req.method() === 'POST' && new URL(req.url()).pathname === '/admin/provisional/confirm') confirmSends++
+    }
+    admin.on('request', countConfirm)
+    try {
+      await admin.route('**/admin/provisional/confirm', async (route) => {
+        const response = await route.fetch()
+        lostReceipt = await response.json()
+        await route.abort('connectionreset')
+      })
+      try {
+        await go(admin, 'Changes')
+        await confirmTrial(admin)
+        await expect(admin.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
+        await expect(admin.getByText(/^Kept:/)).toHaveCount(0)
+        await shot(admin, '14-outcome-unknown')
+        expect(await status()).toMatchObject({ confirmed: second })
+        const unresolved = admin.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found)$/ })
+        await expect(unresolved).toContainText(`Keep version ${second}`)
+        await expect(unresolved.getByText(/^Applied: the gateway recorded it at /)).toBeVisible()
+        expect(confirmSends).toBe(1)
+      } finally {
+        await admin.unroute('**/admin/provisional/confirm')
+      }
+      await admin.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
+      await expect(admin.getByText(`Kept: version ${second} is now the active policy.`)).toBeVisible()
+      expect(confirmSends).toBe(2)
+    } finally {
+      admin.off('request', countConfirm)
+    }
     const receipt = admin.getByRole('main').locator('.notice', { hasText: `Kept: version ${second} is now the active policy.` })
     const shownTransition = await moreDetail(receipt, 'Transition').textContent()
     expect(shownTransition).toBe(lostReceipt.transition_id)
@@ -74,7 +86,6 @@ test.describe.serial('dashboard', () => {
       (h) => h.kind === 'cpa.confirm' && h.target === `revision ${second}`,
     )
     expect(confirms).toHaveLength(1)
-    await other.context.close()
     record('concurrency-and-lost-answer', { refusal: refusalText, lostReceipt, shownTransition, confirmTransitions: confirms.length })
   })
 
@@ -160,10 +171,10 @@ test.describe.serial('dashboard', () => {
       await propose(other.page, { role: 'CUSTOMER', operation: 'reports.summary' })
       const second = await activate(other.page, 600)
       await expect(admin.locator('#trial-title')).toHaveText(`Version ${second} is on trial`, { timeout: 10_000 })
-      // The undo is sent for the trial the dialog was opened on, which has ended, so the gateway refuses it.
       await dialogButton(admin, 'Undo Change').click()
-      const refusal = admin.getByRole('alert').filter({ has: admin.locator('.more-details dd code', { hasText: /^4\d\d$/ }) })
+      const refusal = admin.getByRole('alert').filter({ has: admin.locator('.more-details dd code', { hasText: /^409$/ }) })
       await expect(refusal).toBeVisible()
+      await expect(moreDetail(refusal, 'Reason Code')).toHaveText('ALREADY_RESOLVED')
       expect((await status()).provisional).toBe(second)
       await resolve(admin, 'rollback')
     } finally {
@@ -174,15 +185,12 @@ test.describe.serial('dashboard', () => {
   test('a status change while the keep check is reading is checked again', async ({ browser }) => {
     const other = await signedInPage(browser, 'admin')
     let release = () => {}
-    const held = new Promise<void>((done) => {
-      release = done
-    })
+    const held = new Promise<void>((done) => (release = done))
     try {
       const rule = await createOverride(other.page, { action: 'Restrict Temporarily: Stop a Role Calling an Endpoint', operation: 'inventory.stock.adjust', role: 'OPERATIONS', seconds: 600 })
       await propose(admin, { role: 'CUSTOMER', operation: 'reports.summary' })
       await activate(admin, 600)
       await go(admin, 'Changes')
-      // The keep check's read of the trial is held until the status has changed.
       await admin.route('**/admin/provisional', async (route) => {
         await held
         await route.continue()
@@ -214,9 +222,7 @@ test.describe.serial('dashboard', () => {
   test('the Overview says the trial is being read until the gateway answers', async () => {
     await go(admin, 'Changes')
     let release = () => {}
-    const held = new Promise<void>((done) => {
-      release = done
-    })
+    const held = new Promise<void>((done) => (release = done))
     await admin.route('**/admin/provisional', async (route) => {
       await held
       await route.continue()
@@ -271,20 +277,19 @@ test.describe.serial('dashboard', () => {
     // The session's lifetime (8 hours here) ends long before this deadline.
     await expect(admin.getByText(new RegExp(`^Your session ends at .+, before version ${revision}'s trial deadline\\.$`))).toBeVisible()
 
-    // The session ends elsewhere; this page finds out at its next read
-    // (every 3 s during a trial) and says what continues without it.
     const tab = await adminContext.newPage()
-    await tab.goto(adminURL + '/')
-    await expect(tab.getByText('Signed in as admin')).toBeAttached()
-    await tab.getByRole('button', { name: 'Sign Out' }).click()
-    await expect(tab.getByRole('heading', { name: 'Sign in' })).toBeVisible()
-    await tab.close()
+    try {
+      await tab.goto(adminURL + '/')
+      await expect(tab.getByText('Signed in as admin')).toBeAttached()
+      await tab.getByRole('button', { name: 'Sign Out' }).click()
+      await expect(tab.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+    } finally {
+      await tab.close()
+    }
     await expect(
       admin.getByText(new RegExp(`Version ${revision} was on trial when this page last read the gateway: unless someone keeps it, the gateway undoes it and returns to version ${confirmed} at `)),
     ).toBeVisible({ timeout: 15_000 })
     await shot(admin, '45-session-ended-during-trial')
-    // Signed in again, the trial is still on: the session's end changed
-    // nothing at the gateway.
     await signIn(admin, 'admin', password)
     expect((await status()).provisional).toBe(revision)
     await resolve(admin, 'rollback')

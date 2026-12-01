@@ -1,14 +1,17 @@
-import { spawnSync } from 'node:child_process'
+// Admin API refusals, security log failures, a restore and the secret scan.
+// Each file starts its own gateway; setup.ts builds the state the tests read.
+
+import { execFile } from 'node:child_process'
 import { rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
 import { expect, test } from '@playwright/test'
 import { adminURL, raw, siteURL } from './env'
 import { fromOtherSite } from './othersite'
 import { advanced, dialogButton, enrol, go, moreDetail, record, shot, signIn, stage } from './pages'
 import { admin, adminCall, adminContext, adminRequests, admitted, auditEvents, call, demo, expectNoSecrets, finish, handedOut, open, password, ready, scriptDialogs, sessionCookie, status, strip, token } from './setup'
 
-// Admin API refusals, security log failures, a restore and the secret scan.
-// Each file starts its own gateway; setup.ts builds the state the tests read.
+const runCommand = promisify(execFile)
 
 test.describe.serial('dashboard', () => {
   test.beforeAll(async ({ browser }) => {
@@ -26,28 +29,33 @@ test.describe.serial('dashboard', () => {
     const put = (headers: Record<string, string>) =>
       raw('PUT', adminURL + '/admin/blocked-accounts/cust-002', { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID(), ...headers }, change)
 
-    const cases = {
-      'website origin': await put({ Cookie: cookie, Origin: siteURL, 'X-CSRF-Token': csrf }),
-      'no origin': await put({ Cookie: cookie, 'X-CSRF-Token': csrf }),
-      'no CSRF token': await put({ Cookie: cookie, Origin: adminURL }),
-      'wrong CSRF token': await put({ Cookie: cookie, Origin: adminURL, 'X-CSRF-Token': 'x'.repeat(csrf.length) }),
-      'wrong host': await put({ Cookie: cookie, Origin: adminURL, 'X-CSRF-Token': csrf, Host: `localhost:${new URL(adminURL).port}` }),
-      'API token, no session': await put({ Authorization: `Bearer ${token('ops-01')}`, Origin: adminURL }),
+    const probes: readonly [string, Record<string, string>, number, string][] = [
+      ['website origin', { Cookie: cookie, Origin: siteURL, 'X-CSRF-Token': csrf }, 403, 'bad_origin'],
+      ['no origin', { Cookie: cookie, 'X-CSRF-Token': csrf }, 403, 'bad_origin'],
+      ['no CSRF token', { Cookie: cookie, Origin: adminURL }, 403, 'csrf'],
+      ['wrong CSRF token', { Cookie: cookie, Origin: adminURL, 'X-CSRF-Token': 'x'.repeat(csrf.length) }, 403, 'csrf'],
+      ['wrong host', { Cookie: cookie, Origin: adminURL, 'X-CSRF-Token': csrf, Host: `localhost:${new URL(adminURL).port}` }, 400, 'bad_host'],
+      ['API token, no session', { Authorization: `Bearer ${token('ops-01')}`, Origin: adminURL }, 401, 'no_session'],
+    ]
+    const statuses: Record<string, number> = {}
+    const reasonsByCase: Record<string, string[]> = {}
+    for (const [label, headers, expectedStatus, expectedReason] of probes) {
+      const start = auditEvents().length
+      const reply = await put(headers)
+      statuses[label] = reply.status
+      expect(reply.status, label).toBe(expectedStatus)
+      expect(reply.headers['access-control-allow-origin'], label).toBeUndefined()
+      const probeReasons = () =>
+        auditEvents()
+          .slice(start)
+          .filter((e) => (e.kind === 'admin.rejected' || e.kind === 'admin.denied') && e.path === '/admin/blocked-accounts/cust-002')
+          .map((e) => String(e.reason ?? ''))
+      await expect.poll(probeReasons, { message: label }).toContain(expectedReason)
+      reasonsByCase[label] = probeReasons()
     }
-    expect(Object.fromEntries(Object.entries(cases).map(([k, v]) => [k, v.status]))).toEqual({
-      'website origin': 403,
-      'no origin': 403,
-      'no CSRF token': 403,
-      'wrong CSRF token': 403,
-      'wrong host': 400,
-      'API token, no session': 401,
-    })
     expect((await raw('GET', adminURL + '/admin/status', { Authorization: `Bearer ${token('ops-01')}` })).status).toBe(401)
-    for (const reply of Object.values(cases)) expect(reply.headers['access-control-allow-origin']).toBeUndefined()
 
-    // A page on another site, in the browser that holds the session. Its
-    // requests are the audit events after the token probe's own refusal: the
-    // file's order separates them, where a clock comparison could not.
+    // A page on another site, in the browser that holds the session.
     await expect.poll(() => auditEvents().some((e) => e.path === '/admin/status' && e.kind === 'admin.rejected')).toBe(true)
     const attackStarted = auditEvents().length
     const read = await fromOtherSite(adminContext, async (attacker) => {
@@ -76,14 +84,6 @@ test.describe.serial('dashboard', () => {
 
     expect(await status()).toEqual(before)
     expect((await adminCall('GET', '/admin/blocked-accounts')).body.items).toEqual([])
-    const reasons = (path: string) =>
-      auditEvents()
-        .filter((e) => (e.kind === 'admin.rejected' || e.kind === 'admin.denied') && e.path === path)
-        .map((e) => e.reason)
-    await expect.poll(() => reasons('/admin/blocked-accounts/cust-002')).toEqual(expect.arrayContaining(['bad_origin', 'csrf', 'bad_host', 'no_session']))
-    // The session cookie is SameSite=Strict, so the other site's requests
-    // arrived without it. Refusals are written to the audit file shortly after
-    // the answer.
     const fromAttacker = (path: string) =>
       auditEvents()
         .slice(attackStarted)
@@ -91,7 +91,7 @@ test.describe.serial('dashboard', () => {
         .map((e) => `${e.kind} ${e.reason}`)
     await expect.poll(() => fromAttacker('/admin/provisional/rollback')).toEqual(['admin.rejected no_session'])
     await expect.poll(() => fromAttacker('/admin/status')).toEqual(['admin.rejected no_session'])
-    record('admin-api-refusals', { statuses: Object.fromEntries(Object.entries(cases).map(([k, v]) => [k, v.status])), read, reasons: reasons('/admin/blocked-accounts/cust-002') })
+    record('admin-api-refusals', { statuses, read, reasonsByCase })
   })
 
   test('a failing security event log is shown as such, nothing is admitted, and the gateway recovers by itself', async () => {
@@ -227,8 +227,7 @@ test.describe.serial('dashboard', () => {
       ['backup', '--config', demo.path('gateway.json'), '--output', backup],
       ['restore', '--config', demo.path('gateway.json'), '--backup', backup],
     ]) {
-      const result = spawnSync(program, args, { encoding: 'utf8' })
-      expect(result.status, `${args[0]}: ${result.stderr}`).toBe(0)
+      await runCommand(program, args, { encoding: 'utf8', timeout: 30_000 })
     }
     const secret = await demo.enrol('recovery', 'read,read_history,manage_subjects,manage_policy')
     handedOut.push(secret)
@@ -290,7 +289,11 @@ test.describe.serial('dashboard', () => {
   })
 
   test('no secret appears in browser storage, URLs, console output, built files, logs or evidence, and no content policy violation occurred', async () => {
+    if (adminRequests.length === 0) await go(admin, 'Overview')
+    expect(adminRequests.length).toBeGreaterThan(0)
     const scan = await expectNoSecrets()
+    expect(scan.secrets).toBeGreaterThan(0)
+    expect(scan.built).toBeGreaterThan(0)
     record('secret-scan', { secretsChecked: scan.secrets, builtFiles: scan.built, requests: adminRequests.length, consoleMessages: scan.consoleMessages, scriptDialogs })
   })
 })

@@ -1,9 +1,9 @@
+// Temporary rules: the dialog, restrictions, allowances, expiry and refusal during a trial.
+// Each file starts its own gateway; setup.ts builds the state the tests read.
+
 import { expect, test } from '@playwright/test'
 import { activate, createOverride, go, nav, record, resolve, revokeOverride, shot } from './pages'
 import { admin, adminCall, adjust, admitted, finish, open, propose, ready, rowFor, sales, status, stock, strip } from './setup'
-
-// Temporary rules: the dialog, restrictions, allowances, expiry and refusal during a trial.
-// Each file starts its own gateway; setup.ts builds the state the tests read.
 
 test.describe.serial('dashboard', () => {
   test.beforeAll(async ({ browser }) => {
@@ -85,13 +85,16 @@ test.describe.serial('dashboard', () => {
     await expect(facts).toContainText('2 min from the next request')
     await wizard.getByRole('button', { name: 'Check with the Gateway' }).click()
     await expect(wizard.getByText('The gateway would accept it now. Nothing has been created.')).toBeVisible()
+    expect((await status()).overrides).toEqual([])
     await shot(admin, '48-rule-wizard-review')
     // The review is the confirmation: Add rule on it sends the rule.
     await wizard.getByRole('button', { name: 'Add Rule', exact: true }).click()
     await expect(wizard).toHaveCount(0)
     const done = admin.getByText(/^Rule \d+ added\. It ends at /)
     await expect(done).toBeVisible()
-    const id = Number((await done.textContent())!.match(/Rule (\d+)/)![1])
+    const match = (await done.textContent())?.match(/Rule (\d+)/)
+    if (!match) throw new Error('expected rule id in confirmation notice')
+    const id = Number(match[1])
     expect((await status()).overrides).toContain(id)
     const filter = main.getByRole('searchbox', { name: 'Filter active temporary rules' })
     await filter.fill(`rule ${id}`)
@@ -202,7 +205,8 @@ test.describe.serial('dashboard', () => {
       { type: 'containment', control: 'operation', operation: 'orders.all', expires_in_seconds: 300 },
       { 'If-Match': policy.etag ?? '' },
     )
-    expect(JSON.stringify(refused.body).toUpperCase()).toContain('PROVISIONAL_ACTIVE')
+    expect(refused.status).toBe(409)
+    expect(refused.body).toMatchObject({ outcome: 'rejected', reason: 'PROVISIONAL_ACTIVE' })
     await shot(admin, '18-override-refused')
     expect((await status()).overrides).toEqual([])
     await resolve(admin, 'rollback')

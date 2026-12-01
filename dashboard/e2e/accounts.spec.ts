@@ -39,8 +39,6 @@ test.describe.serial('dashboard', () => {
     ])
     await shot(admin, '20-account-blocked')
 
-    // A block is not a policy change: the active policy is unchanged, and
-    // the next request is refused before it reaches any service.
     expect(await status()).toEqual(before)
     const refused = await adjust('ops-01', -1)
     expect(refused.status).toBe(403)
@@ -48,7 +46,6 @@ test.describe.serial('dashboard', () => {
     const [event] = (await adminCall('GET', '/admin/events?subject=ops-01&limit=1')).body.items
     expect(event).toMatchObject({ decision: 'refused', status: 403, stage: 'blocked', code: 'account_blocked', roles: ['OPERATIONS'] })
 
-    // The refusal's Ref finds the request and the check that decided it.
     await admin.getByRole('searchbox', { name: 'Search', exact: true }).fill(event.request_id)
     await admin.getByRole('searchbox', { name: 'Search', exact: true }).press('Enter')
     await expect(admin.getByRole('heading', { level: 1, name: 'Blocking' })).toBeVisible()
@@ -61,9 +58,7 @@ test.describe.serial('dashboard', () => {
     await shot(admin, '21-drawer-blocked')
     await admin.keyboard.press('Escape')
 
-    // The same header search finds an account's requests without putting the
-    // account into the address, opens a draft change by its number, and says
-    // plainly that a short Ref is not enough.
+    // Header search finds an account's requests, opens a change, rejects short Refs.
     const search = admin.getByRole('searchbox', { name: 'Search', exact: true })
     await go(admin, 'Overview')
     await expect(search).toHaveAttribute('placeholder', 'Search by Ref, account or endpoint')
@@ -80,13 +75,12 @@ test.describe.serial('dashboard', () => {
     await search.press('Enter')
     await expect(admin.getByRole('heading', { name: 'Change 1', exact: true })).toBeVisible()
 
-    // A request decided before routing (at cold start, when the gateway
-    // admitted nothing) never shows the checks it did not meet as passed.
+    // Cold-start refusals never show unreached checks as passed.
     const early = (await listAll<{ request_id: string; operation: string | null; code: string | null; stage: string }>('/admin/events')).find(
       (e) => e.operation === null && e.code === 'gateway_unavailable',
-    )!
+    )
+    if (!early) throw new Error('expected cold-start refusal event')
     expect(early.stage).toBe('record')
-    // Its address opens its drawer, as a link pasted from elsewhere would.
     await admin.evaluate((ref) => (window.location.hash = `#/overview?ref=${ref}`), early.request_id)
     await expect(checks.getByRole('listitem').filter({ hasText: 'Route' })).toContainText('Not Checked')
     await expect(checks.getByRole('listitem').filter({ hasText: 'Record' })).toContainText('Refused Here')
@@ -104,54 +98,68 @@ test.describe.serial('dashboard', () => {
     expect(rolledBack.status).toBe(403)
     expect(rolledBack.receipts).toHaveLength(0)
 
-    // A second session reads the list; the first unblocks, after a
-    // confirmation; the second session's unblock of the same account is then
-    // refused, and its Refresh shows the current list.
+    // A second session sees the stale list, fails to unblock, then refreshes.
     const other = await signedInPage(browser, 'admin')
-    await go(other.page, 'Blocking')
-    const otherMain = other.page.getByRole('main')
-    await expect(otherMain.getByRole('row').filter({ hasText: 'ops-01' }).getByText('Blocked', { exact: true })).toBeVisible()
-    await go(admin, 'Blocking')
-    await blockedList.getByRole('button', { name: 'Unblock ops-01' }).click()
-    await expect(admin.getByRole('dialog')).toContainText('ops-01 can use Fetch again at once')
-    await dialogButton(admin, 'Unblock').click()
-    await expect(admin.getByText(/^ops-01 is unblocked and can use Fetch again$/)).toBeVisible()
-    await expect(main.getByRole('row').filter({ has: admin.getByText('Blocked', { exact: true }) })).toHaveCount(0)
-    await otherMain.getByRole('button', { name: 'Unblock ops-01' }).click()
-    await dialogButton(other.page, 'Unblock').click()
-    const stale = otherMain.getByRole('alert').filter({ has: other.page.locator('.more-details dd code', { hasText: /^404$/ }) })
-    await expect(stale).toBeVisible()
-    await expect(stale).toHaveClass(/tone-refused/)
-    const staleText = await stale.textContent()
-    await other.page.getByRole('button', { name: 'Refresh', exact: true }).click()
-    await expect(otherMain.getByRole('row').filter({ has: other.page.getByText('Blocked', { exact: true }) })).toHaveCount(0)
-    await other.context.close()
+    let staleText: string | null = null
+    try {
+      await go(other.page, 'Blocking')
+      const otherMain = other.page.getByRole('main')
+      await expect(otherMain.getByRole('row').filter({ hasText: 'ops-01' }).getByText('Blocked', { exact: true })).toBeVisible()
+      await go(admin, 'Blocking')
+      await blockedList.getByRole('button', { name: 'Unblock ops-01' }).click()
+      await expect(admin.getByRole('dialog')).toContainText('ops-01 can use Fetch again at once')
+      await dialogButton(admin, 'Unblock').click()
+      await expect(admin.getByText(/^ops-01 is unblocked and can use Fetch again$/)).toBeVisible()
+      await expect(main.getByRole('row').filter({ has: admin.getByText('Blocked', { exact: true }) })).toHaveCount(0)
+      await otherMain.getByRole('button', { name: 'Unblock ops-01' }).click()
+      await dialogButton(other.page, 'Unblock').click()
+      const stale = otherMain.getByRole('alert').filter({ has: other.page.locator('.more-details dd code', { hasText: /^404$/ }) })
+      await expect(stale).toBeVisible()
+      await expect(stale).toHaveClass(/tone-refused/)
+      staleText = await stale.textContent()
+      await other.page.getByRole('button', { name: 'Refresh', exact: true }).click()
+      await expect(otherMain.getByRole('row').filter({ has: other.page.getByText('Blocked', { exact: true }) })).toHaveCount(0)
+    } finally {
+      await other.context.close()
+    }
 
     const restored = await adjust('ops-01', -1)
     expect(restored.status).toBe(200)
     expect(restored.receipts).toHaveLength(1)
     expect(restored.receipts[0]).toMatchObject({ subject: 'ops-01', roles: 'OPERATIONS' })
 
-    // A block whose answer is lost: the gateway applies it, the page says the
-    // outcome is unknown and sends nothing more; the explicit identical resend
-    // returns the recorded receipt with exactly one transition.
+    // Lost block answer: no automatic duplicate send; explicit resend replays.
     let lostReceipt: { subject?: string } = {}
-    await admin.route('**/admin/blocked-accounts/cust-002', async (route) => {
-      const response = await route.fetch()
-      lostReceipt = await response.json()
-      await route.abort('connectionreset')
-    })
-    await admin.getByRole('main').getByRole('button', { name: 'Block an Account' }).click()
-    await admin.getByLabel('Account ID').fill('cust-002')
-    await admin.getByLabel('Reason').fill('Chargeback under review')
-    await admin.getByRole('button', { name: 'Block Now' }).click()
-    await expect(admin.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
-    await expect(admin.getByText(/^cust-002 is blocked/)).toHaveCount(0)
-    await shot(admin, '22-block-outcome-unknown')
-    expect((await adminCall('GET', '/admin/blocked-accounts')).body.items).toEqual([expect.objectContaining({ subject: 'cust-002' })])
-    await admin.unroute('**/admin/blocked-accounts/cust-002')
-    await admin.getByRole('button', { name: 'Send the Identical Request Again' }).click()
-    await expect(admin.getByText(/^cust-002 is blocked: its requests are refused from now on$/)).toBeVisible()
+    let blockSends = 0
+    const countSend = (req: { method: () => string; url: () => string }) => {
+      if (req.method() === 'PUT' && new URL(req.url()).pathname === '/admin/blocked-accounts/cust-002') blockSends++
+    }
+    admin.on('request', countSend)
+    try {
+      await admin.route('**/admin/blocked-accounts/cust-002', async (route) => {
+        const response = await route.fetch()
+        lostReceipt = await response.json()
+        await route.abort('connectionreset')
+      })
+      try {
+        await admin.getByRole('main').getByRole('button', { name: 'Block an Account' }).click()
+        await admin.getByLabel('Account ID').fill('cust-002')
+        await admin.getByLabel('Reason').fill('Chargeback under review')
+        await admin.getByRole('button', { name: 'Block Now' }).click()
+        await expect(admin.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
+        await expect(admin.getByText(/^cust-002 is blocked/)).toHaveCount(0)
+        await shot(admin, '22-block-outcome-unknown')
+        expect((await adminCall('GET', '/admin/blocked-accounts')).body.items).toEqual([expect.objectContaining({ subject: 'cust-002' })])
+        expect(blockSends).toBe(1)
+      } finally {
+        await admin.unroute('**/admin/blocked-accounts/cust-002')
+      }
+      await admin.getByRole('button', { name: 'Send the Identical Request Again' }).click()
+      await expect(admin.getByText(/^cust-002 is blocked: its requests are refused from now on$/)).toBeVisible()
+      expect(blockSends).toBe(2)
+    } finally {
+      admin.off('request', countSend)
+    }
     expect(lostReceipt.subject).toBe('cust-002')
     const blocks = (await listAll<{ kind: string; target: string }>('/admin/history')).filter((h) => h.kind === 'account.block' && h.target === 'cust-002')
     expect(blocks).toHaveLength(1)
@@ -169,8 +177,6 @@ test.describe.serial('dashboard', () => {
   test('a change whose answer is lost stays listed on every page and after signing in again, and is resolved from its exact history record without being sent again', async () => {
     const subject = 'cust-004'
     await go(admin, 'Blocking')
-    // The gateway acts on the block but its answer is lost, and the
-    // history look-up is held back too, so the outcome stays unknown.
     await admin.route('**/admin/blocked-accounts/*', async (route) => {
       if (route.request().method() !== 'PUT') return route.continue()
       await route.fetch()
@@ -187,26 +193,21 @@ test.describe.serial('dashboard', () => {
       await expect(unresolved).toContainText(`Block ${subject}`)
       await expect(unresolved).toContainText('It could not be looked up')
       await admin.unroute('**/admin/blocked-accounts/*')
-
-      // Still listed on another view.
       await go(admin, 'Overview')
       await expect(unresolved).toContainText(`Block ${subject}`)
       await shot(admin, '42-unknown-outcome-listed')
-
-      // The session ends elsewhere; signing in again as the same
-      // administrator still lists it.
       const tab = await adminContext.newPage()
-      await tab.goto(adminURL + '/')
-      await expect(tab.getByText('Signed in as admin')).toBeAttached()
-      await tab.getByRole('button', { name: 'Sign Out' }).click()
-      await expect(tab.getByRole('heading', { name: 'Sign in' })).toBeVisible()
-      await tab.close()
-      // The Overview's next status read, a second later, finds the session ended.
+      try {
+        await tab.goto(adminURL + '/')
+        await expect(tab.getByText('Signed in as admin')).toBeAttached()
+        await tab.getByRole('button', { name: 'Sign Out' }).click()
+        await expect(tab.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+      } finally {
+        await tab.close()
+      }
       await expect(admin.getByText(/^Your session has ended\. Sign in again\./)).toBeVisible({ timeout: 20_000 })
       await signIn(admin, 'admin', password)
       await expect(unresolved).toContainText(`Block ${subject}`)
-
-      // Look-ups work again: the exact transition shows it applied, once.
       await admin.unroute('**/admin/history/admin*')
       await unresolved.getByRole('button', { name: /^Check Its Outcome/ }).click()
       await expect(unresolved.getByText(/^Applied: the gateway recorded it at /)).toBeVisible()
@@ -250,17 +251,14 @@ test.describe.serial('dashboard', () => {
     await dialogButton(admin, 'Unblock').click()
     await expect(admin.getByText(`${range} is unblocked; its requests are checked as usual again`)).toBeVisible()
 
-    // The handed-over address opened its dialog once: coming back to
-    // Addresses does not open it again.
+    // Handed-over address opens its dialog once; revisiting Addresses leaves it closed.
     const views = admin.getByRole('group', { name: 'Show Blocked' })
     await views.getByRole('button', { name: 'Accounts' }).click()
     await views.getByRole('button', { name: 'Addresses' }).click()
     await expect(admin.getByRole('heading', { name: 'Blocked Addresses' })).toBeVisible()
     await expect(dialog).toHaveCount(0)
-
-    // A refusal that arrives after Addresses was left is still shown, in the
-    // list at the top of every page.
-    let answer!: () => void
+    // A refusal arriving after leaving Addresses still appears at the top of every page.
+    let answer = () => {}
     const held = new Promise<void>((resolve) => (answer = resolve))
     const blocks = (url: URL) => url.pathname.startsWith('/admin/blocked-addresses/')
     await admin.route(blocks, async (route) => {

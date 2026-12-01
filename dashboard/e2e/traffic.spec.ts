@@ -1,12 +1,12 @@
+// Live Traffic, the impact preview, export, Security Log, Access Checker, Limits and alerts.
+// Each file starts its own gateway; setup.ts builds the state the tests read.
+
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { adminURL, deployment, raw, siteURL } from './env'
 import { dialogButton, enrol, go, nav, record, shot, signIn, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
 import { admin, adminCall, adjust, finish, listAll, open, password, propose, ready, sales, status, token } from './setup'
-
-// Live Traffic, the impact preview, export, Security Log, Access Checker, Limits and alerts.
-// Each file starts its own gateway; setup.ts builds the state the tests read.
 
 test.describe.serial('dashboard', () => {
   test.beforeAll(async ({ browser }) => {
@@ -190,12 +190,15 @@ test.describe.serial('dashboard', () => {
         body: JSON.stringify({ rules: 'checks-0.8', evaluated_at: new Date().toISOString(), alerts: [{ id: 'A2', severity: 'critical', object: 'security_log', message: 'The security log cannot be written, so the gateway refuses requests it cannot record.' }] }),
       }),
     )
-    await go(admin, 'Changes')
-    await go(admin, 'Overview')
-    await expect(alerts).toContainText('Critical')
-    await expect(alerts).toContainText('The security log cannot be written')
-    await shot(admin, '48-overview-alert')
-    await admin.unroute('**/admin/alerts')
+    try {
+      await go(admin, 'Changes')
+      await go(admin, 'Overview')
+      await expect(alerts).toContainText('Critical')
+      await expect(alerts).toContainText('The security log cannot be written')
+      await shot(admin, '48-overview-alert')
+    } finally {
+      await admin.unroute('**/admin/alerts')
+    }
   })
 
   test('the sidebar starts wide with group names; the icon strip is remembered as the only sidebar value in browser storage', async () => {
@@ -268,6 +271,7 @@ test('a live stream reconnect discloses the gap and still receives later request
     // This independent request occurs while the reconnect is held. No policy exists:
     // this request is recorded, refused and absent from every service receipt.
     const missed = await raw('GET', siteURL + '/orders')
+    const missedRef = String(missed.headers['x-request-id'])
     expect(missed.status).toBe(503)
     for (const count of Object.values(await fresh.counts())) expect(count).toBe(0)
     resume()
@@ -275,11 +279,13 @@ test('a live stream reconnect discloses the gap and still receives later request
     const later = await raw('GET', siteURL + '/orders')
     const laterRef = String(later.headers['x-request-id'])
     await expect(stream.getByRole('row').filter({ hasText: laterRef.slice(0, 8) })).toBeVisible()
+    await expect(stream.getByRole('row').filter({ hasText: missedRef.slice(0, 8) })).toHaveCount(0)
     await expect(page.getByText(/events may have been missed/i)).toBeVisible()
-    record('stream-reconnect-gap', { connections, missed: missed.headers['x-request-id'], later: laterRef })
+    record('stream-reconnect-gap', { connections, missed: missedRef, later: laterRef })
   } finally {
     resume()
-    await context.close()
-    await fresh.stop()
+    const settled = await Promise.allSettled([context.close(), fresh.stop()])
+    const failed = settled.find((entry) => entry.status === 'rejected')
+    if (failed?.status === 'rejected') throw failed.reason
   }
 })

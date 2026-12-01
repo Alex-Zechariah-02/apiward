@@ -1,7 +1,7 @@
 // The History page: recorded administrative transitions, filtered and paged by the gateway.
 
 import { Fragment, useEffect, useId, useState } from 'react'
-import { explain } from '../shared/api'
+import { explain, historyPageSize } from '../shared/api'
 import { bad, decodeHistoryEntry, decodeList, isRecord, ok, str } from '../shared/decode'
 import { usePaged, useResource } from '../shared/hooks'
 import { memoryKey, useRemembered } from '../shared/memory'
@@ -91,14 +91,13 @@ const outcomes: readonly { id: OutcomeFilter; label: string }[] = [
 // The most pages "Load all" reads at once: 2000 entries at 100 a page, so
 // one click cannot read an unbounded history into the browser. A page of 100
 // keeps each read, and each wait for it, small.
-const pageSize = 100
 const allPages = 20
 
 // historyPath asks the gateway for one page of the history in the chosen
 // order, with the filters applied by the gateway, so a count of matches
 // covers the whole history rather than the entries read so far.
 function historyPath(filters: HistoryFilters): string {
-  const query = new URLSearchParams({ limit: String(pageSize), order: filters.newestFirst ? 'desc' : 'asc' })
+  const query = new URLSearchParams({ limit: String(historyPageSize), order: filters.newestFirst ? 'desc' : 'asc' })
   if (filters.area !== 'all') {
     query.set(
       'kind',

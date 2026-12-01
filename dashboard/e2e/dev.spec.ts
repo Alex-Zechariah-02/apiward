@@ -1,21 +1,22 @@
+// Development observations do not establish production content-policy or
+// Admin API acceptance. This uses the actual Vite configuration and Gateway.
+
 import { resolve } from 'node:path'
 import { createServer, type ViteDevServer } from 'vite'
 import { expect, test, type BrowserContext } from '@playwright/test'
 import { adminURL, deployment, type Demo } from './env'
 import { enrol, go, record, shot, signIn, stage } from './pages'
 
-// Development observations do not establish production content-policy or
-// Admin API acceptance. This uses the actual Vite configuration and Gateway.
 test.describe.serial('Dashboard development server observation', () => {
-  let demo: Demo
-  let vite: ViteDevServer
-  let context: BrowserContext
+  let demo: Demo | undefined
+  let vite: ViteDevServer | undefined
+  let context: BrowserContext | undefined
   const password = 'controlled development observation 42'
 
   test.afterAll(async () => {
-    await context?.close()
-    await vite?.close()
-    await demo?.stop()
+    const settled = await Promise.allSettled([context?.close(), vite?.close(), demo?.stop()])
+    const failed = settled.find((entry) => entry.status === 'rejected')
+    if (failed?.status === 'rejected') throw failed.reason
   })
 
   test('localhost sign-in keeps the Secure cookie and staging reaches the native Gateway', async ({ browser }) => {
@@ -23,10 +24,13 @@ test.describe.serial('Dashboard development server observation', () => {
     const secret = demo.setup()
     await demo.start()
     const bootstrapContext = await browser.newContext()
-    const bootstrap = await bootstrapContext.newPage()
-    await bootstrap.goto(adminURL + '/')
-    await enrol(bootstrap, 'admin', secret, password)
-    await bootstrapContext.close()
+    try {
+      const bootstrap = await bootstrapContext.newPage()
+      await bootstrap.goto(adminURL + '/')
+      await enrol(bootstrap, 'admin', secret, password)
+    } finally {
+      await bootstrapContext.close()
+    }
 
     vite = await createServer({ configFile: resolve('vite.config.ts') })
     await vite.listen()

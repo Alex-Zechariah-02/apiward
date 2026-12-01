@@ -172,7 +172,9 @@ test.describe.serial('dashboard', () => {
     // second and its alerts every 5 seconds, and nothing more.
     const idle = await idleReads('Overview')
     expect(idle.filter((path) => path !== '/admin/traffic' && path !== '/admin/events' && path !== '/admin/status' && path !== '/admin/alerts')).toEqual([])
-    expect(idle.filter((path) => path === '/admin/alerts').length).toBeLessThanOrEqual(2)
+    const alertReads = idle.filter((path) => path === '/admin/alerts').length
+    expect(alertReads).toBeGreaterThanOrEqual(1)
+    expect(alertReads).toBeLessThanOrEqual(2)
     for (const path of ['/admin/traffic', '/admin/events', '/admin/status']) {
       expect(idle.filter((p) => p === path).length, path).toBeGreaterThanOrEqual(4)
       expect(idle.filter((p) => p === path).length, path).toBeLessThanOrEqual(8)

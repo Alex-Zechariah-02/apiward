@@ -1,11 +1,10 @@
+// Motion: short transform, opacity and colour changes on every control, which
+// follow only the operating system's reduce-motion setting.
+
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { adminURL, raw, siteURL } from './env'
 import { advanced, go } from './pages'
 import { admin, adminCall, finish, open, ready, token } from './setup'
-
-// Motion: short transform, opacity and colour changes on every control, which
-// follow only the operating system's reduce-motion setting. Computed styles
-// are read, never screenshots.
 
 interface Motion {
   property: string[]
@@ -22,10 +21,14 @@ function motion(target: Locator, pseudo?: '::before'): Promise<Motion> {
   }, pseudo ?? null)
 }
 
-// moving lists the properties that still move: transforms, or any property
-// when "all" transitions.
+// moving lists properties that still move, repeating CSS transition durations
+// across properties as the browser does and rejecting unparsed durations.
 function moving(found: Motion): string[] {
-  return found.property.filter((name, index) => (name === 'transform' || name === 'all' || name === 'translate' || name === 'scale') && found.duration[index] > 0)
+  expect(found.duration.length).toBeGreaterThan(0)
+  for (const seconds of found.duration) expect(Number.isFinite(seconds)).toBe(true)
+  return found.property.filter(
+    (name, index) => (name === 'transform' || name === 'all' || name === 'translate' || name === 'scale') && found.duration[index % found.duration.length] > 0,
+  )
 }
 
 // keyframes lists, for each animation an element has now, the properties its

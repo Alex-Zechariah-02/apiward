@@ -1,13 +1,11 @@
+// Time display and timezone selection across the Dashboard in 24-hour format.
+// Runs in Asia/Kuching with a 12-hour locale so browser defaults would show.
+
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { adminURL, deployment, type Demo } from './env'
 import { dialogButton, enrol, go, signIn, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
-
-// Every time on screen uses one format in the zone chosen on My Account:
-// 24-hour, day first, with the zone, and the same moment in UTC on hover or
-// focus. The browser runs in Asia/Kuching (UTC+08:00) with a 12-hour locale,
-// so a time formatted by the browser's defaults would show.
 
 const password = 'correct horse battery staple 42'
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -87,8 +85,9 @@ test.describe.serial('One time format and the Time Zone setting', () => {
   })
 
   test.afterAll(async () => {
-    await context?.close()
-    await demo?.stop()
+    const settled = await Promise.allSettled([context?.close(), demo?.stop()])
+    const failed = settled.find((entry) => entry.status === 'rejected')
+    if (failed?.status === 'rejected') throw failed.reason
   })
 
   test('headers and table rows show 24-hour, day first, with the zone; no page shows AM or PM', async () => {
@@ -157,15 +156,19 @@ test.describe.serial('One time format and the Time Zone setting', () => {
   })
 
   test('the choice survives a reload; Automatic removes it', async () => {
+    await go(page, 'My Account')
+    await zoneSelect(page).selectOption('Australia/Darwin')
     await page.reload()
     await expect(page.getByText('Signed in as admin')).toBeAttached()
     expect(await page.evaluate(() => localStorage.getItem('gateway.timezone'))).toBe('Australia/Darwin')
     await go(page, 'My Account')
     await expect(zoneSelect(page)).toHaveValue('Australia/Darwin')
     const end = sessionEnd(page)
-    await expect(end).toHaveText(shown((await end.getAttribute('datetime'))!, 570))
+    const iso = await end.getAttribute('datetime')
+    if (!iso) throw new Error('expected datetime on session end')
+    await expect(end).toHaveText(shown(iso, 570))
     await zoneSelect(page).selectOption('auto')
-    await expect(end).toHaveText(shown((await end.getAttribute('datetime'))!, 480))
+    await expect(end).toHaveText(shown(iso, 480))
     expect(await page.evaluate(() => localStorage.getItem('gateway.timezone'))).toBeNull()
   })
 
@@ -234,12 +237,15 @@ test.describe.serial('One time format and the Time Zone setting', () => {
     await page.keyboard.press('ArrowUp')
     await expect(select).toHaveValue('auto')
     await page.evaluate(() =>
-      Promise.all(
-        document
-          .getAnimations()
-          .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
-          .map((animation) => animation.finished.catch(() => undefined)),
-      ),
+      Promise.race([
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
+            .map((animation) => animation.finished.catch(() => undefined)),
+        ),
+        new Promise((resolve) => setTimeout(resolve, 2_000)),
+      ]),
     )
     const report = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa']).analyze()
     expect(report.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
