@@ -197,16 +197,19 @@ func rotated(t *testing.T, path string) []string {
 }
 
 // With a sync window, a lone record is synced at once, and every record is
-// in the file when its commit is acknowledged. A lone record must return
-// well before the window: half of it leaves room for a slow disk's sync.
+// in the file when its commit is acknowledged. The lone record's log has an
+// hour's window, so its commit returning at all shows it never waited.
 func TestSyncWindow(t *testing.T) {
-	const window = time.Second
-	path := filepath.Join(t.TempDir(), "audit.log")
-	a := OpenAudit(path, Settings{MaxBytes: 1 << 20, MaxFiles: 2, Window: window})
-	started := time.Now()
-	if commitN(a, 1) != 1 || time.Since(started) > window/2 {
-		t.Fatalf("a lone record waited %v, want no window", time.Since(started))
+	dir := t.TempDir()
+	lone := OpenAudit(filepath.Join(dir, "lone.log"), Settings{MaxBytes: 1 << 20, MaxFiles: 2, Window: time.Hour})
+	if commitN(lone, 1) != 1 {
+		t.Fatal("a lone record was not committed")
 	}
+	if err := lone.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "audit.log")
+	a := OpenAudit(path, Settings{MaxBytes: 1 << 20, MaxFiles: 2, Window: time.Second})
 	var wg sync.WaitGroup
 	for i := range 16 {
 		wg.Go(func() {

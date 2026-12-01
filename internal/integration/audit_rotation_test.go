@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
@@ -71,13 +72,18 @@ func TestAuditRotationAndRetention(t *testing.T) {
 		t.Fatalf("rotated files %v", rotated)
 	}
 	for _, file := range append(rotated, e.AuditLog) {
-		info, err := os.Stat(file)
+		data, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// One batch may finish a file: at most 128 records of under 1 KiB.
-		if info.Size() > maxBytes+128*1024 {
-			t.Errorf("%s holds %d bytes", file, info.Size())
+		// One batch may finish a file: at most audit.BatchSize records past
+		// the limit, none longer than the longest written.
+		longest := 0
+		for line := range bytes.Lines(data) {
+			longest = max(longest, len(line))
+		}
+		if len(data) > maxBytes+audit.BatchSize*longest {
+			t.Errorf("%s holds %d bytes, records up to %d bytes", file, len(data), longest)
 		}
 	}
 

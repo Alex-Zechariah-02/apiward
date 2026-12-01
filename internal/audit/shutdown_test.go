@@ -125,7 +125,7 @@ func isClosing(a *AuditLog) bool {
 // refused at once. The close does not return before the writer has written
 // everything, and then reports success.
 func TestAuditCloseDrainsAcceptedEvents(t *testing.T) {
-	for _, n := range []int{1, 5, auditBatchSize + 1, AuditQueueSize} {
+	for _, n := range []int{1, 5, BatchSize + 1, AuditQueueSize} {
 		t.Run(strconv.Itoa(n), func(t *testing.T) {
 			a, release := heldAudit(t)
 			// Records may fill only RecordRoom places, so a full queue holds

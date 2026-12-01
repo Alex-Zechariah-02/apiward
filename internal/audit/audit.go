@@ -16,9 +16,9 @@ const (
 	// AuditQueueSize is the smallest queue; QueueSize grows it with the
 	// requests a deployment admits at once.
 	AuditQueueSize = 1024
-	// auditBatchSize bounds the events one sync covers, so a slow sync
+	// BatchSize bounds the events one sync covers, so a slow sync
 	// delays at most this many acknowledgements.
-	auditBatchSize = 128
+	BatchSize = 128
 	// MaxLoggedPath bounds a recorded path: longer than the targets a
 	// policy names in practice, short enough that a client cannot inflate
 	// every record with a long request target.

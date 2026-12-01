@@ -25,7 +25,7 @@ func (a *AuditLog) run() {
 	defer retry.Stop()
 	window := time.NewTimer(0)
 	defer window.Stop()
-	batch := make([]*auditEntry, 0, auditBatchSize)
+	batch := make([]*auditEntry, 0, BatchSize)
 	for {
 		select {
 		case entry := <-a.evictCh:
@@ -104,7 +104,7 @@ func (a *AuditLog) settle(batch []*auditEntry, err error) {
 
 // fill adds the events already queued to batch, up to auditBatchSize.
 func (a *AuditLog) fill(batch []*auditEntry) []*auditEntry {
-	for len(batch) < auditBatchSize {
+	for len(batch) < BatchSize {
 		select {
 		case entry, open := <-a.queue:
 			if !open {
@@ -125,7 +125,7 @@ func (a *AuditLog) fill(batch []*auditEntry) []*auditEntry {
 // acknowledged before the sync that covers it.
 func (a *AuditLog) gather(batch []*auditEntry, window *time.Timer) []*auditEntry {
 	window.Reset(a.window)
-	for len(batch) < auditBatchSize {
+	for len(batch) < BatchSize {
 		select {
 		case entry, open := <-a.queue:
 			if !open {

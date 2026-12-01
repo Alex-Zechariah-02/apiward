@@ -171,7 +171,7 @@ func (a *AuditLog) reconcile(incomplete int64) error {
 }
 
 func (a *AuditLog) flushStartup() error {
-	for batch := range slices.Chunk(a.startup, auditBatchSize) {
+	for batch := range slices.Chunk(a.startup, BatchSize) {
 		if err := a.writeBatch(batch, internalBatch); err != nil {
 			return err
 		}

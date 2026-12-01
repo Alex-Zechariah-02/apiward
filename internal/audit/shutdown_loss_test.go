@@ -88,8 +88,8 @@ func TestAuditCloseReportsWriterFailure(t *testing.T) {
 		recovered = recovered || (e.Kind == "audit.recovered" && e.Reason == "sync_failed" && e.File != "")
 	}
 	// The failed batch, plus the 3 records refused while the queue was full.
-	if !recovered || lost != auditBatchSize+3 {
-		t.Fatalf("new file: recovered %v, lost %d, want %d", recovered, lost, auditBatchSize+3)
+	if !recovered || lost != BatchSize+3 {
+		t.Fatalf("new file: recovered %v, lost %d, want %d", recovered, lost, BatchSize+3)
 	}
 }
 
