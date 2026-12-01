@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -208,6 +209,9 @@ func TestSnapshotCancelled(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "copy.db")
 	if err := st.Snapshot(ctx, path); err == nil {
 		t.Fatal("snapshot with a cancelled context succeeded")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cancelled snapshot left the destination file: %v", err)
 	}
 	if err := st.Snapshot(context.Background(), path); err != nil {
 		t.Fatalf("snapshot: %v", err)
