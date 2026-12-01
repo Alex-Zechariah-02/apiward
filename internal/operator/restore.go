@@ -25,7 +25,7 @@ import (
 // before it can become live. Each interruption leaves the original database,
 // no database (the gateway stays unavailable) or the marked copy, never an
 // unmarked historical database.
-func runRestore(o *operatorContext, flags map[string]string) (int, error) {
+func runRestore(o *operatorContext, flags map[string]string) (code int, err error) {
 	backup := flags["backup"]
 	live := o.config.Database
 	if backup == "" {
@@ -34,7 +34,7 @@ func runRestore(o *operatorContext, flags map[string]string) (int, error) {
 	if sameFile(backup, live) {
 		return 1, errors.New("the backup cannot be the live database")
 	}
-	manifest, checked, err := checkBackup(backup)
+	manifest, checked, err := checkBackup(o.ctx, backup)
 	if err != nil {
 		return 1, err
 	}
@@ -46,10 +46,14 @@ func runRestore(o *operatorContext, flags map[string]string) (int, error) {
 	}
 
 	staging := live + ".restore"
-	if err := removeStagedDatabase(staging, manifest.Installation); err != nil {
+	if err := removeStagedDatabase(o.ctx, staging, manifest.Installation); err != nil {
 		return 1, err
 	}
-	defer removeFiles(staging, staging+"-wal", staging+"-shm", staging+"-journal")
+	defer func() {
+		if cleanup := removeFiles(staging, staging+"-wal", staging+"-shm", staging+"-journal"); cleanup != nil {
+			code, err = 1, errors.Join(err, cleanup)
+		}
+	}()
 	if err := copyDatabase(o.ctx, backup, staging); err != nil {
 		return 1, fmt.Errorf("staging the backup: %w", err)
 	}
@@ -59,7 +63,7 @@ func runRestore(o *operatorContext, flags map[string]string) (int, error) {
 	}
 	// A rewrite in place keeps the file's identity, so the staged copy's own
 	// authority must still be the one the manifest describes.
-	if err := checkBackupDatabase(staging, manifest); err != nil {
+	if err := checkBackupDatabase(o.ctx, staging, manifest); err != nil {
 		return 1, fmt.Errorf("the staged copy does not match the backup manifest: %w", err)
 	}
 
@@ -133,7 +137,7 @@ func copyDatabase(ctx context.Context, source, target string) error {
 	}
 	// The source passed the full integrity check and VACUUM INTO rebuilds every
 	// index from the rows, so the quick check finds what writing it could damage.
-	return checkDatabaseFile(target, false)
+	return checkDatabaseFile(ctx, target, false)
 }
 
 func markRecovery(ctx context.Context, path string, t store.TransitionRecord, episode string, now time.Time) error {
@@ -147,17 +151,18 @@ func markRecovery(ctx context.Context, path string, t store.TransitionRecord, ep
 }
 
 func removeFiles(paths ...string) error {
+	var joined error
 	for _, path := range paths {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
+			joined = errors.Join(joined, err)
 		}
 	}
-	return nil
+	return joined
 }
 
 // A retry removes only a verified staging database of this installation.
 // Unknown or damaged files need explicit operator disposition, not deletion.
-func removeStagedDatabase(path, installation string) error {
+func removeStagedDatabase(ctx context.Context, path, installation string) error {
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 		for _, companion := range []string{path + "-wal", path + "-shm", path + "-journal"} {
 			if _, err := os.Lstat(companion); !errors.Is(err, fs.ErrNotExist) {
@@ -176,7 +181,7 @@ func removeStagedDatabase(path, installation string) error {
 	err = store.Verify(db)
 	var identity string
 	if err == nil {
-		err = db.QueryRow("SELECT installation FROM deployment WHERE id = 1").Scan(&identity)
+		err = db.QueryRowContext(ctx, "SELECT installation FROM deployment WHERE id = 1").Scan(&identity)
 	}
 	err = errors.Join(err, db.Close())
 	if err != nil || identity != installation {

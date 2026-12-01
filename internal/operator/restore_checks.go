@@ -4,6 +4,7 @@
 package operator
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -21,7 +22,7 @@ const maxManifestBytes = 64 << 10
 // checkBackup verifies the backup against its manifest and runs the database
 // checks on it without changing it. It returns the manifest and the identity
 // of the file it checked.
-func checkBackup(backup string) (backupManifest, os.FileInfo, error) {
+func checkBackup(ctx context.Context, backup string) (backupManifest, os.FileInfo, error) {
 	manifest, err := backupChecks(backup)
 	if err != nil {
 		return manifest, nil, err
@@ -33,7 +34,7 @@ func checkBackup(backup string) (backupManifest, os.FileInfo, error) {
 	if sum != manifest.SHA256 || size != manifest.Bytes {
 		return manifest, nil, errors.New("the backup does not match its manifest checksum")
 	}
-	return manifest, info, checkBackupDatabase(backup, manifest)
+	return manifest, info, checkBackupDatabase(ctx, backup, manifest)
 }
 
 // backupChecks reads and checks the backup's manifest.
@@ -54,7 +55,7 @@ func backupChecks(backup string) (backupManifest, error) {
 
 // checkBackupDatabase runs the integrity and schema checks on the backup and
 // compares its authority with the manifest.
-func checkBackupDatabase(backup string, manifest backupManifest) error {
+func checkBackupDatabase(ctx context.Context, backup string, manifest backupManifest) error {
 	db, err := sql.Open("sqlite", store.DatabaseURI(backup)+"?mode=ro&_pragma=foreign_keys(ON)")
 	if err != nil {
 		return err
@@ -63,15 +64,15 @@ func checkBackupDatabase(backup string, manifest backupManifest) error {
 	// One connection at a time, so no two checks touch the backup file together.
 	db.SetMaxOpenConns(1)
 	var check string
-	if err := db.QueryRow("PRAGMA integrity_check").Scan(&check); err != nil || check != "ok" {
-		return fmt.Errorf("the backup fails the integrity check: %v %s", err, check)
+	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&check); err != nil || check != "ok" {
+		return fmt.Errorf("the backup fails the integrity check: %w %s", err, check)
 	}
 	if err := store.Verify(db); err != nil {
 		return fmt.Errorf("the backup is not usable: %w", err)
 	}
 	var installation, mode string
 	var revision int64
-	if err := db.QueryRow("SELECT d.installation, d.mode, coalesce(b.confirmed, 0) FROM deployment d, base b WHERE d.id = 1 AND b.id = 1").Scan(&installation, &mode, &revision); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT d.installation, d.mode, coalesce(b.confirmed, 0) FROM deployment d, base b WHERE d.id = 1 AND b.id = 1").Scan(&installation, &mode, &revision); err != nil {
 		return err
 	}
 	if installation != manifest.Installation || mode != manifest.Mode || revision != manifest.Revision {

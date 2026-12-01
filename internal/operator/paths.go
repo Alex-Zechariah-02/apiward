@@ -12,13 +12,18 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
-func pathsAlias(a, b string) bool {
-	a, _ = filepath.Abs(a)
-	b, _ = filepath.Abs(b)
-	if runtime.GOOS == "windows" && strings.EqualFold(a, b) || a == b {
-		return true
+func pathsAlias(a, b string) (bool, error) {
+	var err error
+	if a, err = filepath.Abs(a); err != nil {
+		return false, err
 	}
-	return sameFile(a, b)
+	if b, err = filepath.Abs(b); err != nil {
+		return false, err
+	}
+	if runtime.GOOS == "windows" && strings.EqualFold(a, b) || a == b {
+		return true, nil
+	}
+	return sameFile(a, b), nil
 }
 
 // CheckPaths refuses a deployment whose files (the configuration at
@@ -61,7 +66,9 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 			return fmt.Errorf("%s: %w", file.name, err)
 		}
 		for _, previous := range protected[:i] {
-			if pathsAlias(file.path, previous.path) {
+			if alias, err := pathsAlias(file.path, previous.path); err != nil {
+				return err
+			} else if alias {
 				return fmt.Errorf("the %s (%s) and the %s (%s) name the same file; configuration paths must name distinct files", previous.name, previous.path, file.name, file.path)
 			}
 		}
@@ -71,7 +78,9 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 	case "backup":
 		paths = []string{flags["output"], flags["output"] + ".partial", manifestPath(flags["output"])}
 	case "restore":
-		if pathsAlias(flags["backup"], cfg.Database) {
+		if alias, err := pathsAlias(flags["backup"], cfg.Database); err != nil {
+			return err
+		} else if alias {
 			return errors.New("the backup cannot be the live database")
 		}
 		paths = []string{flags["backup"], manifestPath(flags["backup"]), cfg.Database + ".restore", cfg.Database + ".restore-wal", cfg.Database + ".restore-shm", cfg.Database + ".restore-journal"}
@@ -81,12 +90,16 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 			return err
 		}
 		for _, other := range protected {
-			if pathsAlias(path, other.path) {
+			if alias, err := pathsAlias(path, other.path); err != nil {
+				return err
+			} else if alias {
 				return fmt.Errorf("%s names the same file as the %s (%s); operator files must not touch deployment authority", path, other.name, other.path)
 			}
 		}
 		for _, other := range paths[:i] {
-			if pathsAlias(path, other) {
+			if alias, err := pathsAlias(path, other); err != nil {
+				return err
+			} else if alias {
 				return fmt.Errorf("%s and %s name the same file; the command's files must be distinct", other, path)
 			}
 		}

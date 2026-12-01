@@ -20,7 +20,7 @@ import (
 // readable only by its owner, at path unless a file is already there (an
 // operator's own key is kept). It reports whether it wrote one; an empty
 // path (signing turned off) writes nothing.
-func createIdentityKey(path string) (bool, error) {
+func createIdentityKey(path string) (created bool, err error) {
 	if path == "" {
 		return false, nil
 	}
@@ -44,7 +44,9 @@ func createIdentityKey(path string) (bool, error) {
 		return false, err
 	}
 	temporary := file.Name()
-	defer os.Remove(temporary)
+	defer func() {
+		err = errors.Join(err, os.Remove(temporary))
+	}()
 	if err := file.Chmod(0o600); err != nil {
 		return false, errors.Join(err, file.Close())
 	}

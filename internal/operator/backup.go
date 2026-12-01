@@ -35,7 +35,7 @@ func manifestPath(backup string) string { return backup + ".manifest.json" }
 // database through SQLite and so includes changes still in the WAL. The
 // snapshot is verified before it gets its final name, so an interrupted or
 // failed backup never looks complete.
-func runBackup(o *operatorContext, flags map[string]string) (int, error) {
+func runBackup(o *operatorContext, flags map[string]string) (code int, err error) {
 	output := flags["output"]
 	if output == "" {
 		return 1, errors.New("--output is required")
@@ -65,13 +65,17 @@ func runBackup(o *operatorContext, flags map[string]string) (int, error) {
 	if _, err := os.Lstat(manifestPath(output)); !errors.Is(err, fs.ErrNotExist) {
 		return 1, errors.New("the backup manifest already exists")
 	}
-	if err := removeStagedDatabase(partial, a.Installation); err != nil {
+	if err := removeStagedDatabase(o.ctx, partial, a.Installation); err != nil {
 		return 1, err
 	}
 	if err := store.CreatePrivate(partial); err != nil {
 		return 1, err
 	}
-	defer removeFiles(partial)
+	defer func() {
+		if cleanup := removeFiles(partial); cleanup != nil {
+			code, err = 1, errors.Join(err, cleanup)
+		}
+	}()
 	created, err := os.Lstat(partial)
 	if err != nil {
 		return 1, err
@@ -80,7 +84,7 @@ func runBackup(o *operatorContext, flags map[string]string) (int, error) {
 		return 1, fmt.Errorf("writing snapshot: %w", err)
 	}
 	fault.CrashPoint("backup-before-verify")
-	if err := checkDatabaseFile(partial, true); err != nil {
+	if err := checkDatabaseFile(o.ctx, partial, true); err != nil {
 		return 1, fmt.Errorf("verifying snapshot: %w", err)
 	}
 	// SQLite opens files by name: the verified file must still be the one
@@ -93,8 +97,11 @@ func runBackup(o *operatorContext, flags map[string]string) (int, error) {
 	}
 	complete := false
 	defer func() {
-		if !complete {
-			removeFiles(output)
+		if complete {
+			return
+		}
+		if cleanup := removeFiles(output); cleanup != nil {
+			code, err = 1, errors.Join(err, cleanup)
 		}
 	}()
 	sum, size, linked, err := fileDigest(output)
@@ -118,8 +125,11 @@ func runBackup(o *operatorContext, flags map[string]string) (int, error) {
 		return 1, err
 	}
 	defer func() {
-		if !complete {
-			removeFiles(manifestPath(output))
+		if complete {
+			return
+		}
+		if cleanup := removeFiles(manifestPath(output)); cleanup != nil {
+			code, err = 1, errors.Join(err, cleanup)
 		}
 	}()
 	if err := filecheck.SyncDir(filepath.Dir(output)); err != nil {

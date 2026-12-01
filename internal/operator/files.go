@@ -3,6 +3,7 @@
 package operator
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -18,7 +19,7 @@ import (
 // journal mode, so it is a single self-contained file, and runs the schema
 // checks, which include SQLite's quick check; full adds the integrity check,
 // which also compares every index with its table.
-func checkDatabaseFile(path string, full bool) error {
+func checkDatabaseFile(ctx context.Context, path string, full bool) error {
 	db, err := store.Connect(path, "DELETE")
 	if err != nil {
 		return err
@@ -26,8 +27,8 @@ func checkDatabaseFile(path string, full bool) error {
 	defer db.Close()
 	var check string
 	if full {
-		if err := db.QueryRow("PRAGMA integrity_check").Scan(&check); err != nil || check != "ok" {
-			return fmt.Errorf("integrity check failed: %v %s", err, check)
+		if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&check); err != nil || check != "ok" {
+			return fmt.Errorf("integrity check failed: %w %s", err, check)
 		}
 	}
 	return store.Verify(db)
