@@ -104,7 +104,7 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		evict:         s.WhenFull == FullEvict && s.Archive != "",
 		window:        s.Window,
 		prefill:       prefillSupported && !s.Append,
-		privacy:       s.Privacy,
+		privacy:       Privacy{Mode: s.Privacy.Mode, Key: bytes.Clone(s.Privacy.Key)},
 		outcomeWindow: s.OutcomeWindow,
 		signer:        s.Signer,
 		queue:         make(chan *auditEntry, max(s.Queue, AuditQueueSize)),

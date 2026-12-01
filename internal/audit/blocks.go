@@ -140,6 +140,9 @@ func (p *packedLog) index() error {
 
 // ReadAt reads the content at off, decompressing the members it spans.
 func (p *packedLog) ReadAt(b []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, errors.New("negative offset")
+	}
 	read := 0
 	for read < len(b) {
 		at := off + int64(read)

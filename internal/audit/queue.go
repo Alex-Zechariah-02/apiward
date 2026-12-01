@@ -5,6 +5,7 @@ package audit
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -122,6 +123,8 @@ func (a *AuditLog) stamp(e Event) Event {
 	if e.ClientAddress != "" && a.privacy.Mode != "" {
 		e.ClientAddress = a.privacy.address(e.ClientAddress)
 	}
+	// The list is the caller's: mask a copy.
+	e.Addresses = slices.Clone(e.Addresses)
 	for i := range e.Addresses {
 		e.Addresses[i].Address = a.privacy.address(e.Addresses[i].Address)
 	}
@@ -188,5 +191,8 @@ func (a *AuditLog) Close(ctx context.Context) error {
 // Unconfirmed returns the number of accepted events not yet written and
 // synced, and the count of refused events not yet in the file.
 func (a *AuditLog) Unconfirmed() (events, lost uint64) {
-	return a.accepted.Load() - a.written.Load(), a.lost.Load()
+	// written first: accepted only grows and never trails it, so the
+	// difference cannot wrap below zero.
+	written := a.written.Load()
+	return a.accepted.Load() - written, a.lost.Load()
 }
