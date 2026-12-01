@@ -23,8 +23,10 @@ func TestStopRacesDeadline(t *testing.T) {
 		gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{Provisional: &provisional, Deadline: deadline})
 		c, _ := own(e, controllerConfig(e))
 
-		// Stop lands from a few milliseconds before to a few after the timer.
-		time.Sleep(time.Until(deadline.Add(time.Duration(round-5) * time.Millisecond)))
+		// Stop lands from 100 ms before to 80 ms after the timer: a wider
+		// window than the scheduling delay of a loaded parallel test run, so
+		// both outcomes occur.
+		time.Sleep(time.Until(deadline.Add(time.Duration(round-5) * 20 * time.Millisecond)))
 		var wg sync.WaitGroup
 		errs := make([]error, 3)
 		for i := range errs {
@@ -49,6 +51,9 @@ func TestStopRacesDeadline(t *testing.T) {
 			t.Fatalf("round %d: rollback %d, provisional %d, unaudited %d", round, rolledBack, base, unaudited)
 		}
 
+		// The next owner starts after the deadline, so its recovery ends the
+		// provisional base however the stop raced.
+		time.Sleep(time.Until(deadline.Add(time.Millisecond)))
 		again, _ := own(e, controllerConfig(e))
 		if g := again.Current(); g == nil || g.Revision != 1 {
 			t.Fatalf("round %d: after restart %+v", round, g)
