@@ -5,7 +5,6 @@ package audit
 
 import (
 	"cmp"
-	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -113,5 +112,5 @@ func (a *AuditLog) takeSummary() (Event, bool) {
 	slices.SortFunc(top, func(x, y AddressCount) int {
 		return cmp.Or(cmp.Compare(y.Count, x.Count), cmp.Compare(x.Address, y.Address))
 	})
-	return Event{Kind: "audit.ingress_summary", First: since, Counts: maps.Clone(reasons), Addresses: top[:min(len(top), summaryTop)]}, true
+	return Event{Kind: "audit.ingress_summary", First: since, Counts: reasons, Addresses: top[:min(len(top), summaryTop)]}, true
 }

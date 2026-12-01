@@ -27,7 +27,6 @@ const slowReport = time.Minute
 // place those above every bound.
 type saves struct {
 	buckets [len(saveBounds) + 1]atomic.Uint64
-	count   atomic.Uint64
 	nanos   atomic.Uint64
 	slow    atomic.Int64
 	mu      sync.Mutex // guards the report below
@@ -46,7 +45,6 @@ func (s *saves) observe(wait time.Duration) {
 		}
 	}
 	s.buckets[at].Add(1)
-	s.count.Add(1)
 	s.nanos.Add(uint64(max(wait, 0)))
 	if wait < SlowSave {
 		return
@@ -55,18 +53,22 @@ func (s *saves) observe(wait time.Duration) {
 	s.report(wait)
 }
 
-// report logs the slow saves seen, at most once per slowReport.
+// report logs the slow saves seen, at most once per slowReport; the log
+// line is written after the lock is released, so a slow log sink never
+// holds up another save.
 func (s *saves) report(wait time.Duration) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.pending++
 	s.longest = max(s.longest, wait)
 	now := time.Now()
 	if now.Sub(s.since) < slowReport {
+		s.mu.Unlock()
 		return
 	}
-	slog.Warn("security log saves are slow", "count", s.pending, "longest", s.longest.String(), "threshold", SlowSave.String())
+	count, longest := s.pending, s.longest
 	s.since, s.pending, s.longest = now, 0, 0
+	s.mu.Unlock()
+	slog.Warn("security log saves are slow", "count", count, "longest", longest.String(), "threshold", SlowSave.String())
 }
 
 // SaveTimes is the histogram: the count per bucket of Bounds (not
@@ -86,11 +88,12 @@ func (a *AuditLog) Saves() SaveTimes {
 	t := SaveTimes{
 		Bounds:  saveBounds,
 		Buckets: make([]uint64, len(s.buckets)),
-		Count:   s.count.Load(),
 		Slow:    s.slow.Load(),
 	}
+	// Count is the buckets' sum, so it always matches the buckets read.
 	for i := range s.buckets {
 		t.Buckets[i] = s.buckets[i].Load()
+		t.Count += t.Buckets[i]
 	}
 	t.Sum = float64(s.nanos.Load()) / float64(time.Second)
 	return t

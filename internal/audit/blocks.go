@@ -30,8 +30,14 @@ const (
 )
 
 // blockField is the extra subfield naming a member's compressed length:
-// ID "AW", 4 data bytes, little-endian; Go's writer puts it at bytes 16-20.
+// ID "AW", 4 data bytes, little-endian. Go's writer puts its ID and length
+// at bytes fieldAt to lengthAt of a member and the length after them.
 var blockField = []byte{'A', 'W', 4, 0, 0, 0, 0, 0}
+
+const (
+	fieldAt  = 12
+	lengthAt = 16
+)
 
 // writeBlocks compresses in to out, one member per blockSize, the first
 // with header's name, comment and time, and returns the bytes written.
@@ -62,7 +68,7 @@ func writeBlocks(out io.Writer, in io.Reader, header gzip.Header) (int64, error)
 		if length > math.MaxUint32 {
 			return total, errors.New("a compressed block exceeds 4 GiB")
 		}
-		binary.LittleEndian.PutUint32(packed[16:20], uint32(length))
+		binary.LittleEndian.PutUint32(packed[lengthAt:lengthAt+4], uint32(length))
 		if _, werr := out.Write(packed); werr != nil {
 			return total, werr
 		}
@@ -112,15 +118,15 @@ func (p *packedLog) index() error {
 	if err != nil {
 		return err
 	}
-	head := make([]byte, 20)
+	head := make([]byte, lengthAt+4)
 	for at := int64(0); at < info.Size(); {
 		if _, err := p.file.ReadAt(head, at); err != nil {
 			return err
 		}
-		if head[0] != 0x1f || head[1] != 0x8b || head[3]&4 == 0 || !bytes.Equal(head[12:16], blockField[:4]) {
+		if head[0] != 0x1f || head[1] != 0x8b || head[3]&4 == 0 || !bytes.Equal(head[fieldAt:lengthAt], blockField[:4]) {
 			return errors.New("not a block-compressed audit file")
 		}
-		length := int64(binary.LittleEndian.Uint32(head[16:20]))
+		length := int64(binary.LittleEndian.Uint32(head[lengthAt : lengthAt+4]))
 		if length < minBlock || at+length > info.Size() {
 			return errors.New("a compressed block's length is out of range")
 		}
