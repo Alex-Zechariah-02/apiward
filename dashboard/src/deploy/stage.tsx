@@ -161,7 +161,7 @@ export function StageForm(props: {
       >
         <p>
           {replacing?.from === 'handoff'
-            ? 'The text in the editor is replaced by the draft handed over from the Policy page.'
+            ? 'The text in the editor is replaced by the handed-over draft.'
             : `The text in the editor is replaced by version ${props.confirmed?.id}, the active version.`}{' '}
           Nothing is sent to the gateway.
         </p>

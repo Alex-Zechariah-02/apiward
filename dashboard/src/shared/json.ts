@@ -34,13 +34,33 @@ export function jsonProblem(text: string): string | undefined {
       i = end
     } else if (c === '-' || (c >= '0' && c <= '9')) {
       const literal = /^-?\d+(\.\d+)?([eE][+-]?\d+)?/.exec(text.slice(i))?.[0] ?? c
-      if (/^-?\d+$/.test(literal) && !Number.isSafeInteger(Number(literal))) {
-        return `The number ${literal} is too large to keep exactly; use at most 9007199254740991.`
+      if (inexactInteger(literal)) {
+        return `The number ${literal} cannot be kept exactly; use a whole number from -9007199254740991 to 9007199254740991.`
       }
       i += literal.length - 1
     }
   }
   return undefined
+}
+
+const maxSafeInt = BigInt(Number.MAX_SAFE_INTEGER)
+
+// inexactInteger reports whether a valid JSON number literal denotes an exact
+// integer outside JavaScript's safe integer range, including float or exponent
+// forms such as 9007199254740993.0 or 1e20.
+function inexactInteger(literal: string): boolean {
+  const match = /^-?(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(literal)
+  if (!match) return false
+  const frac = match[2] ?? ''
+  const raw = (match[1] + frac).replace(/^0+/, '')
+  if (raw === '') return false
+  const trimmed = raw.replace(/0+$/, '')
+  const exp = match[3] ? Number(match[3]) : 0
+  if (!Number.isSafeInteger(exp)) return exp > 0
+  const scale = exp - frac.length + (raw.length - trimmed.length)
+  if (scale < 0) return false
+  if (trimmed.length + scale > 16) return true
+  return BigInt(trimmed) * 10n ** BigInt(scale) > maxSafeInt
 }
 
 // stringEnd is the index of the quote that closes the string opening at start.
