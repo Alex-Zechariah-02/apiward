@@ -80,6 +80,17 @@ func TestSchemaFollowsCapturedGeneration(t *testing.T) {
 	var mu sync.Mutex
 	type decision struct{ body, requestID string }
 	var rejected []decision
+	decide := func(body string) {
+		resp, reply := e.Exchange(http.MethodPost, "/a/item", "application/json", body)
+		if resp.StatusCode == http.StatusBadRequest {
+			_, id := gatewaytest.RequestID(resp, reply)
+			mu.Lock()
+			rejected = append(rejected, decision{body, id})
+			mu.Unlock()
+		} else if resp.StatusCode != http.StatusOK {
+			t.Errorf("status %d", resp.StatusCode)
+		}
+	}
 	for client := range 4 {
 		wg.Go(func() {
 			bodies := []string{`{"v":"text"}`, `{"v":7}`}
@@ -89,16 +100,7 @@ func TestSchemaFollowsCapturedGeneration(t *testing.T) {
 					return
 				default:
 				}
-				body := bodies[(client+i)%2]
-				resp, reply := e.Exchange(http.MethodPost, "/a/item", "application/json", body)
-				if resp.StatusCode == http.StatusBadRequest {
-					_, id := gatewaytest.RequestID(resp, reply)
-					mu.Lock()
-					rejected = append(rejected, decision{body, id})
-					mu.Unlock()
-				} else if resp.StatusCode != http.StatusOK {
-					t.Errorf("status %d", resp.StatusCode)
-				}
+				decide(bodies[(client+i)%2])
 			}
 		})
 	}
@@ -115,14 +117,9 @@ func TestSchemaFollowsCapturedGeneration(t *testing.T) {
 		mu.Lock()
 		accepts[outcome.Generation] = kind
 		mu.Unlock()
-		e.EventsWhen(func(events []map[string]any) bool {
-			for _, ev := range events {
-				if ev["generation"] == outcome.Generation && (ev["kind"] == "request.forwarded" || ev["kind"] == "request.rejected") {
-					return true
-				}
-			}
-			return false
-		})
+		// Sent after the publish returned, so it is decided under this
+		// generation: every generation decides at least one request.
+		decide(`{"v":"text"}`)
 	}
 	close(stop)
 	stopped = true
