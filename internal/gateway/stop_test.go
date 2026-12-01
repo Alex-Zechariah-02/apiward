@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/admin"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
@@ -45,37 +44,18 @@ func TestShutdownClosesDataBeforePolicy(t *testing.T) {
 		}
 		baseMetrics.ServeHTTP(w, r)
 	})
-	dataListener, err := net.Listen("tcp", cfg.listen)
+	g, err := serveDeployment(d, logger)
 	if err != nil {
-		d.controller.Stop()
 		t.Fatal(err)
 	}
-	metricsListener, healthListener, err := d.listen(admin.ServesPlain)
-	if err != nil {
-		dataListener.Close()
-		d.controller.Stop()
-		t.Fatal(err)
-	}
-	dataServer := &http.Server{Handler: d.enforcement}
-	g := &nativeGateway{
-		controller: d.controller, data: dataServer, metrics: d.metrics, health: d.health,
-		upstreams: d.upstreams, served: make(chan error, 1), done: make(chan struct{}),
-		draining: &d.draining, grace: 5 * time.Second,
-	}
-	g.stop = sync.OnceValue(g.shutdown)
 	t.Cleanup(func() {
 		release()
 		g.stop()
 	})
-	go func() { g.served <- g.data.Serve(dataListener) }()
-	go serveAuxiliary("metrics", g.metrics, metricsListener, &d.failures, logger)
-	if healthListener != nil {
-		go serveAuxiliary("health", g.health, healthListener, &d.failures, logger)
-	}
 
 	metricsDone := make(chan error, 1)
 	go func() {
-		resp, err := http.Get("http://" + metricsListener.Addr().String() + "/metrics")
+		resp, err := http.Get("http://" + e.Metrics + "/metrics")
 		if err == nil {
 			resp.Body.Close()
 		}
@@ -95,7 +75,7 @@ func TestShutdownClosesDataBeforePolicy(t *testing.T) {
 	closed := false
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		resp, err := client.Get("http://" + dataListener.Addr().String() + "/a/x")
+		resp, err := client.Get("http://" + e.DataAddr + "/a/x")
 		if err != nil {
 			// A dial failure means the listener closed; a timeout means it stayed open.
 			var opErr *net.OpError

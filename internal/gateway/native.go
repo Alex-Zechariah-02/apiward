@@ -121,6 +121,14 @@ func startNative(cfg nativeConfig, logger *slog.Logger) (*nativeGateway, error) 
 	if err != nil {
 		return nil, err
 	}
+	return serveDeployment(d, logger)
+}
+
+// serveDeployment binds and serves an opened deployment: the data plane and
+// its redirect, metrics and health listeners. When it returns an error, the
+// deployment is stopped and every listener it bound is closed.
+func serveDeployment(d *deployment, logger *slog.Logger) (*nativeGateway, error) {
+	cfg := d.config
 	c := d.controller
 	listener, err := net.Listen("tcp", cfg.listen)
 	if err != nil {
