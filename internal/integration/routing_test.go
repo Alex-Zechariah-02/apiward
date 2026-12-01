@@ -107,8 +107,9 @@ func waitCapture(t *testing.T, holdFile string) string {
 	var line string
 	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "a captured generation in "+holdFile, func() bool {
 		data, err := os.ReadFile(holdFile)
-		line, _, _ = strings.Cut(string(data), "\n")
-		return err == nil && line != ""
+		var ok bool
+		line, _, ok = strings.Cut(string(data), "\n")
+		return err == nil && ok && line != ""
 	})
 	return line
 }
@@ -201,5 +202,20 @@ func TestFailedAttemptStaysOnCapturedDestination(t *testing.T) {
 	e.AssertReceipts(1, 0, 0)
 	if g := e.A.Receipts()[0].Generation; g != captured {
 		t.Fatalf("attempt under generation %s, want %s", g, captured)
+	}
+}
+
+func TestWaitCaptureWaitsForNewline(t *testing.T) {
+	t.Parallel()
+	holdFile := filepath.Join(t.TempDir(), "hold")
+	if err := os.WriteFile(holdFile, []byte("r1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		_ = os.WriteFile(holdFile, []byte("r1+o2\n"), 0o600)
+	}()
+	if got := waitCapture(t, holdFile); got != "r1+o2" {
+		t.Fatalf("waitCapture returned %q before newline, want %q", got, "r1+o2")
 	}
 }

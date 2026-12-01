@@ -9,12 +9,43 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
+
+// closeProbe registers as a second listener on the data http.Server so Close
+// runs inside http.Server.Shutdown before any OnShutdown callback fires.
+type closeProbe struct {
+	ready     chan struct{}
+	closed    chan struct{}
+	readyOnce sync.Once
+	closeOnce sync.Once
+	onClose   func()
+}
+
+func newCloseProbe(onClose func()) *closeProbe {
+	return &closeProbe{ready: make(chan struct{}), closed: make(chan struct{}), onClose: onClose}
+}
+
+func (p *closeProbe) Accept() (net.Conn, error) {
+	p.readyOnce.Do(func() { close(p.ready) })
+	<-p.closed
+	return nil, net.ErrClosed
+}
+
+func (p *closeProbe) Close() error {
+	p.closeOnce.Do(func() {
+		p.onClose()
+		close(p.closed)
+	})
+	return nil
+}
+
+func (p *closeProbe) Addr() net.Addr { return &net.TCPAddr{} }
 
 // Shutdown closes the data listener before withdrawing the published policy,
 // so requests never meet an open data socket answering 503 while an auxiliary
@@ -47,6 +78,16 @@ func TestShutdownClosesDataBeforePolicy(t *testing.T) {
 	g, err := serveDeployment(d, logger)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var policyPresentAtClose atomic.Bool
+	probe := newCloseProbe(func() {
+		policyPresentAtClose.Store(d.controller.Current() != nil)
+	})
+	go func() { _ = g.data.Serve(probe) }()
+	select {
+	case <-probe.ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("probe listener was not tracked by the data server")
 	}
 	t.Cleanup(func() {
 		release()
@@ -102,5 +143,8 @@ func TestShutdownClosesDataBeforePolicy(t *testing.T) {
 	}
 	if err := <-stopped; err != nil {
 		t.Fatalf("stop: %v", err)
+	}
+	if !policyPresentAtClose.Load() {
+		t.Fatal("published policy was withdrawn before the data listener closed")
 	}
 }
