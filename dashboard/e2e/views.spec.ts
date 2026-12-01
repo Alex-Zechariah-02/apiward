@@ -1,11 +1,11 @@
+// Form, JSON and canvas views of the draft, and the refusals the gateway names.
+// Each file starts its own gateway; designer.ts holds the shared steps.
+
 import { expect, test } from '@playwright/test'
 import { type Policy } from '../src/shared/api'
 import { adminURL } from './env'
 import { dialogButton, moreDetail, record, shot } from './pages'
 import { api, applyJson, baseline, candidates, capture, currentPolicy, designer, discard, expandAll, formItem, node, page, selected, stagedDraft, open, ready, finish } from './designer'
-
-// Form, JSON and canvas views of the draft, and the refusals the gateway names.
-// Each file starts its own gateway; designer.ts holds the shared steps.
 
 test.describe.serial('Policy Designer on the native Gateway', () => {
   test.beforeAll(async ({ browser }) => {
@@ -18,10 +18,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
   test('Form, JSON and canvas stay synchronised and invalid JSON prevents switching', async () => {
     await page.getByRole('tab', { name: 'Form', exact: true }).click()
     await formItem('Endpoint reports.summary')
-    await page
-      .getByRole('region', { name: 'Endpoint reports.summary', exact: true })
-      .getByLabel('Request count', { exact: true })
-      .fill('2')
+    await page.getByRole('region', { name: 'Endpoint reports.summary', exact: true }).getByLabel('Request count', { exact: true }).fill('2')
     await capture('designer-form-rate')
     await page.getByRole('tab', { name: 'JSON', exact: true }).click()
     const editor = page.getByLabel('Complete Policy Document (JSON)', { exact: true })
@@ -74,8 +71,6 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     expect(document.permits.filter((permit) => permit.role === 'BUYER')).toEqual(
       baseline.permits.filter((permit) => permit.role === 'CUSTOMER').map((permit) => ({ ...permit, role: 'BUYER' })),
     )
-    // A permit for the old name, which no role in the document has, is the
-    // Gateway's to refuse; it names the field.
     document.permits.push({ role: 'CUSTOMER', operation: 'orders.all' })
     await editor.fill(JSON.stringify(document, null, 2))
     await page.getByRole('button', { name: 'Apply JSON', exact: true }).click()
@@ -122,15 +117,18 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     document.upstreams[0].dial = 'localhost:9501'
     const before = (await candidates()).length
     await applyJson(document)
+    const refusalResponse = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/admin/candidates')
     await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
     await dialogButton(page, 'Save Draft Change').click()
+    const refusalStatus = (await refusalResponse).status()
+    expect(refusalStatus).toBe(400)
     await expect(page.getByRole('alert').filter({ hasText: 'INVALID_UPSTREAM' })).toBeVisible()
     await expect(node(`upstream:${document.upstreams[0].id}`)).toContainText('Refused: INVALID_UPSTREAM')
     await expect(page.getByRole('complementary', { name: 'Selected policy box' })).toContainText(document.upstreams[0].id)
     expect((await candidates()).length).toBe(before)
     await capture('designer-compiler-refusal')
     await discard()
-    record('designer-compiler-refusal', { status: 400, reason: 'INVALID_UPSTREAM', candidateCountUnchanged: true })
+    record('designer-compiler-refusal', { status: refusalStatus, reason: 'INVALID_UPSTREAM', candidateCountUnchanged: true })
   })
 
   test('an endpoint with host and header conditions is saved, and the Access Checker checks it with them', async () => {
@@ -163,9 +161,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     const posts: { key: string; body: string | null }[] = []
     let drop = true
     let releaseAnswer: () => void = () => {}
-    const heldAnswer = new Promise<void>((resolve) => {
-      releaseAnswer = resolve
-    })
+    const heldAnswer = new Promise<void>((resolve) => (releaseAnswer = resolve))
     await page.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       posts.push({ key: route.request().headers()['idempotency-key'], body: route.request().postData() })
@@ -176,26 +172,28 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
         await route.abort('connectionreset')
       } else await route.continue()
     })
-    await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
-    await dialogButton(page, 'Save Draft Change').click()
-    await expect(page.getByText("Sent; waiting for the gateway's answer…")).toBeVisible()
-    await capture('designer-staging-pending')
-    releaseAnswer()
-    await expect(page.getByText('No answer from the gateway: the draft may or may not have been saved.')).toBeVisible()
-    // An automatic resend would follow the lost answer or the next reread
-    // of the gateway's status; two rereads later none was made.
-    for (let reread = 0; reread < 2; reread++) await page.waitForResponse((r) => new URL(r.url()).pathname === '/admin/status')
-    expect(posts).toHaveLength(1)
-    expect((await candidates()).length).toBe(before + 1)
-    await capture('designer-staging-answer-lost')
-    await page.getByRole('button', { name: 'Check', exact: true }).click()
-    await expect(page.getByText(/draft changes listed\. Look for this draft on the Changes page/)).toBeVisible()
-    await page.getByRole('button', { name: 'Send the Same Request Again', exact: true }).click()
-    await expect(page.getByText(/^The gateway checked it: saved as draft change \d+\. Nothing is active yet\.$/)).toBeVisible()
-    expect(posts).toHaveLength(2)
-    expect(posts[1]).toEqual(posts[0])
-    expect((await candidates()).length).toBe(before + 1)
-    await page.unroute('**/admin/candidates')
+    try {
+      await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
+      await dialogButton(page, 'Save Draft Change').click()
+      await expect(page.getByText("Sent; waiting for the gateway's answer…")).toBeVisible()
+      await capture('designer-staging-pending')
+      releaseAnswer()
+      await expect(page.getByText('No answer from the gateway: the draft may or may not have been saved.')).toBeVisible()
+      for (let reread = 0; reread < 2; reread++) await page.waitForResponse((r) => new URL(r.url()).pathname === '/admin/status')
+      expect(posts).toHaveLength(1)
+      expect((await candidates()).length).toBe(before + 1)
+      await capture('designer-staging-answer-lost')
+      await page.getByRole('button', { name: 'Check', exact: true }).click()
+      await expect(page.getByText(/draft changes listed\. Look for this draft on the Changes page/)).toBeVisible()
+      await page.getByRole('button', { name: 'Send the Same Request Again', exact: true }).click()
+      await expect(page.getByText(/^The gateway checked it: saved as draft change \d+\. Nothing is active yet\.$/)).toBeVisible()
+      expect(posts).toHaveLength(2)
+      expect(posts[1]).toEqual(posts[0])
+      expect((await candidates()).length).toBe(before + 1)
+    } finally {
+      releaseAnswer()
+      await page.unroute('**/admin/candidates')
+    }
     await discard()
     await page.getByRole('tab', { name: 'Canvas', exact: true }).click()
     record('designer-lost-staging-answer', { posts: posts.length, newCandidates: 1, identicalResend: true })
@@ -208,14 +206,16 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     const longRole = 'warehouse.inventory.audit.readers.'.padEnd(64, 'x')
     document.roles.push({ id: longRole })
     document.apis.push({ id: 'unused-api', upstream: document.upstreams[0].id })
-    // Six operations more than the baseline, each with the longest ID and target.
     const total = document.operations.length + 6
+    let targetCharacters = 0
     for (let index = document.operations.length; index < total; index++) {
+      const target = `/api/warehouse/audit/${index}/`.padEnd(256, 'x')
+      targetCharacters = target.length
       document.operations.push({
         id: `warehouse.inventory.audit.operation.${index}.`.padEnd(64, 'x'),
         api: document.apis[0].id,
         method: 'GET',
-        target: `/api/warehouse/audit/${index}/`.padEnd(256, 'x'),
+        target,
         access: 'allow',
         auth: 'required',
       })
@@ -235,27 +235,32 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await expect(page.getByLabel('Complete Policy Document (JSON)', { exact: true })).toHaveValue(JSON.stringify(document, null, 2))
     await capture('designer-worst-json')
     await discard()
-    record('designer-stress', { operations: 40, idCharacters: 64, targetCharacters: 256, unusedAPI: true })
+    record('designer-stress', { operations: document.operations.length, idCharacters: longRole.length, targetCharacters, unusedAPI: true })
   })
 
   test('the first fit beside the open sidebar is readable at 1280 px and cards never overlap', async () => {
-    const original = page.viewportSize()!
+    const original = page.viewportSize()
+    if (!original) throw new Error('expected page viewport size')
     await page.setViewportSize({ width: 1280, height: 800 })
-    await page.reload()
-    await designer()
-    await expect(page.locator('.shell')).not.toHaveClass(/is-rail/)
-    const zoom = () => page.locator('.react-flow__viewport').evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).a)
-    await expect.poll(zoom).toBeGreaterThanOrEqual(0.85)
-    const canvas = (await page.locator('.designer-canvas').boundingBox())!
-    const cards = await page.locator('.react-flow__node').evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().toJSON() as DOMRect))
-    for (const [index, card] of cards.entries()) {
-      expect(card.x >= canvas.x && card.right <= canvas.x + canvas.width && card.y >= canvas.y && card.bottom <= canvas.y + canvas.height, `card ${index} in view`).toBe(true)
-      for (const other of cards.slice(index + 1))
-        expect(card.right <= other.x || other.right <= card.x || card.bottom <= other.y || other.bottom <= card.y, `card ${index} overlaps another`).toBe(true)
+    try {
+      await page.reload()
+      await designer()
+      await expect(page.locator('.shell')).not.toHaveClass(/is-rail/)
+      const zoom = () => page.locator('.react-flow__viewport').evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).a)
+      await expect.poll(zoom).toBeGreaterThanOrEqual(0.85)
+      const canvas = await page.locator('.designer-canvas').boundingBox()
+      if (!canvas) throw new Error('expected designer canvas bounding box')
+      const cards = await page.locator('.react-flow__node').evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().toJSON() as DOMRect))
+      for (const [index, card] of cards.entries()) {
+        expect(card.x >= canvas.x && card.right <= canvas.x + canvas.width && card.y >= canvas.y && card.bottom <= canvas.y + canvas.height, `card ${index} in view`).toBe(true)
+        for (const other of cards.slice(index + 1))
+          expect(card.right <= other.x || other.right <= card.x || card.bottom <= other.y || other.bottom <= card.y, `card ${index} overlaps another`).toBe(true)
+      }
+      await shot(page, 'designer-fit-1280')
+      record('designer-fit-1280', { zoom: await zoom(), cards: cards.length })
+    } finally {
+      await page.setViewportSize(original)
     }
-    await shot(page, 'designer-fit-1280')
-    record('designer-fit-1280', { zoom: await zoom(), cards: cards.length })
-    await page.setViewportSize(original)
   })
 
   test('the canvas view never travels: an arrow key moves it the whole step at once', async () => {
@@ -264,27 +269,30 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await canvas.focus()
     const x = () => page.locator('.react-flow__viewport').evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).e)
     const before = await x()
-    // Sample the view's x every frame for 400 ms from before a real key
-    // press: a gliding move shows values between the start and the end.
     type Sampler = { seen: number[]; done: boolean }
-    await canvas.evaluate((element) => {
-      const sampler: Sampler = { seen: [], done: false }
-      ;(window as unknown as { sampler: Sampler }).sampler = sampler
-      const view = element.querySelector('.react-flow__viewport')!
-      const start = performance.now()
-      const frame = () => {
-        sampler.seen.push(new DOMMatrix(getComputedStyle(view).transform).e)
-        if (performance.now() - start < 400) requestAnimationFrame(frame)
-        else sampler.done = true
-      }
-      frame()
-    })
-    await page.keyboard.press('ArrowLeft')
-    await page.waitForFunction(() => (window as unknown as { sampler: Sampler }).sampler.done)
-    const seen = await page.evaluate(() => (window as unknown as { sampler: Sampler }).sampler.seen)
-    const after = before + 32
-    expect(seen[0]).toBeCloseTo(before, 0)
-    expect(seen[seen.length - 1]).toBeCloseTo(after, 0)
-    expect(seen.filter((value) => Math.abs(value - before) > 0.5 && Math.abs(value - after) > 0.5)).toEqual([])
+    try {
+      await canvas.evaluate((element) => {
+        const sampler: Sampler = { seen: [], done: false }
+        Reflect.set(window, 'sampler', sampler)
+        const view = element.querySelector('.react-flow__viewport')
+        if (!view) throw new Error('missing react-flow viewport')
+        const start = performance.now()
+        const frame = () => {
+          sampler.seen.push(new DOMMatrix(getComputedStyle(view).transform).e)
+          if (performance.now() - start < 400) requestAnimationFrame(frame)
+          else sampler.done = true
+        }
+        frame()
+      })
+      await page.keyboard.press('ArrowLeft')
+      await page.waitForFunction(() => Boolean((Reflect.get(window, 'sampler') as Sampler | undefined)?.done))
+      const seen = await page.evaluate(() => (Reflect.get(window, 'sampler') as Sampler).seen)
+      const after = before + 32
+      expect(seen[0]).toBeCloseTo(before, 0)
+      expect(seen[seen.length - 1]).toBeCloseTo(after, 0)
+      expect(seen.filter((value) => Math.abs(value - before) > 0.5 && Math.abs(value - after) > 0.5)).toEqual([])
+    } finally {
+      await page.evaluate(() => Reflect.deleteProperty(window, 'sampler'))
+    }
   })
 })

@@ -1,11 +1,11 @@
+// Connect an API: a stepped drawer that only edits the draft, then the usual
+// save, the gateway's own check, a trial and keeping.
+
 import { expect, test, type Locator } from '@playwright/test'
 import type { Policy } from '../src/shared/api'
 import { raw, siteURL } from './env'
 import { activate, dialogButton, moreDetail, resolve, shot } from './pages'
 import { api, candidates, currentPolicy, demo, designer, discard, expandAll, formItem, node, page, open, ready, finish } from './designer'
-
-// Connect an API: a stepped drawer that only edits the draft, then the usual
-// save, the gateway's own check, a trial and keeping.
 
 const flow = () => page.getByRole('dialog', { name: 'Connect an API' })
 const next = () => flow().getByRole('button', { name: 'Next', exact: true })
@@ -182,44 +182,61 @@ test.describe.serial('Connect an API on the native Gateway', () => {
   test('Finish changes only the draft: every view shows it, and the gateway has no new draft change, trial or version', async () => {
     const version = (await currentPolicy()).id
     const saved = (await candidates()).length
-    await connect(schema)
-    await shot(page, 'connect-review')
-    await flow().getByRole('button', { name: 'Add to the Draft', exact: true }).click()
-    await expect(flow()).toHaveCount(0)
-    await expect(page.getByText(/^Applied to the draft: API analytics connected with 2 endpoints\./)).toBeVisible()
+    const writes: string[] = []
+    const watchWrite = (req: { method: () => string; url: () => string }) => {
+      const path = new URL(req.url()).pathname
+      if (req.method() !== 'GET' && (path.startsWith('/admin/candidates') || path.startsWith('/admin/provisional'))) writes.push(`${req.method()} ${path}`)
+    }
+    page.on('request', watchWrite)
+    try {
+      await connect(schema)
+      await shot(page, 'connect-review')
+      await flow().getByRole('button', { name: 'Add to the Draft', exact: true }).click()
+      await expect(flow()).toHaveCount(0)
+      await expect(page.getByText(/^Applied to the draft: API analytics connected with 2 endpoints\./)).toBeVisible()
 
-    await expandAll()
-    await expect(node('api:analytics')).toBeVisible()
-    await expect(node('operation:analytics.daily')).toBeVisible()
-    await page.getByRole('tab', { name: 'Form', exact: true }).click()
-    await formItem('Endpoint analytics.notes')
-    await expect(page.getByRole('region', { name: 'Endpoint analytics.notes', exact: true }).getByLabel('Request count', { exact: true })).toHaveValue('20')
-    const document = await draftJson()
-    expect(document.apis).toContainEqual({ id: 'analytics', upstream: 'reports-svc' })
-    expect(document.operations.find((operation) => operation.id === 'analytics.daily')).toEqual({
-      id: 'analytics.daily',
-      api: 'analytics',
-      method: 'GET',
-      target: '/reports/daily',
-      access: 'allow',
-      auth: 'required',
-      rate: { algorithm: 'sliding-window', count: 100, window_seconds: 60, key: 'subject' },
-    })
-    expect(document.operations.find((operation) => operation.id === 'analytics.notes')!.body).toEqual({ max_bytes: 4096, schema: JSON.parse(schema) })
-    expect(document.permits).toEqual(expect.arrayContaining([{ role: 'OPERATIONS', operation: 'analytics.daily' }, { role: 'OPERATIONS', operation: 'analytics.notes' }]))
-
-    // Nothing reached the gateway: no draft change, no trial, the same version.
-    expect((await candidates()).length).toBe(saved)
-    expect((await api('GET', '/admin/provisional')).status).toBe(404)
-    expect((await currentPolicy()).id).toBe(version)
-    expect((await currentPolicy()).document.apis.some((item) => item.id === 'analytics')).toBe(false)
+      await expandAll()
+      await expect(node('api:analytics')).toBeVisible()
+      await expect(node('operation:analytics.daily')).toBeVisible()
+      await page.getByRole('tab', { name: 'Form', exact: true }).click()
+      await formItem('Endpoint analytics.notes')
+      await expect(page.getByRole('region', { name: 'Endpoint analytics.notes', exact: true }).getByLabel('Request count', { exact: true })).toHaveValue('20')
+      const document = await draftJson()
+      expect(document.apis).toContainEqual({ id: 'analytics', upstream: 'reports-svc' })
+      expect(document.operations.find((operation) => operation.id === 'analytics.daily')).toEqual({
+        id: 'analytics.daily',
+        api: 'analytics',
+        method: 'GET',
+        target: '/reports/daily',
+        access: 'allow',
+        auth: 'required',
+        rate: { algorithm: 'sliding-window', count: 100, window_seconds: 60, key: 'subject' },
+      })
+      expect(document.operations.find((operation) => operation.id === 'analytics.notes')?.body).toEqual({ max_bytes: 4096, schema: JSON.parse(schema) })
+      expect(document.permits).toEqual(expect.arrayContaining([{ role: 'OPERATIONS', operation: 'analytics.daily' }, { role: 'OPERATIONS', operation: 'analytics.notes' }]))
+      expect(writes).toEqual([])
+      expect((await candidates()).length).toBe(saved)
+      expect((await api('GET', '/admin/provisional')).status).toBe(404)
+      expect((await currentPolicy()).id).toBe(version)
+      expect((await currentPolicy()).document.apis.some((item) => item.id === 'analytics')).toBe(false)
+    } finally {
+      page.off('request', watchWrite)
+    }
   })
 
   test('saving makes the gateway compile it: a refused schema names its field, and a kept one decides requests', async () => {
-    // A schema whose root is not an object or array is refused by the compiler, not the browser.
-    const document = await draftJson()
+    // Establish the connected analytics draft if this scenario runs alone.
+    let document = await draftJson()
+    if (!document.operations.some((operation) => operation.id === 'analytics.notes')) {
+      await connect(schema)
+      await flow().getByRole('button', { name: 'Add to the Draft', exact: true }).click()
+      await expect(flow()).toHaveCount(0)
+      document = await draftJson()
+    }
     const index = document.operations.findIndex((operation) => operation.id === 'analytics.notes')
-    document.operations[index].body!.schema = { type: 'string' }
+    const notesOp = document.operations[index]
+    if (!notesOp?.body) throw new Error('expected analytics.notes operation with body rule')
+    notesOp.body.schema = { type: 'string' }
     await page.getByRole('tab', { name: 'JSON', exact: true }).click()
     await page.getByLabel('Complete Policy Document (JSON)', { exact: true }).fill(JSON.stringify(document, null, 2))
     await page.getByRole('button', { name: 'Apply JSON', exact: true }).click()
@@ -233,7 +250,7 @@ test.describe.serial('Connect an API on the native Gateway', () => {
     await shot(page, 'connect-refused')
     expect((await candidates()).length).toBe(saved)
 
-    document.operations[index].body!.schema = JSON.parse(schema)
+    notesOp.body.schema = JSON.parse(schema)
     await page.getByRole('tab', { name: 'JSON', exact: true }).click()
     await page.getByLabel('Complete Policy Document (JSON)', { exact: true }).fill(JSON.stringify(document, null, 2))
     await page.getByRole('button', { name: 'Apply JSON', exact: true }).click()

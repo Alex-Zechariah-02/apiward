@@ -1,12 +1,12 @@
+// The Policy Designer canvas: first-policy guidance, groups, accessibility and the content policy.
+// Each file starts its own gateway; designer.ts holds the shared steps.
+
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import { adminURL } from './env'
 import { activate, dialogButton, go, record, resolve, shot, signIn, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
 import { api, baseline, demo, browserMessages, capture, context, currentPolicy, designer, discard, enrolment, expandAll, expectPolicyKept, node, page, password, policyViolations, requests, selected, open, ready, finish } from './designer'
-
-// The Policy Designer canvas: first-policy guidance, groups, accessibility and the content policy.
-// Each file starts its own gateway; designer.ts holds the shared steps.
 
 test.describe.serial('Policy Designer before the first policy', () => {
   test.beforeAll(async ({ browser }) => {
@@ -202,11 +202,16 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     // Scan the canvas with its side form showing a selected box.
     await node('role:CUSTOMER').click()
     await expect(page.getByRole('heading', { name: 'Role CUSTOMER', level: 2 })).toBeVisible()
+    const widths = [1440, 768, 375]
+    let axeScans = 0
+    let axeViolations = 0
     for (const view of ['Canvas', 'Form', 'JSON']) {
       await page.getByRole('tab', { name: view, exact: true }).click()
-      for (const width of [1440, 768, 375]) {
+      for (const width of widths) {
         await page.setViewportSize({ width, height: 900 })
         const scan = await new AxeBuilder({ page }).analyze()
+        axeScans++
+        axeViolations += scan.violations.length
         expect(
           scan.violations.map((violation) => ({ id: violation.id, nodes: violation.nodes.map((entry) => entry.target) })),
           `${view} ${width}`,
@@ -218,9 +223,11 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     }
     await page.getByRole('tab', { name: 'Canvas', exact: true }).click()
     await page.getByRole('button', { name: 'Trace', exact: true }).click()
-    for (const width of [1440, 768, 375]) {
+    for (const width of widths) {
       await page.setViewportSize({ width, height: 900 })
       const scan = await new AxeBuilder({ page }).analyze()
+      axeScans++
+      axeViolations += scan.violations.length
       expect(
         scan.violations.map((violation) => ({ id: violation.id, nodes: violation.nodes.map((entry) => entry.target) })),
         `Trace ${width}`,
@@ -228,6 +235,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
       await shot(page, `designer-axe-trace-${width}`)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     }
+    expect(axeScans).toBe(widths.length * 4)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('button', { name: 'Trace', exact: true }).click()
     await page.getByRole('tab', { name: 'Form', exact: true }).focus()
@@ -249,7 +257,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await page.evaluate(() => {
       document.documentElement.style.fontSize = '200%'
     })
-    for (const width of [1440, 768, 375]) {
+    for (const width of widths) {
       await page.setViewportSize({ width, height: 900 })
       expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe('32px')
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -259,7 +267,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
       document.documentElement.style.fontSize = ''
     })
     await page.setViewportSize({ width: 1440, height: 900 })
-    record('designer-accessibility', { axeScans: 12, violations: 0, widths: [1440, 768, 375], keyboardStage: true, textResize: '200%' })
+    record('designer-accessibility', { axeScans, violations: axeViolations, widths, keyboardStage: true, textResize: '200%' })
   })
 
   test('the boxes start just under the canvas toolbar, and only code and IDs use the mono font', async () => {

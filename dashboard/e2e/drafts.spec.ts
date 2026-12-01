@@ -1,12 +1,12 @@
+// Designer drafts saved, put on trial and checked by the gateway.
+// Each file starts its own gateway; designer.ts holds the shared steps.
+
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { type Policy } from '../src/shared/api'
 import { adminURL, raw, siteURL } from './env'
 import { activate, createOverride, dialogButton, enrol, go, record, resolve, revokeOverride, signIn, stage } from './pages'
 import { api, applyJson, baseline, demo, candidates, capture, currentPolicy, designer, expandAll, node, page, password, requests, restoreBaseline, selected, stagedDraft, open, ready, finish } from './designer'
-
-// Designer drafts saved, put on trial and checked by the gateway.
-// Each file starts its own gateway; designer.ts holds the shared steps.
 
 test.describe.serial('Policy Designer on the native Gateway', () => {
   test.beforeAll(async ({ browser }) => {
@@ -40,14 +40,10 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await expect(page.getByRole('heading', { name: `Change ${candidate}`, exact: true })).toBeVisible()
     await activate(page, 300)
     await resolve(page, 'confirm')
-    // The gateway now forwards the request to Inventory exactly once, and
-    // Inventory, which leaves role decisions to the gateway, answers it.
     expect((await raw('GET', stock, { Authorization: `Bearer ${token}` })).status).toBe(200)
     const receipts = (await demo.receipts('inventory')).slice(before.length)
     expect(receipts).toHaveLength(1)
     expect(receipts[0]).toMatchObject({ subject: 'cust-001', target: '/inventory/stock/ITM-501', method: 'GET', status: 200 })
-    // The staged draft now equals the new confirmed policy, so it follows it
-    // instead of offering the permit again as an unstaged change.
     await designer()
     await expect(page.getByText(`No changes to version ${(await currentPolicy()).id}`, { exact: true })).toBeVisible()
     record('designer-permit-grant', {
@@ -71,8 +67,11 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await activate(secondPage, 300)
     await resolve(secondPage, 'confirm')
     const newRevision = (await currentPolicy()).id
+    const staleSave = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/admin/candidates')
     await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
     await dialogButton(page, 'Save Draft Change').click()
+    const staleStatus = (await staleSave).status()
+    expect(staleStatus).toBe(412)
     await expect(page.getByText(`The active policy changed to version ${newRevision} since your draft was started from version`)).toBeVisible()
     await page.getByRole('button', { name: 'Show What Changed', exact: true }).click()
     await expect(page.getByText('endpoints: changed orders.all')).toBeVisible()
@@ -82,7 +81,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     const candidate = await stagedDraft()
     expect((await api('GET', `/admin/candidates/${candidate}`)).body.document).toEqual(mine)
     await restoreBaseline()
-    record('designer-stale-revision', { status: 412, newRevision, candidate, draftKept: true })
+    record('designer-stale-revision', { status: staleStatus, newRevision, candidate, draftKept: true })
   })
 
   test('live overrides and provisional markers refresh only on explicit reads and actual deadlines', async () => {
@@ -96,11 +95,12 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await expandAll()
     await expect(node('operation:inventory.stock.read')).toContainText('CUSTOMER allowed until')
     await capture('designer-temporary-permit')
-    // Only the gateway's status is reread each second; temporary rules and
-    // trials are read again only when the status says they changed.
+    // Require observed status polls while confirming no extra policy reads run.
+    const statusReads = () => requests.filter((request) => /GET .*\/admin\/status\b/.test(request)).length
     const policyReads = () => requests.filter((request) => /GET .*\/admin\//.test(request) && !/\/admin\/status\b/.test(request)).length
+    const beforeStatus = statusReads()
     const readCount = policyReads()
-    await page.waitForTimeout(2_500)
+    await expect.poll(statusReads).toBeGreaterThanOrEqual(beforeStatus + 2)
     expect(policyReads()).toBe(readCount)
     const proposed = structuredClone(baseline)
     proposed.operations.find((operation) => operation.id === 'reports.summary')!.rate!.count = 2

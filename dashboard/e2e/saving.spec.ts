@@ -1,11 +1,16 @@
+// The saved state of the Policy page follows the gateway: a change withdrawn
+// elsewhere no longer blocks saving, and a change stored without its audit
+// record still counts as saved so no duplicate is sent.
+
 import { expect, test } from '@playwright/test'
-import { api, applyJson, baseline, currentPolicy, designer, discard, finish, formItem, open, page, ready, restoreBaseline, stagedDraft } from './designer'
+import { api, applyJson, baseline, candidates, currentPolicy, designer, discard, finish, formItem, open, page, ready, restoreBaseline, stagedDraft } from './designer'
 import { activate, dialogButton, resolve, stage } from './pages'
 
-// The saved state of the Policy page follows the gateway: a change withdrawn
-// elsewhere no longer blocks saving, and a change the gateway stored but could
-// not record still counts as saved, so a second save stores no duplicate.
-// Each file starts its own gateway; designer.ts holds the shared steps.
+function setSummaryRate(document: typeof baseline, count: number) {
+  const op = document.operations.find((operation) => operation.id === 'reports.summary')
+  if (!op?.rate) throw new Error('expected reports.summary rate rule in baseline')
+  op.rate.count = count
+}
 
 test.describe.serial('Saved draft changes', () => {
   test.beforeAll(async ({ browser }) => {
@@ -17,7 +22,7 @@ test.describe.serial('Saved draft changes', () => {
 
   test('a withdrawn draft change no longer marks the draft as saved', async () => {
     const document = structuredClone(baseline)
-    document.operations.find((operation) => operation.id === 'reports.summary')!.rate!.count = 4
+    setSummaryRate(document, 4)
     await applyJson(document)
     const candidate = await stagedDraft()
     await page.getByRole('link', { name: 'Access Checker', exact: true }).click()
@@ -30,29 +35,40 @@ test.describe.serial('Saved draft changes', () => {
 
   test('a draft change stored without its record still counts as saved', async () => {
     const document = structuredClone(baseline)
-    document.operations.find((operation) => operation.id === 'reports.summary')!.rate!.count = 5
+    setSummaryRate(document, 5)
     await applyJson(document)
-    // The gateway stores the change; the answer is replaced by the one it gives when the outcome record fails.
+    const before = (await candidates()).length
+    let posts = 0
     await page.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
-      const stored = (await (await route.fetch()).json()) as { receipt: { transition_id: string }; candidate: { id: number } }
+      posts++
+      const raw: unknown = await (await route.fetch()).json()
+      const stored = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : null
+      const receipt = stored && typeof stored.receipt === 'object' && stored.receipt !== null ? (stored.receipt as Record<string, unknown>) : null
+      const candidate = stored && typeof stored.candidate === 'object' && stored.candidate !== null ? (stored.candidate as Record<string, unknown>) : null
+      if (typeof receipt?.transition_id !== 'string' || typeof candidate?.id !== 'number') throw new Error('unexpected candidate response shape')
       await route.fulfill({
         status: 503,
         contentType: 'application/json',
-        body: JSON.stringify({ transition_id: stored.receipt.transition_id, outcome: 'committed', reason: 'OUTCOME_AUDIT_PENDING', candidate: stored.candidate.id }),
+        body: JSON.stringify({ transition_id: receipt.transition_id, outcome: 'committed', reason: 'OUTCOME_AUDIT_PENDING', candidate: candidate.id }),
       })
     })
-    await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
-    await dialogButton(page, 'Save Draft Change').click()
-    await expect(page.getByText('Saved as a draft change', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeDisabled()
-    await page.unroute('**/admin/candidates')
+    try {
+      await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
+      await dialogButton(page, 'Save Draft Change').click()
+      await expect(page.getByText('Saved as a draft change', { exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeDisabled()
+      expect(posts).toBe(1)
+      expect((await candidates()).length).toBe(before + 1)
+    } finally {
+      await page.unroute('**/admin/candidates')
+    }
     await discard()
   })
 
   test('a saved draft rebased onto a newer version can be saved again', async () => {
     const document = structuredClone(baseline)
-    document.operations.find((operation) => operation.id === 'reports.summary')!.rate!.count = 6
+    setSummaryRate(document, 6)
     await applyJson(document)
     const first = await stagedDraft()
     // Another change becomes the active version; the first draft change still stands.
