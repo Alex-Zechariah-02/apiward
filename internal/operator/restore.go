@@ -38,7 +38,7 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 	if err != nil {
 		return 1, err
 	}
-	if err := checkLive(live, manifest.Installation); err != nil {
+	if err := checkLive(o.ctx, live, manifest.Installation); err != nil {
 		return 1, err
 	}
 	if err := o.openAudit(); err != nil {

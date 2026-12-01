@@ -21,7 +21,7 @@ func TestRestoreRefusesJournal(t *testing.T) {
 	if err := os.WriteFile(live+"-journal", []byte("journal"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkLive(live, "installation"); err == nil {
+	if err := checkLive(context.Background(), live, "installation"); err == nil {
 		t.Fatal("a leftover rollback journal was accepted")
 	}
 }

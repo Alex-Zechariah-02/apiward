@@ -85,7 +85,7 @@ func checkBackupDatabase(ctx context.Context, backup string, manifest backupMani
 // installation, whose installation cannot be read, or that still has
 // write-ahead log or rollback journal files beside it, which would be applied
 // to the restored file. The deployment lock already refuses a database in use.
-func checkLive(live, installation string) error {
+func checkLive(ctx context.Context, live, installation string) error {
 	_, err := os.Stat(live)
 	missing := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !missing {
@@ -113,7 +113,7 @@ func checkLive(live, installation string) error {
 	if missing {
 		return nil
 	}
-	current, err := liveInstallation(live)
+	current, err := liveInstallation(ctx, live)
 	if err != nil {
 		return fmt.Errorf("the live database's installation cannot be read (%w); move the live database aside before restoring", err)
 	}
@@ -127,7 +127,7 @@ func checkLive(live, installation string) error {
 // so one whose authority does not load is still checked. immutable opens it
 // without locks or companion files: the deployment lock is held and the
 // companions were refused above.
-func liveInstallation(live string) (string, error) {
+func liveInstallation(ctx context.Context, live string) (string, error) {
 	db, err := sql.Open("sqlite", store.DatabaseURI(live)+"?mode=ro&immutable=1")
 	if err != nil {
 		return "", err
@@ -135,6 +135,6 @@ func liveInstallation(live string) (string, error) {
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	var installation string
-	err = db.QueryRow("SELECT installation FROM deployment WHERE id = 1").Scan(&installation)
+	err = db.QueryRowContext(ctx, "SELECT installation FROM deployment WHERE id = 1").Scan(&installation)
 	return installation, err
 }
