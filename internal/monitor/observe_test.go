@@ -215,12 +215,25 @@ func TestWalkFromVisitsLateRequests(t *testing.T) {
 // it counts are reported; a module failure's free-text reason never becomes
 // a label: it is counted as gateway_unavailable with the module named.
 func TestMetricsSeriesCap(t *testing.T) {
-	m := requestMetrics{apis: 1}
-	for i := range 4200 {
-		m.Record(audit.Event{Decision: "reject", Operation: fmt.Sprintf("op%d", i), Error: "forbidden"})
+	over := 104
+	o := New(1, 1)
+	for i := range maxSeries + over {
+		o.Record(audit.Event{Decision: "reject", Operation: fmt.Sprintf("op%d", i), Error: "forbidden"})
 	}
-	if len(m.series) != 4097 || m.collapsed != 104 {
-		t.Fatalf("%d series, %d collapsed; want the 4,096 cap plus one collapsed series counting 104", len(m.series), m.collapsed)
+	reply := httptest.NewRecorder()
+	Metrics(o, func() []Gauge { return nil }).ServeHTTP(reply, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	text := reply.Body.String()
+	if listed := strings.Count(text, "\ngateway_requests_total{"); listed != maxSeries+1 {
+		t.Fatalf("%d request series; want the %d cap plus one collapsed series", listed, maxSeries+1)
+	}
+	lines := strings.Split(text, "\n")
+	for _, want := range []string{
+		fmt.Sprintf(`gateway_requests_total{api="unknown",operation="unknown",decision="refused",code="unknown"} %d`, over),
+		fmt.Sprintf("gateway_metric_series_dropped_total %d", over),
+	} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("exposition lacks %s", want)
+		}
 	}
 	for _, tc := range []struct{ code, label, module string }{
 		{"forbidden", "forbidden", ""},
@@ -243,6 +256,7 @@ func TestMetricsExposition(t *testing.T) {
 	reply := httptest.NewRecorder()
 	Metrics(o, func() []Gauge { return nil }).ServeHTTP(reply, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	text := reply.Body.String()
+	lines := strings.Split(text, "\n")
 	for _, want := range []string{
 		`gateway_requests_total{api="a\"b\\c\nd",operation="x",decision="allowed"} 1`,
 		`apiward_upstream_seconds_bucket{api="a\"b\\c\nd",le="0.0025"} 1`,
@@ -250,10 +264,10 @@ func TestMetricsExposition(t *testing.T) {
 		`apiward_gateway_overhead_seconds_bucket{api="a\"b\\c\nd",le="0.001"} 1`,
 		`gateway_request_duration_seconds_bucket{api="a\"b\\c\nd",le="0.0025"} 0`,
 		`gateway_request_duration_seconds_bucket{api="a\"b\\c\nd",le="0.005"} 1`,
-		"gateway_recent_requests 1\n",
-		"gateway_metric_series_dropped_total 0\n",
+		"gateway_recent_requests 1",
+		"gateway_metric_series_dropped_total 0",
 	} {
-		if !strings.Contains(text, want) {
+		if !slices.Contains(lines, want) {
 			t.Errorf("exposition lacks %s", want)
 		}
 	}

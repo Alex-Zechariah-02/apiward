@@ -4,6 +4,9 @@
 package monitor
 
 import (
+	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,6 +63,11 @@ func FuzzSearch(f *testing.F) {
 		}
 		result, err := Search(t.Context(), []string{filepath.Join(dir, "audit.log")}, start, query, 3, 1<<20)
 		if err != nil {
+			var pathErr *os.PathError
+			readErr := errors.As(err, &pathErr) || errors.Is(err, io.ErrUnexpectedEOF)
+			if !errors.Is(err, ErrCursorGone) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && !readErr {
+				t.Fatalf("search: %v", err)
+			}
 			return
 		}
 		if len(result.Items) > 3 {

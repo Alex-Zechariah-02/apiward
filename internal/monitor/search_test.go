@@ -234,14 +234,14 @@ func TestSearchStopsWhenCancelled(t *testing.T) {
 }
 
 func requestLine(boot string, n int, role string) string {
-	return fmt.Sprintf(`{"schema":8,"event_id":"%s-%d","time":"2026-11-02T09:00:%02dZ","kind":"request.forwarded","request_id":"r%d","stage":"FORWARD","decision":"forwarded","status":200,"operation":"read","roles":[%q]}`+"\n", boot, n, n%60, n, role)
+	return fmt.Sprintf(`{"schema":%d,"event_id":"%s-%d","time":"2026-11-02T09:00:%02dZ","kind":"request.forwarded","request_id":"r%d","stage":"FORWARD","decision":"forwarded","status":200,"operation":"read","roles":[%q]}`+"\n", audit.EventSchema, boot, n, n%60, n, role)
 }
 
 // A record of a newer schema than this gateway writes is counted as
 // unreadable, not shown with fields it may have changed.
 func TestSecurityLogNewerSchema(t *testing.T) {
 	current := requestLine("a", 1, "R")
-	newer := strings.Replace(current, `"schema":8`, fmt.Sprintf(`"schema":%d`, audit.EventSchema+1), 1)
+	newer := strings.Replace(current, fmt.Sprintf(`"schema":%d`, audit.EventSchema), fmt.Sprintf(`"schema":%d`, audit.EventSchema+1), 1)
 	var result Result
 	if _, ok := securityLogRecord([]byte(strings.TrimSpace(current)), Query{}, &result); !ok || result.Unreadable != 0 {
 		t.Fatalf("current schema: ok %t, unreadable %d", ok, result.Unreadable)

@@ -17,7 +17,7 @@ func TestFetchBoundedEventWindow(t *testing.T) {
 		o.Record(audit.Event{RequestID: fmt.Sprint(i), Decision: "reject", Stage: "ROUTE"})
 	}
 	events := o.Snapshot()
-	if len(events) != 10000 || events[0].RequestID != "10006" || events[9999].RequestID != "7" {
+	if len(events) != policy.DefaultWindow || events[0].RequestID != fmt.Sprint(policy.DefaultWindow+6) || events[policy.DefaultWindow-1].RequestID != "7" {
 		t.Fatalf("window bounds: %d %s %s", len(events), events[0].RequestID, events[len(events)-1].RequestID)
 	}
 	if dropped := o.TakeDropped(viewer); dropped != policy.DefaultWindow+7-QueueSize {

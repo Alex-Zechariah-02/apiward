@@ -63,7 +63,7 @@ func BenchmarkSpike(b *testing.B) {
 // BenchmarkScrape serves /metrics with the series cap filled.
 func BenchmarkScrape(b *testing.B) {
 	o := New(policy.DefaultWindow, policy.DefaultAPIs)
-	for i := range 4096 {
+	for i := range maxSeries {
 		event := benchEvent(i)
 		event.Operation = fmt.Sprintf("orders.op%d", i)
 		o.Record(event)

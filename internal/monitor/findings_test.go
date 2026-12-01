@@ -76,7 +76,7 @@ func TestUnusedPermissions(t *testing.T) {
 	if report.Withheld != nil || !slices.Equal(ids(report.Items), []string{"U1:READER → read"}) || report.WindowDays != PermitUseWindowDays {
 		t.Errorf("unused: %+v", report)
 	}
-	enough.Used[[2]string{"READER", "read"}] = now.Add(-31 * 24 * time.Hour)
+	enough.Used[[2]string{"READER", "read"}] = now.Add(-permitUseWindow - time.Hour)
 	if report := UnusedPermissions(g, enough, now); len(report.Items) != 1 {
 		t.Errorf("older than 30 days should still be unused: %+v", report)
 	}
@@ -108,13 +108,13 @@ func TestRefusalSpike(t *testing.T) {
 		events []audit.Event
 		spike  bool
 	}{
-		{"quiet before, a burst now", 1000, burst(25, "refused", 50*time.Second, 40*time.Second), true},
-		{"below the minimum", 1000, burst(19, "refused", 50*time.Second, 40*time.Second), false},
-		{"steady refusals", 1000, append(burst(300, "refused", 15*time.Minute, 14*time.Minute), burst(25, "refused", 50*time.Second, 40*time.Second)...), false},
-		{"mostly allowed now", 1000, append(burst(25, "refused", 50*time.Second, 40*time.Second), burst(100, "allowed", 50*time.Second, 40*time.Second)...), false},
+		{"quiet before, a burst now", 1000, burst(spikeMinRefusals+5, "refused", 50*time.Second, 40*time.Second), true},
+		{"below the minimum", 1000, burst(spikeMinRefusals-1, "refused", 50*time.Second, 40*time.Second), false},
+		{"steady refusals", 1000, append(burst(300, "refused", 15*time.Minute, 14*time.Minute), burst(spikeMinRefusals+5, "refused", 50*time.Second, 40*time.Second)...), false},
+		{"mostly allowed now", 1000, append(burst(spikeMinRefusals+5, "refused", 50*time.Second, 40*time.Second), burst(100, "allowed", 50*time.Second, 40*time.Second)...), false},
 		{"rise over allowed traffic", 1000, append(append(burst(300, "allowed", 15*time.Minute, 14*time.Minute), burst(5, "refused", 10*time.Minute, time.Minute)...), burst(30, "refused", 50*time.Second, 40*time.Second)...), true},
-		{"a burst after the window dropped part of the period before", 100, append(burst(300, "refused", 15*time.Minute, 14*time.Minute), burst(25, "refused", 50*time.Second, 40*time.Second)...), false},
-		{"dropped requests older than the period before", 100, append(burst(300, "allowed", 30*time.Minute, time.Minute), burst(25, "refused", 50*time.Second, 40*time.Second)...), true},
+		{"a burst after the window dropped part of the period before", 100, append(burst(300, "refused", 15*time.Minute, 14*time.Minute), burst(spikeMinRefusals+5, "refused", 50*time.Second, 40*time.Second)...), false},
+		{"dropped requests older than the period before", 100, append(burst(300, "allowed", 30*time.Minute, time.Minute), burst(spikeMinRefusals+5, "refused", 50*time.Second, 40*time.Second)...), true},
 	} {
 		o := New(tc.window, 1)
 		slices.SortFunc(tc.events, func(a, b audit.Event) int { return a.Time.Compare(b.Time) })
