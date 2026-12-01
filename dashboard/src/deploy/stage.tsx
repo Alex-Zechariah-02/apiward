@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { newKey } from '../shared/http'
 import type { Candidate, Outcome, Revision } from '../shared/api'
 import { useMutation } from '../shared/hooks'
@@ -15,16 +15,38 @@ import type { ViewProps } from '../app/views'
 export function StageForm(props: {
   admin: ViewProps['admin']
   ifMatch?: string
-  draft?: string
+  // handoff is the latest draft another page handed over: a new object for
+  // each handover, so handing the same text over twice still shows it.
+  handoff?: { draft?: string }
   confirmed?: Revision
   changed: () => void
   review: (id: number) => void
 }) {
   const id = useId()
-  const [text, setText] = useState(props.draft ?? '')
-  const [replacing, setReplacing] = useState(false)
+  const [text, setText] = useState(props.handoff?.draft ?? '')
+  // replacing is the document waiting to replace typed text: the active
+  // version, or a draft handed over while the editor held other text.
+  const [replacing, setReplacing] = useState<{ from: 'confirmed' } | { from: 'handoff'; draft: string } | null>(null)
   // advanced shows the document editor; a draft handed over from another page opens it.
-  const [advanced, setAdvanced] = useState(props.draft !== undefined)
+  const [advanced, setAdvanced] = useState(props.handoff?.draft !== undefined)
+  // reads counts file choices and edits: a file read applies only while it
+  // is the latest choice and the text has not changed since.
+  const reads = useRef(0)
+  useEffect(
+    () => () => {
+      reads.current++
+    },
+    [text],
+  )
+  const seen = useRef(props.handoff)
+  useEffect(() => {
+    if (props.handoff === seen.current) return
+    seen.current = props.handoff
+    const draft = props.handoff?.draft
+    if (draft === undefined || draft === text) return
+    if (text.trim() === '') show(draft)
+    else setReplacing({ from: 'handoff', draft })
+  }, [props.handoff])
   const editor = useRef<HTMLTextAreaElement>(null)
   const mutation = useMutation<{ receipt: Outcome; candidate: Candidate }>(props.admin, props.changed)
   // limit is the gateway's own policy size limit; until it is read, only the gateway checks the size.
@@ -43,19 +65,26 @@ export function StageForm(props: {
 
   async function load(file: File | undefined) {
     if (!file) return
+    const turn = ++reads.current
     const read = await readPolicy(file, limit)
+    if (turn !== reads.current) return
     setFileProblem('problem' in read ? read.problem : '')
     if ('text' in read) setText(read.text)
   }
 
-  // startFromConfirmed puts the confirmed document in the editor, to be
-  // changed and staged as a whole: a change is always a complete policy.
-  function startFromConfirmed() {
-    setReplacing(false)
-    if (!props.confirmed?.document) return
-    setText(JSON.stringify(props.confirmed.document, null, 2))
+  // show puts a document in the editor and opens it.
+  function show(document: string) {
+    setText(document)
     setAdvanced(true)
     requestAnimationFrame(() => editor.current?.focus())
+  }
+
+  // replace puts the waiting document in the editor: the confirmed one is
+  // changed and staged as a whole, as a change is always a complete policy.
+  function replace(source: NonNullable<typeof replacing>) {
+    setReplacing(null)
+    if (source.from === 'handoff') show(source.draft)
+    else if (props.confirmed?.document) show(JSON.stringify(props.confirmed.document, null, 2))
   }
 
   async function submit(event: FormEvent) {
@@ -77,7 +106,7 @@ export function StageForm(props: {
           Open the Policy Page
         </a>
         {props.confirmed?.document ? (
-          <button type="button" className="btn" onClick={() => (text.trim() === '' ? startFromConfirmed() : setReplacing(true))}>
+          <button type="button" className="btn" onClick={() => (text.trim() === '' ? replace({ from: 'confirmed' }) : setReplacing({ from: 'confirmed' }))}>
             Start from Version {props.confirmed.id}
           </button>
         ) : null}
@@ -123,13 +152,18 @@ export function StageForm(props: {
           </form>
       </details>
       <Confirm
-        open={replacing}
+        open={replacing !== null}
         title="Replace the document being edited?"
         confirmLabel="Replace It"
-        onCancel={() => setReplacing(false)}
-        onConfirm={startFromConfirmed}
+        onCancel={() => setReplacing(null)}
+        onConfirm={() => replacing && replace(replacing)}
       >
-        <p>The text in the editor is replaced by version {props.confirmed?.id}, the active version. Nothing is sent to the gateway.</p>
+        <p>
+          {replacing?.from === 'handoff'
+            ? 'The text in the editor is replaced by the draft handed over from the Policy page.'
+            : `The text in the editor is replaced by version ${props.confirmed?.id}, the active version.`}{' '}
+          Nothing is sent to the gateway.
+        </p>
       </Confirm>
       <MutationResult<{ receipt: Outcome; candidate: Candidate }>
         mutation={mutation}

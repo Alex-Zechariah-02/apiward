@@ -171,7 +171,7 @@ export function Candidates({ admin, can, handoff }: ViewProps & { handoff?: Hand
         <CandidateDetail key={selected} id={selected} admin={admin} confirmed={confirmed} ifMatch={ifMatch} mode={status?.state} manage={manage} changed={refresh} />
       ) : null}
 
-      {manage ? <StageForm admin={admin} ifMatch={ifMatch} draft={handoff?.draft} confirmed={confirmed} changed={refresh} review={setSelected} /> : null}
+      {manage ? <StageForm admin={admin} ifMatch={ifMatch} handoff={handoff} confirmed={confirmed} changed={refresh} review={setSelected} /> : null}
 
       {can('read_history') ? <ActivationHistory admin={admin} reads={trials} /> : null}
     </>

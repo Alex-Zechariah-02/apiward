@@ -1,11 +1,11 @@
+// The Policy page's JSON tab: the whole document to copy, download, load, edit and apply.
+
 import { useEffect, useRef, useState } from 'react'
 import type { Revision } from '../../shared/api'
 import type { DesignerDraft } from './model'
 import { CodeBlock, Field } from '../../shared/ui'
 import type { Mode } from './panels'
 import { readPolicy } from '../../shared/limits'
-
-// The Policy page's JSON tab: the whole document to copy, download, load, edit and apply.
 
 // JsonTools copies or downloads the document shown, or loads one from a
 // file into the editor; loading changes nothing until Apply JSON.
@@ -14,6 +14,15 @@ function JsonTools(props: { text: string; name: string; editable: boolean; limit
   const [href, setHref] = useState('')
   const [fileProblem, setFileProblem] = useState('')
   const file = useRef<HTMLInputElement>(null)
+  // reads counts file choices and changes of the shown text: a file read
+  // applies only while it is the latest choice and nothing changed since.
+  const reads = useRef(0)
+  useEffect(
+    () => () => {
+      reads.current++
+    },
+    [props.text, props.editable],
+  )
   // The download link is a blob URL of the shown text, released when the
   // text changes or the page closes.
   useEffect(() => {
@@ -53,7 +62,9 @@ function JsonTools(props: { text: string; name: string; editable: boolean; limit
               const chosen = event.target.files?.[0]
               event.target.value = ''
               if (!chosen) return
+              const turn = ++reads.current
               void readPolicy(chosen, props.limit).then((read) => {
+                if (turn !== reads.current) return
                 setFileProblem('problem' in read ? read.problem : '')
                 if ('text' in read) props.onLoad(read.text)
               })
