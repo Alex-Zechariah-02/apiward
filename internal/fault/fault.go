@@ -38,6 +38,12 @@ func faultEnabled(name string) bool {
 	return err == nil
 }
 
+// CandidateMissing reports whether a candidate read is to find nothing, as
+// when the candidate was deleted after its commit.
+func CandidateMissing() bool {
+	return faultEnabled("candidate-read-missing")
+}
+
 func CandidateReadFault() error {
 	if faultEnabled("candidate-read-unavailable") {
 		return errors.New("injected candidate read failure")

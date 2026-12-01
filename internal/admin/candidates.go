@@ -93,12 +93,15 @@ func (s *Server) handlePostCandidate(w http.ResponseWriter, r *http.Request, who
 		pipeline.WriteJSON(w, status, outcome)
 		return
 	}
-	// The candidate is committed: a failed re-read still answers 201, with
-	// the ID from the receipt, so the client never retries a saved change.
-	record, _, err := s.store.Candidate(r.Context(), outcome.Candidate)
+	// The candidate is committed: a failed or empty re-read (a newer draft
+	// may already have deleted it) still answers 201, with the ID from the
+	// receipt, so the client never retries a saved change.
+	record, found, err := s.store.Candidate(r.Context(), outcome.Candidate)
 	if err != nil {
 		s.logger.Error("reading committed candidate", "error", err)
 		s.observations.AdminFailed(monitor.FailStore)
+	}
+	if err != nil || !found {
 		record = store.CandidateRecord{ID: outcome.Candidate}
 	}
 	pipeline.WriteJSON(w, http.StatusCreated, map[string]any{"receipt": outcome, "candidate": candidateView{CandidateRecord: record}})

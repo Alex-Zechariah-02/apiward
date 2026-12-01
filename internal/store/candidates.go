@@ -15,6 +15,9 @@ func (s *DB) Candidate(ctx context.Context, id int64) (CandidateRecord, bool, er
 	if err := fault.CandidateReadFault(); err != nil {
 		return CandidateRecord{}, false, err
 	}
+	if fault.CandidateMissing() {
+		return CandidateRecord{}, false, nil
+	}
 	var c CandidateRecord
 	var parent sql.NullInt64
 	var created int64

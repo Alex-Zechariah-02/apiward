@@ -30,6 +30,8 @@ func RollbackFault() error { return nil }
 
 func CandidateReadFault() error { return nil }
 
+func CandidateMissing() bool { return false }
+
 func SignalCapture(string, string) {}
 
 func WallOffset() time.Duration { return 0 }
