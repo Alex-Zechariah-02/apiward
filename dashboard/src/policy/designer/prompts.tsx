@@ -1,13 +1,13 @@
+// The Policy page's confirmations: save the draft, discard it, or delete one box.
+
 import type { Dispatch, RefObject, SetStateAction } from 'react'
-import { newKey } from '../../shared/http'
 import type { Policy, Revision } from '../../shared/api'
 import type { Mutation } from '../../shared/hooks'
 import { changes, copy, remove, splitKey, type BoxKey, type DesignerDraft } from './model'
 import { Confirm } from '../../shared/dialogs'
 import { controls } from '../../deploy/activation'
+import { candidateSaveRequest } from '../candidates'
 import type { Staged } from './panels'
-
-// The Policy page's confirmations: save the draft, discard it, or delete one box.
 
 // SaveDialog confirms saving the draft as a draft change, listing what it changes.
 export function SaveDialog(props: {
@@ -30,13 +30,7 @@ export function SaveDialog(props: {
         setStageConfirm(false)
         if (!canStage) return
         submitted.current = copy(draft.document)
-        void mutation.run({
-          method: 'POST',
-          path: '/admin/candidates',
-          rawBody: '{"policy":' + JSON.stringify(draft.document) + '}',
-          ifMatch: `"r${draft.baseRevision}"`,
-          key: newKey(),
-        })
+        void mutation.run(candidateSaveRequest(JSON.stringify(draft.document), `"r${draft.baseRevision}"`))
       }}
     >
       <p>The gateway checks the whole document. Nothing is active until the draft change is put on trial and kept.</p>

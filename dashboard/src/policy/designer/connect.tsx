@@ -1,14 +1,14 @@
+// Connect an API: a side drawer that adds a service address, an API and its
+// endpoints, permissions, rate limits and optional body rules to the draft only.
+
 import { useId, useRef, useState } from 'react'
 import { connectApi, withBrowserAccess } from './edits'
 import { Wizard } from '../../shared/dialogs'
-import { Choice, Review, type WizardProps } from './wizards'
+import { Choice, Review, type WizardProps } from './wizard-parts'
 import { addressProblem, blank, endpoints, idProblem, rowErrors, rowId, upstreamFrom, writes, type Row } from './inputs'
 import { secure, TransportFields } from './transport'
 import { upstreamAddress, type Upstream } from '../../shared/api'
 import { BodyStep, EndpointStep, Entry, RateStep, RoleStep } from './routes'
-
-// Connect an API: a side drawer that adds a service address, an API and its
-// endpoints, permissions, rate limits and optional body rules to the draft only.
 
 const fix = 'Fix the marked fields to continue.'
 

@@ -1,12 +1,17 @@
+// The Designer's draft: box kinds and keys, shared defaults, local checks, and rename, add and remove.
+
 import type { MenuAction } from '../../shared/overlays'
-import type { ControlChange, Operation, Policy } from '../../shared/api'
+import type { ControlChange, Operation, Policy, Upstream } from '../../shared/api'
 import { canonical } from '../../shared/diff'
 import { shapeIssue } from './shape'
 
-// The Designer's draft: box kinds and keys, its local checks, and rename, add and remove.
-
 export type BoxKind = 'role' | 'operation' | 'api' | 'upstream'
 export type BoxKey = `${BoxKind}:${string}`
+export type SelectedBox =
+  | { kind: 'role'; item: Policy['roles'][number] }
+  | { kind: 'upstream'; item: Upstream }
+  | { kind: 'api'; item: Policy['apis'][number] }
+  | { kind: 'operation'; item: Operation }
 export interface DesignerDraft {
   document: Policy
   base: Policy
@@ -26,8 +31,14 @@ export interface Issue {
 export const sections = { role: 'roles', operation: 'operations', api: 'apis', upstream: 'upstreams' } as const
 // boxKinds lists the kinds in the canvas's column order, left to right.
 export const boxKinds: BoxKind[] = ['role', 'operation', 'api', 'upstream']
+// The seven methods a policy may name; a body rule is offered for the three that usually carry a body.
+export const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
+export const withBody = new Set<string>(['POST', 'PUT', 'PATCH'])
 // startRate is the rate limit a new endpoint starts with: 100 requests a minute.
 export const startRate = { count: 100, window_seconds: 60 }
+// Starter JSON schemas: body rules start closed, header rules start open.
+export const closedBodySchema = { type: 'object', properties: {}, additionalProperties: false }
+export const openHeaderSchema = { type: 'object', properties: {}, additionalProperties: true }
 // The words the Designer shows for each kind of box. The policy's own field
 // names (operation, upstream) stay in the JSON view.
 export const kindNames: Record<BoxKind, { one: string; many: string }> = {
@@ -53,6 +64,38 @@ export function boxKey(text: string): BoxKey | null {
   const colon = text.indexOf(':')
   const kind = boxKinds.find((item) => item === text.slice(0, colon))
   return kind ? `${kind}:${text.slice(colon + 1)}` : null
+}
+
+// findBox looks up one box by kind and ID, correlating the kind tag with its concrete item type.
+export function findBox(policy: Policy, kind: BoxKind, id: string): SelectedBox | null {
+  if (kind === 'role') {
+    const item = policy.roles.find((entry) => entry.id === id)
+    return item ? { kind, item } : null
+  }
+  if (kind === 'upstream') {
+    const item = policy.upstreams.find((entry) => entry.id === id)
+    return item ? { kind, item } : null
+  }
+  if (kind === 'api') {
+    const item = policy.apis.find((entry) => entry.id === id)
+    return item ? { kind, item } : null
+  }
+  const item = policy.operations.find((entry) => entry.id === id)
+  return item ? { kind, item } : null
+}
+
+export function patchApi(policy: Policy, id: string, update: Partial<Policy['apis'][number]>): Policy {
+  const next = copy(policy)
+  const target = next.apis.find((entry) => entry.id === id)
+  if (target) Object.assign(target, update)
+  return next
+}
+
+export function patchOperation(policy: Policy, id: string, update: Partial<Operation>): Policy {
+  const next = copy(policy)
+  const target = next.operations.find((entry) => entry.id === id)
+  if (target) Object.assign(target, update)
+  return next
 }
 
 export function localIssues(policy: Policy): Issue[] {

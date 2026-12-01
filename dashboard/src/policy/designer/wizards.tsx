@@ -1,23 +1,17 @@
-import { useId, useState, type ReactNode } from 'react'
-import type { Operation, Policy } from '../../shared/api'
+// The Designer's guided tasks: give access, set a rate limit, add an endpoint or connect an API, step by step.
+
+import { useId, useState } from 'react'
+import type { Operation } from '../../shared/api'
 import { grantAccess, setRate } from './edits'
 import { differences } from '../../shared/diff'
-import { ChangeSet } from '../../shared/review'
 import { Wizard } from '../../shared/dialogs'
 import { EndpointWizard } from './endpoint'
 import { ConnectWizard } from './connect'
-import { describedBy, Field } from '../../shared/ui'
-
-// The Designer's guided tasks: give access, set a rate limit, add an endpoint or connect an API, step by step.
+import { wholeNumber } from './inputs'
+import { startRate } from './model'
+import { Choice, Review, Whole, type WizardProps } from './wizard-parts'
 
 export type GuidedTask = 'access' | 'rate' | 'endpoint' | 'connect'
-// api, when given, is the API whose group the wizard was opened from: a new
-// endpoint starts there, and a rate limit is chosen among its endpoints.
-export type WizardProps = { policy: Policy; api?: string; apply: (document: Policy, summary: string) => void; close: () => void }
-
-// The seven methods a policy may name; a body rule is offered for the three that usually carry a body.
-export const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
-export const withBody = new Set(['POST', 'PUT', 'PATCH'])
 
 // GuidedChange runs one common edit as a short wizard, opened from a group's
 // + menu. Each ends on a review of what the draft gains or loses and only
@@ -28,60 +22,6 @@ export function GuidedChange(props: WizardProps & { task: GuidedTask }) {
   if (props.task === 'rate') return <RateWizard {...props} />
   if (props.task === 'connect') return <ConnectWizard {...props} />
   return <EndpointWizard {...props} />
-}
-
-export function Review(props: { before: Policy; after: Policy; children?: ReactNode }) {
-  const changes = differences(props.before, props.after)
-  return (
-    <>
-      {changes.length > 0 ? <ChangeSet changes={changes} /> : <p>This makes no difference to the draft.</p>}
-      {props.children}
-      <p className="hint">
-        Applying changes only this draft. Nothing is saved until you choose Save Changes; the gateway then checks it, and it goes live only through
-        a trial you keep.
-      </p>
-    </>
-  )
-}
-
-export function Choice(props: { id: string; label: string; value: string; options: [string, string][]; onChange: (value: string) => void }) {
-  return (
-    <div className="field">
-      <label htmlFor={props.id}>{props.label}</label>
-      <select id={props.id} className="input" value={props.value} onChange={(event) => props.onChange(event.target.value)}>
-        {props.options.map(([value, label]) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
-      </select>
-    </div>
-  )
-}
-
-export function Whole(props: { id: string; label: string; value: string; onChange: (value: string) => void; hint?: string; error?: string }) {
-  return (
-    <Field id={props.id} label={props.label} hint={props.hint} error={props.error}>
-      <input
-        id={props.id}
-        className="input input-number"
-        type="number"
-        inputMode="numeric"
-        min={1}
-        step={1}
-        value={props.value}
-        aria-invalid={props.error ? true : undefined}
-        aria-describedby={describedBy(props.id, props.hint, props.error)}
-        onChange={(event) => props.onChange(event.target.value)}
-      />
-    </Field>
-  )
-}
-
-export function wholeNumber(text: string): number | null {
-  // At least 1, as a count or window of 0 makes no limit; the gateway checks the upper bounds on save.
-  const value = Number(text)
-  return text.trim() !== '' && Number.isInteger(value) && value >= 1 ? value : null
 }
 
 function endpointLabel(operation: Operation): string {
@@ -167,9 +107,9 @@ function RateWizard({ policy, api, apply, close }: WizardProps) {
   const offered = api && policy.operations.some((item) => item.api === api) ? policy.operations.filter((item) => item.api === api) : policy.operations
   const [endpoint, setEndpoint] = useState(offered[0]?.id ?? '')
   const operation = offered.find((item) => item.id === endpoint)
-  // The endpoint's current limit, or 100 a minute as for a new endpoint.
-  const [count, setCount] = useState(String(operation?.rate?.count ?? 100))
-  const [seconds, setSeconds] = useState(String(operation?.rate?.window_seconds ?? 60))
+  // The endpoint's current limit, or the start rate for a new endpoint.
+  const [count, setCount] = useState(String(operation?.rate?.count ?? startRate.count))
+  const [seconds, setSeconds] = useState(String(operation?.rate?.window_seconds ?? startRate.window_seconds))
   const requests = wholeNumber(count)
   const span = wholeNumber(seconds)
   const next = requests && span ? setRate(policy, endpoint, requests, span) : policy
@@ -195,8 +135,8 @@ function RateWizard({ policy, api, apply, close }: WizardProps) {
                 onChange={(value) => {
                   const chosen = offered.find((item) => item.id === value)
                   setEndpoint(value)
-                  setCount(String(chosen?.rate?.count ?? 100))
-                  setSeconds(String(chosen?.rate?.window_seconds ?? 60))
+                  setCount(String(chosen?.rate?.count ?? startRate.count))
+                  setSeconds(String(chosen?.rate?.window_seconds ?? startRate.window_seconds))
                 }}
               />
               <p className="hint">In this draft now: {rateText(operation)}.</p>

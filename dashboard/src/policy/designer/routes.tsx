@@ -1,8 +1,9 @@
-import { describedBy, Field } from '../../shared/ui'
-import { Choice, methods, Whole } from './wizards'
-import { rowId, type Row } from './inputs'
-
 // Connect an API's per-endpoint steps: endpoints, roles, rate limits and request bodies.
+
+import { describedBy, Field } from '../../shared/ui'
+import { methods } from './model'
+import { Choice, Whole } from './wizard-parts'
+import { rowId, type Row } from './inputs'
 
 type Change = (key: number, patch: Partial<Row>) => void
 type Marks = Record<number, Record<string, string | undefined>>

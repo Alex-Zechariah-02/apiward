@@ -3,7 +3,6 @@
 // active version, then sent to the gateway to check and save.
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { newKey } from '../shared/http'
 import type { Candidate, Outcome, Revision } from '../shared/api'
 import { decodeStaged } from '../shared/decode'
 import { useMutation } from '../shared/hooks'
@@ -12,6 +11,7 @@ import { describedBy, Field } from '../shared/ui'
 import { Confirm } from '../shared/dialogs'
 import { MutationResult, Receipt } from '../shared/replies'
 import type { ViewProps } from '../app/views'
+import { candidateSaveRequest } from '../policy/candidates'
 
 export function StageForm(props: {
   admin: ViewProps['admin']
@@ -93,7 +93,7 @@ export function StageForm(props: {
     if (localError || text.trim() === '') return
     // The document is sent as written, so the gateway's strict decoder sees
     // exactly what the administrator reviewed (repeated members included).
-    await mutation.run({ method: 'POST', path: '/admin/candidates', rawBody: `{"policy":${text}}`, ifMatch: props.ifMatch, key: newKey() })
+    await mutation.run(candidateSaveRequest(text, props.ifMatch))
   }
 
   return (

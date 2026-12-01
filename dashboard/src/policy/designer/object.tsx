@@ -1,14 +1,14 @@
+// The editor for one box of the draft: its ID, its fields, its permissions and its deletion.
+
 import { useEffect, useId, useState } from 'react'
-import { upstreamAddress, type Operation, type Policy, type Upstream } from '../../shared/api'
-import { capital, copy, deleteReason, kindNames, rename, sections, splitKey, type BoxKey } from './model'
+import { upstreamAddress, type Policy } from '../../shared/api'
+import { capital, copy, deleteReason, findBox, kindNames, patchApi, patchOperation, rename, sections, splitKey, type BoxKey } from './model'
 import { Confirm } from '../../shared/dialogs'
 import { Field, describedBy } from '../../shared/ui'
 import { checks, OperationFields } from './fields'
 import { ApiFields } from './api-fields'
 import { withAddress } from './edits'
 import { secure, TransportFields } from './transport'
-
-// The editor for one box of the draft: its ID, its fields, its permissions and its deletion.
 
 export interface FormProps {
   policy: Policy
@@ -26,7 +26,7 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
   const Subtitle = inPanel ? 'h3' : 'h4'
   const { policy, editable, onChange, onRename, onDelete, onBufferIssue } = props
   const [kind, id] = splitKey(selection)
-  const item = policy[sections[kind]].find((entry) => entry.id === id)
+  const box = findBox(policy, kind, id)
   const prefix = useId()
   const [makingPublic, setMakingPublic] = useState(false)
   // section is the check last chosen in the endpoint's check list; its
@@ -49,8 +49,8 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
       : target?.querySelector<HTMLElement>('input,select,textarea,button')
     control?.focus()
   }, [selection, section, prefix])
-  if (!item) return <p className="hint">Select a box to see and change it.</p>
-  const operation = kind === 'operation' ? (item as Operation) : null
+  if (!box) return <p className="hint">Select a box to see and change it.</p>
+  const operation = box.kind === 'operation' ? box.item : null
   // Endpoints a role can be granted: public ones take no role permission.
   const signedIn = policy.operations.filter((entry) => entry.auth !== 'none')
   const blockedDelete = deleteReason(policy, selection)
@@ -61,13 +61,6 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
     return null
   }
 
-  function patch(update: Record<string, unknown>) {
-    const next = copy(policy)
-    const target = next[sections[kind]].find((entry) => entry.id === id)
-    if (!target) return
-    Object.assign(target, update)
-    onChange(next)
-  }
   function togglePermit(role: string, operationId: string, checked: boolean) {
     const next = copy(policy)
     next.permits = next.permits.filter((permit) => permit.role !== role || permit.operation !== operationId)
@@ -153,35 +146,37 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
               ? 'Renaming moves its permissions. Tokens carrying the old name lose them.'
               : 'Changing an ID also changes its references in this draft.',
         )}
-        {kind === 'upstream' ? (
+        {box.kind === 'upstream' ? (
           <>
             {input(
               'dial',
               'Address',
-              upstreamAddress(item as Upstream),
+              upstreamAddress(box.item),
               (address) => onChange(withAddress(policy, id, address)),
               'A service address on this computer (127.0.0.1:9504) or a URL such as https://orders.internal:8443.',
             )}
-            {secure(upstreamAddress(item as Upstream)) ? (
+            {secure(upstreamAddress(box.item)) ? (
               <TransportFields
                 id={fieldId('transport')}
-                upstream={item as Upstream}
+                upstream={box.item}
                 editable={editable}
-                onChange={(transport) => onChange(withAddress(policy, id, upstreamAddress(item as Upstream), transport))}
+                onChange={(transport) => onChange(withAddress(policy, id, upstreamAddress(box.item), transport))}
               />
             ) : null}
           </>
         ) : null}
-        {kind === 'api'
-          ? select(
+        {box.kind === 'api' ? (
+          <>
+            {select(
               'upstream',
               'Service address',
-              (item as Policy['apis'][number]).upstream,
+              box.item.upstream,
               policy.upstreams.map((upstream) => upstream.id),
-              (upstream) => patch({ upstream }),
-            )
-          : null}
-        {kind === 'api' ? <ApiFields api={item as Policy['apis'][number]} policy={policy} editable={editable} onChange={onChange} /> : null}
+              (upstream) => onChange(patchApi(policy, id, { upstream })),
+            )}
+            <ApiFields api={box.item} policy={policy} editable={editable} onChange={onChange} />
+          </>
+        ) : null}
         {operation ? (
           <OperationFields
             operation={operation}
@@ -192,7 +187,7 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
             fieldId={fieldId}
             input={input}
             select={select}
-            patch={patch}
+            patch={(update) => onChange(patchOperation(policy, id, update))}
             onChange={onChange}
             onBufferIssue={onBufferIssue}
             setMakingPublic={setMakingPublic}

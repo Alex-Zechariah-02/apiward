@@ -1,10 +1,15 @@
-import type { Policy, Upstream } from '../../shared/api'
-import type { NewEndpoint } from './edits'
-import { wholeNumber, withBody } from './wizards'
-import { startRate } from './model'
-
 // Connect an API's input: one endpoint row and the checks of each field's form.
 // Whether the policy is valid stays the gateway compiler's answer on saving.
+
+import type { Policy, Upstream } from '../../shared/api'
+import type { NewEndpoint } from './edits'
+import { closedBodySchema, startRate, withBody } from './model'
+
+export function wholeNumber(text: string): number | null {
+  // At least 1, as a count or window of 0 makes no limit; the gateway checks the upper bounds on save.
+  const value = Number(text)
+  return text.trim() !== '' && Number.isInteger(value) && value >= 1 ? value : null
+}
 
 export interface Row {
   key: number
@@ -22,7 +27,7 @@ export interface Row {
 }
 
 // A body schema starts closed: an empty object, so nothing is accepted until members are declared.
-const starter = '{\n  "type": "object",\n  "properties": {},\n  "additionalProperties": false\n}'
+const starter = JSON.stringify(closedBodySchema, null, 2)
 
 // A new row starts like an endpoint added elsewhere: GET, sign-in required, the start rate; 4 KiB for a body.
 export function blank(key: number): Row {

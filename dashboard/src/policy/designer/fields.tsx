@@ -1,10 +1,11 @@
+// An endpoint in the box editor: its fields, with the JSON editors for its schemas, and its checks in order.
+
 import type { ReactNode } from 'react'
 import type { Operation, Policy } from '../../shared/api'
-import { copy, type BoxKey } from './model'
+import { isRecord } from '../../shared/decode'
+import { closedBodySchema, copy, methods, openHeaderSchema, startRate, type BoxKey } from './model'
 import { RequestRules } from '../request-rules'
 import { SchemaEditor } from './schema'
-
-// An endpoint in the box editor: its fields, with the JSON editors for its schemas, and its checks in order.
 
 // The form helpers ObjectForm lends to the endpoint fields.
 type Input = (name: string, label: string, value: string | number, update: (value: string) => void, hint?: string, type?: string) => ReactNode
@@ -21,7 +22,7 @@ export function OperationFields(props: {
   fieldId: (name: string) => string
   input: Input
   select: Select
-  patch: (update: Record<string, unknown>) => void
+  patch: (update: Partial<Operation>) => void
   onChange: (policy: Policy) => void
   onBufferIssue: (key: string, issue: string | null) => void
   setMakingPublic: (value: boolean) => void
@@ -31,10 +32,7 @@ export function OperationFields(props: {
   const body = operation.body
   return (
     <>
-      {/* The seven methods a policy may name. */}
-      {select('method', 'Method', operation.method, ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], (method) =>
-        patch({ method }),
-      )}
+      {select('method', 'Method', operation.method, [...methods], (method) => patch({ method }))}
       {input(
         'target',
         'Target',
@@ -51,7 +49,7 @@ export function OperationFields(props: {
       )}
       <fieldset id={fieldId('Access')} className="designer-choice">
         <legend>Endpoint Access</legend>
-        {['allow', 'deny'].map((access) => (
+        {(['allow', 'deny'] as const).map((access) => (
           <label key={access}>
             <input
               type="radio"
@@ -67,10 +65,12 @@ export function OperationFields(props: {
       </fieldset>
       <fieldset id={fieldId('Sign-in')} className="designer-choice">
         <legend>Token</legend>
-        {[
-          { value: 'required', label: 'Required' },
-          { value: 'none', label: 'Public (No Token)' },
-        ].map((auth) => (
+        {(
+          [
+            { value: 'required', label: 'Required' },
+            { value: 'none', label: 'Public (No Token)' },
+          ] as const
+        ).map((auth) => (
           <label key={auth.value}>
             <input
               type="radio"
@@ -99,8 +99,8 @@ export function OperationFields(props: {
               const target = next.operations.find((entry) => entry.id === id)
               if (!target) return
               const key = operation.auth === 'none' ? 'client_address' : 'subject'
-              // Starts at 100 a minute, like an endpoint added from the canvas; the real numbers are then set below.
-              if (event.target.checked) target.rate = { algorithm: 'sliding-window', key, count: 100, window_seconds: 60 }
+              // Starts with the default rate limit, like an endpoint added from the canvas.
+              if (event.target.checked) target.rate = { algorithm: 'sliding-window', key, ...startRate }
               else delete target.rate
               onChange(next)
             }}
@@ -113,10 +113,12 @@ export function OperationFields(props: {
         <>
           <fieldset id={fieldId('rate-key')} className="designer-choice">
             <legend>Count Requests</legend>
-            {[
-              { value: 'subject', label: 'Per Account' },
-              { value: 'client_address', label: 'Per Client Address' },
-            ].map((key) => (
+            {(
+              [
+                { value: 'subject', label: 'Per Account' },
+                { value: 'client_address', label: 'Per Client Address' },
+              ] as const
+            ).map((key) => (
               <label key={key.value}>
                 <input
                   type="radio"
@@ -159,8 +161,7 @@ export function OperationFields(props: {
               const target = next.operations.find((entry) => entry.id === id)
               if (!target) return
               // Starts closed: 1,024 bytes and an empty object, so nothing is accepted until members are declared.
-              if (event.target.checked)
-                target.body = { max_bytes: 1024, schema: { type: 'object', properties: {}, additionalProperties: false } }
+              if (event.target.checked) target.body = { max_bytes: 1024, schema: copy(closedBodySchema) }
               else delete target.body
               onChange(next)
             }}
@@ -203,7 +204,7 @@ export function OperationFields(props: {
               const target = next.operations.find((entry) => entry.id === id)
               if (!target) return
               // Starts open: a closed header schema would refuse every browser's request; declared headers are then checked.
-              if (event.target.checked) target.headers = { type: 'object', properties: {}, additionalProperties: true }
+              if (event.target.checked) target.headers = copy(openHeaderSchema)
               else delete target.headers
               onChange(next)
             }}
@@ -239,9 +240,9 @@ export function OperationFields(props: {
 // and the canvas say in words, because "Body rule" alone reads as "bodies
 // accepted" and "Header rule" as "headers restricted".
 function admits(schema: unknown): 'any' | 'none' | 'declared' {
-  if (!schema || typeof schema !== 'object') return 'declared'
-  const { type: _type, properties, additionalProperties, ...rest } = schema as Record<string, unknown>
-  if (Object.keys(rest).length || Object.keys((properties as object | undefined) ?? {}).length) return 'declared'
+  if (!isRecord(schema)) return 'declared'
+  const { type: _type, properties, additionalProperties, ...rest } = schema
+  if (Object.keys(rest).length || (isRecord(properties) && Object.keys(properties).length)) return 'declared'
   return additionalProperties === false ? 'none' : 'any'
 }
 

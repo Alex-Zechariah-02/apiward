@@ -1,12 +1,12 @@
+// The new-endpoint wizard: where it is, who may call it, its rate limit, then a review.
+
 import { useId, useState } from 'react'
 import { addEndpoint } from './edits'
 import { Wizard } from '../../shared/dialogs'
-import { countProblem, idProblem, pathProblem, suggestedId } from './inputs'
-import { startRate } from './model'
+import { countProblem, idProblem, pathProblem, suggestedId, wholeNumber } from './inputs'
+import { methods, startRate, withBody } from './model'
 import { Entry } from './routes'
-import { Choice, methods, Review, Whole, wholeNumber, withBody, type WizardProps } from './wizards'
-
-// The new-endpoint wizard: where it is, who may call it, its rate limit, then a review.
+import { Choice, Review, Whole, type WizardProps } from './wizard-parts'
 
 export function EndpointWizard({ policy, api: start, apply, close }: WizardProps) {
   const id = useId()
