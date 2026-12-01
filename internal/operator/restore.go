@@ -109,9 +109,8 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 	}
 	// The restore is complete. If its audit receipt cannot be recorded here,
 	// the gateway records the outcome event again at its next startup.
-	if st, err := store.OpenStore(live); err == nil {
-		st.MarkAudited(o.ctx, t.ID, time.Now())
-		st.Close()
+	if err := markAudited(o.ctx, live, t.ID); err != nil {
+		fmt.Fprintf(os.Stderr, "the restore's audit receipt was not saved (%v); the gateway records it at its next startup\n", err)
 	}
 	fmt.Printf("restored %s as %s in %s mode (episode %s)\n", backup, live, store.ModeRecovery, episode)
 	if retired != "" {
@@ -150,6 +149,25 @@ func markRecovery(ctx context.Context, path string, t store.TransitionRecord, ep
 	return errors.Join(err, s.Close())
 }
 
+// markAudited saves the receipt of transition id in the database at path.
+func markAudited(ctx context.Context, path, id string) error {
+	st, err := store.OpenStore(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(st.MarkAudited(ctx, id, time.Now()), st.Close())
+}
+
+// present reports whether path exists; a stat error other than absence is
+// returned, never read as either answer.
+func present(path string) (bool, error) {
+	_, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func removeFiles(paths ...string) error {
 	var joined error
 	for _, path := range paths {
@@ -165,7 +183,11 @@ func removeFiles(paths ...string) error {
 func removeStagedDatabase(ctx context.Context, path, installation string) error {
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 		for _, companion := range []string{path + "-wal", path + "-shm", path + "-journal"} {
-			if _, err := os.Lstat(companion); !errors.Is(err, fs.ErrNotExist) {
+			found, err := present(companion)
+			if err != nil {
+				return err
+			}
+			if found {
 				return fmt.Errorf("unverified staging companion %s; move it aside explicitly", companion)
 			}
 		}

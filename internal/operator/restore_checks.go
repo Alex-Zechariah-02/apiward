@@ -106,7 +106,11 @@ func checkLive(ctx context.Context, live, installation string) error {
 	// A leftover rollback journal is a hot journal SQLite would roll back into
 	// the promoted database on its first open.
 	for _, companion := range []string{live + "-wal", live + "-shm", live + "-journal"} {
-		if _, err := os.Lstat(companion); !errors.Is(err, fs.ErrNotExist) {
+		found, err := present(companion)
+		if err != nil {
+			return err
+		}
+		if found {
 			return fmt.Errorf("%s exists; move the live database and its companion files aside before restoring", companion)
 		}
 	}

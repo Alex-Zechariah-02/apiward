@@ -238,6 +238,19 @@ func TestBackupRefusalsAndInterruption(t *testing.T) {
 	if _, err := os.Stat(interrupted + ".partial"); err == nil {
 		t.Fatal("the stale temporary file remains")
 	}
+	// A backup that took its final name but has no manifest (interrupted
+	// between the two) is this installation's database: a retry replaces it.
+	orphan := filepath.Join(e.Dir, "orphan.db")
+	data, err := os.ReadFile(interrupted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(orphan, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if manifest := writeBackup(e, orphan); manifest.SHA256 != gatewaytest.FileSHA256(t, orphan) {
+		t.Fatal("the retried backup does not match its manifest")
+	}
 
 	if n := gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM revision`); n != liveRevisions {
 		t.Fatalf("live database revisions %d, want %d", n, liveRevisions)

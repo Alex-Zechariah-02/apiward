@@ -5,7 +5,6 @@ package operator
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -40,7 +39,15 @@ func runBackup(o *operatorContext, flags map[string]string) (code int, err error
 	if output == "" {
 		return 1, errors.New("--output is required")
 	}
-	if _, err := os.Lstat(output); !errors.Is(err, fs.ErrNotExist) {
+	outputFound, err := present(output)
+	if err != nil {
+		return 1, err
+	}
+	manifestFound, err := present(manifestPath(output))
+	if err != nil {
+		return 1, err
+	}
+	if outputFound && manifestFound {
 		return 1, fmt.Errorf("%s already exists; a backup never replaces a file", output)
 	}
 	st, err := store.OpenStore(o.config.Database)
@@ -62,8 +69,15 @@ func runBackup(o *operatorContext, flags map[string]string) (code int, err error
 		return 1, errors.New("the audit log cannot record a backup now; nothing was copied")
 	}
 	partial := output + ".partial"
-	if _, err := os.Lstat(manifestPath(output)); !errors.Is(err, fs.ErrNotExist) {
+	if manifestFound {
 		return 1, errors.New("the backup manifest already exists")
+	}
+	// A backup interrupted after it took its final name has no manifest yet:
+	// a retry removes it once it verifies as this installation's database.
+	if outputFound {
+		if err := removeStagedDatabase(o.ctx, output, a.Installation); err != nil {
+			return 1, fmt.Errorf("%s already exists; a backup never replaces a file (%w)", output, err)
+		}
 	}
 	if err := removeStagedDatabase(o.ctx, partial, a.Installation); err != nil {
 		return 1, err
