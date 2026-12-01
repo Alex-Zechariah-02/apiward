@@ -1,3 +1,5 @@
+// Gateway brand mark and protected-admission status text and badge.
+
 import { ShieldCheckered } from '@phosphor-icons/react'
 import type { Status } from '../shared/api'
 import { Badge } from '../shared/ui'
@@ -40,7 +42,7 @@ export const auditBlocked = (s: Status): boolean => s.audit_failed || s.state ==
 // log when it is the cause.
 export function admissionWords(s: Status): string {
   if (auditBlocked(s)) return admissionText.audit_failed
-  return admissionText[s.admission] ?? 'Every protected request is refused.'
+  return Object.hasOwn(admissionText, s.admission) ? admissionText[s.admission] : 'Every protected request is refused.'
 }
 
 export function AdmissionBadge({ status }: { status: Status }) {

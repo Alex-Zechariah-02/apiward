@@ -1,16 +1,15 @@
+// The sidebar: page navigation by group, width, appearance and the signed-in administrator.
+
 import { useState, type Dispatch, type SetStateAction } from 'react'
 import { CaretDown, CaretRight, SidebarSimple, SignOut } from '@phosphor-icons/react'
 import type { Permission, SessionInfo, Status } from '../shared/api'
 import { Icon, type IconName } from './icons'
 import { Brand } from './state'
 import { setTheme, useTheme, type ThemeChoice } from './theme'
-import type { View } from './views'
-
-// The sidebar: page navigation by group, width, appearance and the signed-in administrator.
+import { viewTitles, type View } from './views'
 
 interface NavItem {
   id: View
-  label: string
   icon: IconName
   needs: Permission
 }
@@ -22,41 +21,41 @@ const navigation: { label: string; items: NavItem[] }[] = [
   {
     label: 'Monitor',
     items: [
-      { id: 'overview', label: 'Overview', icon: 'overview', needs: 'read' },
-      { id: 'live-traffic', label: 'Live Traffic', icon: 'traffic', needs: 'read' },
-      { id: 'security-log', label: 'Security Log', icon: 'log', needs: 'read_history' },
-      { id: 'apis', label: 'APIs', icon: 'apis', needs: 'read' },
+      { id: 'overview', icon: 'overview', needs: 'read' },
+      { id: 'live-traffic', icon: 'traffic', needs: 'read' },
+      { id: 'security-log', icon: 'log', needs: 'read_history' },
+      { id: 'apis', icon: 'apis', needs: 'read' },
     ],
   },
   {
     label: 'Policy',
     items: [
-      { id: 'policy', label: 'Policy', icon: 'permit', needs: 'read' },
-      { id: 'versions', label: 'Versions', icon: 'versions', needs: 'read' },
-      { id: 'advice', label: 'Advice', icon: 'advice', needs: 'read' },
+      { id: 'policy', icon: 'permit', needs: 'read' },
+      { id: 'versions', icon: 'versions', needs: 'read' },
+      { id: 'advice', icon: 'advice', needs: 'read' },
     ],
   },
   {
     label: 'Deploy',
     items: [
-      { id: 'changes', label: 'Changes', icon: 'candidates', needs: 'read' },
-      { id: 'temporary-rules', label: 'Temporary Rules', icon: 'overrides', needs: 'read' },
+      { id: 'changes', icon: 'candidates', needs: 'read' },
+      { id: 'temporary-rules', icon: 'overrides', needs: 'read' },
     ],
   },
   {
     label: 'Access',
     items: [
-      { id: 'blocking', label: 'Blocking', icon: 'blocking', needs: 'read' },
-      { id: 'access-checker', label: 'Access Checker', icon: 'access', needs: 'read' },
+      { id: 'blocking', icon: 'blocking', needs: 'read' },
+      { id: 'access-checker', icon: 'access', needs: 'read' },
     ],
   },
   {
     label: 'Administration',
     items: [
-      { id: 'history', label: 'History', icon: 'history', needs: 'read_history' },
-      { id: 'team', label: 'Team', icon: 'team', needs: 'read' },
-      { id: 'limits', label: 'Limits', icon: 'limits', needs: 'read' },
-      { id: 'my-account', label: 'My Account', icon: 'account', needs: 'read' },
+      { id: 'history', icon: 'history', needs: 'read_history' },
+      { id: 'team', icon: 'team', needs: 'read' },
+      { id: 'limits', icon: 'limits', needs: 'read' },
+      { id: 'my-account', icon: 'account', needs: 'read' },
     ],
   },
 ]
@@ -84,10 +83,11 @@ function ThemeSwitch() {
 // strip of icons is remembered in one localStorage key ("rail"), a display
 // preference that grants nothing. Widening it again removes the key.
 const sidebarKey = 'gateway.sidebar'
+const railValue = 'rail'
 
 export function readSidebar(): boolean {
   try {
-    return localStorage.getItem(sidebarKey) !== 'rail'
+    return localStorage.getItem(sidebarKey) !== railValue
   } catch {
     return true
   }
@@ -96,7 +96,7 @@ export function readSidebar(): boolean {
 function saveSidebar(open: boolean) {
   try {
     if (open) localStorage.removeItem(sidebarKey)
-    else localStorage.setItem(sidebarKey, 'rail')
+    else localStorage.setItem(sidebarKey, railValue)
   } catch {
     // Storage refused: the choice lasts for this page only.
   }
@@ -119,7 +119,7 @@ export function Sidebar(props: {
   menuOpen: boolean
   setMenuOpen: Dispatch<SetStateAction<boolean>>
   wide: boolean
-  setWide: Dispatch<SetStateAction<boolean>>
+  setWide: (next: boolean) => void
   signOut: () => void
 }) {
   const { session, can, current, facts, menuOpen, setMenuOpen, wide, setWide, signOut } = props
@@ -165,20 +165,23 @@ export function Sidebar(props: {
                 {open ? <CaretDown size={12} aria-hidden="true" /> : <CaretRight size={12} aria-hidden="true" />}
               </button>
               <ul id={listId} hidden={!open}>
-                {items.map((item) => (
-                  <li key={item.id}>
-                    <a href={`#/${item.id}`} aria-current={current === item.id ? 'page' : undefined} data-tip={item.label}>
-                      <Icon name={item.icon} />
-                      <span className="nav-label">{item.label}</span>
-                      {item.id === 'changes' && facts?.provisional !== undefined ? <span className="nav-flag tone-pending">On Trial</span> : null}
-                      {item.id === 'temporary-rules' && facts?.overrides && facts.overrides.length > 0 ? (
-                        <span className="nav-count" aria-label={`${facts.overrides.length} active`}>
-                          {facts.overrides.length}
-                        </span>
-                      ) : null}
-                    </a>
-                  </li>
-                ))}
+                {items.map((item) => {
+                  const label = viewTitles[item.id]
+                  return (
+                    <li key={item.id}>
+                      <a href={`#/${item.id}`} aria-current={current === item.id ? 'page' : undefined} data-tip={label}>
+                        <Icon name={item.icon} />
+                        <span className="nav-label">{label}</span>
+                        {item.id === 'changes' && facts?.provisional !== undefined ? <span className="nav-flag tone-pending">On Trial</span> : null}
+                        {item.id === 'temporary-rules' && facts?.overrides && facts.overrides.length > 0 ? (
+                          <span className="nav-count" aria-label={`${facts.overrides.length} active`}>
+                            {facts.overrides.length}
+                          </span>
+                        ) : null}
+                      </a>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           )
@@ -190,10 +193,9 @@ export function Sidebar(props: {
           className="sidebar-toggle"
           data-tip={wide ? 'Collapse Sidebar' : 'Expand Sidebar'}
           onClick={() => {
-            setWide((open) => {
-              saveSidebar(!open)
-              return !open
-            })
+            const next = !wide
+            saveSidebar(next)
+            setWide(next)
           }}
         >
           <SidebarSimple size={20} aria-hidden="true" />

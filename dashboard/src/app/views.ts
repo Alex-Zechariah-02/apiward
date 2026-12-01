@@ -4,22 +4,29 @@ import type { Admin } from '../shared/http'
 import type { Permission } from '../shared/api'
 import { memoryKey } from '../shared/memory'
 
-export type View =
-  | 'overview'
-  | 'live-traffic'
-  | 'security-log'
-  | 'access-checker'
-  | 'limits'
-  | 'advice'
-  | 'apis'
-  | 'policy'
-  | 'versions'
-  | 'changes'
-  | 'temporary-rules'
-  | 'blocking'
-  | 'history'
-  | 'team'
-  | 'my-account'
+export const viewTitles = {
+  overview: 'Overview',
+  'live-traffic': 'Live Traffic',
+  'security-log': 'Security Log',
+  'access-checker': 'Access Checker',
+  limits: 'Limits',
+  advice: 'Advice',
+  apis: 'APIs',
+  policy: 'Policy',
+  versions: 'Versions',
+  changes: 'Changes',
+  'temporary-rules': 'Temporary Rules',
+  blocking: 'Blocking',
+  history: 'History',
+  team: 'Team',
+  'my-account': 'My Account',
+} as const
+
+export type View = keyof typeof viewTitles
+
+export function isView(id: string): id is View {
+  return Object.hasOwn(viewTitles, id)
+}
 
 export interface Handoff {
   draft?: string

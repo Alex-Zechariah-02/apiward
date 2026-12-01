@@ -40,28 +40,10 @@ import { AdviceView } from '../policy/advice'
 import { LimitsView } from '../policy/limits'
 import { SecurityLogView } from '../monitor/log'
 import type { DesignerDraft } from '../policy/designer/model'
-import type { Handoff, View } from './views'
+import { isView, viewTitles, type Handoff, type View } from './views'
 import { readSidebar, Sidebar } from './sidebar'
 
 const Designer = lazy(() => import('../policy/designer/designer').then((module) => ({ default: module.Designer })))
-
-const titles: Record<View, string> = {
-  overview: 'Overview',
-  'live-traffic': 'Live Traffic',
-  'security-log': 'Security Log',
-  'access-checker': 'Access Checker',
-  limits: 'Limits',
-  advice: 'Advice',
-  apis: 'APIs',
-  policy: 'Policy',
-  versions: 'Versions',
-  changes: 'Changes',
-  'temporary-rules': 'Temporary Rules',
-  blocking: 'Blocking',
-  history: 'History',
-  team: 'Team',
-  'my-account': 'My Account',
-}
 
 // Former pages now part of another one, so an old bookmark still opens it.
 const moved: Record<string, View> = { provisional: 'changes', roles: 'versions', code: 'policy' }
@@ -73,8 +55,7 @@ const moved: Record<string, View> = { provisional: 'changes', roles: 'versions',
 function viewFromHash(): View {
   const id = window.location.hash.replace(/^#\/?/, '').split('?')[0]
   if (Object.hasOwn(moved, id)) return moved[id]
-  // Only the views' own names: "constructor" and the like are inherited, not views.
-  return Object.hasOwn(titles, id) ? (id as View) : 'overview'
+  return isView(id) ? id : 'overview'
 }
 
 export function Shell(props: {
@@ -146,7 +127,7 @@ export function Shell(props: {
   // After a change of view, focus moves to its heading, so keyboard and
   // screen reader users start at the top of the new view.
   useEffect(() => {
-    document.title = `${titles[view]} – Fetch Gateway`
+    document.title = `${viewTitles[view]} – Fetch Gateway`
     if (firstView.current) {
       firstView.current = false
       return
