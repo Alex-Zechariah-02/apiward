@@ -58,7 +58,7 @@ func (cfg Config) Check() error {
 // applyDefaults sets the defaults of unset limits and checks every limit's
 // bounds.
 func (cfg *Config) applyDefaults() error {
-	if cfg.AuditTimeout <= 0 {
+	if cfg.AuditTimeout == 0 {
 		cfg.AuditTimeout = DefaultAuditWait
 	}
 	if cfg.AuditMaxBytes == 0 {

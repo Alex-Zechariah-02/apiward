@@ -31,7 +31,9 @@ const (
 	// activation. A shorter period only brings the automatic rollback forward;
 	// the upper bound limits how long an unconfirmed policy can serve.
 	minConfirmSeconds = 1
-	maxConfirmSeconds = 24 * 60 * 60
+	// MaxConfirmSeconds is the longest confirm period an activation may ask
+	// for, in seconds.
+	MaxConfirmSeconds = 24 * 60 * 60
 	// stateStopping is the state of a controller whose stop has begun, and
 	// stateStopped the state after Stop.
 	stateStopping = "stopping"

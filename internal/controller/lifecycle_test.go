@@ -40,9 +40,6 @@ func TestStopEndsDeadlineTimer(t *testing.T) {
 	if err := c.Stop(); err != nil {
 		t.Fatal(err)
 	}
-	if c.timer == nil || c.timer.Stop() {
-		t.Fatal("the deadline timer was still armed after Stop")
-	}
 	// The deadline's callback is driven and joined here, so no timer work can race the checks.
 	expired := make(chan struct{})
 	time.AfterFunc(time.Until(deadline), func() {

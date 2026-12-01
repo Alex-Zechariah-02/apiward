@@ -115,7 +115,7 @@ func (c *Controller) Activate(ctx context.Context, t store.TransitionRecord, can
 		return c.reject(ctx, t, reasonProvisionalActive, "", now)
 	case a.Confirmed != t.Expected.Int64:
 		return c.reject(ctx, t, reasonPrecondition, "", now)
-	case seconds < minConfirmSeconds || seconds > maxConfirmSeconds:
+	case seconds < minConfirmSeconds || seconds > MaxConfirmSeconds:
 		return c.reject(ctx, t, "INVALID_DEADLINE", "confirm_within_seconds", now)
 	}
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
@@ -114,7 +115,7 @@ func TestActivationRefusals(t *testing.T) {
 		{"stale precondition", good, 60, `"r0"`, http.StatusPreconditionFailed, "PRECONDITION_FAILED", ""},
 		{"zero period", good, 0, `"r1"`, http.StatusBadRequest, "INVALID_DEADLINE", "confirm_within_seconds"},
 		{"negative period", good, -5, `"r1"`, http.StatusBadRequest, "INVALID_DEADLINE", "confirm_within_seconds"},
-		{"period above a day", good, 86401, `"r1"`, http.StatusBadRequest, "INVALID_DEADLINE", "confirm_within_seconds"},
+		{"period above a day", good, controller.MaxConfirmSeconds + 1, `"r1"`, http.StatusBadRequest, "INVALID_DEADLINE", "confirm_within_seconds"},
 		{"period past the duration range", good, 10_000_000_000, `"r1"`, http.StatusBadRequest, "INVALID_DEADLINE", "confirm_within_seconds"},
 	}
 	for reason, id := range ids {
