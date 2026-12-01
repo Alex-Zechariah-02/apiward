@@ -35,7 +35,12 @@ type BlockedAddress struct {
 
 // Active reports whether the entry applies at now.
 func (b BlockedAddress) Active(now time.Time) bool {
-	return b.ExpiresAt == nil || now.Before(*b.ExpiresAt)
+	return active(b.ExpiresAt, now)
+}
+
+// active is the one expiry rule of a block: no expiry, or now before it.
+func active(expires *time.Time, now time.Time) bool {
+	return expires == nil || now.Before(*expires)
 }
 
 // BlockedAddresses is immutable after publication, keyed by range.
@@ -56,9 +61,9 @@ func (list BlockedAddresses) Blocks(addr netip.Addr, now time.Time) bool {
 // entry: it maps each canonical prefix to its expiry and probes one prefix
 // per distinct prefix length in the list. It is immutable after it is built.
 type AddressIndex struct {
-	// ranges maps each prefix to its expiry in Unix nanoseconds, 0 for none;
-	// v4 and v6 hold the distinct prefix lengths of each family.
-	ranges map[netip.Prefix]int64
+	// ranges maps each prefix to its expiry, nil for none; v4 and v6 hold
+	// the distinct prefix lengths of each family.
+	ranges map[netip.Prefix]*time.Time
 	v4, v6 []int
 }
 
@@ -67,14 +72,10 @@ type AddressIndex struct {
 func (index *AddressIndex) Len() int { return len(index.ranges) }
 
 func NewAddressIndex(list BlockedAddresses) *AddressIndex {
-	index := &AddressIndex{ranges: make(map[netip.Prefix]int64, len(list))}
+	index := &AddressIndex{ranges: make(map[netip.Prefix]*time.Time, len(list))}
 	for _, entry := range list {
 		prefix := entry.Prefix.Masked()
-		var expires int64
-		if entry.ExpiresAt != nil {
-			expires = entry.ExpiresAt.UnixNano()
-		}
-		index.ranges[prefix] = expires
+		index.ranges[prefix] = entry.ExpiresAt
 		if prefix.Addr().Is4() {
 			index.v4 = append(index.v4, prefix.Bits())
 		} else {
@@ -94,13 +95,12 @@ func (index *AddressIndex) Blocks(addr netip.Addr, now time.Time) bool {
 	if addr.Is4() {
 		lengths = index.v4
 	}
-	at := now.UnixNano()
 	for _, bits := range lengths {
 		prefix, err := addr.Prefix(bits)
 		if err != nil {
 			continue
 		}
-		if expires, found := index.ranges[prefix]; found && (expires == 0 || at < expires) {
+		if expires, found := index.ranges[prefix]; found && active(expires, now) {
 			return true
 		}
 	}
