@@ -6,6 +6,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -146,6 +148,9 @@ func scanLinesBackward(ctx context.Context, path string, end, floor int64, budge
 		if base > floor {
 			cut := bytes.IndexByte(window, '\n')
 			if cut < 0 {
+				if size < min(end-floor, securityLogWindow) {
+					return end, true, nil
+				}
 				return 0, false, errors.New("audit line longer than the read window")
 			}
 			window, base = window[cut+1:], base+int64(cut+1)
@@ -251,7 +256,10 @@ type headRecord struct {
 }
 
 // firstRecord decodes a file's first line, reading no further than its end
-// or MaxRecordBytes.
+// or MaxRecordBytes. An empty file, or a first line still being written, has
+// no identity yet. A complete first line that does not decode is named by
+// its digest, so it never matches the empty identity and the search still
+// counts it as unreadable.
 func firstRecord(path string) (headRecord, error) {
 	file, err := audit.OpenLog(path)
 	if err != nil {
@@ -263,9 +271,14 @@ func firstRecord(path string) (headRecord, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return headRecord{}, err
 	}
-	var record headRecord
-	if json.Unmarshal(bytes.TrimSuffix(line, []byte("\n")), &record) != nil {
+	complete, found := bytes.CutSuffix(line, []byte("\n"))
+	if !found {
 		return headRecord{}, nil
+	}
+	var record headRecord
+	if json.Unmarshal(complete, &record) != nil {
+		sum := sha256.Sum256(complete)
+		return headRecord{ID: "damaged-" + hex.EncodeToString(sum[:])}, nil
 	}
 	return record, nil
 }

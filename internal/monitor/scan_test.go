@@ -1,4 +1,4 @@
-// Backward log scanning rejects short reads instead of scanning stale buffer bytes.
+// Backward log scanning stops at a budget cut and rejects short reads.
 
 package monitor
 
@@ -31,6 +31,31 @@ func writeMultiWindowLines(t *testing.T, path string) (prefixBytes int64, firstL
 	}
 	prefixBytes = int64(buf.Len()) - securityLogWindow
 	return prefixBytes, firstLine, lastLine
+}
+
+func TestScanLinesBackwardStopsOnBudgetCut(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "audit.log")
+	content := append([]byte("first\n"), bytes.Repeat([]byte("x"), 100)...)
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	budget := int64(10)
+	visited := 0
+	stop, stopped, err := scanLinesBackward(t.Context(), path, -1, 0, &budget, func([]byte, int64) bool {
+		visited++
+		return false
+	})
+	end := int64(len(content))
+	if err != nil {
+		t.Fatalf("budget-cut scan: %v", err)
+	}
+	if !stopped || stop != end {
+		t.Fatalf("budget-cut scan stopped %v at %d, want true at %d", stopped, stop, end)
+	}
+	if budget != 0 || visited != 0 {
+		t.Fatalf("budget-cut scan left budget %d and visited %d lines", budget, visited)
+	}
 }
 
 func TestScanLinesBackwardRejectsShortRead(t *testing.T) {
@@ -99,5 +124,29 @@ func TestScanLinesBackwardRejectsShortRead(t *testing.T) {
 				t.Fatalf("visited %d lines from short-read prefix: %v", len(extraLines), extraLines)
 			}
 		})
+	}
+}
+
+// A file's identity is its first record: a damaged first line is named by
+// its bytes, never the empty identity an empty file has.
+func TestFirstRecordRefusesADamagedFirstLine(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for name, content := range map[string]string{"empty.log": "", "writing.log": "{\"event_id\":\"a"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if head, err := firstRecord(path); err != nil || head.ID != "" {
+			t.Fatalf("%s: %+v, %v; want no identity and no error", name, head, err)
+		}
+	}
+	path := filepath.Join(dir, "damaged.log")
+	if err := os.WriteFile(path, []byte("not json\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	head, err := firstRecord(path)
+	if err != nil || head.ID == "" {
+		t.Fatalf("a damaged first line: %+v, %v; want an identity of its own", head, err)
 	}
 }
