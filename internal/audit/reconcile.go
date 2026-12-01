@@ -37,32 +37,36 @@ type scanned struct {
 
 // unfinished returns, in file order, the admissions in path's first end
 // bytes written within window of its last record that have no outcome
-// (forwarded, rejected or already marked unknown), and whether the file ended
-// with audit.closed and its chain record. An empty file counts as closed.
-func unfinished(path string, end int64, window time.Duration) ([]scanned, bool, error) {
+// (forwarded, rejected or already marked unknown), how many complete lines
+// did not decode, and whether the file ended with audit.closed and its chain
+// record. An empty file counts as closed.
+func unfinished(path string, end int64, window time.Duration) ([]scanned, int, bool, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, false, err
 	}
 	defer file.Close()
 	if closed, err := closedTail(file, end); err != nil || closed {
-		return nil, closed, err
+		return nil, 0, closed, err
 	}
 	var records []scanned
+	unreadable := 0
 	reader := bufio.NewReaderSize(io.LimitReader(file, end), MaxRecordBytes)
 	for {
 		line, err := reader.ReadSlice('\n')
 		if len(line) > 0 && err == nil {
 			var r scanned
-			if json.Unmarshal(bytes.TrimSpace(line), &r) == nil {
-				records = append(records, r)
+			if json.Unmarshal(bytes.TrimSpace(line), &r) != nil {
+				unreadable++
+				continue
 			}
+			records = append(records, r)
 		}
 		if err == io.EOF {
 			break
 		}
 		if err != nil && err != bufio.ErrBufferFull {
-			return nil, false, err
+			return nil, 0, false, err
 		}
 	}
 	// The chain record that seals the last batch follows audit.closed.
@@ -71,7 +75,7 @@ func unfinished(path string, end int64, window time.Duration) ([]scanned, bool, 
 		last--
 	}
 	if last < 0 || records[last].Kind == closedKind {
-		return nil, true, nil
+		return nil, unreadable, true, nil
 	}
 	cutoff := records[len(records)-1].Time.Add(-window)
 	open := map[string]int{}
@@ -97,7 +101,7 @@ func unfinished(path string, end int64, window time.Duration) ([]scanned, bool, 
 			pending = append(pending, r)
 		}
 	}
-	return pending, false, nil
+	return pending, unreadable, false, nil
 }
 
 // closedTail checks whether file's first end bytes are empty or end with
@@ -154,7 +158,7 @@ func (a *AuditLog) reconcile(incomplete int64) error {
 	if a.outcomeWindow <= 0 {
 		return a.flushStartup()
 	}
-	pending, closed, err := unfinished(a.path, end, a.outcomeWindow)
+	pending, unreadable, closed, err := unfinished(a.path, end, a.outcomeWindow)
 	if err != nil {
 		return err
 	}
@@ -164,7 +168,11 @@ func (a *AuditLog) reconcile(incomplete int64) error {
 				Subject: r.Subject, Method: r.Method, Path: r.Path, ClientAddress: r.ClientAddress, Reason: "unclean_stop"}
 			a.startup = append(a.startup, &auditEntry{event: a.stamp(event)})
 		}
-		entry := &auditEntry{event: a.stamp(Event{Kind: "audit.reconciled", Counts: map[string]uint64{"outcome_unknown": uint64(len(pending))}})}
+		counts := map[string]uint64{"outcome_unknown": uint64(len(pending))}
+		if unreadable > 0 {
+			counts["unreadable"] = uint64(unreadable)
+		}
+		entry := &auditEntry{event: a.stamp(Event{Kind: "audit.reconciled", Counts: counts})}
 		a.startup = append(a.startup, entry)
 	}
 	return a.flushStartup()

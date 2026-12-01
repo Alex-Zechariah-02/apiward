@@ -5,6 +5,7 @@
 package audit
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -15,7 +16,7 @@ func TestPassMeasuresDisksWhenListingFails(t *testing.T) {
 	// The log's folder is missing, so listing fails, while the disk measured
 	// as the log's is a real folder: the gateway can still write a file it
 	// knows in a folder it cannot list.
-	r := newArchiver(&AuditLog{path: filepath.Join(dir, "missing", "audit.log")}, Settings{Storage: Storage{Archive: filepath.Join(dir, "archive")}})
+	r := newArchiver(&AuditLog{path: filepath.Join(dir, "missing", "audit.log"), opener: os.OpenFile}, Settings{Storage: Storage{Archive: filepath.Join(dir, "archive")}})
 	r.live = dir
 	r.pass()
 	state, _ := (&AuditLog{archive: r}).Archive()

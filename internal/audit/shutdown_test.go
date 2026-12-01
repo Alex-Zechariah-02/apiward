@@ -29,6 +29,7 @@ func heldAudit(t *testing.T) (*AuditLog, func()) {
 	t.Helper()
 	a := &AuditLog{
 		boot:     "test",
+		opener:   os.OpenFile,
 		path:     filepath.Join(t.TempDir(), "audit.log"),
 		maxBytes: DefaultAuditBytes,
 		maxFiles: DefaultAuditFiles,

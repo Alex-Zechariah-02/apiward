@@ -142,10 +142,7 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 }
 
 func (a *AuditLog) openFile(name string, flag int, perm os.FileMode) (*os.File, error) {
-	if a.opener != nil {
-		return a.opener(name, flag, perm)
-	}
-	return os.OpenFile(name, flag, perm)
+	return a.opener(name, flag, perm)
 }
 
 // open checks and opens the active file and finds the rotated files. It

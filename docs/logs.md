@@ -87,7 +87,7 @@ What the gateway records, when a record is waited for, and how to read the log. 
 | `audit.checkpoint` | Once a minute, at each rotation and at a clean stop: `sha256` the chain head, `target` the identity key ID, `signature` its signature | With its batch |
 | `audit.closed` | A clean stop; nothing follows it but its chain record | Last |
 | `request.outcome_unknown` | At a start after an unclean stop, once per admission without an outcome in the last `data.read_header_timeout` + `data.write_timeout` before the stop (`reason` `unclean_stop`) | Queued |
-| `audit.reconciled` | After the `request.outcome_unknown` records, with their count in `counts.outcome_unknown` | Queued |
+| `audit.reconciled` | After the `request.outcome_unknown` records, with their count in `counts.outcome_unknown`, and in `counts.unreadable` the scanned lines that did not decode (only when there are any) | Queued |
 | `audit.unwritable` | A record would exceed 64 KiB; it stands in for that record | In its place |
 | `audit.ingress_summary` | Refusals before any policy applied were counted | Once a minute |
 

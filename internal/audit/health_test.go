@@ -23,6 +23,7 @@ func TestAuditReplaceClearsStuckNoSpace(t *testing.T) {
 		t.Helper()
 		iso := &AuditLog{
 			boot:     "testboot00000001",
+			opener:   os.OpenFile,
 			path:     filepath.Join(t.TempDir(), "audit.log"),
 			maxBytes: 1 << 20,
 			maxFiles: 4,
@@ -242,7 +243,7 @@ func TestUnderPressureEvictsOnSpaceFails(t *testing.T) {
 func TestFailedEvictionLeavesPressurePending(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	log := &AuditLog{path: filepath.Join(dir, "audit.log"), maxBytes: 1 << 20, maxFiles: 4}
+	log := &AuditLog{path: filepath.Join(dir, "audit.log"), opener: os.OpenFile, maxBytes: 1 << 20, maxFiles: 4}
 	if _, err := log.open(); err != nil {
 		t.Fatal(err)
 	}

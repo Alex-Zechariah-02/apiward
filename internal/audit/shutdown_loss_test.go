@@ -126,6 +126,7 @@ func TestAuditCloseKeepsLossAfterFailedRotation(t *testing.T) {
 	}
 	a := &AuditLog{
 		boot:     "test",
+		opener:   os.OpenFile,
 		path:     path,
 		maxBytes: int64(len(record)),
 		maxFiles: 2,

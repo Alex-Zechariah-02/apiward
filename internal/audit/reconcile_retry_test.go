@@ -23,7 +23,7 @@ func TestFullStartupRetryKeepsFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The constructor owns recovery until the writer starts; exercise that phase.
-	a := &AuditLog{path: path, maxBytes: int64(len(seed)), maxFiles: 1, outcomeWindow: time.Minute}
+	a := &AuditLog{path: path, opener: os.OpenFile, maxBytes: int64(len(seed)), maxFiles: 1, outcomeWindow: time.Minute}
 	incomplete, err := a.open()
 	if err != nil {
 		t.Fatal(err)

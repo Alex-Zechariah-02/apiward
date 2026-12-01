@@ -256,7 +256,7 @@ func TestCleanStopSkipsFullDecode(t *testing.T) {
 	runtime.GC()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	pending, closed, err := unfinished(path, size, time.Minute)
+	pending, _, closed, err := unfinished(path, size, time.Minute)
 	runtime.ReadMemStats(&after)
 	if err != nil || !closed || len(pending) != 0 {
 		t.Fatalf("unfinished: pending %d closed %v err %v", len(pending), closed, err)
