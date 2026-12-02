@@ -120,11 +120,11 @@ func auditUnavailable(id string) (Outcome, int) {
 }
 
 // reject refuses a mutation and records the refusal under its identity, so a
-// retry returns the same answer. Server-chosen identities (genesis, recovery,
-// enrolment) are not recorded: one refused attempt must not block the
-// transition they name.
+// retry returns the same answer. The server-chosen kinds (genesis, recovery,
+// enrolment, automatic rollback and expiry) are not recorded: one refused
+// attempt must not block the transition they name.
 func (c *Controller) reject(ctx context.Context, t store.TransitionRecord, reason, field string, now time.Time) (Outcome, int) {
-	if !serverIdentity(t.ID) {
+	if !serverKind(t.Kind) {
 		t.Reason, t.Field = reason, field
 		if err := c.store.RecordRejection(ctx, t, now); err != nil {
 			return c.storeFailure(t.ID, err)
@@ -141,9 +141,13 @@ func (c *Controller) reject(ctx context.Context, t store.TransitionRecord, reaso
 	return Outcome{Transition: t.ID, Outcome: store.OutcomeRejected, Reason: reason, Field: field, Override: t.Override}, rejectionStatus(reason)
 }
 
-func serverIdentity(id string) bool {
-	return strings.HasPrefix(id, "genesis:") || strings.HasPrefix(id, "recovery:") ||
-		strings.HasPrefix(id, "enrol:") || strings.HasPrefix(id, "auto-rollback:") || strings.HasPrefix(id, "auto-expire:")
+func serverKind(kind string) bool {
+	switch kind {
+	case store.KindGenesis, store.KindRecovery, store.KindTimeout, store.KindExpire, store.KindEnrol:
+		return true
+	default:
+		return false
+	}
 }
 
 func rejectionStatus(reason string) int {

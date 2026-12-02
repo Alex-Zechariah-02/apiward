@@ -147,7 +147,7 @@ func (f nativeFile) checkCapacities(cfg *nativeConfig) error {
 	if cfg.controller.AuditMaxBytes, err = numberSetting("gateway.audit_max_bytes", g.AuditMaxBytes, audit.DefaultAuditBytes, controller.MinAuditBytes, audit.MaxAuditBytes); err != nil {
 		return err
 	}
-	if cfg.controller.AuditMaxFiles, err = numberSetting("gateway.audit_max_files", g.AuditMaxFiles, audit.DefaultAuditFiles, 2, controller.MaxAuditFiles); err != nil {
+	if cfg.controller.AuditMaxFiles, err = numberSetting("gateway.audit_max_files", g.AuditMaxFiles, audit.DefaultAuditFiles, controller.MinAuditFiles, controller.MaxAuditFiles); err != nil {
 		return err
 	}
 	if cfg.controller.AdminSessions, err = numberSetting("gateway.admin_sessions", g.AdminSessions, session.DefaultPerAdmin, 1, session.MaxPerAdmin); err != nil {

@@ -272,7 +272,7 @@ func newHandler(c *controller.Controller, limiter *pipeline.Limiter, limits pipe
 // deadline, a security log that has not failed), and the data listener's
 // certificate, if any, is valid now.
 func ready(c *controller.Controller, certificate *servingCertificate) bool {
-	if c.Admission() != "ready" {
+	if c.Admission() != controller.AdmissionReady {
 		return false
 	}
 	return certificate == nil || certificate.valid(time.Now())

@@ -211,6 +211,17 @@ func (c *Controller) shutdown(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+const (
+	// AdmissionReady is the state of a published, unexpired generation with a working audit log.
+	AdmissionReady = "ready"
+	// AdmissionUnavailable is the state of admission without usable authority.
+	AdmissionUnavailable = "unavailable"
+	// AdmissionExpired is the state of a published generation past its deadline.
+	AdmissionExpired = "generation_expired"
+	// AdmissionAuditFailed is the state of an audit log that cannot accept acknowledgements.
+	AdmissionAuditFailed = "audit_failed"
+)
+
 // Admission reports whether protected admission can run at this moment:
 // "ready" when a published generation is unexpired and the audit log accepts
 // acknowledgements, otherwise why it cannot (the stop, the deployment mode,
@@ -224,18 +235,18 @@ func (c *Controller) Admission() string {
 	case store.ModeBootstrap, store.ModeRecovery, stateStopping, stateStopped:
 		return state
 	default:
-		return "unavailable"
+		return AdmissionUnavailable
 	}
 	g := c.current.Load()
 	switch {
 	case g == nil:
-		return "unavailable"
+		return AdmissionUnavailable
 	case g.Lapsed():
-		return "generation_expired"
+		return AdmissionExpired
 	case c.audit.Failed():
-		return "audit_failed"
+		return AdmissionAuditFailed
 	}
-	return "ready"
+	return AdmissionReady
 }
 
 // unavailable withdraws the published generation. code, a fixed word, becomes

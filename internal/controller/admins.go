@@ -27,7 +27,7 @@ func (c *Controller) Enrol(ctx context.Context, e store.Enrolment, passwordHash 
 	if len(e.Secret) < 32 {
 		return c.countFailure("enrol:invalid", fmt.Errorf("stored enrolment of %s has a %d-character secret hash", e.Name, len(e.Secret)))
 	}
-	t := store.TransitionRecord{ID: "enrol:" + e.Secret[:32], Kind: "admin.enrol", Actor: e.Name, Target: e.Name, Digest: e.Secret}
+	t := store.TransitionRecord{ID: "enrol:" + e.Secret[:32], Kind: store.KindEnrol, Actor: e.Name, Target: e.Name, Digest: e.Secret}
 	if !c.ready() {
 		return c.unavailableOutcome(t.ID, t.Actor)
 	}

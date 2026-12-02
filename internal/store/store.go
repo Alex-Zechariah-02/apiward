@@ -40,6 +40,7 @@ const (
 	KindCreate         = "tpo.create"
 	KindRevoke         = "tpo.revoke"
 	KindExpire         = "tpo.expire"
+	KindEnrol          = "admin.enrol"
 	KindAccountBlock   = "account.block"
 	KindAccountUnblock = "account.unblock"
 	KindAddressBlock   = "address.block"
