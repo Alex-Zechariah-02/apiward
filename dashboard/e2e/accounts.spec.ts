@@ -3,7 +3,7 @@
 
 import { expect, test } from '@playwright/test'
 import { adminURL, raw, siteURL } from './env'
-import { activate, confirmTrial, dialogButton, go, record, resolve, shot, signIn, stage } from './pages'
+import { activate, dialogButton, go, record, resolve, shot, signIn, stage } from './pages'
 import { admin, adminCall, adminContext, adjust, demo, enrolled, establish, finish, listAll, open, password, propose, signedInPage, status } from './setup'
 
 test.describe.serial('dashboard', () => {
@@ -282,7 +282,7 @@ test.describe.serial('dashboard', () => {
     document.operations.push({ ...plain, id: 'inventory.categories-v2', access: 'deny', when: { hosts: ['*.example.com'], headers: [{ name: 'X-Version', value: '2' }] } })
     await stage(admin, { text: JSON.stringify(document) })
     await activate(admin, 600)
-    await confirmTrial(admin)
+    await resolve(admin, 'confirm')
     await go(admin, 'APIs')
     await expect(admin.getByRole('main').getByText('Only for host *.example.com and header X-Version: 2')).toBeVisible()
     record('address-block', { range, refused: refused.status })
