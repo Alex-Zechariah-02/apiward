@@ -138,7 +138,7 @@ func (c *Controller) finish(ctx context.Context, result Outcome, event audit.Eve
 		result.Reason = reasonOutcomePending
 		return result, http.StatusServiceUnavailable
 	}
-	if err := c.store.MarkAudited(ctx, result.Transition, compile.TrustedNow()); err != nil {
+	if err := c.store.MarkAudited(context.WithoutCancel(ctx), result.Transition, compile.TrustedNow()); err != nil {
 		c.logger.Error("recording audit receipt", "error", err)
 	}
 	fault.CrashPoint("after-outcome")
