@@ -139,6 +139,9 @@ func (p *packedLog) index() error {
 		if size > blockSize {
 			return errors.New("a compressed block holds more than one block's content")
 		}
+		if size == 0 && (len(p.blocks) > 0 || at+length < info.Size()) {
+			return errors.New("a compressed block in a multi-member file is empty")
+		}
 		p.blocks = append(p.blocks, block{at: at, length: length, start: p.size, size: size})
 		p.size += size
 		at += length

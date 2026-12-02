@@ -124,6 +124,28 @@ func TestPackedReadAfterDamagedBlock(t *testing.T) {
 	}
 }
 
+func TestPackedRejectsZeroSizeFirstMember(t *testing.T) {
+	content := append(bytes.Repeat([]byte{'A'}, blockSize), 'B')
+	var packed bytes.Buffer
+	if _, err := writeBlocks(&packed, bytes.NewReader(content), gzip.Header{}); err != nil {
+		t.Fatal(err)
+	}
+	packedBytes := packed.Bytes()
+	first := int(binary.LittleEndian.Uint32(packedBytes[lengthAt : lengthAt+4]))
+	binary.LittleEndian.PutUint32(packedBytes[first-4:first], 0)
+	path := filepath.Join(t.TempDir(), "audit.log"+packedSuffix)
+	if err := os.WriteFile(path, packedBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := OpenLog(path)
+	if err == nil {
+		if cerr := reader.Close(); cerr != nil {
+			t.Errorf("close %s: %v", path, cerr)
+		}
+		t.Fatal("a zero-sized first member was accepted")
+	}
+}
+
 func TestPackedParallelReadAt(t *testing.T) {
 	const members = 8
 	content := make([]byte, members*blockSize)
