@@ -19,6 +19,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // blockSize is the uncompressed size of one member: big enough that the
@@ -95,7 +96,8 @@ type packedLog struct {
 	file   *os.File
 	blocks []block
 	size   int64
-	cached int // the member in data, -1 for none
+	mu     sync.Mutex // guards cached and data
+	cached int        // the member in data, -1 for none
 	data   []byte
 }
 
@@ -156,10 +158,14 @@ func (p *packedLog) ReadAt(b []byte, off int64) (int, error) {
 			return read, io.EOF
 		}
 		i := sort.Search(len(p.blocks), func(i int) bool { return p.blocks[i].start+p.blocks[i].size > at })
+		p.mu.Lock()
 		if err := p.load(i); err != nil {
+			p.mu.Unlock()
 			return read, err
 		}
-		read += copy(b[read:], p.data[at-p.blocks[i].start:])
+		copied := copy(b[read:], p.data[at-p.blocks[i].start:])
+		p.mu.Unlock()
+		read += copied
 	}
 	return read, nil
 }
@@ -169,6 +175,7 @@ func (p *packedLog) load(i int) error {
 	if p.cached == i {
 		return nil
 	}
+	p.cached = -1
 	b := p.blocks[i]
 	zr, err := gzip.NewReader(io.NewSectionReader(p.file, b.at, b.length))
 	if err != nil {
@@ -183,11 +190,11 @@ func (p *packedLog) load(i int) error {
 	if _, err := io.CopyN(buffer, zr, b.size+1); err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
-	p.data, p.cached = buffer.Bytes(), i
-	if int64(len(p.data)) != b.size {
-		p.cached = -1
+	data := buffer.Bytes()
+	if int64(len(data)) != b.size {
 		return errors.New("a compressed block's size does not match its trailer")
 	}
+	p.data, p.cached = data, i
 	return nil
 }
 

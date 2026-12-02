@@ -1,6 +1,7 @@
 // Tests of compressed files: a reader at any offset returns the original
-// content across block boundaries, and verification reports an archived
-// file whose content was changed and one that is missing.
+// content across block boundaries and stays correct after a damaged member
+// and under parallel reads; verification reports an archived file whose
+// content was changed and one that is missing.
 
 package audit
 
@@ -8,12 +9,14 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -59,6 +62,112 @@ func TestPackedReadsAtOffsets(t *testing.T) {
 	if all, err := io.ReadAll(zr); err != nil || !bytes.Equal(all, content.Bytes()) {
 		t.Fatalf("stream read differs (%v)", err)
 	}
+}
+
+func TestPackedReadAfterDamagedBlock(t *testing.T) {
+	var packed bytes.Buffer
+	content := bytes.Repeat([]byte{'x'}, blockSize+1)
+	if _, err := writeBlocks(&packed, bytes.NewReader(content), gzip.Header{}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "audit.log"+packedSuffix)
+	if err := os.WriteFile(path, packed.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := OpenLog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := reader.Close(); err != nil {
+			t.Errorf("close %s: %v", path, err)
+		}
+	})
+	off := int64(0)
+	want := content[:64]
+	got := make([]byte, len(want))
+	n, err := reader.ReadAt(got, off)
+	if err != nil || !bytes.Equal(got[:n], want) {
+		t.Fatalf("offset %d: %q, want %q (%v)", off, got[:n], want, err)
+	}
+	packedBytes := packed.Bytes()
+	first := int(binary.LittleEndian.Uint32(packedBytes[lengthAt : lengthAt+4]))
+	corruptAt := first + lengthAt + 4
+	if corruptAt >= len(packedBytes) {
+		t.Fatalf("offset %d: outside the packed file of %d bytes", corruptAt, len(packedBytes))
+	}
+	packedBytes[corruptAt] = 7
+	if err := os.WriteFile(path, packedBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	member := int64(blockSize)
+	if _, err := reader.ReadAt(make([]byte, 1), member); err == nil {
+		t.Fatalf("offset %d: a damaged member read without an error", member)
+	}
+	type result struct {
+		n   int
+		err error
+	}
+	finished := make(chan result, 1)
+	again := make([]byte, len(want))
+	go func() {
+		n, err := reader.ReadAt(again, off)
+		finished <- result{n, err}
+	}()
+	select {
+	case outcome := <-finished:
+		if outcome.err != nil || !bytes.Equal(again[:outcome.n], want) {
+			t.Fatalf("offset %d: %q, want %q (%v)", off, again[:outcome.n], want, outcome.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("offset %d: the read did not return", off)
+	}
+}
+
+func TestPackedParallelReadAt(t *testing.T) {
+	const members = 8
+	content := make([]byte, members*blockSize)
+	for i := range content {
+		content[i] = byte('A' + i/blockSize)
+	}
+	var packed bytes.Buffer
+	if _, err := writeBlocks(&packed, bytes.NewReader(content), gzip.Header{}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "audit.log"+packedSuffix)
+	if err := os.WriteFile(path, packed.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := OpenLog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := reader.Close(); err != nil {
+			t.Errorf("close %s: %v", path, err)
+		}
+	})
+	const width = 64
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for member := range members {
+		wg.Go(func() {
+			<-start
+			at := int64(member * blockSize)
+			from := member * blockSize
+			want := content[from : from+width]
+			for range 10 {
+				got := make([]byte, width)
+				n, err := reader.ReadAt(got, at)
+				if err != nil || n != width || !bytes.Equal(got[:n], want) {
+					t.Errorf("offset %d: read %d bytes %q, want %q (%v)", at, n, got[:n], want, err)
+					return
+				}
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
 }
 
 func TestVerifyFindsChangedAndMissingArchives(t *testing.T) {
