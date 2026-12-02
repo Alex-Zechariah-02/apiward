@@ -248,7 +248,9 @@ func (a *AuditLog) rotate() error {
 	a.rotated++
 	a.rotatedBytes += closed
 	a.marker = name
-	a.suspect, a.suspectEnd = name, closed
+	if a.downReason == "" {
+		a.suspect, a.suspectEnd = name, closed
+	}
 	a.publishUsage()
 	// 0600 keeps a new audit file readable and writable only by the gateway's user.
 	file, err := a.openFile(a.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)

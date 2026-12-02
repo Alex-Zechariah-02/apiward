@@ -18,30 +18,26 @@ import (
 
 const fillStep = 1 << 20
 
-// persist writes data at the logical end and syncs it, filling ahead first
-// when the file is zero-filled.
 func (a *AuditLog) persist(data []byte) error {
-	if err := a.reserve(a.size + int64(len(data))); err != nil {
+	end := a.size + int64(len(data))
+	flush := (*os.File).Sync
+	// Recovery and eviction may have only enough space for the records.
+	if a.prefill && a.currentHealth() != healthNoSpace {
+		if err := a.reserve(end); err != nil {
+			return err
+		}
+		flush = syncData
+	}
+	if err := fault.WriteAudit(a.file, data, a.size, func(file *os.File) error {
+		if err := flush(file); err != nil {
+			return syncError{err}
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
-	if err := fault.WriteAudit(a.file, data, a.size, a.sync); err != nil {
-		return err
-	}
-	a.size += int64(len(data))
-	return nil
-}
-
-// sync makes the file's writes durable: fdatasync for a zero-filled file,
-// whose record writes change no size, else fsync (FlushFileBuffers on
-// Windows), as an append needs.
-func (a *AuditLog) sync(file *os.File) error {
-	sync := file.Sync
-	if a.prefill {
-		sync = func() error { return syncData(file) }
-	}
-	if err := sync(); err != nil {
-		return syncError{err}
-	}
+	a.size = end
+	a.filled = max(a.filled, end)
 	return nil
 }
 
@@ -64,10 +60,18 @@ func (a *AuditLog) reserve(need int64) error {
 		}
 		at += int64(n)
 	}
-	if err := a.sync(a.file); err != nil {
-		return err
+	if err := syncData(a.file); err != nil {
+		return syncError{err}
 	}
 	a.filled = target
+	return nil
+}
+
+func (a *AuditLog) rollback(err error) error {
+	if truncErr := a.file.Truncate(a.size); truncErr != nil {
+		return a.failWrite(errors.Join(err, truncErr), "sync_failed")
+	}
+	a.filled = a.size
 	return nil
 }
 

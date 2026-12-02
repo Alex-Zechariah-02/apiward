@@ -1,6 +1,6 @@
-// Linux full-disk eviction test using /dev/full through the file opener option.
-
 //go:build linux
+
+// Eviction on Linux when a failed write cannot be truncated back to safety.
 
 package audit
 
@@ -10,13 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"sync/atomic"
-	"syscall"
 	"testing"
 )
 
-// When an eviction record begins while healthy and its write meets ENOSPC,
-// writeEviction releases the eviction reserve before retrying.
 func TestEvictionWriteMeetsFullDisk(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
 	evictReserve := evictReserveName(path)
@@ -38,19 +36,19 @@ func TestEvictionWriteMeetsFullDisk(t *testing.T) {
 	if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "seed"}); err != nil {
 		t.Fatalf("seed commit: %v", err)
 	}
-	// The next write rotates and opens /dev/full, so writeEviction hits ENOSPC
-	// from healthWriting and must release the eviction reserve.
+	// /dev/full refuses both the write and the rollback, so retrying on
+	// the same handle cannot establish durability.
 	err := a.commitEviction(context.Background(), Event{Kind: "audit.evicted", File: "audit-1.log", Reason: evictPressure})
-	if !errors.Is(err, syscall.ENOSPC) {
-		t.Fatalf("eviction write to /dev/full: %v", err)
+	if !errors.Is(err, errDown) {
+		t.Fatalf("eviction with failed rollback: %v, want %v", err, errDown)
 	}
-	if a.currentHealth() != healthNoSpace {
-		t.Fatalf("health after ENOSPC: %d", a.currentHealth())
+	if a.Failed() || a.Recoveries() != 1 {
+		t.Fatalf("failed rollback left unavailable = %v, recoveries = %d", a.Failed(), a.Recoveries())
 	}
 	if !reserveHeld.Load() {
 		t.Fatal("eviction reserve was released before the write failed")
 	}
-	if fileExists(evictReserve) {
-		t.Fatal("eviction reserve was not released after writeBatch hit ENOSPC")
+	if !fileExists(evictReserve) {
+		t.Fatal("failed rollback spent the eviction reserve")
 	}
 }

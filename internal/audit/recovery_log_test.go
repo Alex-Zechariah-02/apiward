@@ -20,7 +20,9 @@ func TestRecoveryReportsAdmissionResumed(t *testing.T) {
 	t.Run("space recovered", func(t *testing.T) {
 		output.Reset()
 		a, _ := heldAudit(t)
-		a.enterNoSpace(syscall.ENOSPC)
+		if err := a.enterNoSpace(syscall.ENOSPC); err == nil {
+			t.Fatal("enterNoSpace succeeded unexpectedly")
+		}
 		if !a.Failed() {
 			t.Fatal("no-space failure did not refuse admission")
 		}

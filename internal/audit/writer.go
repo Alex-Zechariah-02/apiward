@@ -192,6 +192,8 @@ func (a *AuditLog) checkpointFrom(e Event) *Checkpoint {
 }
 
 func (a *AuditLog) finishBatch(buffer []byte, head [sha256.Size]byte) {
+	a.marker = ""
+	a.fresh = false
 	a.head = head
 	a.chainBatches.Add(1)
 	// A rare huge batch is not kept: memory stays bounded by ordinary batches.

@@ -22,7 +22,7 @@ func allowedMove(from, to logHealth) bool {
 	case healthNoSpace:
 		return to == healthWriting || to == healthDown || to == healthFailed
 	case healthDown:
-		return to == healthWriting || to == healthFailed
+		return to == healthWriting || to == healthNoSpace || to == healthFailed
 	default:
 		return false
 	}

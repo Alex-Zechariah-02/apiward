@@ -63,13 +63,10 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 		a.seq = mark
 		a.lost.Add(lost + scope.refused(batch))
 		if spaceError(err) {
-			a.enterNoSpace(err)
-			return errNoSpace
+			return a.enterNoSpace(err)
 		}
 		return a.failWrite(err, "sync_failed")
 	}
-	a.marker = ""
-	a.fresh = false
 	a.lossTotal.Add(lost)
 	if cp != nil {
 		a.lastCheckpoint.Store(cp)

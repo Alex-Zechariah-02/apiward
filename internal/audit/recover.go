@@ -29,17 +29,15 @@ import (
 // those nobody waits for are counted as lost.
 var errDown = fmt.Errorf("%w: the audit file is being replaced", errAuditFailed)
 
-// failWrite refuses the batch whose write failed with err and replaces the
-// active file. The suspect is the active file when it holds synced records;
-// otherwise it stays the one rotate or setAside named. A failure while the
-// log is already down only leaves it down, so a replacement never recurses.
 func (a *AuditLog) failWrite(err error, reason string) error {
 	if !a.moveHealth(a.currentHealth(), healthDown) {
 		return errDown
 	}
-	a.downSince, a.downReason = time.Now(), reason
-	if a.file != nil && !a.fresh {
-		a.suspect, a.suspectEnd = filepath.Base(a.path), a.size
+	if a.downReason == "" {
+		a.downSince, a.downReason = time.Now(), reason
+		if !a.fresh && (a.file != nil || a.marker == "") {
+			a.suspect, a.suspectEnd = filepath.Base(a.path), a.size
+		}
 	}
 	slog.Error("audit file failed; replacing it, protected admission refused until the new file is written", "reason", reason, "error", err)
 	// A disk that keeps failing gets a new file once per spaceRetry, not
@@ -50,27 +48,56 @@ func (a *AuditLog) failWrite(err error, reason string) error {
 	return errDown
 }
 
-// replace opens a new active file and writes audit.recovered; on failure
-// the log stays down and the writer calls it again.
 func (a *AuditLog) replace() {
 	a.replaced = time.Now()
-	if err := a.reopen(); err != nil {
+	err := a.reopen()
+	if spaceError(err) {
+		a.releaseReserve()
+		err = a.reopen()
+	}
+	if err != nil {
+		if spaceError(err) {
+			a.noteSpace(err)
+		}
 		slog.Error("audit file not replaced yet; retrying", "error", err)
 		return
 	}
-	e := Event{Kind: KindRecovered, Reason: a.downReason, File: a.suspect, Offset: a.suspectEnd, Lost: a.lost.Load(),
-		DurationMS: float64(time.Since(a.downSince)) / float64(time.Millisecond)}
-	// Waited for, so write counts it as nobody's loss if it fails again.
+	a.resume()
+}
+
+func (a *AuditLog) resume() {
+	from := a.currentHealth()
+	if from != healthDown && from != healthNoSpace {
+		return
+	}
+	if err := a.flushStartup(); err != nil {
+		return
+	}
+	since := a.spaceSince
+	replacement := a.downReason != ""
+	e := Event{Kind: KindRecovered, Reason: "storage_space", Lost: a.lost.Load()}
+	if replacement {
+		since = a.downSince
+		e.Reason, e.File, e.Offset = a.downReason, a.suspect, a.suspectEnd
+	}
+	off := time.Since(since)
+	e.DurationMS = float64(off) / float64(time.Millisecond)
 	if err := a.writeBatch([]*auditEntry{{event: a.stamp(e)}}, internalBatch); err != nil {
 		return
 	}
-	if a.moveHealth(healthDown, healthWriting) {
+	if replacement {
+		a.downSince = time.Time{}
+		a.downReason, a.suspect, a.suspectEnd = "", "", 0
 		a.recoveries.Add(1)
-		if err := a.flushStartup(); err != nil {
-			return
-		}
-		slog.Info("audit file replaced; protected admission resumed", "suspect", a.suspect, "synced_end", a.suspectEnd)
 	}
+	if !a.moveHealth(from, healthWriting) {
+		return
+	}
+	if replacement {
+		slog.Info("audit file replaced; protected admission resumed", "suspect", e.File, "synced_end", e.Offset)
+		return
+	}
+	slog.Info("audit log has space again; protected admission resumed", "off", off.String())
 }
 
 // reopen closes the active file and moves it aside: a file this recovery
@@ -91,10 +118,11 @@ func (a *AuditLog) reopen() error {
 	if err != nil {
 		return err
 	}
-	a.file, a.size, a.filled, a.fresh = file, 0, 0, true
+	a.fresh = true
 	if err := filecheck.SyncDir(filepath.Dir(a.path)); err != nil {
-		return err
+		return errors.Join(err, file.Close())
 	}
+	a.file, a.size, a.filled = file, 0, 0
 	a.boot = NewRequestID()[:16]
 	clear(a.head[:])
 	a.publishUsage()
@@ -121,7 +149,10 @@ func (a *AuditLog) setAside() error {
 	if err := filecheck.Rename(a.path, rotated); err != nil {
 		return err
 	}
-	a.suspect, a.marker = filepath.Base(rotated), filepath.Base(rotated)
+	a.marker = filepath.Base(rotated)
+	if a.suspect == filepath.Base(a.path) {
+		a.suspect = a.marker
+	}
 	a.rotated++
 	a.rotatedBytes += info.Size()
 	return nil

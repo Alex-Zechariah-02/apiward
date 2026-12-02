@@ -44,7 +44,9 @@ func TestAuditReplaceClearsStuckNoSpace(t *testing.T) {
 
 	t.Run("noSpace_then_down_then_replace", func(t *testing.T) {
 		iso := newIso(t)
-		iso.enterNoSpace(errors.New("enospc"))
+		if err := iso.enterNoSpace(errors.New("enospc")); !errors.Is(err, errNoSpace) {
+			t.Fatalf("enterNoSpace: %v, want %v", err, errNoSpace)
+		}
 		if !iso.Failed() {
 			t.Fatal("expected log to be failed after enterNoSpace")
 		}
@@ -82,13 +84,18 @@ func TestAuditReplaceClearsStuckNoSpace(t *testing.T) {
 		if err := iso.failWrite(errors.New("eio"), "sync_failed"); !errors.Is(err, errDown) {
 			t.Fatalf("failWrite: %v, want %v", err, errDown)
 		}
-		iso.enterNoSpace(errors.New("enospc"))
-		if !iso.Failed() {
-			t.Fatal("expected log to be failed after failWrite + enterNoSpace")
+		if err := iso.reopen(); err != nil {
+			t.Fatal(err)
 		}
-		iso.replace()
+		if err := iso.enterNoSpace(errors.New("enospc")); !errors.Is(err, errNoSpace) {
+			t.Fatalf("enterNoSpace: %v, want %v", err, errNoSpace)
+		}
+		if iso.currentHealth() != healthNoSpace {
+			t.Fatal("replacement did not enter no-space")
+		}
+		iso.retrySpace()
 		if iso.Failed() {
-			t.Fatal("log stayed Failed() after replace() following down -> noSpace")
+			t.Fatal("log stayed unavailable after space returned for its replacement")
 		}
 	})
 }
@@ -112,6 +119,7 @@ func TestAuditHealthTransitions(t *testing.T) {
 		{healthNoSpace, healthDown}:    true,
 		{healthNoSpace, healthFailed}:  true,
 		{healthDown, healthWriting}:    true,
+		{healthDown, healthNoSpace}:    true,
 		{healthDown, healthFailed}:     true,
 	}
 
@@ -252,7 +260,9 @@ func TestFailedEvictionLeavesPressurePending(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	log.enterNoSpace(syscall.ENOSPC)
+	if err := log.enterNoSpace(syscall.ENOSPC); !errors.Is(err, errNoSpace) {
+		t.Fatalf("enterNoSpace: %v, want %v", err, errNoSpace)
+	}
 
 	name := "audit-2026-01-01T00-00-00.000.log.gz"
 	if err := os.WriteFile(filepath.Join(dir, name), []byte("invalid archive metadata"), 0o600); err != nil {

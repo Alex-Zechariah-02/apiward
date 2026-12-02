@@ -158,7 +158,9 @@ func TestSeqFollowsFileOrder(t *testing.T) {
 // succeeds again records how long it was off and admits again.
 func TestNoSpaceRecovers(t *testing.T) {
 	a, release := heldAudit(t)
-	a.enterNoSpace(&os.PathError{Op: "write", Path: a.path, Err: syscall.ENOSPC})
+	if err := a.enterNoSpace(&os.PathError{Op: "write", Path: a.path, Err: syscall.ENOSPC}); err == nil {
+		t.Fatal("enterNoSpace succeeded unexpectedly")
+	}
 	if err := a.Commit(context.Background(), Event{Kind: "request.admitted"}); err == nil {
 		t.Fatal("admission accepted without space")
 	}
@@ -189,7 +191,9 @@ func TestNoSpaceEvictionKeepsAccounting(t *testing.T) {
 	if err := os.WriteFile(a.evictReservePath, make([]byte, 4096), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a.enterNoSpace(&os.PathError{Op: "write", Path: a.path, Err: syscall.ENOSPC})
+	if err := a.enterNoSpace(&os.PathError{Op: "write", Path: a.path, Err: syscall.ENOSPC}); err == nil {
+		t.Fatal("enterNoSpace succeeded unexpectedly")
+	}
 	evicted := make(chan error, 1)
 	go func() {
 		evicted <- a.commitEviction(context.Background(), Event{Kind: "audit.evicted", File: "audit-1.log", Reason: evictPressure})
