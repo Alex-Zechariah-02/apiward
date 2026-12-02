@@ -83,16 +83,29 @@ func TestShutdownClosesDataBeforePolicy(t *testing.T) {
 	probe := newCloseProbe(func() {
 		policyPresentAtClose.Store(d.controller.Current() != nil)
 	})
-	go func() { _ = g.data.Serve(probe) }()
+	probeDone := make(chan error, 1)
+	go func() { probeDone <- g.data.Serve(probe) }()
+	checkProbe := sync.OnceFunc(func() {
+		t.Helper()
+		select {
+		case err := <-probeDone:
+			if !errors.Is(err, http.ErrServerClosed) {
+				t.Errorf("probe serve: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("probe serve did not return")
+		}
+	})
+	t.Cleanup(func() {
+		release()
+		g.stop()
+		checkProbe()
+	})
 	select {
 	case <-probe.ready:
 	case <-time.After(5 * time.Second):
 		t.Fatal("probe listener was not tracked by the data server")
 	}
-	t.Cleanup(func() {
-		release()
-		g.stop()
-	})
 
 	metricsDone := make(chan error, 1)
 	go func() {
@@ -144,6 +157,7 @@ func TestShutdownClosesDataBeforePolicy(t *testing.T) {
 	if err := <-stopped; err != nil {
 		t.Fatalf("stop: %v", err)
 	}
+	checkProbe()
 	if !policyPresentAtClose.Load() {
 		t.Fatal("published policy was withdrawn before the data listener closed")
 	}
