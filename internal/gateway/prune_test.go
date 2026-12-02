@@ -150,9 +150,9 @@ func TestHistoryPruning(t *testing.T) {
 			audited(undo)
 		}
 	}
-	expect("revisions with the base older than the newest three", `SELECT id FROM revision ORDER BY id`, "5", "7", "8", "9")
+	expect("revisions with the base and unaudited trial older than the newest three", `SELECT id FROM revision ORDER BY id`, "5", "6", "7", "8", "9")
 	expect("overrides", `SELECT id FROM override ORDER BY id`, "2")
-	expect("activations", `SELECT revision FROM activation ORDER BY revision`, "7", "8", "9")
+	expect("activations", `SELECT revision FROM activation ORDER BY revision`, "6", "7", "8", "9")
 	expect("the transition without its audit record", `SELECT COUNT(*) FROM transition WHERE id = 'undo-0'`, "1")
 	expect("transitions of the deleted override", `SELECT COUNT(*) FROM transition WHERE id IN ('create-1', 'revoke-1')`, "0")
 	expect("foreign keys", `SELECT COUNT(*) FROM pragma_foreign_key_check`, "0")

@@ -37,26 +37,34 @@ const spareRevision = `
 	AND NOT EXISTS (SELECT 1 FROM override AS o WHERE o.base = r.id)
 	AND NOT EXISTS (SELECT 1 FROM transition AS t WHERE t.result_revision = r.id)`
 
-// spareTransition holds for a transition from before the oldest kept
-// revision (?1; ?2 is when that revision was created) whose audit record is
-// written and that no kept activation or override names.
-const spareTransition = `
-	(result_revision < ?1 OR result_revision IS NULL AND committed_at < ?2)
-	AND audited_at IS NOT NULL
+// removableTransition requires an audit receipt and no reference from a kept
+// activation or override.
+const removableTransition = `audited_at IS NOT NULL
 	AND id NOT IN (SELECT resolution FROM activation WHERE resolution IS NOT NULL)
 	AND id NOT IN (SELECT creation FROM override)
 	AND id NOT IN (SELECT resolution FROM override WHERE resolution IS NOT NULL)`
+
+// spareTransition selects removable transitions before the oldest kept
+// revision (?1), using its creation time (?2) for transitions without a revision.
+const spareTransition = `
+	(result_revision < ?1 OR result_revision IS NULL AND committed_at < ?2)
+	AND ` + removableTransition
 
 // pruning runs oldest reference first, so no delete meets a row that still
 // points at what it removes. The newest override and candidate always stay:
 // their tables number new rows from the highest ID present, and an ID is
 // never given out twice. byTime marks the steps that also take ?2.
+// Audit recovery and replay need the lifecycle records until both receipts exist.
 var pruning = []struct {
 	query  string
 	byTime bool
 }{
-	{`DELETE FROM activation WHERE disposition IS NOT NULL AND revision < ?1`, false},
-	{`DELETE FROM override WHERE status <> 'active' AND base < ?1 AND id < (SELECT max(id) FROM override)`, false},
+	{`DELETE FROM activation WHERE disposition IS NOT NULL AND revision < ?1
+		AND NOT EXISTS (SELECT 1 FROM transition AS t WHERE t.audited_at IS NULL
+			AND (t.result_revision = activation.revision OR t.id = activation.resolution))`, false},
+	{`DELETE FROM override WHERE status <> 'active' AND base < ?1 AND id < (SELECT max(id) FROM override)
+		AND NOT EXISTS (SELECT 1 FROM transition AS t WHERE t.audited_at IS NULL
+			AND t.id IN (override.creation, override.resolution))`, false},
 	{`DELETE FROM control_result WHERE transition IN (SELECT id FROM transition WHERE` + spareTransition + `)`, true},
 	{`DELETE FROM transition WHERE` + spareTransition, true},
 	{`DELETE FROM candidate WHERE parent < ?1 AND id < (SELECT max(id) FROM candidate)
@@ -93,28 +101,25 @@ func prune(ctx context.Context, tx *sql.Tx, keep int) (bool, error) {
 		if err != nil {
 			return false, fmt.Errorf("pruning history: %w", err)
 		}
-		if n, err := res.RowsAffected(); err == nil && n > 0 {
-			deleted = true
+		n, err := res.RowsAffected()
+		if err != nil {
+			return false, fmt.Errorf("pruning history: %w", err)
 		}
+		deleted = deleted || n > 0
 	}
 	return deleted, nil
 }
 
-// spareControl holds for a control transition (one that produced no revision
-// or candidate) committed before ?1 whose audit record is written and that no
-// kept activation or override names.
+// spareControl uses the same commit order as history, even after a clock reset.
 const spareControl = `
-	result_revision IS NULL AND result_candidate IS NULL AND committed_at < ?1
-	AND audited_at IS NOT NULL
-	AND id NOT IN (SELECT resolution FROM activation WHERE resolution IS NOT NULL)
-	AND id NOT IN (SELECT creation FROM override)
-	AND id NOT IN (SELECT resolution FROM override WHERE resolution IS NOT NULL)`
+	result_revision IS NULL AND result_candidate IS NULL AND rowid < ?1
+	AND ` + removableTransition
 
 // PruneControls keeps the newest keep control transitions with their
 // recorded answers and deletes older ones; keep 0 deletes nothing. A gateway
 // changed only by control changes (blocks, keys, administrators) commits no
 // revision, so revision pruning alone would never bound them.
-func (s *DB) PruneControls(ctx context.Context, keep int) error {
+func (s *DB) PruneControls(ctx context.Context, keep int) (err error) {
 	if keep <= 0 {
 		return nil
 	}
@@ -122,10 +127,10 @@ func (s *DB) PruneControls(ctx context.Context, keep int) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx, &err)
 	var bound int64
-	err = tx.QueryRowContext(ctx, `SELECT committed_at FROM transition WHERE result_revision IS NULL AND result_candidate IS NULL
-		ORDER BY committed_at DESC LIMIT 1 OFFSET ?`, keep-1).Scan(&bound)
+	err = tx.QueryRowContext(ctx, `SELECT rowid FROM transition WHERE result_revision IS NULL AND result_candidate IS NULL
+		ORDER BY rowid DESC LIMIT 1 OFFSET ?`, keep-1).Scan(&bound)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -141,9 +146,11 @@ func (s *DB) PruneControls(ctx context.Context, keep int) error {
 		if err != nil {
 			return fmt.Errorf("pruning control history: %w", err)
 		}
-		if n, err := res.RowsAffected(); err == nil && n > 0 {
-			deleted = true
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("pruning control history: %w", err)
 		}
+		deleted = deleted || n > 0
 	}
 	if err := tx.Commit(); err != nil {
 		return err

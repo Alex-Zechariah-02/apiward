@@ -1,4 +1,4 @@
-// Persistence of bounded-window permission use (permit_use and permit_use_window).
+// Permit-use persistence reads and replaces the tracking window and use rows together.
 
 package store
 
@@ -23,22 +23,30 @@ type PermitUseState struct {
 	Used     []PermitUseRow
 }
 
-// LoadPermitUse reads the stored tracking window and all permit_use rows.
-func (s *DB) LoadPermitUse(ctx context.Context) (PermitUseState, error) {
-	var state PermitUseState
+// LoadPermitUse reads the tracking window and per-pair last-used times from one snapshot.
+func (s *DB) LoadPermitUse(ctx context.Context) (state PermitUseState, err error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return PermitUseState{}, err
+	}
+	defer rollback(tx, &err)
 	var sinceMS int64
-	err := s.db.QueryRowContext(ctx, `SELECT since, requests FROM permit_use_window WHERE id = 1`).Scan(&sinceMS, &state.Requests)
+	err = tx.QueryRowContext(ctx, `SELECT since, requests FROM permit_use_window WHERE id = 1`).Scan(&sinceMS, &state.Requests)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return PermitUseState{}, err
 	}
 	if err == nil && sinceMS > 0 {
 		state.Since = storedTime(sinceMS)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT role, operation, last_used FROM permit_use`)
+	rows, err := tx.QueryContext(ctx, `SELECT role, operation, last_used FROM permit_use`)
 	if err != nil {
 		return PermitUseState{}, err
 	}
-	defer rows.Close()
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
 	for rows.Next() {
 		var r PermitUseRow
 		var lastMS int64
@@ -53,12 +61,12 @@ func (s *DB) LoadPermitUse(ctx context.Context) (PermitUseState, error) {
 
 // ReplacePermitUse replaces permit_use and permit_use_window in one
 // transaction, dropping any permit_use rows older than cutoff.
-func (s *DB) ReplacePermitUse(ctx context.Context, state PermitUseState, cutoff time.Time) error {
+func (s *DB) ReplacePermitUse(ctx context.Context, state PermitUseState, cutoff time.Time) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollback(tx, &err)
 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM permit_use`); err != nil {
 		return err
@@ -73,12 +81,21 @@ func (s *DB) ReplacePermitUse(ctx context.Context, state PermitUseState, cutoff 
 			return err
 		}
 	}
-	if !state.Since.IsZero() {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO permit_use_window (id, since, requests) VALUES (1, ?, ?)
+	if state.Since.IsZero() {
+		_, err = tx.ExecContext(ctx, `DELETE FROM permit_use_window WHERE id = 1`)
+	} else {
+		_, err = tx.ExecContext(ctx, `INSERT INTO permit_use_window (id, since, requests) VALUES (1, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET since = excluded.since, requests = excluded.requests`,
-			state.Since.UnixMilli(), state.Requests); err != nil {
-			return err
-		}
+			state.Since.UnixMilli(), state.Requests)
+	}
+	if err != nil {
+		return err
 	}
 	return tx.Commit()
+}
+
+func rollback(tx *sql.Tx, failure *error) {
+	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+		*failure = errors.Join(*failure, err)
+	}
 }
