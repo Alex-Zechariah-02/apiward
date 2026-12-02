@@ -28,7 +28,7 @@ var ErrCursorGone = errors.New("the file the search stopped in is no longer pres
 // The search stops with ctx's error when ctx ends, such as when the client
 // that asked has gone.
 func Search(ctx context.Context, files []string, start *Cursor, query Query, limit int, scan int64) (Result, error) {
-	result := Result{Items: []RequestView{}, Searched: []string{}}
+	result := Result{Items: []RequestView{}, Searched: []string{}, Missing: []string{}}
 	index, offset := 0, int64(-1) // -1 reads a file from its end
 	if start != nil {
 		index = -1
@@ -54,6 +54,7 @@ func Search(ctx context.Context, files []string, start *Cursor, query Query, lim
 		path, name := files[index], filepath.Base(files[index])
 		first, err := firstRecordID(path)
 		if errors.Is(err, os.ErrNotExist) {
+			result.Missing = append(result.Missing, name)
 			continue // archived since it was listed
 		}
 		if err != nil {
@@ -65,6 +66,7 @@ func Search(ctx context.Context, files []string, start *Cursor, query Query, lim
 		}
 		done, err := scanSecurityLogFile(ctx, path, name, first, offset, query, limit, &budget, &result)
 		if errors.Is(err, os.ErrNotExist) {
+			result.Missing = append(result.Missing, name)
 			continue // archived between the first record's read and the scan
 		}
 		result.Searched = append(result.Searched, name)

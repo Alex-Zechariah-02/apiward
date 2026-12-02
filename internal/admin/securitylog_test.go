@@ -26,6 +26,18 @@ func TestSecurityLogCSV(t *testing.T) {
 	}
 }
 
+func TestSecurityLogCSVMissingFile(t *testing.T) {
+	missing := []string{"audit.log.2"}
+	w := httptest.NewRecorder()
+	writeSecurityLogCSV(w, monitor.Result{Missing: missing}, nil, missing)
+	if got := w.Header().Get("X-Security-Log-Complete"); got != "false" {
+		t.Errorf("complete header: %q", got)
+	}
+	if got := w.Header().Get("X-Security-Log-Files-Missing"); got != "audit.log.2" {
+		t.Errorf("files missing header: %q", got)
+	}
+}
+
 // A query that does not parse is refused, not answered with unfiltered rows.
 func TestSecurityLogMalformedQuery(t *testing.T) {
 	s := testServer(openController(t))

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
@@ -43,7 +44,8 @@ func (s *Server) handleSecurityLog(w http.ResponseWriter, r *http.Request, who c
 		return
 	}
 	// An unknown or repeated name would be ignored and answer unfiltered rows.
-	if !knownQuery(values, "ref", "subject", "operation", "decision", "from", "to", "format", "limit", "after") {
+	allowed := append(monitor.QueryFilters(), "format", "limit", "after")
+	if !knownQuery(values, allowed...) {
 		adminError(w, http.StatusBadRequest, "bad_request", "query")
 		return
 	}
@@ -104,11 +106,17 @@ func (s *Server) handleSecurityLog(w http.ResponseWriter, r *http.Request, who c
 		s.fail(w, r, &who, "gateway_unavailable", monitor.FailLog, err)
 		return
 	}
+	for _, name := range result.Missing {
+		if !slices.Contains(missing, name) {
+			missing = append(missing, name)
+		}
+	}
 	var next *string
 	if result.Next != nil {
 		encoded := monitor.EncodeCursor(*result.Next)
 		next = &encoded
 	}
+	complete := next == nil && len(result.Missing) == 0
 	if format == "csv" {
 		writeSecurityLogCSV(w, result, next, missing)
 		return
@@ -119,7 +127,7 @@ func (s *Server) handleSecurityLog(w http.ResponseWriter, r *http.Request, who c
 	pipeline.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":            result.Items,
 		"next":             next,
-		"complete":         next == nil,
+		"complete":         complete,
 		"files_searched":   result.Searched,
 		"files_missing":    missing,
 		"unreadable_lines": result.Unreadable,

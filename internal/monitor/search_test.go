@@ -189,6 +189,24 @@ func TestSecurityLogSearch(t *testing.T) {
 	}
 }
 
+func TestSearchReportsVanishedFile(t *testing.T) {
+	dir := t.TempDir()
+	active := filepath.Join(dir, "audit.log")
+	writeAuditFile(t, active, 1, 2, "")
+	vanished := filepath.Join(dir, "audit.log.1")
+	result, err := Search(t.Context(), []string{active, vanished}, nil, Query{}, 100, PageScan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Base(vanished)
+	if !slices.Contains(result.Missing, name) {
+		t.Errorf("vanished file missing from %v", result.Missing)
+	}
+	if slices.Contains(result.Searched, name) {
+		t.Errorf("vanished file searched: %v", result.Searched)
+	}
+}
+
 // A read of the security log never stops the writer: while a scan holds a
 // file open, the writer can still rename the active file at a rotation and
 // delete the oldest rotated file at an eviction. Either failing would fail

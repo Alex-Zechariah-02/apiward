@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,12 +65,18 @@ type Result struct {
 	Items      []RequestView
 	Next       *Cursor
 	Searched   []string
+	Missing    []string
 	Unreadable int
 }
 
 // queryFilters are the filter names ParseQuery reads, in the order its
 // diagnostics name them.
 var queryFilters = []string{"ref", "subject", "operation", "decision", "from", "to"}
+
+// QueryFilters returns the filter names ParseQuery reads.
+func QueryFilters() []string {
+	return slices.Clone(queryFilters)
+}
 
 // ParseQuery reads the security-log filters from values. It returns the name
 // of the first filter, in queryFilters order, that is repeated or invalid, or
