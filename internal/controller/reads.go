@@ -32,18 +32,34 @@ func (c *Controller) Signer() *pipeline.Signer { return c.signer.Load() }
 // Blocked returns the published blocked accounts.
 func (c *Controller) Blocked() *store.BlockedAccounts { return c.blocked.Load() }
 
+// addressSnapshot is one immutable publication of the blocked address list and its lookup.
+type addressSnapshot struct {
+	list  store.BlockedAddresses
+	index *store.AddressIndex
+}
+
 // Addresses returns the published blocked address list.
-func (c *Controller) Addresses() *store.BlockedAddresses { return c.addresses.Load() }
+func (c *Controller) Addresses() *store.BlockedAddresses {
+	snapshot := c.addresses.Load()
+	if snapshot == nil {
+		return nil
+	}
+	return &snapshot.list
+}
 
 // AddressIndex returns the lookup of the blocked address list; nil until
 // the list was read from the store.
-func (c *Controller) AddressIndex() *store.AddressIndex { return c.addressIndex.Load() }
+func (c *Controller) AddressIndex() *store.AddressIndex {
+	snapshot := c.addresses.Load()
+	if snapshot == nil {
+		return nil
+	}
+	return snapshot.index
+}
 
-// publishAddresses publishes a blocked address list and its lookup; the
-// index first, so a request that sees the list finds its index too.
+// publishAddresses publishes a blocked address list and its lookup in one snapshot.
 func (c *Controller) publishAddresses(list store.BlockedAddresses) {
-	c.addressIndex.Store(store.NewAddressIndex(list))
-	c.addresses.Store(&list)
+	c.addresses.Store(&addressSnapshot{list: list, index: store.NewAddressIndex(list)})
 }
 
 // Audit returns the audit log the controller opened; it stays open until
@@ -58,11 +74,18 @@ func (c *Controller) Observations() *monitor.Observations { return c.observation
 func (c *Controller) Sessions() *session.Table { return c.sessions }
 
 // Settings returns the configuration with its defaults applied.
-func (c *Controller) Settings() Config { return c.config }
+func (c *Controller) Settings() Config {
+	cfg := c.config
+	cfg.IgnoredReads = slices.Clone(cfg.IgnoredReads)
+	cfg.JWT.Keys = slices.Clone(cfg.JWT.Keys)
+	return cfg
+}
 
-// Reads returns the store's read methods; nil while no database is open.
+// Reads returns the store's read methods; nil while no database is open or after the stop.
 func (c *Controller) Reads() store.Reads {
-	if c.store == nil {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.store == nil || c.phase == phaseStopped {
 		return nil
 	}
 	return c.store
@@ -80,8 +103,8 @@ func (c *Controller) Gauges() []monitor.Gauge {
 		blocked = int64(accounts.Len())
 	}
 	var addresses int64
-	if list := c.addresses.Load(); list != nil {
-		addresses = int64(len(*list))
+	if snapshot := c.addresses.Load(); snapshot != nil {
+		addresses = int64(len(snapshot.list))
 	}
 	used, budget := c.audit.Budget()
 	gauges := []monitor.Gauge{

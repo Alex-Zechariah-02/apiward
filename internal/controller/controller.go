@@ -131,10 +131,8 @@ type Controller struct {
 	network  atomic.Pointer[forward.Network]
 	signer   atomic.Pointer[pipeline.Signer]
 	blocked  atomic.Pointer[store.BlockedAccounts]
-	// addresses is the blocked address list; nil until read from the store.
-	// addressIndex is its lookup for the pipeline, published with it.
-	addresses    atomic.Pointer[store.BlockedAddresses]
-	addressIndex atomic.Pointer[store.AddressIndex]
+	// addresses is the blocked address list and lookup; nil until read from the store.
+	addresses atomic.Pointer[addressSnapshot]
 
 	observations *monitor.Observations
 	// failures counts changes the database could not complete (storeFailure).

@@ -214,7 +214,7 @@ func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord
 	if current == nil {
 		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
 	}
-	next := maps.Clone(*current)
+	next := maps.Clone(current.list)
 	maps.DeleteFunc(next, func(_ string, e store.BlockedAddress) bool { return !e.Active(now) })
 	previous, found := next[entry.Range]
 	cmd := command{record: t}
