@@ -46,7 +46,7 @@ func (p *upstreamProxy) modifyResponse(res *http.Response) error {
 		return errProtocolSwitched
 	}
 	// Only the gateway assigns the response's correlation reference.
-	res.Header.Del("X-Request-Id")
+	res.Header.Del(compile.RequestIDHeader)
 	res.Header.Add("Via", via(res.ProtoMajor, res.ProtoMinor))
 	b := bindingOf(res.Request.Context())
 	res.Body = newIdleBody(res.Body, p.readIdle, func() { b.cancel(ErrResponseStalled) })
@@ -86,7 +86,7 @@ func rewriteToUpstream(pr *httputil.ProxyRequest, e *compile.Endpoint, path, for
 	// appended instead of discarding it.
 	pr.SetXForwarded()
 	if forwardedFor != "" {
-		pr.Out.Header.Set("X-Forwarded-For", forwardedFor)
+		pr.Out.Header.Set(compile.ForwardedForHeader, forwardedFor)
 	}
 	pr.Out.Header.Add("Via", via(pr.In.ProtoMajor, pr.In.ProtoMinor))
 	// The pipeline reads the whole body before forwarding, so the client's

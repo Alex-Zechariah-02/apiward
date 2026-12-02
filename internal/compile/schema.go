@@ -194,7 +194,7 @@ var unforwardedHeaders = map[string]bool{
 
 	"Host": true, "Content-Length": true,
 
-	"Forwarded": true, "X-Forwarded-For": true, "X-Forwarded-Host": true, "X-Forwarded-Proto": true, "Via": true,
+	"Forwarded": true, ForwardedForHeader: true, "X-Forwarded-Host": true, "X-Forwarded-Proto": true, "Via": true,
 
 	"Expect": true,
 }

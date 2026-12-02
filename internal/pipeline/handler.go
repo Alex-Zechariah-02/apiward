@@ -26,7 +26,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		q.unread = r.Body
 	}
 	defer q.recoverPanic()
-	w.Header().Set("X-Request-Id", q.event.RequestID)
+	w.Header().Set(compile.RequestIDHeader, q.event.RequestID)
 	if len(h.extensions) > 0 {
 		q.event.Modules = make(map[string]string, len(h.extensions))
 		for _, info := range h.extensions {

@@ -23,6 +23,10 @@ const (
 	// SweepInterval is how many admissions pass between removals of expired
 	// counters: often enough to bound memory, rarely enough to cost little.
 	SweepInterval = 1024
+	// RequestIDHeader is the gateway-owned request ID header.
+	RequestIDHeader = "X-Request-Id"
+	// ForwardedForHeader is the forwarding-chain header.
+	ForwardedForHeader = "X-Forwarded-For"
 )
 
 // RateRule is a compiled rate rule: at most count requests per window
@@ -58,5 +62,5 @@ func CompileRate(rule policy.RateRule, field string) (*RateRule, error) {
 // IsGatewayHeader reports whether only the gateway may set the named header.
 func IsGatewayHeader(name string) bool {
 	name = http.CanonicalHeaderKey(name)
-	return name == "X-Request-Id" || strings.HasPrefix(name, "X-Gateway-")
+	return name == RequestIDHeader || strings.HasPrefix(name, "X-Gateway-")
 }

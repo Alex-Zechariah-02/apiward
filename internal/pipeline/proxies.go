@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
@@ -80,7 +81,7 @@ func (h *Handler) clientAddress(peer netip.Addr, header http.Header) (netip.Addr
 	}
 	client := peer
 	var hops []string
-	values := header.Values("X-Forwarded-For")
+	values := header.Values(compile.ForwardedForHeader)
 	for _, value := range slices.Backward(values) {
 		for _, entry := range slices.Backward(strings.Split(value, ",")) {
 			addr, err := netip.ParseAddr(strings.TrimSpace(entry))
