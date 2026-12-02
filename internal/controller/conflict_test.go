@@ -151,3 +151,38 @@ func TestOverrideConflictSameTargetConditioned(t *testing.T) {
 		}
 	}
 }
+
+// Changing a same-target sibling's condition or method changes which requests
+// the overridden operation keeps, unlike an access-only change.
+func TestOverrideConflictSiblingConditionChanged(t *testing.T) {
+	before := storetest.Protected()
+	before.Operations = append(slices.Clone(before.Operations), policy.Operation{
+		ID: "tiered-b", API: "b", Method: "GET", Target: "/b/*", Access: "allow", Auth: "required",
+		When: &policy.When{Headers: []policy.HeaderCondition{{Name: "X-Tier", Value: "gold"}}},
+	})
+	sibling := len(before.Operations) - 1
+	override := store.Override{ID: 4, Type: store.OverrideContainment, Control: store.ControlOperation, Operation: "read-b", Target: "operation:read-b"}
+	cases := []struct {
+		name string
+		edit func(op *policy.Operation)
+		want int64
+	}{
+		{"condition changed", func(op *policy.Operation) {
+			op.When = &policy.When{Headers: []policy.HeaderCondition{{Name: "X-Tier", Value: "silver"}}}
+		}, 4},
+		{"method changed", func(op *policy.Operation) { op.Method = "POST" }, 4},
+		{"access changed", func(op *policy.Operation) { op.Access = "deny" }, 0},
+	}
+	for _, tc := range cases {
+		after := before
+		after.Operations = slices.Clone(before.Operations)
+		tc.edit(&after.Operations[sibling])
+		got := overrideConflict(before, after, []store.Override{override})
+		switch {
+		case tc.want == 0 && got != nil:
+			t.Errorf("%s: conflicts with override %d", tc.name, got.ID)
+		case tc.want != 0 && (got == nil || got.ID != tc.want):
+			t.Errorf("%s: %v, want override %d", tc.name, got, tc.want)
+		}
+	}
+}

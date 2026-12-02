@@ -4,6 +4,7 @@ package controller
 
 import (
 	"cmp"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -99,10 +100,13 @@ func overrideConflict(before, after policy.Policy, overrides []store.Override) *
 		if c.Control != store.ControlOperation {
 			continue
 		}
-		// An operation that keeps its target keeps the paths it takes.
+		// An operation that keeps its method, target and condition keeps the requests it takes.
 		old, existed := findOperation(before, c.Target)
 		current, exists := findOperation(after, c.Target)
-		if existed && exists && old.Target == current.Target {
+		if existed && exists &&
+			old.Method == current.Method &&
+			old.Target == current.Target &&
+			reflect.DeepEqual(old.When, current.When) {
 			continue
 		}
 		if existed {
