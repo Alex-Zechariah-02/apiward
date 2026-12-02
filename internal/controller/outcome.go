@@ -5,11 +5,13 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -124,21 +126,42 @@ func auditUnavailable(id string) (Outcome, int) {
 // enrolment, automatic rollback and expiry) are not recorded: one refused
 // attempt must not block the transition they name.
 func (c *Controller) reject(ctx context.Context, t store.TransitionRecord, reason, field string, now time.Time) (Outcome, int) {
-	if !serverKind(t.Kind) {
-		t.Reason, t.Field = reason, field
-		if err := c.store.RecordRejection(ctx, t, now); err != nil {
-			return c.storeFailure(t.ID, err)
-		}
+	t.Reason, t.Field = reason, field
+	result := Outcome{Transition: t.ID, Outcome: store.OutcomeRejected, Reason: reason, Field: field, Override: t.Override}
+	event := rejectionEvent(t)
+	if serverKind(t.Kind) {
+		c.audit.Record(event)
+		return result, rejectionStatus(reason)
 	}
-	kind := audit.TransitionRejected
+	if err := c.store.RecordRejection(ctx, t, now); err != nil {
+		return c.storeFailure(t.ID, err)
+	}
+	if err := c.commitAudit(ctx, event); err != nil {
+		c.logger.Error("rejection event not recorded", "transition", t.ID, "error", err)
+		c.unavailable(stateReconcile, fmt.Sprintf("rejection event for %s not recorded: %v", t.ID, err))
+		result.Reason = reasonOutcomePending
+		return result, http.StatusServiceUnavailable
+	}
+	if err := c.store.MarkAudited(context.WithoutCancel(ctx), t.ID, compile.TrustedNow()); err != nil {
+		c.logger.Error("recording audit receipt", "error", err)
+	}
+	return result, rejectionStatus(reason)
+}
+
+func rejectionEvent(t store.TransitionRecord) audit.Event {
+	return audit.Event{Kind: rejectionKind(t.Kind), Transition: t.ID, Actor: t.Actor, Target: t.Target,
+		Reason: t.Reason, Candidate: t.Candidate, Override: t.Override}
+}
+
+func rejectionKind(kind string) string {
 	switch {
-	case strings.HasPrefix(t.Kind, "cpa."):
-		kind = "cpa.rejected"
-	case strings.HasPrefix(t.Kind, "tpo."):
-		kind = overrideRejected
+	case strings.HasPrefix(kind, "cpa."):
+		return "cpa.rejected"
+	case strings.HasPrefix(kind, "tpo."):
+		return overrideRejected
+	default:
+		return audit.TransitionRejected
 	}
-	c.audit.Record(audit.Event{Kind: kind, Transition: t.ID, Actor: t.Actor, Reason: reason, Candidate: t.Candidate, Override: t.Override})
-	return Outcome{Transition: t.ID, Outcome: store.OutcomeRejected, Reason: reason, Field: field, Override: t.Override}, rejectionStatus(reason)
 }
 
 func serverKind(kind string) bool {

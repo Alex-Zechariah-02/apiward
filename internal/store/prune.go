@@ -39,11 +39,10 @@ const spareRevision = `
 
 // spareTransition holds for a transition from before the oldest kept
 // revision (?1; ?2 is when that revision was created) whose audit record is
-// written and that no kept activation or override names. A rejected
-// transition has no audit receipt to wait for.
+// written and that no kept activation or override names.
 const spareTransition = `
 	(result_revision < ?1 OR result_revision IS NULL AND committed_at < ?2)
-	AND (outcome = 'rejected' OR audited_at IS NOT NULL)
+	AND audited_at IS NOT NULL
 	AND id NOT IN (SELECT resolution FROM activation WHERE resolution IS NOT NULL)
 	AND id NOT IN (SELECT creation FROM override)
 	AND id NOT IN (SELECT resolution FROM override WHERE resolution IS NOT NULL)`
@@ -106,7 +105,7 @@ func prune(ctx context.Context, tx *sql.Tx, keep int) (bool, error) {
 // kept activation or override names.
 const spareControl = `
 	result_revision IS NULL AND result_candidate IS NULL AND committed_at < ?1
-	AND (outcome = 'rejected' OR audited_at IS NOT NULL)
+	AND audited_at IS NOT NULL
 	AND id NOT IN (SELECT resolution FROM activation WHERE resolution IS NOT NULL)
 	AND id NOT IN (SELECT creation FROM override)
 	AND id NOT IN (SELECT resolution FROM override WHERE resolution IS NOT NULL)`

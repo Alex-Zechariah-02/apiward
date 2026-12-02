@@ -140,13 +140,9 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 		}
 		return failed("effective policy invalid")
 	}
-	// Sequential: the audit queue reserves room for one acknowledged record
-	// per request in flight, which a burst of concurrent intents could take.
-	for _, t := range records {
-		if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: t.Actor, Override: t.Override}); err != nil {
-			c.unavailable(stateReconcile, fmt.Sprintf("%s not completed: audit unavailable", strings.Join(ids, ", ")))
-			return store.Authority{}, false
-		}
+	if err := c.settleIntents(ctx, records); err != nil {
+		c.unavailable(stateReconcile, fmt.Sprintf("%s not completed: audit unavailable: %v", strings.Join(ids, ", "), err))
+		return store.Authority{}, false
 	}
 	fault.CrashPoint(stage + "-before-commit")
 	if err := c.store.CommitExpiries(ctx, a, d.expiries(), d.timeout, now); err != nil {
@@ -190,6 +186,32 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 		return store.Authority{}, false
 	}
 	return a, true
+}
+
+func (c *Controller) settleIntents(ctx context.Context, records []store.TransitionRecord) error {
+	var recorded map[string]bool
+	// Before authority is restored, the previous attempt may have logged
+	// some intents and stopped without committing the endings.
+	if c.current.Load() == nil {
+		wanted := make(map[string]audit.TransitionMatch, len(records))
+		for _, t := range records {
+			wanted[t.ID] = audit.TransitionMatch{Kind: audit.TransitionIntent}
+		}
+		var err error
+		recorded, err = c.audit.FindTransitions(ctx, wanted)
+		if err != nil {
+			return err
+		}
+	}
+	for _, t := range records {
+		if recorded[t.ID] {
+			continue
+		}
+		if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: t.Actor, Override: t.Override}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // compileDue compiles the generation that follows the endings of d: the

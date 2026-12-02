@@ -75,16 +75,15 @@ func (c *Controller) reconcile(now time.Time) {
 	c.audit.Record(audit.Event{Kind: "controller.reconciled", Generation: g.ID(), Revision: g.Revision()})
 }
 
-// reconcileAudit durably records the outcome event of every committed
-// transition whose outcome was never acknowledged by the audit log, for
-// example because the process stopped between the commit and the outcome
-// event. The database holds the authoritative disposition; this restores the
-// missing security record from it.
+// reconcileAudit restores missing outcome records and their receipts from
+// the database's authoritative disposition.
 func (c *Controller) reconcileAudit(ctx context.Context, now time.Time) error {
 	ids, err := c.store.Unaudited(ctx)
 	if err != nil {
 		return err
 	}
+	records := make([]store.TransitionRecord, 0, len(ids))
+	wanted := make(map[string]audit.TransitionMatch, len(ids))
 	for _, id := range ids {
 		t, found, err := c.store.Transition(ctx, id)
 		if err != nil {
@@ -93,25 +92,46 @@ func (c *Controller) reconcileAudit(ctx context.Context, now time.Time) error {
 		if !found {
 			return fmt.Errorf("transition %s is listed as unaudited but not stored", id)
 		}
-		event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Target: t.Target, Revision: t.Revision, Candidate: t.Candidate, Reason: "reconciled"}
-		if strings.HasPrefix(t.Kind, "tpo.") {
-			o, found, err := c.store.OverrideOf(ctx, t.ID)
-			if err != nil {
-				return fmt.Errorf("override of transition %s: %w", t.ID, err)
-			}
-			if !found {
-				return fmt.Errorf("transition %s has no stored override", t.ID)
-			}
-			event.Override, event.Target, event.Expires = o.ID, o.Target, o.ExpiresAt
+		match := audit.TransitionMatch{Kind: outcomeKind(t)}
+		if t.Outcome == store.OutcomeRejected {
+			match = audit.TransitionMatch{Kind: rejectionKind(t.Kind), Reason: t.Reason}
 		}
-		if err := c.commitAudit(ctx, event); err != nil {
-			return err
+		wanted[id] = match
+		records = append(records, t)
+	}
+	found, err := c.audit.FindTransitions(ctx, wanted)
+	if err != nil {
+		return err
+	}
+	for _, t := range records {
+		if !found[t.ID] {
+			if err := c.backfillAudit(ctx, t); err != nil {
+				return err
+			}
 		}
-		if err := c.store.MarkAudited(ctx, id, now); err != nil {
+		if err := c.store.MarkAudited(ctx, t.ID, now); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (c *Controller) backfillAudit(ctx context.Context, t store.TransitionRecord) error {
+	if t.Outcome == store.OutcomeRejected {
+		return c.commitAudit(ctx, rejectionEvent(t))
+	}
+	event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Target: t.Target, Revision: t.Revision, Candidate: t.Candidate, Reason: "reconciled"}
+	if strings.HasPrefix(t.Kind, "tpo.") {
+		o, found, err := c.store.OverrideOf(ctx, t.ID)
+		if err != nil {
+			return fmt.Errorf("override of transition %s: %w", t.ID, err)
+		}
+		if !found {
+			return fmt.Errorf("transition %s has no stored override", t.ID)
+		}
+		event.Override, event.Target, event.Expires = o.ID, o.Target, o.ExpiresAt
+	}
+	return c.commitAudit(ctx, event)
 }
 
 // replay returns the recorded outcome when the mutation identity was already
@@ -134,6 +154,10 @@ func (c *Controller) replay(ctx context.Context, t store.TransitionRecord) (Outc
 	result.Outcome, result.Reason, result.Field = previous.Outcome, previous.Reason, previous.Field
 	result.Revision, result.Candidate = previous.Revision, previous.Candidate
 	if previous.Outcome == store.OutcomeRejected {
+		if !previous.Audited {
+			result.Reason = reasonOutcomePending
+			return result, http.StatusServiceUnavailable, true
+		}
 		return result, rejectionStatus(previous.Reason), true
 	}
 	if strings.HasPrefix(previous.Kind, "cpa.") {

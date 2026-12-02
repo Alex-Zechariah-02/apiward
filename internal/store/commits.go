@@ -248,10 +248,9 @@ func (s *DB) MarkAudited(ctx context.Context, id string, now time.Time) error {
 	return err
 }
 
-// Unaudited lists committed transitions whose outcome event was never
-// acknowledged by the audit log.
+// Unaudited lists transitions whose outcome event has no audit receipt.
 func (s *DB) Unaudited(ctx context.Context) ([]string, error) {
-	return s.ids(ctx, `SELECT id FROM transition WHERE outcome = 'committed' AND audited_at IS NULL ORDER BY rowid`)
+	return s.ids(ctx, `SELECT id FROM transition WHERE audited_at IS NULL ORDER BY rowid`)
 }
 
 func (s *DB) ids(ctx context.Context, query string) ([]string, error) {

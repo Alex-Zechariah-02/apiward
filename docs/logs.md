@@ -56,14 +56,15 @@ What the gateway records, when a record is waited for, and how to read the log. 
 | `cpa.activated`, `cpa.confirmed`, `cpa.rolled_back`, `cpa.timed_out` | A policy went on trial, was kept, was undone, or its trial ended | Waited for |
 | `tpo.created`, `tpo.revoked`, `tpo.expired` | A temporary rule began, was revoked or ended | Waited for |
 | `account.block`, `account.unblock`, `address.block`, `address.unblock`, `keys.reload` | A blocked-list change or a key reload took effect | Waited for |
-| `transition.rejected`, `cpa.rejected`, `tpo.rejected` | A change was refused (reason `UNAVAILABLE` while the gateway stops or has no database) | Queued |
+| `transition.rejected`, `cpa.rejected`, `tpo.rejected` | A change was refused (reason `UNAVAILABLE` while the gateway stops or has no database) | Waited for when the rejection is stored in the database, otherwise queued |
 | `tpo.validated` | A temporary rule passed its check without being created | Queued |
 | `transition.failed` | The database could not complete a change | Waited for after an intent, else queued |
 | `controller.reconciled` | The gateway reconciled its stored state at start | Queued |
 | `controller.unavailable` | The gateway stopped accepting protected requests; `reason` is the state code, `error` the detail | Queued |
 
 - Temporary rules and a trial whose times run out by the same check end together: each keeps its own `transition.intent` and outcome record (`tpo.expired`, `cpa.timed_out`), and every outcome names the one policy generation published for them all.
-- At start, an outcome whose record is missing is written again under its own kind with reason `reconciled`.
+- At startup, the controller checks the retained audit files for outcomes whose database receipt is missing. It records the receipt for an existing event or writes the missing event under its own kind. A backfilled commit uses reason `reconciled`, and a backfilled rejection keeps its stored reason.
+- When startup settles an overdue override or policy trial, it reuses a retained intent for the same automatic transition ID.
 - So a `transition.intent` without an outcome record means the change was not committed: every committed change has its outcome record once the gateway has started again.
 - The state codes of `controller.unavailable`, also the `state` of `GET /admin/status`: `store_unavailable`, `audit_reconcile_failed` (the audit log refused a record the controller needs; retried until it is recorded), `clock_regression` (reset offline with `apiward recover-clock --config <file>` after fixing the host clock), `rollback_target_invalid`, `deadline_mismatch`, `transition_incomplete`, `policy_invalid`, or the stored mode that serves no policy. The detail stays in the log and the gateway's own output.
 
