@@ -23,7 +23,7 @@ func TestAdminRecords(t *testing.T) {
 	c := openSeeded(t, storetest.Options{Administrator: "alice"}, nil)
 	s := testServer(c)
 	handler := s.Handler()
-	token, created, err := c.Sessions().Create("alice", 1, time.Now())
+	token, created, err := c.Sessions().Create(t.Context(), "alice", 1, time.Now(), acceptSession)
 	if err != nil {
 		t.Fatal(err)
 	}

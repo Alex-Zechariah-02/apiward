@@ -36,7 +36,7 @@ func TestEventStreamStopsImmediatelyOnRevoke(t *testing.T) {
 	s := testServer(c)
 
 	for i := range 25 {
-		token, sess, err := s.sessions.Create("ops", 1, time.Now())
+		token, sess, err := s.sessions.Create(t.Context(), "ops", 1, time.Now(), acceptSession)
 		if err != nil {
 			t.Fatal(err)
 		}

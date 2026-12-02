@@ -54,3 +54,5 @@ Every key, certificate and secret the gateway uses: what it protects, its algori
 - At most 2 passwords are checked at once; one more is answered `503 busy`.
 - The counters are in memory: a restart clears them.
 - The sign-in record is written to the security log before the session is handed out; when it cannot be written, the sign-in is refused.
+- A refused sign-in keeps existing sessions, including when the administrator has reached the session limit.
+- A sign-in refuses a password that changed while it was being checked.

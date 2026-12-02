@@ -4,6 +4,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -136,20 +137,37 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, http.StatusUnauthorized, "unauthenticated", "bad_credentials", nil)
 		return
 	}
-	try.succeeded()
-
-	token, created, err := s.sessions.Create(admin.Name, admin.Credential, now)
+	stale := errors.New("administrator credential changed")
+	readError := errors.New("administrator read failed")
+	token, created, err := s.sessions.Create(r.Context(), admin.Name, admin.Credential, now, func(ctx context.Context, created session.Session) error {
+		current, found, err := s.store.Administrator(ctx, admin.Name)
+		if err != nil {
+			return errors.Join(readError, err)
+		}
+		if !found || current.Status != store.AdminActive || current.Credential != admin.Credential {
+			return stale
+		}
+		return s.commitAudit(ctx, audit.Event{Kind: "admin.authenticated", Method: r.Method, Path: r.URL.Path, Actor: admin.Name, Session: created.Reference})
+	})
 	if err != nil {
-		adminError(w, http.StatusServiceUnavailable, "session_limit", "")
+		if errors.Is(err, stale) {
+			try.failed(now)
+			s.refuse(w, r, http.StatusUnauthorized, "unauthenticated", "bad_credentials", nil)
+			return
+		}
+		try.abandoned()
+		if errors.Is(err, session.ErrFull) {
+			adminError(w, http.StatusServiceUnavailable, "session_limit", "")
+			return
+		}
+		failure := monitor.FailAudit
+		if errors.Is(err, readError) {
+			failure = monitor.FailStore
+		}
+		s.fail(w, r, nil, "unavailable", failure, err)
 		return
 	}
-	// The sign-in record is durable before the client holds the session.
-	signedIn := audit.Event{Kind: "admin.authenticated", Method: r.Method, Path: r.URL.Path, Actor: admin.Name, Session: created.Reference}
-	if err := s.commitAudit(r.Context(), signedIn); err != nil {
-		s.sessions.Revoke(token)
-		s.fail(w, r, nil, "unavailable", monitor.FailAudit, err)
-		return
-	}
+	try.succeeded()
 	// No Max-Age, as the session table decides the lifetime.
 	http.SetCookie(w, newSessionCookie(token, 0))
 	pipeline.WriteJSON(w, http.StatusCreated, sessionView(admin, created))

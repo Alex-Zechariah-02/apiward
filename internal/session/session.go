@@ -3,6 +3,7 @@
 package session
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -13,13 +14,13 @@ import (
 	"time"
 )
 
-// NewToken returns 32 random bytes in URL-safe base64.
 // tokenBytes of crypto/rand output (256 bits): enough that a token cannot
 // be guessed. tokenLength is the length of every token NewToken returns.
 const tokenBytes = 32
 
 var tokenLength = base64.RawURLEncoding.EncodedLen(tokenBytes)
 
+// NewToken returns 32 random bytes in URL-safe base64.
 func NewToken() string {
 	token := make([]byte, tokenBytes)
 	rand.Read(token)
@@ -83,10 +84,10 @@ func New(idle, lifetime time.Duration, perAdmin int) *Table {
 	return &Table{byHash: map[key]*entry{}, idle: idle, lifetime: lifetime, perAdmin: perAdmin}
 }
 
-// Create starts a session and returns its token. Ended sessions are swept
-// first. When admin already holds perAdmin sessions, the oldest of them
-// ends; if Max sessions are still live, no session is created.
-func (s *Table) Create(admin string, credential int64, now time.Time) (string, Session, error) {
+// Create starts a session after commit succeeds. The callback runs under the
+// table lock before publication or eviction and must not access the table.
+// When admin holds perAdmin sessions, its oldest session ends on success.
+func (s *Table) Create(ctx context.Context, admin string, credential int64, now time.Time, commit func(context.Context, Session) error) (string, Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sweep(now)
@@ -110,9 +111,6 @@ func (s *Table) Create(admin string, credential int64, now time.Time) (string, S
 	if full {
 		return "", Session{}, ErrFull
 	}
-	if held >= s.perAdmin {
-		s.end(oldestHash)
-	}
 	token := NewToken()
 	created := &entry{session: Session{
 		Admin:      admin,
@@ -123,6 +121,12 @@ func (s *Table) Create(admin string, credential int64, now time.Time) (string, S
 		done:       make(chan struct{}),
 	}}
 	created.lastSeen.Store(now.UnixNano())
+	if err := commit(ctx, created.session); err != nil {
+		return "", Session{}, err
+	}
+	if held >= s.perAdmin {
+		s.end(oldestHash)
+	}
 	s.byHash[sha256.Sum256([]byte(token))] = created
 	return token, created.session, nil
 }

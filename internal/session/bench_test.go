@@ -13,7 +13,7 @@ func BenchmarkLookup(b *testing.B) {
 	now := time.Now()
 	tokens := make([]string, 0, MaxPerAdmin)
 	for range MaxPerAdmin {
-		token, _, err := table.Create("admin", 1, now)
+		token, _, err := table.Create(b.Context(), "admin", 1, now, accept)
 		if err != nil {
 			b.Fatal(err)
 		}

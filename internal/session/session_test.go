@@ -4,6 +4,8 @@
 package session
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -11,15 +13,15 @@ import (
 func TestPerAdminCap(t *testing.T) {
 	start := time.Unix(1000, 0)
 	s := New(time.Hour, 8*time.Hour, 2)
-	first, _, err := s.Create("alice", 1, start)
+	first, _, err := s.Create(t.Context(), "alice", 1, start, accept)
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	second, _, err := s.Create("alice", 1, start.Add(time.Second))
+	second, _, err := s.Create(t.Context(), "alice", 1, start.Add(time.Second), accept)
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	bob, _, err := s.Create("bob", 1, start.Add(2*time.Second))
+	bob, _, err := s.Create(t.Context(), "bob", 1, start.Add(2*time.Second), accept)
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}
@@ -28,7 +30,7 @@ func TestPerAdminCap(t *testing.T) {
 		t.Fatalf("setup: %q", reason)
 	}
 	closed := held.Closed()
-	third, _, err := s.Create("alice", 1, start.Add(4*time.Second))
+	third, _, err := s.Create(t.Context(), "alice", 1, start.Add(4*time.Second), accept)
 	if err != nil {
 		t.Fatalf("sign-in at the cap: %v", err)
 	}
@@ -55,16 +57,16 @@ func TestGlobalBound(t *testing.T) {
 	now := time.Unix(1000, 0)
 	s := New(time.Hour, 8*time.Hour, 1)
 	for i := range Max {
-		if _, _, err := s.Create(string(rune('a'+i%26))+string(rune('a'+i/26%26))+string(rune('a'+i/676)), 1, now); err != nil {
+		if _, _, err := s.Create(t.Context(), string(rune('a'+i%26))+string(rune('a'+i/26%26))+string(rune('a'+i/676)), 1, now, accept); err != nil {
 			t.Fatalf("session %d: %v", i, err)
 		}
 	}
-	if _, _, err := s.Create("another", 1, now); err != ErrFull {
+	if _, _, err := s.Create(t.Context(), "another", 1, now, accept); !errors.Is(err, ErrFull) {
 		t.Fatalf("past the global bound: %v, want ErrFull", err)
 	}
 	// An administrator at its own limit replaces its oldest session, so a
 	// full table does not refuse it.
-	if _, _, err := s.Create("aaa", 1, now); err != nil {
+	if _, _, err := s.Create(t.Context(), "aaa", 1, now, accept); err != nil {
 		t.Fatalf("an administrator at its own limit in a full table: %v", err)
 	}
 }
@@ -73,7 +75,7 @@ func TestGlobalBound(t *testing.T) {
 func TestCountLive(t *testing.T) {
 	start := time.Unix(1000, 0)
 	s := New(time.Minute, 8*time.Hour, 8)
-	token, _, err := s.Create("alice", 1, start)
+	token, _, err := s.Create(t.Context(), "alice", 1, start, accept)
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}
@@ -81,7 +83,7 @@ func TestCountLive(t *testing.T) {
 	if reason != "" {
 		t.Fatalf("setup: %q", reason)
 	}
-	if _, _, err := s.Create("bob", 1, start.Add(30*time.Second)); err != nil {
+	if _, _, err := s.Create(t.Context(), "bob", 1, start.Add(30*time.Second), accept); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	if n := s.Count(start.Add(30 * time.Second)); n != 2 {
@@ -102,14 +104,20 @@ func TestCountLive(t *testing.T) {
 func TestIdleAndLifetimeBounds(t *testing.T) {
 	start := time.Unix(1000, 0)
 	s := New(time.Minute, 3*time.Minute, 8)
-	idle, _, _ := s.Create("alice", 1, start)
+	idle, _, err := s.Create(t.Context(), "alice", 1, start, accept)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, reason := s.Lookup(idle, start.Add(59*time.Second)); reason != "" {
 		t.Fatalf("before the idle bound: %q", reason)
 	}
 	if _, reason := s.Lookup(idle, start.Add(59*time.Second+time.Minute)); reason != "expired" {
 		t.Fatalf("at the idle bound after the last activity: %q", reason)
 	}
-	busy, _, _ := s.Create("bob", 1, start)
+	busy, _, err := s.Create(t.Context(), "bob", 1, start, accept)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for at := start.Add(50 * time.Second); at.Before(start.Add(3 * time.Minute)); at = at.Add(50 * time.Second) {
 		if _, reason := s.Lookup(busy, at); reason != "" {
 			t.Fatalf("busy session after %s: %q", at.Sub(start), reason)
@@ -119,3 +127,5 @@ func TestIdleAndLifetimeBounds(t *testing.T) {
 		t.Fatalf("at the lifetime: %q", reason)
 	}
 }
+
+func accept(context.Context, Session) error { return nil }
