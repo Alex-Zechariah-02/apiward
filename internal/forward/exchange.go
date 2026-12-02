@@ -67,7 +67,8 @@ func resendable(req *http.Request) bool {
 // hook returns it to the pool when its exchange ends.
 func (p *connPool) dial(ctx context.Context, key poolKey) (*pooledConn, error) {
 	p.dials.Add(1)
-	conn, err := p.transport.NewClientConn(ctx, key.scheme, key.address)
+	dialCtx := withNetwork(ctx, key.network)
+	conn, err := p.transport.NewClientConn(dialCtx, key.scheme, key.address)
 	if err != nil {
 		return nil, err
 	}

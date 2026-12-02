@@ -87,8 +87,8 @@ func (c *copyBuffers) Put(buffer []byte) {
 
 // NewUpstreamProxy returns the proxy whose exchanges are bounded by timeouts.
 // Every timeout must be positive: a zero would leave its phase unbounded.
-// pool bounds the idle connections kept. network returns the current
-// upstream network settings at each connection. The reverse proxy's own
+// pool bounds the idle connections kept. Each exchange uses a snapshot of
+// the current upstream network settings. The reverse proxy's own
 // warnings, such as a failed response body read, go to logger.
 func NewUpstreamProxy(timeouts UpstreamTimeouts, pool PoolSettings, network func() *Network, logger *slog.Logger) (*upstreamProxy, error) {
 	if timeouts.Dial <= 0 || timeouts.ResponseHeader <= 0 || timeouts.ReadIdle <= 0 {
@@ -112,7 +112,7 @@ func NewUpstreamProxy(timeouts UpstreamTimeouts, pool PoolSettings, network func
 	}
 	// Every connection, whatever the policy or DNS said, is checked on the
 	// address it is about to connect to.
-	p.dialer = &net.Dialer{Timeout: timeouts.Dial, Control: p.checkAddress}
+	p.dialer = &net.Dialer{Timeout: timeouts.Dial, ControlContext: checkAddress}
 	p.transport = &http.Transport{
 		// No Proxy function: the bound address is dialled directly, never
 		// through a proxy named by the environment.
@@ -163,12 +163,12 @@ func (p *upstreamProxy) Close() {
 	}
 }
 
-// roundTripper is what the reverse proxy sends through.
-func (p *upstreamProxy) roundTripper() http.RoundTripper {
+func (p *upstreamProxy) exchange(req *http.Request) (*http.Response, error) {
 	if p.pool != nil {
-		return p.pool
+		return p.pool.RoundTrip(req)
 	}
-	return p.transport
+	ctx := withNetwork(req.Context(), p.network())
+	return p.transport.RoundTrip(req.WithContext(ctx))
 }
 
 // Forward sends an admitted request to the upstream bound to it and copies
@@ -231,7 +231,7 @@ func (p *upstreamProxy) connected(b *binding) {
 func (p *upstreamProxy) RoundTrip(req *http.Request) (*http.Response, error) {
 	b := bindingOf(req.Context())
 	start := time.Now()
-	res, err := p.roundTripper().RoundTrip(req)
+	res, err := p.exchange(req)
 	if err == nil && b != nil {
 		b.upstream = time.Since(start)
 	}

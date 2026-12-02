@@ -1,5 +1,5 @@
-// Upstream connections: the address check every connection passes just
-// before it connects, and TLS to https upstreams.
+// Upstream connections share one network snapshot for the connect-time
+// address check and TLS handshake.
 
 package forward
 
@@ -25,12 +25,24 @@ var (
 	errProfileMissing = errors.New("the upstream's TLS profile is not loaded")
 )
 
-// checkAddress is the dialer's Control hook: it sees the address the socket
-// is about to connect to, after any DNS resolution, so neither a policy nor a
-// DNS answer can lead a connection to a refused address.
-func (p *upstreamProxy) checkAddress(_, address string, _ syscall.RawConn) error {
+type networkKey struct{}
+
+func withNetwork(ctx context.Context, snapshot *Network) context.Context {
+	return context.WithValue(ctx, networkKey{}, snapshot)
+}
+
+func dialNetwork(ctx context.Context) *Network {
+	if snapshot, ok := ctx.Value(networkKey{}).(*Network); ok {
+		return snapshot
+	}
+	return nil
+}
+
+// checkAddress runs after resolution so a DNS answer cannot bypass the address policy.
+func checkAddress(ctx context.Context, _, address string, _ syscall.RawConn) error {
 	addr, err := netip.ParseAddrPort(address)
-	if err != nil || !compile.Allowed(addr.Addr(), p.network().Public()) {
+	snapshot := dialNetwork(ctx)
+	if err != nil || snapshot == nil || !compile.Allowed(addr.Addr(), snapshot.Public()) {
 		return errRefused
 	}
 	return nil
@@ -64,15 +76,15 @@ func (c *writeBoundConn) Write(b []byte) (int, error) {
 
 // dialTLS connects to the https endpoint the request is bound to and
 // completes the TLS handshake within the dial timeout. The transport passes
-// the request's context, so the endpoint comes from its binding; an address
-// that is not the bound endpoint's is refused.
+// the binding and network snapshot through the dial context.
 func (p *upstreamProxy) dialTLS(ctx context.Context, network, address string) (net.Conn, error) {
 	d, bound := Bound(ctx)
 	e := d.Endpoint()
-	if !bound || e == nil || e.Scheme() != "https" || e.Address() != address {
+	snapshot := dialNetwork(ctx)
+	if !bound || e == nil || e.Scheme() != "https" || e.Address() != address || snapshot == nil {
 		return nil, errRefused
 	}
-	config, err := p.network().clientConfig(e)
+	config, err := snapshot.clientConfig(e)
 	if err != nil {
 		return nil, err
 	}
