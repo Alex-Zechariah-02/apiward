@@ -4,13 +4,25 @@ package monitor
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 )
+
+func scanPath(ctx context.Context, path string, end, floor int64, budget *int64, visit func([]byte, int64) bool) (int64, bool, error) {
+	file, err := audit.OpenLog(path)
+	if err != nil {
+		return 0, false, err
+	}
+	stop, stopped, err := scanLinesBackward(ctx, file, end, floor, budget, visit)
+	return stop, stopped, errors.Join(err, file.Close())
+}
 
 func writeMultiWindowLines(t *testing.T, path string) (prefixBytes int64, firstLine, lastLine string) {
 	t.Helper()
@@ -42,7 +54,7 @@ func TestScanLinesBackwardStopsOnBudgetCut(t *testing.T) {
 	}
 	budget := int64(10)
 	visited := 0
-	stop, stopped, err := scanLinesBackward(t.Context(), path, -1, 0, &budget, func([]byte, int64) bool {
+	stop, stopped, err := scanPath(t.Context(), path, -1, 0, &budget, func([]byte, int64) bool {
 		visited++
 		return false
 	})
@@ -67,7 +79,7 @@ func TestScanLinesBackwardRejectsShortRead(t *testing.T) {
 		budget := int64(securityLogWindow * 4)
 		var firstSeen, lastSeen string
 		var count int
-		_, stopped, err := scanLinesBackward(t.Context(), path, -1, 0, &budget, func(line []byte, _ int64) bool {
+		_, stopped, err := scanPath(t.Context(), path, -1, 0, &budget, func(line []byte, _ int64) bool {
 			if count == 0 {
 				firstSeen = string(line)
 			}
@@ -97,7 +109,7 @@ func TestScanLinesBackwardRejectsShortRead(t *testing.T) {
 			budget := int64(securityLogWindow * 4)
 			truncated := false
 			var extraLines []string
-			_, _, err := scanLinesBackward(t.Context(), path, -1, 0, &budget, func(line []byte, lineStart int64) bool {
+			_, _, err := scanPath(t.Context(), path, -1, 0, &budget, func(line []byte, lineStart int64) bool {
 				if !truncated {
 					if string(line) != lastLine {
 						t.Errorf("first visited line %q, want %q", string(line), lastLine)

@@ -154,29 +154,53 @@ func LogFiles(active, archive string) (files, missing []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	evicted, err := audit.Tombstones(active)
-	if err != nil {
-		return nil, nil, err
-	}
-	present := map[string]bool{}
-	files = []string{active}
-	for i := len(rotated) - 1; i >= 0; i-- {
-		files = append(files, rotated[i].Path())
-		present[rotated[i].Plain()] = true
-	}
-	missing = []string{}
-	for _, path := range files[:len(files)-1] {
-		head, err := firstRecord(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue // archived since it was listed, as Search skips it
-		}
+	return logFiles(active, archive, rotated)
+}
+
+func logFiles(active, archive string, rotated []audit.RotatedFile) (files, missing []string, err error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		evicted, err := audit.Tombstones(active)
 		if err != nil {
 			return nil, nil, err
 		}
-		if head.Kind != audit.KindRotated || head.File == "" || present[head.File] || evicted[head.File] {
-			continue
+		present := map[string]bool{}
+		files = []string{active}
+		for i := len(rotated) - 1; i >= 0; i-- {
+			files = append(files, rotated[i].Path())
+			present[rotated[i].Plain()] = true
 		}
-		missing = append(missing, head.File)
+		missing = []string{}
+		recheck := false
+		for i, path := range files {
+			if i > 0 && i == len(files)-1 {
+				break
+			}
+			head, err := firstRecord(path)
+			if errors.Is(err, os.ErrNotExist) {
+				recheck = true
+				continue
+			}
+			if err != nil {
+				return nil, nil, err
+			}
+			if i == 0 && head.Kind == "" {
+				recheck = true // rotation can expose an empty active file before its marker
+			}
+			if head.Kind != audit.KindRotated || head.File == "" || present[head.File] || evicted[head.File] {
+				continue
+			}
+			recheck = true
+			if i < len(files)-1 {
+				missing = append(missing, head.File)
+			}
+		}
+		if !recheck || attempt == 1 {
+			return files, missing, nil
+		}
+		rotated, err = audit.RotatedFiles(active, archive)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	return files, missing, nil
 }

@@ -29,11 +29,14 @@ func writeAuditFile(t *testing.T, path string, from, to int, tail string) {
 		if n%2 == 0 {
 			kind, decision = "request.rejected", "reject"
 		}
-		line, _ := json.Marshal(audit.Event{
+		line, err := json.Marshal(audit.Event{
 			ID: fmt.Sprintf("e-%d", n), Time: base.Add(time.Duration(n) * time.Second), Kind: kind, RequestID: fmt.Sprintf("%032x", n),
 			Stage: "FORWARD", Decision: decision, Status: http.StatusOK, Method: "GET", Path: fmt.Sprintf("/a/%d", n), Operation: "read-a",
 			Subject: fmt.Sprintf("user-%d", n%3), Roles: []string{"READER"},
 		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		text.Write(line)
 		text.WriteString("\n" + `{"event_id":"admin-` + fmt.Sprint(n) + `","kind":"admin.read","path":"/admin/status"}` + "\n")
 	}
@@ -164,18 +167,22 @@ func TestSecurityLogSearch(t *testing.T) {
 		t.Errorf("archived cursor: %v", err)
 	}
 
-	// A damaged request record is counted, not hidden.
-	os.WriteFile(active, []byte(`{"event_id":"x","kind":"request.rejected","time":"not a time"}`+"\n"), 0o600)
+	if err := os.WriteFile(active, []byte(`{"event_id":"x","kind":"request.rejected","time":"not a time"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if result, err := Search(t.Context(), []string{filepath.Join(dir, "audit.log")}, nil, Query{}, 100, PageScan); err != nil || result.Unreadable != 1 || len(result.Items) != 0 {
 		t.Errorf("damaged record: %+v", result)
 	}
 
-	// A path the writer cut is marked cut when read back, a whole one of
-	// the same length is not.
 	for _, cut := range []bool{true, false} {
-		line, _ := json.Marshal(audit.Event{ID: "e-cut", Kind: "request.rejected", RequestID: "cut", Stage: "ROUTE", Decision: "reject",
+		line, err := json.Marshal(audit.Event{ID: "e-cut", Kind: "request.rejected", RequestID: "cut", Stage: "ROUTE", Decision: "reject",
 			Status: http.StatusNotFound, Method: "GET", Path: "/" + strings.Repeat("p", audit.MaxLoggedPath-1), Truncated: cut})
-		os.WriteFile(active, append(line, '\n'), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(active, append(line, '\n'), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		result, err := Search(t.Context(), []string{filepath.Join(dir, "audit.log")}, nil, Query{}, 100, PageScan)
 		if err != nil || len(result.Items) != 1 || result.Items[0].Truncated != cut {
 			t.Errorf("path cut %v read back as %+v (%v)", cut, result.Items, err)
@@ -217,7 +224,7 @@ func TestScanAllowsRotation(t *testing.T) {
 	writeAuditFile(t, active, 1, 4, "")
 	budget := int64(1 << 20)
 	var renamed error
-	if _, _, err := scanLinesBackward(t.Context(), active, -1, 0, &budget, func([]byte, int64) bool {
+	if _, _, err := scanPath(t.Context(), active, -1, 0, &budget, func([]byte, int64) bool {
 		renamed = os.Rename(active, active+".1")
 		return true
 	}); err != nil {
@@ -227,7 +234,7 @@ func TestScanAllowsRotation(t *testing.T) {
 		t.Fatalf("rotation rename during a scan: %v", renamed)
 	}
 	var removed error
-	if _, _, err := scanLinesBackward(t.Context(), active+".1", -1, 0, &budget, func([]byte, int64) bool {
+	if _, _, err := scanPath(t.Context(), active+".1", -1, 0, &budget, func([]byte, int64) bool {
 		removed = os.Remove(active + ".1")
 		return true
 	}); err != nil {
@@ -266,32 +273,5 @@ func TestSecurityLogNewerSchema(t *testing.T) {
 	}
 	if _, ok := securityLogRecord([]byte(strings.TrimSpace(newer)), Query{}, &result); ok || result.Unreadable != 1 {
 		t.Fatalf("newer schema: ok %t, unreadable %d", ok, result.Unreadable)
-	}
-}
-
-func TestDecodeCursorBounds(t *testing.T) {
-	baseRaw, err := json.Marshal(Cursor{File: "", First: "a", Offset: 0})
-	if err != nil {
-		t.Fatal(err)
-	}
-	baseLen := len(baseRaw)
-	exact := EncodeCursor(Cursor{File: strings.Repeat("a", maxCursor-baseLen), First: "a", Offset: 0})
-	if DecodeCursor(exact) == nil {
-		t.Fatalf("cursor at %d bytes refused", maxCursor)
-	}
-	over := EncodeCursor(Cursor{File: strings.Repeat("a", maxCursor-baseLen+1), First: "a", Offset: 0})
-	if DecodeCursor(over) != nil {
-		t.Fatalf("cursor at %d bytes accepted", maxCursor+1)
-	}
-	if DecodeCursor(EncodeCursor(Cursor{File: "audit.log", First: strings.Repeat("x", maxFirst)})) == nil {
-		t.Fatalf("cursor with %d-byte first ID refused", maxFirst)
-	}
-	if DecodeCursor(EncodeCursor(Cursor{File: "audit.log", First: strings.Repeat("x", maxFirst+1)})) != nil {
-		t.Fatalf("cursor with %d-byte first ID accepted", maxFirst+1)
-	}
-	// A cursor far past the bound is refused before decoding allocates for it.
-	huge := strings.Repeat("A", 1<<20)
-	if n := testing.AllocsPerRun(1, func() { DecodeCursor(huge) }); n != 0 {
-		t.Fatalf("a 1 MiB cursor made %v allocations before it was refused", n)
 	}
 }

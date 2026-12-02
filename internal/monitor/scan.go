@@ -6,8 +6,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -30,45 +28,42 @@ var ErrCursorGone = errors.New("the file the search stopped in is no longer pres
 func Search(ctx context.Context, files []string, start *Cursor, query Query, limit int, scan int64) (Result, error) {
 	result := Result{Items: []RequestView{}, Searched: []string{}, Missing: []string{}}
 	index, offset := 0, int64(-1) // -1 reads a file from its end
+	var file audit.LogReader
 	if start != nil {
-		index = -1
-		// The named file first, then any other: a rotation renames the
-		// active file and compression renames a rotated one; each keeps
-		// its first record.
-		order := slices.Clone(files)
-		if i := slices.IndexFunc(order, func(path string) bool { return filepath.Base(path) == start.File }); i > 0 {
-			order[0], order[i] = order[i], order[0]
+		var err error
+		file, index, err = openCursor(files, *start)
+		if err != nil {
+			return result, err
 		}
-		for _, path := range order {
-			if first, err := firstRecordID(path); err == nil && first == start.First {
-				index, offset = slices.Index(files, path), start.Offset
-				break
-			}
-		}
-		if index < 0 {
-			return result, ErrCursorGone
-		}
+		offset = start.Offset
 	}
 	budget := scan
 	for ; index < len(files); index, offset = index+1, -1 {
 		path, name := files[index], filepath.Base(files[index])
-		first, err := firstRecordID(path)
-		if errors.Is(err, os.ErrNotExist) {
-			result.Missing = append(result.Missing, name)
-			continue // archived since it was listed
-		}
-		if err != nil {
-			return result, err
+		if file == nil {
+			var err error
+			file, err = audit.OpenLog(path)
+			if errors.Is(err, os.ErrNotExist) {
+				result.Missing = append(result.Missing, name)
+				continue // archived since it was listed
+			}
+			if err != nil {
+				return result, err
+			}
 		}
 		if budget <= 0 {
-			result.Next = &Cursor{File: name, First: first, Offset: offset}
+			head, err := readHead(file)
+			err = errors.Join(err, file.Close())
+			file = nil
+			if err != nil {
+				return result, err
+			}
+			result.Next = &Cursor{File: name, First: head.ID, Offset: offset}
 			return result, nil
 		}
-		done, err := scanSecurityLogFile(ctx, path, name, first, offset, query, limit, &budget, &result)
-		if errors.Is(err, os.ErrNotExist) {
-			result.Missing = append(result.Missing, name)
-			continue // archived between the first record's read and the scan
-		}
+		done, err := scanSecurityLogFile(ctx, file, name, offset, query, limit, &budget, &result)
+		err = errors.Join(err, file.Close())
+		file = nil
 		result.Searched = append(result.Searched, name)
 		if err != nil || done {
 			return result, err
@@ -77,11 +72,42 @@ func Search(ctx context.Context, files []string, start *Cursor, query Query, lim
 	return result, nil
 }
 
+func openCursor(files []string, start Cursor) (audit.LogReader, int, error) {
+	order := slices.Clone(files)
+	if len(order) == 0 {
+		return nil, 0, ErrCursorGone
+	}
+	if i := slices.IndexFunc(order, func(path string) bool { return filepath.Base(path) == start.File }); i > 0 {
+		order[0], order[i] = order[i], order[0]
+	}
+	for _, path := range order {
+		file, err := audit.OpenLog(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		head, err := readHead(file)
+		if err == nil && head.ID == start.First {
+			return file, slices.Index(files, path), nil
+		}
+		if err := errors.Join(err, file.Close()); err != nil {
+			return nil, 0, err
+		}
+	}
+	return nil, 0, ErrCursorGone
+}
+
 // scanSecurityLogFile searches one file backwards from end (-1: its logical
 // size). It reports done when the search stops inside the file, with
 // result.next set where it stopped.
-func scanSecurityLogFile(ctx context.Context, path, name, first string, end int64, query Query, limit int, budget *int64, result *Result) (bool, error) {
-	stop, stopped, err := scanLinesBackward(ctx, path, end, 0, budget, func(line []byte, _ int64) bool {
+func scanSecurityLogFile(ctx context.Context, file audit.LogReader, name string, end int64, query Query, limit int, budget *int64, result *Result) (bool, error) {
+	head, err := readHead(file)
+	if err != nil {
+		return false, err
+	}
+	stop, stopped, err := scanLinesBackward(ctx, file, end, 0, budget, func(line []byte, _ int64) bool {
 		if view, ok := securityLogRecord(line, query, result); ok {
 			result.Items = append(result.Items, view)
 			return len(result.Items) >= limit
@@ -92,7 +118,7 @@ func scanSecurityLogFile(ctx context.Context, path, name, first string, end int6
 		return false, err
 	}
 	if stopped {
-		result.Next = &Cursor{File: name, First: first, Offset: stop}
+		result.Next = &Cursor{File: name, First: head.ID, Offset: stop}
 	}
 	return stopped, nil
 }
@@ -104,12 +130,7 @@ func scanSecurityLogFile(ctx context.Context, path, name, first string, end int6
 // reading can resume: lines before it are unread. When the scan reaches
 // floor, stop is the end it started from. A line still being written at the
 // end of the file is skipped. It returns ctx's error once ctx ends.
-func scanLinesBackward(ctx context.Context, path string, end, floor int64, budget *int64, visit func(line []byte, lineStart int64) bool) (stop int64, stopped bool, err error) {
-	file, err := audit.OpenLog(path)
-	if err != nil {
-		return 0, false, err
-	}
-	defer file.Close()
+func scanLinesBackward(ctx context.Context, file audit.LogReader, end, floor int64, budget *int64, visit func(line []byte, lineStart int64) bool) (stop int64, stopped bool, err error) {
 	logical, err := file.End()
 	if err != nil {
 		return 0, false, err
@@ -195,24 +216,17 @@ func securityLogRecord(line []byte, query Query, result *Result) (RequestView, b
 	return view, query.matches(view)
 }
 
-// firstRecordID is the event ID of a file's first record, which names the
-// file across a rotation; an empty file has none.
-func firstRecordID(path string) (string, error) {
-	record, err := firstRecord(path)
-	return record.ID, err
-}
-
 // RecentRecord finds the first complete record that starts at or after span
 // bytes before the file's logical end (audit.End). It returns the bytes from
 // that record to the end and the record's time; zero time when the file holds
 // less than span or no complete, decodable record starts there. Besides
 // audit.End's search, it reads at most two records.
-func RecentRecord(path string, span int64) (int64, time.Time, error) {
+func RecentRecord(path string, span int64) (size int64, at time.Time, err error) {
 	file, err := audit.OpenLog(path)
 	if err != nil {
 		return 0, time.Time{}, err
 	}
-	defer file.Close()
+	defer func() { err = errors.Join(err, file.Close()) }()
 	end, err := file.End()
 	if err != nil || end < span {
 		return 0, time.Time{}, err // a file just rotated in holds no span yet
@@ -248,39 +262,4 @@ func ignoreEOF(err error) error {
 		return nil
 	}
 	return err
-}
-
-type headRecord struct {
-	ID   string    `json:"event_id"`
-	Time time.Time `json:"time"`
-	Kind string    `json:"kind"`
-	File string    `json:"file"` // the file an audit.rotated record names
-}
-
-// firstRecord decodes a file's first line, reading no further than its end
-// or MaxRecordBytes. An empty file, or a first line still being written, has
-// no identity yet. A complete first line that does not decode is named by
-// its digest, so it never matches the empty identity and the search still
-// counts it as unreadable.
-func firstRecord(path string) (headRecord, error) {
-	file, err := audit.OpenLog(path)
-	if err != nil {
-		return headRecord{}, err
-	}
-	defer file.Close()
-	// Only the first record's ID and time are needed, so the read stops at the first line.
-	line, err := bufio.NewReader(io.NewSectionReader(file, 0, audit.MaxRecordBytes+1)).ReadBytes('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return headRecord{}, err
-	}
-	complete, found := bytes.CutSuffix(line, []byte("\n"))
-	if !found {
-		return headRecord{}, nil
-	}
-	var record headRecord
-	if json.Unmarshal(complete, &record) != nil {
-		sum := sha256.Sum256(complete)
-		return headRecord{ID: "damaged-" + hex.EncodeToString(sum[:])}, nil
-	}
-	return record, nil
 }

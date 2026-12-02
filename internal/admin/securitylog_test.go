@@ -3,8 +3,11 @@
 package admin
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,7 +19,7 @@ import (
 func TestSecurityLogCSV(t *testing.T) {
 	subject := "=HYPERLINK(1)"
 	w := httptest.NewRecorder()
-	writeSecurityLogCSV(w, monitor.Result{Items: []monitor.RequestView{{RequestID: "r", Method: "-2+3", Path: "+1", Subject: &subject, Roles: []string{"-A"}, Truncated: true}}, Searched: []string{"audit.log"}}, nil, []string{})
+	writeSecurityLogCSV(w, monitor.Result{Items: []monitor.RequestView{{RequestID: "r", Method: "-2+3", Path: "+1", Subject: &subject, Roles: []string{"-A"}, Truncated: true}}, Searched: []string{"audit.log"}}, nil, []string{}, true)
 	body := w.Body.String()
 	if !strings.Contains(body, "'-2+3") || !strings.Contains(body, "'+1") || !strings.Contains(body, "'=HYPERLINK(1)") || !strings.Contains(body, "'-A") || w.Header().Get("X-Security-Log-Complete") != "true" {
 		t.Errorf("csv: %s %v", body, w.Header())
@@ -29,7 +32,7 @@ func TestSecurityLogCSV(t *testing.T) {
 func TestSecurityLogCSVMissingFile(t *testing.T) {
 	missing := []string{"audit.log.2"}
 	w := httptest.NewRecorder()
-	writeSecurityLogCSV(w, monitor.Result{Missing: missing}, nil, missing)
+	writeSecurityLogCSV(w, monitor.Result{Missing: missing}, nil, missing, false)
 	if got := w.Header().Get("X-Security-Log-Complete"); got != "false" {
 		t.Errorf("complete header: %q", got)
 	}
@@ -83,5 +86,51 @@ func TestBusyLogScanIsCounted(t *testing.T) {
 	}
 	if got := failures(t, c, "busy"); got != "1" {
 		t.Fatalf("busy failures counted: %s", got)
+	}
+}
+
+func TestSecurityLogMissingPredecessorIsIncomplete(t *testing.T) {
+	t.Parallel()
+	c := openController(t)
+	s := testServer(c)
+	if err := c.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	active := s.audit.Path()
+	missing := "audit.log.2"
+	for name, content := range map[string]string{
+		active:        `{"event_id":"rotation","kind":"audit.rotated","file":"audit.log.2"}` + "\n",
+		active + ".1": `{"event_id":"oldest","kind":"admin.read"}` + "\n",
+	} {
+		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, format := range []string{"", "json", "csv"} {
+		t.Run(format, func(t *testing.T) {
+			reply := listed(s.handleSecurityLog, "/admin/security-log?format="+format)
+			if reply.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", reply.Code, reply.Body)
+			}
+			if format == "csv" {
+				if got := reply.Header().Get("X-Security-Log-Complete"); got != "false" {
+					t.Errorf("complete header = %q; want false", got)
+				}
+				if got := reply.Header().Get("X-Security-Log-Files-Missing"); got != missing {
+					t.Errorf("missing header = %q; want %q", got, missing)
+				}
+				return
+			}
+			var body struct {
+				Complete bool     `json:"complete"`
+				Missing  []string `json:"files_missing"`
+			}
+			if err := json.Unmarshal(reply.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body.Complete || !slices.Equal(body.Missing, []string{missing}) {
+				t.Errorf("coverage = %+v; want incomplete with %q", body, missing)
+			}
+		})
 	}
 }

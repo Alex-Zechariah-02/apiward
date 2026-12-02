@@ -25,5 +25,5 @@ func TestExportAbortsOnWriteFailure(t *testing.T) {
 			t.Fatalf("recovered %v, want http.ErrAbortHandler", recovered)
 		}
 	}()
-	writeSecurityLogCSV(&brokenWriter{header: http.Header{}}, monitor.Result{}, nil, nil)
+	writeSecurityLogCSV(&brokenWriter{header: http.Header{}}, monitor.Result{}, nil, nil, true)
 }

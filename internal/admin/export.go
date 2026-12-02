@@ -49,11 +49,10 @@ var securityLogColumns = []column{
 // client-chosen value a spreadsheet would read as a formula is prefixed with
 // an apostrophe; the other columns are the gateway's own values or IDs an
 // administrator wrote in the policy.
-func writeSecurityLogCSV(w http.ResponseWriter, result monitor.Result, next *string, missing []string) {
+func writeSecurityLogCSV(w http.ResponseWriter, result monitor.Result, next *string, missing []string, complete bool) {
 	header := w.Header()
 	header.Set("Content-Type", "text/csv; charset=utf-8")
 	header.Set("Content-Disposition", `attachment; filename="security-log.csv"`)
-	complete := next == nil && len(result.Missing) == 0
 	header.Set("X-Security-Log-Complete", strconv.FormatBool(complete))
 	header.Set("X-Security-Log-Files-Searched", strings.Join(result.Searched, ","))
 	header.Set("X-Security-Log-Files-Missing", strings.Join(missing, ","))

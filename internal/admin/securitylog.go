@@ -116,9 +116,9 @@ func (s *Server) handleSecurityLog(w http.ResponseWriter, r *http.Request, who c
 		encoded := monitor.EncodeCursor(*result.Next)
 		next = &encoded
 	}
-	complete := next == nil && len(result.Missing) == 0
+	complete := next == nil && len(missing) == 0
 	if format == "csv" {
-		writeSecurityLogCSV(w, result, next, missing)
+		writeSecurityLogCSV(w, result, next, missing, complete)
 		return
 	}
 	if format == "json" {
