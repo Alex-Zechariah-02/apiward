@@ -33,14 +33,24 @@ type poolKey struct {
 	scheme, address, profile string
 }
 
-// pooledConn is one keep-alive connection. idle, deadline and its place in
+// connState is a pooled connection's lifecycle: lent may become idle or
+// closed, idle lent or closed, and closed is terminal.
+type connState int
+
+const (
+	connLent connState = iota
+	connIdle
+	connClosed
+)
+
+// pooledConn is one keep-alive connection. state, deadline and its place in
 // the pool's list change only under the pool's lock; the timer runs only
 // while idle, and deadline ends the current idle interval.
 type pooledConn struct {
 	conn     *http.ClientConn
 	key      poolKey
 	timer    *time.Timer
-	idle     bool
+	state    connState
 	deadline time.Time
 }
 
@@ -105,7 +115,7 @@ func (p *connPool) pop(key poolKey) *pooledConn {
 	} else {
 		p.idle[key] = list[:last]
 	}
-	c.idle = false
+	c.state = connLent
 	c.timer.Stop()
 	return c
 }
@@ -113,27 +123,31 @@ func (p *connPool) pop(key poolKey) *pooledConn {
 // changed puts c back once its exchange has ended, or drops it when it can
 // no longer be used or the pool is full or closed.
 func (p *connPool) changed(c *pooledConn) {
+	p.mu.Lock()
 	if c.conn.Err() != nil {
+		mustClose := c.state != connClosed
 		p.unlist(c)
+		c.state = connClosed
+		p.mu.Unlock()
+		if !mustClose {
+			return
+		}
 		// #nosec G104 -- the connection already failed; its exchange reported that
 		c.conn.Close()
 		return
 	}
-	if c.conn.Available() == 0 {
-		return
-	}
-	p.mu.Lock()
-	if c.idle {
+	if c.conn.Available() == 0 || c.state != connLent {
 		p.mu.Unlock()
 		return
 	}
 	if p.closed || c.key.network != p.current || len(p.idle[c.key]) >= p.settings.MaxIdle {
+		c.state = connClosed
 		p.mu.Unlock()
 		// #nosec G104 -- a connection the pool cannot keep: no request waits on its close
 		c.conn.Close()
 		return
 	}
-	c.idle = true
+	c.state = connIdle
 	c.deadline = time.Now().Add(p.settings.IdleTimeout)
 	p.idle[c.key] = append(p.idle[c.key], c)
 	c.timer.Reset(p.settings.IdleTimeout)
@@ -146,7 +160,7 @@ func (p *connPool) changed(c *pooledConn) {
 func (p *connPool) expire(c *pooledConn, now time.Time) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !c.idle || now.Before(c.deadline) {
+	if c.state != connIdle || now.Before(c.deadline) {
 		return false
 	}
 	p.remove(c)
@@ -154,20 +168,19 @@ func (p *connPool) expire(c *pooledConn, now time.Time) bool {
 }
 
 // unlist takes c out of the pool and reports whether it was idle there. A
-// connection lent to a request is not idle, so it is left alone.
+// connection lent to a request is not idle, so it is left alone; the caller
+// holds the lock.
 func (p *connPool) unlist(c *pooledConn) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if !c.idle {
+	if c.state != connIdle {
 		return false
 	}
 	p.remove(c)
 	return true
 }
 
-// remove takes idle c out of its list; the caller holds the lock.
+// remove takes idle c out of its list for closing; the caller holds the lock.
 func (p *connPool) remove(c *pooledConn) {
-	c.idle = false
+	c.state = connClosed
 	c.timer.Stop()
 	list := p.idle[c.key]
 	for i, other := range list {
@@ -214,7 +227,7 @@ func (p *connPool) retire(n *Network) {
 			continue
 		}
 		for _, c := range list {
-			c.idle = false
+			c.state = connClosed
 			c.timer.Stop()
 		}
 		old = append(old, list...)
@@ -231,7 +244,7 @@ func (p *connPool) close() {
 	p.closed = true
 	for key, list := range p.idle {
 		for _, c := range list {
-			c.idle = false
+			c.state = connClosed
 			c.timer.Stop()
 		}
 		all = append(all, list...)
