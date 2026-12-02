@@ -225,12 +225,12 @@ func place(f RotatedFile, dir string) (Event, error) {
 }
 
 // copyFile copies src to a new file dst and syncs it.
-func copyFile(src, dst string) error {
+func copyFile(src, dst string) (err error) {
 	in, err := OpenShared(src)
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	defer func() { err = errors.Join(err, in.Close()) }()
 	// 0600 keeps an archived file readable only by the gateway's user.
 	// #nosec G304 -- a copy in the configured archive folder
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)

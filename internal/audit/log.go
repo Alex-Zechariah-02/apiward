@@ -73,8 +73,10 @@ type AuditLog struct {
 	places atomic.Int64
 	// startup retains unsynced recovery work across storage outages.
 	startup []*auditEntry
-	evictCh chan *auditEntry
-	health  atomic.Int32 // logHealth: writing, full, down, noSpace, or terminal failed
+	// needsNewline keeps the torn line's terminator pending until its recovery record is synced.
+	needsNewline bool
+	evictCh      chan *auditEntry
+	health       atomic.Int32 // logHealth: writing, full, down, noSpace, or terminal failed
 	// spaceFails counts writes refused for want of space; the archiver evicts
 	// one file on the log disk for each.
 	spaceFails atomic.Uint64
@@ -130,5 +132,37 @@ type AuditLog struct {
 func (a *AuditLog) Fail(err error) {
 	if a.failHealth() {
 		slog.Error("audit log failed; protected admission disabled", "error", err)
+	}
+}
+
+// Usage reports the active file's size and the number of files, each with
+// its limit, as last stored by the writer.
+func (a *AuditLog) Usage() (activeBytes, activeLimit, files, filesLimit int64) {
+	return a.activeBytes.Load(), a.maxBytes, a.files.Load(), int64(a.maxFiles)
+}
+
+// Failed reports whether the log refuses new records: it has failed, its
+// folder is full under FullRefuse, the file system has no space, or the
+// active file is being replaced.
+func (a *AuditLog) Failed() bool {
+	return a.currentHealth() != healthWriting
+}
+
+// OpenErr is why the log could not open its file, or nil.
+func (a *AuditLog) OpenErr() error { return a.openErr }
+
+// Path is the active audit file's path.
+func (a *AuditLog) Path() string { return a.path }
+
+// Lost is the number of refused events not yet counted in the file.
+func (a *AuditLog) Lost() uint64 { return a.lost.Load() }
+
+// Closed reports whether the writer has ended; it closes its file first.
+func (a *AuditLog) Closed() bool {
+	select {
+	case <-a.done:
+		return true
+	default:
+		return false
 	}
 }

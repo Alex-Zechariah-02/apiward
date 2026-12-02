@@ -97,6 +97,11 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 	if a.currentHealth() != healthNoSpace {
 		return errAuditFailed
 	}
+	if a.needsNewline {
+		if err := a.flushStartup(); err != nil {
+			return err
+		}
+	}
 	mark := a.seq
 	buffer := a.encode(a.encoded[:0], 0, []*auditEntry{entry})
 	buffer, head := a.chain(buffer, a.head)

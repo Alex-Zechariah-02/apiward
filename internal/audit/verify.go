@@ -13,7 +13,6 @@ package audit
 import (
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	"crypto"
 	"crypto/sha256"
 	"encoding/hex"
@@ -118,36 +117,24 @@ func VerifyChain(paths []string, keys map[string]crypto.PublicKey) (ChainReport,
 func (v *verifier) content(path string) ([]byte, error) {
 	if !strings.HasSuffix(path, packedSuffix) {
 		data, err := filecheck.Read(path, MaxAuditBytes, nil)
-		return Content(data), err
+		if err != nil {
+			return nil, err
+		}
+		return Content(data), nil
 	}
-	file, _, err := filecheck.OpenRegular(path)
-	if err != nil {
-		return nil, err
+	var content []byte
+	damage, err := readPacked(path, func(input io.Reader) error {
+		data, err := io.ReadAll(input)
+		if err != nil {
+			return err
+		}
+		content = data
+		return nil
+	})
+	if damage != nil {
+		v.report.Problems = append(v.report.Problems, path+": "+damage.Error())
 	}
-	defer file.Close()
-	zr, err := gzip.NewReader(file)
-	if err != nil {
-		v.report.Problems = append(v.report.Problems, path+": "+err.Error())
-		return nil, nil
-	}
-	defer zr.Close()
-	header, err := readPackedHeader(filepath.Base(path), zr)
-	if err != nil {
-		v.report.Problems = append(v.report.Problems, path+": "+err.Error())
-		return nil, nil
-	}
-	// Bounded by the size the header states, so a changed file cannot
-	// expand without limit; a longer content fails the digest check.
-	data, err := io.ReadAll(io.LimitReader(zr, header.Bytes+1))
-	sum := sha256.Sum256(data)
-	switch {
-	case err != nil:
-		v.report.Problems = append(v.report.Problems, path+": the compressed file is damaged: "+err.Error())
-		return nil, nil
-	case hex.EncodeToString(sum[:]) != header.Digest:
-		v.report.Problems = append(v.report.Problems, path+": the content does not match the SHA-256 in its header")
-	}
-	return data, nil
+	return content, err
 }
 
 // line takes one record with its newline; where names it in problems, and
@@ -189,6 +176,16 @@ func (v *verifier) line(line []byte, where string, head bool) {
 		}
 	}
 	if parsed && r.Kind == KindChain {
+		sum := sha256.New()
+		sum.Write(v.head[:])
+		sum.Write(v.pending)
+		var head [sha256.Size]byte
+		copy(head[:], sum.Sum(nil))
+		matches := hex.EncodeToString(head[:]) == r.Digest
+		// A restart can mark a predecessor while starting its own chain at zero.
+		if v.phase == runAnchoring && matches {
+			v.phase = runUnsigned
+		}
 		if v.phase.anchoring() {
 			v.reportUnanchored()
 			head, ok := parseDigest(r.Digest)
@@ -201,12 +198,7 @@ func (v *verifier) line(line []byte, where string, head bool) {
 			v.report.Chains++
 			return
 		}
-		sum := sha256.New()
-		sum.Write(v.head[:])
-		sum.Write(v.pending)
-		var head [sha256.Size]byte
-		copy(head[:], sum.Sum(nil))
-		if hex.EncodeToString(head[:]) == r.Digest {
+		if matches {
 			v.runChained = append(v.runChained, v.runEvicted...)
 		} else {
 			v.report.Problems = append(v.report.Problems, where+": the records before this chain record were altered, added or removed")
@@ -217,6 +209,9 @@ func (v *verifier) line(line []byte, where string, head bool) {
 		return
 	}
 	if parsed && r.Kind == KindCheckpoint {
+		if v.phase == runAnchoring && r.Digest == hex.EncodeToString(v.head[:]) {
+			v.phase = runUnsigned
+		}
 		if v.phase.anchoring() {
 			v.anchor(r)
 		} else {

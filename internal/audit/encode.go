@@ -11,6 +11,10 @@ func (a *AuditLog) encode(buffer []byte, lost uint64, batch []*auditEntry) []byt
 	if a.marker != "" {
 		buffer = a.appendEvent(buffer, a.stamp(Event{Kind: KindRotated, File: a.marker}))
 	}
+	if a.needsNewline {
+		buffer = a.appendEvent(buffer, batch[0].event)
+		batch = batch[1:]
+	}
 	if lost > 0 {
 		buffer = a.appendEvent(buffer, a.stamp(Event{Kind: "audit.loss", Lost: lost}))
 	}

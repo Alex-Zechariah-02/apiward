@@ -59,10 +59,12 @@ func rotatedName(active string, at time.Time) string {
 // RotatedFiles lists the rotated files of the active file in its folder and
 // in archive ("" for none), oldest first, one entry per plain name: while a
 // file is being compressed both copies exist, and the original is listed.
+// Between copies in the same format, the live one takes precedence.
 // An archive folder that cannot be read (unmounted, removed) adds nothing;
 // the archiver's probe marks it unavailable, so nothing is moved there.
 func RotatedFiles(active, archive string) ([]RotatedFile, error) {
-	files, err := listRotated(filepath.Dir(active), filepath.Base(active))
+	live := filepath.Dir(active)
+	files, err := listRotated(live, filepath.Base(active))
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +75,9 @@ func RotatedFiles(active, archive string) ([]RotatedFile, error) {
 		}
 	}
 	slices.SortFunc(files, func(a, b RotatedFile) int {
-		return cmp.Or(compareAge(a, b), cmp.Compare(boolRank(a.Packed), boolRank(b.Packed)))
+		return cmp.Or(compareAge(a, b),
+			cmp.Compare(boolRank(a.Packed), boolRank(b.Packed)),
+			cmp.Compare(boolRank(a.Dir != live), boolRank(b.Dir != live)))
 	})
 	return slices.CompactFunc(files, func(a, b RotatedFile) bool { return a.Plain() == b.Plain() }), nil
 }

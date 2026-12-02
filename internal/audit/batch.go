@@ -23,7 +23,7 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 	rotatedNow := false
 	lost := a.lost.Swap(0)
 	buffer := a.encode(a.encoded[:0], lost, batch)
-	if a.size > 0 && a.size+int64(len(buffer)) > a.maxBytes {
+	if !a.needsNewline && a.size > 0 && a.size+int64(len(buffer)) > a.maxBytes {
 		a.seq = mark
 		if err := a.makeRoom(); errors.Is(err, errFull) {
 			a.lost.Add(lost + scope.refused(batch))
@@ -54,7 +54,11 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 			cp = a.checkpointFrom(e)
 		}
 	}
+	// The terminator belongs to the previous run, outside the new chain.
 	buffer, head := a.chain(buffer, a.head)
+	if a.needsNewline {
+		buffer = append([]byte{'\n'}, buffer...)
+	}
 	err := a.persist(buffer)
 	if err != nil && spaceError(err) && a.releaseReserve() {
 		err = a.persist(buffer)
@@ -71,6 +75,7 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 	if cp != nil {
 		a.lastCheckpoint.Store(cp)
 	}
+	a.needsNewline = false
 	a.finishBatch(buffer, head)
 	return nil
 }

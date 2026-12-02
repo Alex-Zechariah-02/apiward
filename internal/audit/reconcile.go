@@ -9,13 +9,10 @@
 package audit
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"io"
-	"os"
 	"path/filepath"
-	"slices"
 	"time"
 )
 
@@ -33,76 +30,6 @@ type scanned struct {
 	Method        string    `json:"method"`
 	Path          string    `json:"path"`
 	ClientAddress string    `json:"client_address"`
-}
-
-// unfinished returns, in file order, the admissions in path's first end
-// bytes written within window of its last record that have no outcome
-// (forwarded, rejected or already marked unknown), how many complete lines
-// did not decode, and whether the file ended with audit.closed and its chain
-// record. An empty file counts as closed.
-func unfinished(path string, end int64, window time.Duration) ([]scanned, int, bool, error) {
-	// #nosec G304 -- a file in the configured audit folder
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, 0, false, err
-	}
-	defer file.Close()
-	if closed, err := closedTail(file, end); err != nil || closed {
-		return nil, 0, closed, err
-	}
-	var records []scanned
-	unreadable := 0
-	reader := bufio.NewReaderSize(io.LimitReader(file, end), MaxRecordBytes)
-	for {
-		line, err := reader.ReadSlice('\n')
-		if len(line) > 0 && err == nil {
-			var r scanned
-			if json.Unmarshal(bytes.TrimSpace(line), &r) != nil {
-				unreadable++
-				continue
-			}
-			records = append(records, r)
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil && err != bufio.ErrBufferFull {
-			return nil, 0, false, err
-		}
-	}
-	// The chain record that seals the last batch follows audit.closed.
-	last := len(records) - 1
-	for last >= 0 && records[last].Kind == KindChain {
-		last--
-	}
-	if last < 0 || records[last].Kind == closedKind {
-		return nil, unreadable, true, nil
-	}
-	cutoff := records[len(records)-1].Time.Add(-window)
-	open := map[string]int{}
-	var admitted []scanned
-	for _, r := range records {
-		if r.Time.Before(cutoff) || r.RequestID == "" {
-			continue
-		}
-		switch r.Kind {
-		case RequestAdmitted:
-			open[r.RequestID] = len(admitted)
-			admitted = append(admitted, r)
-		case RequestForwarded, RequestRejected, RequestUnknown:
-			if i, ok := open[r.RequestID]; ok {
-				admitted[i].RequestID = ""
-				delete(open, r.RequestID)
-			}
-		}
-	}
-	var pending []scanned
-	for _, r := range admitted {
-		if r.RequestID != "" {
-			pending = append(pending, r)
-		}
-	}
-	return pending, unreadable, false, nil
 }
 
 // closedTail checks whether file's first end bytes are empty or end with
@@ -150,7 +77,7 @@ func closedTail(file io.ReaderAt, end int64) (bool, error) {
 }
 
 // Recovery work survives a storage outage instead of entering the lossy queue.
-func (a *AuditLog) reconcile(incomplete int64) error {
+func (a *AuditLog) reconcile(incomplete int64, files ...RotatedFile) error {
 	end := a.size
 	if incomplete >= 0 {
 		entry := &auditEntry{event: a.stamp(Event{Kind: KindRecovered, File: filepath.Base(a.path), Offset: incomplete})}
@@ -159,7 +86,7 @@ func (a *AuditLog) reconcile(incomplete int64) error {
 	if a.outcomeWindow <= 0 {
 		return a.flushStartup()
 	}
-	pending, unreadable, closed, err := unfinished(a.path, end, a.outcomeWindow)
+	pending, unreadable, closed, err := unfinished(a.path, end, a.outcomeWindow, files...)
 	if err != nil {
 		return err
 	}
@@ -180,12 +107,18 @@ func (a *AuditLog) reconcile(incomplete int64) error {
 }
 
 func (a *AuditLog) flushStartup() error {
-	for batch := range slices.Chunk(a.startup, BatchSize) {
+	for len(a.startup) > 0 {
+		count := min(len(a.startup), BatchSize)
+		if a.needsNewline {
+			// Keep the repair bounded even if the torn line reached the rotation limit.
+			count = 1
+		}
+		batch := a.startup[:count]
 		if err := a.writeBatch(batch, internalBatch); err != nil {
 			return err
 		}
 		clear(batch)
-		a.startup = a.startup[len(batch):]
+		a.startup = a.startup[count:]
 	}
 	a.startup = nil
 	return nil

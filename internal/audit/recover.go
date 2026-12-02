@@ -106,9 +106,11 @@ func (a *AuditLog) resume() {
 // active file under a new run ID with an empty chain.
 func (a *AuditLog) reopen() error {
 	if a.file != nil {
-		// The file is already suspect; its close error adds nothing.
-		_ = a.file.Close()
+		err := a.file.Close()
 		a.file = nil
+		if err != nil && !errors.Is(err, fs.ErrClosed) {
+			return err
+		}
 	}
 	if err := a.setAside(); err != nil {
 		return err
@@ -150,6 +152,12 @@ func (a *AuditLog) setAside() error {
 		return err
 	}
 	a.marker = filepath.Base(rotated)
+	if a.needsNewline {
+		if len(a.startup) > 0 {
+			a.startup[0].event.File = a.marker
+		}
+		a.needsNewline = false
+	}
 	if a.suspect == filepath.Base(a.path) {
 		a.suspect = a.marker
 	}

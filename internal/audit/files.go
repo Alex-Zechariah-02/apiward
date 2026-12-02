@@ -112,6 +112,10 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		done:          make(chan struct{}),
 	}
 	incomplete, err := a.open()
+	var files []RotatedFile
+	if err == nil && (a.size == 0 || a.outcomeWindow > 0) {
+		files, err = RotatedFiles(path, s.Archive)
+	}
 	if err != nil {
 		if a.file != nil {
 			err = errors.Join(err, a.file.Close())
@@ -122,6 +126,10 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		close(a.done)
 		return a
 	}
+	if a.size == 0 && len(files) > 0 {
+		a.marker = files[len(files)-1].Plain()
+		a.fresh = true
+	}
 	if s.Reserve > 0 {
 		a.reservePath = reserveName(path)
 		a.evictReservePath = evictReserveName(path)
@@ -130,7 +138,7 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		a.archive = newArchiver(a, s)
 		a.archive.pause = cfg.reservePause
 	}
-	if err := a.reconcile(incomplete); err != nil && !errors.Is(err, errNoSpace) && !errors.Is(err, errDown) && !errors.Is(err, errStorageFull) {
+	if err := a.reconcile(incomplete, files...); err != nil && !errors.Is(err, errNoSpace) && !errors.Is(err, errDown) && !errors.Is(err, errStorageFull) {
 		a.openErr = err
 		a.Fail(fmt.Errorf("reconciling the audit log: %w", err))
 	}
@@ -148,8 +156,7 @@ func (a *AuditLog) openFile(name string, flag int, perm os.FileMode) (*os.File, 
 // open checks and opens the active file and finds the rotated files. It
 // truncates the file to its logical end (End), removing the zero tail a
 // crash left. A non-empty file whose content does not end with a newline
-// holds an incomplete record from a crash: open terminates it with a newline,
-// so the next record starts on its own line, and returns its offset, or -1
+// holds an incomplete record from a crash. Its offset is returned, or -1
 // when the file is complete.
 func (a *AuditLog) open() (int64, error) {
 	info, err := os.Lstat(a.path)
@@ -192,11 +199,7 @@ func (a *AuditLog) open() (int64, error) {
 		return -1, err
 	}
 	a.size, a.filled = end, end
-	if incomplete >= 0 {
-		if err := a.persist([]byte("\n")); err != nil {
-			return -1, err
-		}
-	}
+	a.needsNewline = incomplete >= 0
 	a.publishUsage()
 	return incomplete, nil
 }
@@ -264,36 +267,4 @@ func (a *AuditLog) rotate() error {
 	}
 	a.archive.signal()
 	return nil
-}
-
-// Usage reports the active file's size and the number of files, each with
-// its limit, as last stored by the writer.
-func (a *AuditLog) Usage() (activeBytes, activeLimit, files, filesLimit int64) {
-	return a.activeBytes.Load(), a.maxBytes, a.files.Load(), int64(a.maxFiles)
-}
-
-// Failed reports whether the log refuses new records: it has failed, its
-// folder is full under FullRefuse, the file system has no space, or the
-// active file is being replaced.
-func (a *AuditLog) Failed() bool {
-	return a.currentHealth() != healthWriting
-}
-
-// OpenErr is why the log could not open its file, or nil.
-func (a *AuditLog) OpenErr() error { return a.openErr }
-
-// Path is the active audit file's path.
-func (a *AuditLog) Path() string { return a.path }
-
-// Lost is the number of refused events not yet counted in the file.
-func (a *AuditLog) Lost() uint64 { return a.lost.Load() }
-
-// Closed reports whether the writer has ended; it closes its file first.
-func (a *AuditLog) Closed() bool {
-	select {
-	case <-a.done:
-		return true
-	default:
-		return false
-	}
 }
