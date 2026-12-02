@@ -100,11 +100,20 @@ func TestLimiterMatchesReference(t *testing.T) {
 			if got != want {
 				t.Fatalf("seed %d step %d: decision %v, want %v", seed, step, got, want)
 			}
-			if !slices.Equal(sortedKeys(l.counters), sortedKeys(reference.counters)) {
+			if !slices.Equal(sortedWindowKeys(l.counters), sortedKeys(reference.counters)) {
 				t.Fatalf("seed %d step %d: counters differ", seed, step)
 			}
 		}
 	}
+}
+
+func sortedWindowKeys(counters map[windowKey]*counter) []string {
+	keys := make([]string, 0, len(counters))
+	for key := range counters {
+		keys = append(keys, key.quota.operation+"/"+key.quota.keyType+"/"+key.quota.key)
+	}
+	slices.Sort(keys)
+	return keys
 }
 
 func sortedKeys(counters map[counterKey]*counter) []string {

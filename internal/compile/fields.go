@@ -41,6 +41,15 @@ func (r *Rule) Rate() *RateRule { return r.rate }
 // RateKey says whether the rate limit counts per subject or per peer address.
 func (r *Rule) RateKey() string { return r.rateKey }
 
+// RateWindows returns the distinct rate windows (in milliseconds) of every
+// permitted rule sharing this rule's counter, or nil when only Rate applies.
+func (r *Rule) RateWindows() []int64 {
+	if r == nil {
+		return nil
+	}
+	return r.rateWindows
+}
+
 // Roles lists, sorted, the roles holding a permit for the operation.
 func (r *Rule) Roles() []string { return slices.Sorted(maps.Keys(r.roles)) }
 

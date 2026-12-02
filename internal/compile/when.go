@@ -170,11 +170,11 @@ func checkVariants(targets map[string]*target, ops []policy.Operation) error {
 			if err := checkCollisions(variants); err != nil {
 				return err
 			}
+			base := t.methods[method]
+			if base == nil {
+				continue
+			}
 			for _, v := range variants {
-				base := t.methods[method]
-				if base == nil {
-					continue
-				}
 				if weaker(v, base, ops[v.index], ops[base.index]) {
 					return policy.Invalid("CONDITION_WEAKER", "operations[%d].when", v.index)
 				}
@@ -182,9 +182,39 @@ func checkVariants(targets map[string]*target, ops []policy.Operation) error {
 				// operation's quota: the variant counts on its counter.
 				v.counter = base.operation
 			}
+			shareWindows(base, variants)
 		}
 	}
 	return nil
+}
+
+// shareWindows gives every permitted rule sharing base's counter and rate key
+// the sorted distinct windows of that group, when more than one window applies.
+func shareWindows(base *Rule, variants []*Rule) {
+	for _, keyType := range [2]string{RateKeySubject, RateKeyAddress} {
+		var windows []int64
+		add := func(r *Rule) {
+			if r.permitted && r.rate != nil && r.rateKey == keyType && !slices.Contains(windows, r.rate.window) {
+				windows = append(windows, r.rate.window)
+			}
+		}
+		add(base)
+		for _, v := range variants {
+			add(v)
+		}
+		if len(windows) <= 1 {
+			continue
+		}
+		slices.Sort(windows)
+		if base.permitted && base.rate != nil && base.rateKey == keyType {
+			base.rateWindows = windows
+		}
+		for _, v := range variants {
+			if v.permitted && v.rate != nil && v.rateKey == keyType {
+				v.rateWindows = windows
+			}
+		}
+	}
 }
 
 // checkCollisions refuses the first variant, in the given order, that one

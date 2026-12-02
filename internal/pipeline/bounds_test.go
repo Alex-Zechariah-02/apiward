@@ -167,10 +167,10 @@ func TestRetryAfterRounding(t *testing.T) {
 		t.Fatal("setup")
 	}
 	// Admitted again at 4,000 ms (the counted request's bucket fully faded).
-	if got, wait := l.admit(key, rule, 500); got != rateExceeded || wait != 4 {
+	if got, wait := l.admit(key, rule, nil, 500); got != rateExceeded || wait != 4 {
 		t.Fatalf("%v: retry after %d s, want 4", got, wait)
 	}
-	if got, wait := l.admit(key, rule, 3_001); got != rateExceeded || wait != 1 {
+	if got, wait := l.admit(key, rule, nil, 3_001); got != rateExceeded || wait != 1 {
 		t.Fatalf("%v: retry after %d s at 999 ms before, want 1", got, wait)
 	}
 }

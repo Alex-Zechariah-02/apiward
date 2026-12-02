@@ -42,7 +42,7 @@ func (h *Handler) preflight(q *request, g *compile.Generation, path string, in c
 	}
 	if limit := api.PreflightRate(); limit != nil {
 		key := counterKey{operation: api.API(), keyType: keyPreflight, key: q.rateAddress}
-		if !h.admitRate(q, audit.StageRoute, key, limit) {
+		if !h.admitRate(q, audit.StageRoute, key, limit, nil) {
 			return true
 		}
 	}

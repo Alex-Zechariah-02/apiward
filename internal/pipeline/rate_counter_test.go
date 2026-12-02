@@ -105,10 +105,11 @@ func TestCounterReclamationAndCapacity(t *testing.T) {
 	for i := range compile.SweepInterval - 1 {
 		decision(l, counterKey{"long", "subject", "a"}, long, 5000+int64(i))
 	}
-	if _, ok := l.counters[counterKey{"long", "subject", "a"}]; !ok || len(l.counters) > 2 {
+	longKey := windowKey{quota: counterKey{"long", "subject", "a"}, window: long.Window()}
+	if _, ok := l.counters[longKey]; !ok || len(l.counters) > 2 {
 		t.Fatalf("after sweeping: %d counters, long-window counter present %v", len(l.counters), ok)
 	}
-	if c := l.counters[counterKey{"long", "subject", "a"}]; c.current != compile.SweepInterval {
+	if c := l.counters[longKey]; c.current != compile.SweepInterval {
 		t.Fatalf("long-window counter holds %d, want %d", c.current, compile.SweepInterval)
 	}
 }
@@ -191,7 +192,7 @@ func TestWaitIsExact(t *testing.T) {
 
 // decision is admit's decision alone.
 func decision(l *Limiter, key counterKey, rule *compile.RateRule, now int64) rateDecision {
-	d, _ := l.admit(key, rule, now)
+	d, _ := l.admit(key, rule, nil, now)
 	return d
 }
 

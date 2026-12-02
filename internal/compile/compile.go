@@ -50,23 +50,24 @@ type target struct {
 }
 
 type Rule struct {
-	operation string
-	counter   string // the operation whose rate counter it uses
-	index     int    // position in the policy's operations
-	api       string
-	upstream  string
-	endpoint  *Endpoint
-	forward   *rewrite // nil: the inbound path is forwarded unchanged
-	settings  *apiRule
-	permitted bool
-	public    bool                               // auth "none": no token is read
-	roles     map[string]bool                    // roles holding a permit for this operation
-	body      *BodyRule                          // nil: the operation accepts no body
-	headers   *headerRule                        // nil: no header schema
-	rate      *RateRule                          // nil: no rate limit
-	rateKey   string                             // subject or direct peer address, checked by the compiler
-	when      *condition                         // nil: selected when no conditioned rule holds
-	checks    [module.Validate + 1][]ModuleCheck // module checks by phase
+	operation   string
+	counter     string // the operation whose rate counter it uses
+	index       int    // position in the policy's operations
+	api         string
+	upstream    string
+	endpoint    *Endpoint
+	forward     *rewrite // nil: the inbound path is forwarded unchanged
+	settings    *apiRule
+	permitted   bool
+	public      bool                               // auth "none": no token is read
+	roles       map[string]bool                    // roles holding a permit for this operation
+	body        *BodyRule                          // nil: the operation accepts no body
+	headers     *headerRule                        // nil: no header schema
+	rate        *RateRule                          // nil: no rate limit
+	rateKey     string                             // subject or direct peer address, checked by the compiler
+	rateWindows []int64                            // distinct windows (ms) sharing this rule's counter
+	when        *condition                         // nil: selected when no conditioned rule holds
+	checks      [module.Validate + 1][]ModuleCheck // module checks by phase
 }
 
 // Compile validates a complete policy and builds its generation. It either

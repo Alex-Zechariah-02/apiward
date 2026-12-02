@@ -18,16 +18,20 @@ func (q *expiryQueue) push(c *counter) {
 }
 
 func (q *expiryQueue) pop() *counter {
+	top := (*q)[0]
+	q.remove(0)
+	return top
+}
+
+func (q *expiryQueue) remove(i int) {
 	old := *q
-	top := old[0]
 	last := len(old) - 1
-	q.swap(0, last)
+	q.swap(i, last)
 	old[last] = nil
 	*q = old[:last]
-	if len(*q) > 0 {
-		q.down(0)
+	if i < len(*q) {
+		q.fix(i)
 	}
-	return top
 }
 
 func (q expiryQueue) fix(i int) {
