@@ -6,7 +6,8 @@ What the gateway reports about its own traffic: the metrics listener, the Admin 
 
 - `GET /metrics` on the metrics listener answers in the Prometheus text format.
 - `gateway_requests_total{api, operation, decision, code, module}` counts each request's outcome.
-- `decision` is one of `allowed`, `refused`, `failed` (the gateway's own error), `upstream_failed` (the service gave no complete answer) and `unknown` (admitted before an unclean stop; forwarding is unknown).
+- `decision` is one of `allowed`, `refused`, `failed` (the gateway's own error) and `upstream_failed` (the service gave no complete answer).
+- Requests the gateway marks `unknown` after an unclean stop appear only in the security log, not in this metric.
 - `code` is the outcome code the client was answered, or a module's refusal code; free text never becomes a label.
 - A module failure is counted with `code="gateway_unavailable"` and `module` naming the module.
 - At most 4,096 request series are kept; later new series are counted with `unknown` labels and their requests in `gateway_metric_series_dropped_total`.
