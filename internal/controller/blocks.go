@@ -94,7 +94,7 @@ func (c *Controller) finishControl(ctx context.Context, cmd command, now time.Ti
 	if err := c.store.PruneControls(ctx, c.config.HistoryKeep); err != nil {
 		c.logger.Error("pruning control history", "error", err)
 	}
-	outcome, status := c.finish(ctx, Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted}, audit.Event{Kind: t.Kind, Transition: t.ID, Actor: t.Actor, Target: t.Target})
+	outcome, status := c.finish(ctx, committedReceipt(t, nil, nil, ""), audit.Event{Kind: t.Kind, Transition: t.ID, Actor: t.Actor, Target: t.Target})
 	if status != http.StatusOK {
 		// The change is committed and in force; only its outcome event is
 		// missing, which "gateway_unavailable" would deny.

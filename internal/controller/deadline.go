@@ -137,16 +137,15 @@ func (c *Controller) endProvisional(ctx context.Context, t store.TransitionRecor
 	}
 	fault.CrashPoint(stage + "-after-receipt")
 
-	result := Outcome{
-		Transition:     t.ID,
-		Outcome:        store.OutcomeCommitted,
-		Revision:       target,
-		Generation:     g.ID(),
-		Candidate:      a.Candidate,
-		Provisional:    a.Provisional,
+	c.generations.record(t.ID, g.ID())
+	t.Candidate = a.Candidate
+	activation := &store.ActivationRecord{
+		Revision:       a.Provisional,
 		RollbackTarget: a.Confirmed,
 		Disposition:    disposition,
+		Resolution:     t.ID,
 	}
+	result := committedReceipt(t, activation, nil, g.ID())
 	event := audit.Event{
 		Kind:           outcomeKind(t),
 		Transition:     t.ID,

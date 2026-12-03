@@ -117,13 +117,15 @@ func (c *Controller) publish(ctx context.Context, t store.TransitionRecord, poli
 	}
 	fault.CrashPoint("after-receipt")
 
-	t.Revision = revision
-	result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Revision: revision, Generation: g.ID(), Candidate: change.Candidate}
+	t.Revision, t.Candidate = revision, change.Candidate
+	var activation *store.ActivationRecord
 	event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Revision: revision, Generation: g.ID(), Candidate: change.Candidate}
 	if !change.Deadline.IsZero() {
-		result.Provisional, result.RollbackTarget, result.Deadline = revision, change.Parent, change.Deadline.UTC()
+		activation = &store.ActivationRecord{Revision: revision, RollbackTarget: change.Parent, Deadline: change.Deadline.UTC()}
 		event.Provisional, event.RollbackTarget, event.Deadline = revision, change.Parent, change.Deadline.UTC()
 	}
+	c.generations.record(t.ID, g.ID())
+	result := committedReceipt(t, activation, nil, g.ID())
 	return c.finish(ctx, result, event)
 }
 

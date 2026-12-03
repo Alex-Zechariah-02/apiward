@@ -214,6 +214,7 @@ func (c *Controller) publishOverrides(ctx context.Context, t store.TransitionRec
 		return failed("audit unavailable", result, code)
 	}
 	fault.CrashPoint(stage + "-before-commit")
+	t.Revision = a.Revision
 	if status == store.OverrideActive {
 		err = c.store.CommitOverride(ctx, t, o, now)
 	} else {
@@ -234,18 +235,12 @@ func (c *Controller) publishOverrides(ctx context.Context, t store.TransitionRec
 	}
 	fault.CrashPoint(stage + "-after-receipt")
 
-	result := Outcome{
-		Transition: t.ID,
-		Outcome:    store.OutcomeCommitted,
-		Revision:   a.Revision,
-		Generation: g.ID(),
-		Override:   o.ID,
-		Target:     o.Target,
-		Expires:    o.ExpiresAt,
-	}
+	c.generations.record(t.ID, g.ID())
+	saved := o
 	if status != store.OverrideActive {
-		result.Disposition = status
+		saved.Status, saved.Resolution = status, t.ID
 	}
+	result := committedReceipt(t, nil, &saved, g.ID())
 	event := audit.Event{
 		Kind:       outcomeKind(t),
 		Transition: t.ID,

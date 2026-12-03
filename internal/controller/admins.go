@@ -46,7 +46,7 @@ func (c *Controller) Enrol(ctx context.Context, e store.Enrolment, passwordHash 
 	}
 	c.sessions.RevokeAdmin(e.Name)
 	fault.CrashPoint("enrol-after-commit")
-	return c.finish(ctx, Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted}, audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: e.Name})
+	return c.finish(ctx, committedReceipt(t, nil, nil, ""), audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: e.Name})
 }
 
 // ChangePassword replaces an administrator's password, provided the
@@ -78,5 +78,5 @@ func (c *Controller) ChangePassword(ctx context.Context, admin store.Administrat
 		return c.commitFailure(ctx, t.ID, err)
 	}
 	c.sessions.RevokeAdmin(admin.Name)
-	return c.finish(ctx, Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted}, audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: admin.Name})
+	return c.finish(ctx, committedReceipt(t, nil, nil, ""), audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: admin.Name})
 }

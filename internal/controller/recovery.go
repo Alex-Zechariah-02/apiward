@@ -151,15 +151,15 @@ func (c *Controller) replay(ctx context.Context, t store.TransitionRecord) (Outc
 	if previous.Digest != t.Digest {
 		return result, http.StatusUnprocessableEntity, true
 	}
-	result.Outcome, result.Reason, result.Field = previous.Outcome, previous.Reason, previous.Field
-	result.Revision, result.Candidate = previous.Revision, previous.Candidate
 	if previous.Outcome == store.OutcomeRejected {
+		result.Outcome, result.Reason, result.Field = previous.Outcome, previous.Reason, previous.Field
 		if !previous.Audited {
 			result.Reason = reasonOutcomePending
 			return result, http.StatusServiceUnavailable, true
 		}
 		return result, rejectionStatus(previous.Reason), true
 	}
+	var activation *store.ActivationRecord
 	if strings.HasPrefix(previous.Kind, "cpa.") {
 		// The activation record holds the rest of a lifecycle receipt.
 		a, found, err := c.store.Activation(ctx, store.ByCandidate, previous.Candidate)
@@ -170,11 +170,9 @@ func (c *Controller) replay(ctx context.Context, t store.TransitionRecord) (Outc
 			result, status := c.storeFailure(t.ID, fmt.Errorf("activation of candidate %d: %w", previous.Candidate, err))
 			return result, status, true
 		}
-		result.Provisional, result.RollbackTarget, result.Deadline = a.Revision, a.RollbackTarget, a.Deadline
-		if a.Resolution == previous.ID {
-			result.Disposition = a.Disposition
-		}
+		activation = &a
 	}
+	var override *store.Override
 	if strings.HasPrefix(previous.Kind, "tpo.") {
 		// The override record holds the rest of an override receipt.
 		o, found, err := c.store.OverrideOf(ctx, previous.ID)
@@ -185,11 +183,14 @@ func (c *Controller) replay(ctx context.Context, t store.TransitionRecord) (Outc
 			result, status := c.storeFailure(t.ID, fmt.Errorf("override of transition %s: %w", previous.ID, err))
 			return result, status, true
 		}
-		result.Override, result.Target, result.Expires = o.ID, o.Target, o.ExpiresAt
-		if o.Resolution == previous.ID {
-			result.Disposition = o.Status
-		}
+		override = &o
 	}
+	gen, err := c.replayGeneration(ctx, previous)
+	if err != nil {
+		result, status := c.storeFailure(t.ID, fmt.Errorf("reading replay generation for %s: %w", previous.ID, err))
+		return result, status, true
+	}
+	result = committedReceipt(previous, activation, override, gen)
 	if !previous.Audited {
 		result.Reason = reasonOutcomePending
 		return result, http.StatusServiceUnavailable, true

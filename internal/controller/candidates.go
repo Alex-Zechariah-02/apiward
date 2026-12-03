@@ -61,7 +61,8 @@ func (c *Controller) StageCandidate(ctx context.Context, t store.TransitionRecor
 		return c.commitFailure(ctx, t.ID, err)
 	}
 	fault.CrashPoint("candidate-after-commit")
-	result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Candidate: id}
+	t.Candidate = id
+	result := committedReceipt(t, nil, nil, "")
 	return c.finish(ctx, result, audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: t.Actor})
 }
 
@@ -92,6 +93,7 @@ func (c *Controller) WithdrawCandidate(ctx context.Context, t store.TransitionRe
 	if err := c.store.CommitWithdrawal(ctx, t, id, now); err != nil {
 		return c.commitFailure(ctx, t.ID, err)
 	}
-	result := Outcome{Transition: t.ID, Outcome: store.OutcomeCommitted, Candidate: id}
+	t.Candidate = id
+	result := committedReceipt(t, nil, nil, "")
 	return c.finish(ctx, result, audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: t.Actor})
 }

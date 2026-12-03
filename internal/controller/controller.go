@@ -171,6 +171,8 @@ type Controller struct {
 	retry     *time.Timer
 	retryWait time.Duration
 
+	generations generationRing
+
 	// permitStop and permitWG own the once-a-minute permit-use persistence
 	// worker started by Start and drained by shutdown.
 	permitStop chan struct{}
