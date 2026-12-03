@@ -166,7 +166,8 @@ func compileUpstream(u policy.Upstream, i, version int) (*Endpoint, error) {
 			return nil, policy.Invalid(policy.CodeInvalidUpstream, "upstreams[%d].dial", i)
 		}
 		dial := netip.MustParseAddrPort(u.Dial) // checked just above
-		return &Endpoint{field: fmt.Sprintf("upstreams[%d].dial", i), scheme: "http", address: u.Dial, name: dial.Addr().String(), ip: dial.Addr()}, nil
+		addr := dial.Addr().Unmap()
+		return &Endpoint{field: fmt.Sprintf("upstreams[%d].dial", i), scheme: "http", address: netip.AddrPortFrom(addr, dial.Port()).String(), name: addr.String(), ip: addr}, nil
 	}
 	if u.Dial != "" {
 		return nil, policy.Invalid(policy.CodeInvalidUpstream, "upstreams[%d].dial", i)
@@ -228,7 +229,8 @@ func parseUpstreamURL(raw string) (*Endpoint, bool) {
 		if ip.Zone() != "" || Refused(ip) || ip.String() != name {
 			return nil, false
 		}
-		e.ip = ip
+		addr := ip.Unmap()
+		e.ip, e.name, e.address = addr, addr.String(), net.JoinHostPort(addr.String(), port)
 		return e, true
 	}
 	// Only TLS proves the answering server is the named one.

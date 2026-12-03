@@ -71,3 +71,19 @@ func TestDeadlinePredicate(t *testing.T) {
 		t.Fatalf("a confirmed generation expired: %v", err)
 	}
 }
+
+func TestGenerationDeadlineMatchesIdentity(t *testing.T) {
+	t.Parallel()
+	base := time.UnixMilli(1_800_000_000_000).UTC()
+	a, err := Compile(benchPolicy(1), 2, base.Add(200*time.Microsecond), policy.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Compile(benchPolicy(1), 2, base.Add(700*time.Microsecond), policy.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.ID() == b.ID() && !a.NotAfter().Equal(b.NotAfter()) {
+		t.Fatalf("same generation ID %q for distinct NotAfter %v vs %v", a.ID(), a.NotAfter(), b.NotAfter())
+	}
+}

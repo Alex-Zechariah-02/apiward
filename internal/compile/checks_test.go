@@ -178,3 +178,12 @@ func TestQuestionKeepsItsRoles(t *testing.T) {
 		t.Fatalf("refused at %q with %q after the caller reused its roles", a.Check, a.Code)
 	}
 }
+
+func TestQuestionRefusesInvalidRoleID(t *testing.T) {
+	t.Parallel()
+	for _, bad := range []string{"bad role", "role/1", "role\x00"} {
+		if _, field := NewQuestion("GET", "/a/x", "", nil, []string{bad}); field != "roles" {
+			t.Errorf("role %q: field %q, want roles", bad, field)
+		}
+	}
+}

@@ -64,6 +64,10 @@ func TestUpstreamSchema5(t *testing.T) {
 		"unknown host mode":       {upstreams(v5, policy.Upstream{ID: "a", URL: "http://10.0.0.5", Host: "client"}), "INVALID_VALUE@upstreams[0].host"},
 		"dial equals url": {upstreams(v5, policy.Upstream{ID: "a", Dial: "127.0.0.1:80"},
 			policy.Upstream{ID: "b", URL: "http://127.0.0.1"}), "INVALID_UPSTREAM@upstreams[1].url"},
+		"expanded ipv6 dial duplicate": {upstreams(v5, policy.Upstream{ID: "a", Dial: "[0:0:0:0:0:0:0:1]:9501"},
+			policy.Upstream{ID: "b", Dial: "[::1]:9501"}), "INVALID_UPSTREAM@upstreams[1].dial"},
+		"mapped ipv4 url duplicate": {upstreams(v5, policy.Upstream{ID: "a", Dial: "127.0.0.1:9501"},
+			policy.Upstream{ID: "b", URL: "http://[::ffff:127.0.0.1]:9501"}), "INVALID_UPSTREAM@upstreams[1].url"},
 	} {
 		_, err := Compile(tc.p, 1, time.Time{}, policy.Limits{})
 		if got := refusal(t, err); got != tc.want {

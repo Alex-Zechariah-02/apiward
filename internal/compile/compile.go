@@ -104,7 +104,7 @@ func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.
 		g.endpoints = append(g.endpoints, endpoints[u.ID])
 	}
 	if !notAfter.IsZero() {
-		g.notAfter = notAfter.Round(0)
+		g.notAfter = notAfter.Round(0).Truncate(time.Millisecond)
 	}
 	targets, rules, err := compileOperations(p, apis, endpoints)
 	if err != nil {
