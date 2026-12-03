@@ -216,16 +216,21 @@ func (s *DB) Load(ctx context.Context) (Authority, error) {
 		return Authority{}, fmt.Errorf("%w: reading base state: %v", ErrUnavailable, err)
 	}
 	defer tx.Rollback()
+	return load(ctx, tx)
+}
+
+// load reads the authority through q, which holds one read transaction.
+func load(ctx context.Context, q querier) (Authority, error) {
 	var a Authority
 	var highWater int64
 	var provisional, deadline sql.NullInt64
-	err = tx.QueryRowContext(ctx, `
+	err := q.QueryRowContext(ctx, `
 		SELECT d.mode, d.installation, coalesce(d.recovery_episode, ''), d.high_water,
 			coalesce(b.confirmed, 0), b.provisional, b.deadline
 		FROM deployment d, base b WHERE d.id = 1 AND b.id = 1`).
 		Scan(&a.Mode, &a.Installation, &a.Episode, &highWater, &a.Confirmed, &provisional, &deadline)
 	if err != nil {
-		return Authority{}, fmt.Errorf("%w: reading base state: %v", ErrUnavailable, err)
+		return Authority{}, fmt.Errorf("%w: reading base state: %w", ErrUnavailable, err)
 	}
 	a.HighWater = storedTime(highWater)
 	a.Revision = a.Confirmed
@@ -234,12 +239,12 @@ func (s *DB) Load(ctx context.Context) (Authority, error) {
 		a.Revision = provisional.Int64
 		a.Deadline = storedTime(deadline.Int64)
 	}
-	if err := checkActivation(ctx, tx, &a); err != nil {
+	if err := checkActivation(ctx, q, &a); err != nil {
 		return Authority{}, err
 	}
-	a.Overrides, err = overrides(ctx, tx, `WHERE status = 'active' ORDER BY id`)
+	a.Overrides, err = overrides(ctx, q, `WHERE status = 'active' ORDER BY id`)
 	if err != nil {
-		return Authority{}, fmt.Errorf("%w: reading overrides: %v", ErrUnavailable, err)
+		return Authority{}, fmt.Errorf("%w: reading overrides: %w", ErrUnavailable, err)
 	}
 	if a.Mode == ModeBootstrap && (a.Confirmed != 0 || a.Provisional != 0) {
 		return Authority{}, fmt.Errorf("%w: bootstrap mode with a confirmed or provisional base", ErrUnavailable)
@@ -251,9 +256,9 @@ func (s *DB) Load(ctx context.Context) (Authority, error) {
 		return Authority{}, fmt.Errorf("%w: normal mode without a confirmed base", ErrUnavailable)
 	}
 	var checksum string
-	if err := tx.QueryRowContext(ctx, `SELECT document, checksum FROM revision WHERE id = ?`, a.Revision).
+	if err := q.QueryRowContext(ctx, `SELECT document, checksum FROM revision WHERE id = ?`, a.Revision).
 		Scan(&a.Document, &checksum); err != nil {
-		return Authority{}, fmt.Errorf("%w: reading revision %d: %v", ErrUnavailable, a.Revision, err)
+		return Authority{}, fmt.Errorf("%w: reading revision %d: %w", ErrUnavailable, a.Revision, err)
 	}
 	if DocumentChecksum(a.Document) != checksum {
 		return Authority{}, fmt.Errorf("%w: revision %d checksum mismatch", ErrUnavailable, a.Revision)

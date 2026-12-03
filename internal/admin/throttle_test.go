@@ -47,7 +47,7 @@ func TestThrottle(t *testing.T) {
 	// pass the check before the first failure is counted.
 	t.Run("attempts in progress count", func(t *testing.T) {
 		th := newThrottle()
-		var open []attempt
+		var open []*attempt
 		for range maxNameFailures {
 			try, reason := th.begin("alice", local, now)
 			if reason != admitted {
@@ -99,7 +99,7 @@ func TestThrottle(t *testing.T) {
 	// boundary still count, so a name gets maxNameFailures tries, not twice.
 	t.Run("window boundary keeps attempts in progress", func(t *testing.T) {
 		th := newThrottle()
-		var open []attempt
+		var open []*attempt
 		for range maxNameFailures {
 			try, reason := th.begin("alice", local, now)
 			if reason != admitted {
@@ -139,7 +139,7 @@ func TestThrottle(t *testing.T) {
 	// the name, even if those attempts are then abandoned.
 	t.Run("a failure locks with attempts in progress", func(t *testing.T) {
 		th := newThrottle()
-		var open []attempt
+		var open []*attempt
 		for range maxNameFailures {
 			try, reason := th.begin("alice", local, now)
 			if reason != admitted {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 )
@@ -72,16 +73,42 @@ var activationQueries = [...]string{
 
 // Activation reads the activation record whose key column holds id.
 func (s *DB) Activation(ctx context.Context, key ActivationKey, id int64) (ActivationRecord, bool, error) {
-	rows, err := s.db.QueryContext(ctx, activationQueries[key], id)
+	return activation(ctx, s.db, key, id)
+}
+
+func activation(ctx context.Context, q querier, key ActivationKey, id int64) (ActivationRecord, bool, error) {
+	rows, err := q.QueryContext(ctx, activationQueries[key], id)
 	if err != nil {
 		return ActivationRecord{}, false, err
 	}
-	defer rows.Close()
 	if !rows.Next() {
-		return ActivationRecord{}, false, rows.Err()
+		return ActivationRecord{}, false, errors.Join(rows.Err(), rows.Close())
 	}
 	record, err := ScanActivation(rows)
-	return record, err == nil, err
+	if err = errors.Join(err, rows.Close()); err != nil {
+		return ActivationRecord{}, false, err
+	}
+	return record, true, nil
+}
+
+// LoadProvisional reads the deployment's authority and its provisional
+// base's activation record in one transaction. The boolean is false when
+// there is no provisional base.
+func (s *DB) LoadProvisional(ctx context.Context) (a Authority, record ActivationRecord, found bool, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Authority{}, ActivationRecord{}, false, fmt.Errorf("%w: reading base state: %w", ErrUnavailable, err)
+	}
+	defer rollback(tx, &err)
+	a, err = load(ctx, tx)
+	if err != nil {
+		return Authority{}, ActivationRecord{}, false, err
+	}
+	if a.Provisional == 0 {
+		return a, ActivationRecord{}, false, nil
+	}
+	record, found, err = activation(ctx, tx, ByRevision, a.Provisional)
+	return a, record, found, err
 }
 
 func (s *DB) Activations(ctx context.Context, after int64, limit int) ([]ActivationRecord, error) {

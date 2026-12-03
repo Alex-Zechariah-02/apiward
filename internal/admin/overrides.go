@@ -18,10 +18,17 @@ import (
 // revisions and the serving generation, whose identity names the base and
 // every applied override.
 func (s *Server) handleOverrides(w http.ResponseWriter, r *http.Request, who caller) {
-	a, err := s.store.Load(r.Context())
+	g, a, err := s.control.Capture(r.Context())
 	if err != nil {
 		s.fail(w, r, &who, "unavailable", monitor.FailStore, err)
 		return
+	}
+	if g == nil {
+		a, err = s.store.Load(r.Context())
+		if err != nil {
+			s.fail(w, r, &who, "unavailable", monitor.FailStore, err)
+			return
+		}
 	}
 	view := map[string]any{
 		"revision":  a.Revision,
@@ -31,7 +38,7 @@ func (s *Server) handleOverrides(w http.ResponseWriter, r *http.Request, who cal
 	if a.Provisional != 0 {
 		view["provisional"] = a.Provisional
 	}
-	if g := s.control.Current(); g != nil {
+	if g != nil {
 		view["generation"] = g.ID()
 		view["generation_overrides"] = append([]int64{}, g.Overrides()...)
 	}

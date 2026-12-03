@@ -9,6 +9,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 // requestBuckets are the Prometheus client libraries' default buckets with
@@ -123,10 +124,10 @@ func (m *requestMetrics) Record(event audit.Event) {
 // refusal codes, all short tokens. A module failure's free-text reason
 // becomes gateway_unavailable, the code its client was answered, with the
 // module named; any other text becomes unknown.
-func codeLabel(code string) (label, module string) {
+func codeLabel(code string) (label, moduleID string) {
 	if rest, ok := strings.CutPrefix(code, "module "); ok {
 		id, _, found := strings.Cut(rest, ": ")
-		if !found || !token(id) {
+		if !found || !module.ValidID(id) {
 			id = "unknown"
 		}
 		return compile.CodeUnavailable, id

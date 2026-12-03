@@ -180,13 +180,13 @@ func (s *Server) traffic(window int) summary {
 	// The current window is answered from what the ring holds, and says from
 	// when it is complete, so a chart can show the seconds before as unknown.
 	var earlier *totals
-	oldest, dropped := s.observations.RetainedSince()
-	if !dropped || !oldest.After(previousStart) {
+	latest, dropped := s.observations.CompleteAfter()
+	if !dropped || latest.Before(previousStart) {
 		earlier = &previous
 	}
-	covers, complete := start, !dropped || !oldest.After(start)
+	covers, complete := start, !dropped || latest.Before(start)
 	if !complete {
-		covers = oldest.UTC()
+		covers = latest.UTC()
 	}
 	return summary{
 		Window: window, Total: current.Total, Allowed: current.Allowed, Refused: current.Refused,

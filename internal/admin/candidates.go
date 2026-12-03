@@ -200,7 +200,7 @@ func (s *Server) handleResolve(kind, disposition string) adminHandler {
 // relative to its rollback target.
 func (s *Server) handleProvisional(w http.ResponseWriter, r *http.Request, who caller) {
 	ctx := r.Context()
-	a, err := s.store.Load(ctx)
+	a, record, found, err := s.store.LoadProvisional(ctx)
 	if err != nil {
 		s.fail(w, r, &who, "unavailable", monitor.FailStore, err)
 		return
@@ -210,8 +210,7 @@ func (s *Server) handleProvisional(w http.ResponseWriter, r *http.Request, who c
 		adminError(w, http.StatusNotFound, "no_provisional", "")
 		return
 	}
-	record, found, err := s.store.Activation(ctx, store.ByRevision, a.Provisional)
-	if err == nil && !found {
+	if !found {
 		err = fmt.Errorf("activation of revision %d missing", a.Provisional)
 	}
 	var before, after policy.Policy

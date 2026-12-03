@@ -18,11 +18,13 @@ const (
 // ring keeps the last size entries. head is the slot the next entry goes
 // into; slots advance by one and wrap at size, so no index needs a division.
 type ring struct {
-	blocks [][]Entry
-	size   int
-	count  int
-	head   int
-	next   uint64 // the sequence of the newest entry
+	blocks      [][]Entry
+	size        int
+	count       int
+	head        int
+	next        uint64    // the sequence of the newest entry
+	dropped     time.Time // the latest time of an overwritten entry
+	overwritten bool
 }
 
 func (r *ring) at(slot int) *Entry { return &r.blocks[slot>>blockShift][slot&blockMask] }
@@ -35,6 +37,12 @@ func (r *ring) push(e Entry) *Entry {
 	r.next++
 	e.sequence = r.next
 	slot := r.at(r.head)
+	if r.count == r.size {
+		r.overwritten = true
+		if slot.Time.After(r.dropped) {
+			r.dropped = slot.Time
+		}
+	}
 	*slot = e
 	r.head++
 	if r.head == r.size {
@@ -134,6 +142,15 @@ func (o *Observations) Snapshot() []Observed {
 		return true
 	})
 	return result
+}
+
+// CompleteAfter returns the latest time of a request dropped from the ring
+// and whether any request was dropped. Every recorded request with a later
+// time is still kept.
+func (o *Observations) CompleteAfter() (time.Time, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.ring.dropped, o.ring.overwritten
 }
 
 // RetainedSince returns the time of the oldest request still kept and

@@ -171,6 +171,9 @@ func (r Result) Reason() string {
 // The ID is a policy operation member and appears in status and records, so it stays plain.
 var idFormat = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
+// ValidID reports whether id is a valid module ID.
+func ValidID(id string) bool { return idFormat.MatchString(id) }
+
 // builtins are the gateway's own controls, which the pipeline runs itself
 // as fixed stages. They are registered so every build lists them and no
 // other module can take their IDs; they compile to no check.
@@ -219,7 +222,7 @@ var (
 func Register(c Control) {
 	info := c.Info()
 	switch {
-	case !idFormat.MatchString(info.ID):
+	case !ValidID(info.ID):
 		panic(fmt.Sprintf("module: invalid ID %q", info.ID))
 	case info.Phase < Ingress || info.Phase > Validate:
 		panic(fmt.Sprintf("module %s: invalid phase %d", info.ID, info.Phase))

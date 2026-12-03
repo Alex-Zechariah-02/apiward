@@ -86,6 +86,7 @@ func newThrottle() *throttle {
 type attempt struct {
 	throttle     *throttle
 	name, source string
+	settled      bool
 }
 
 // refusal is why begin refused a sign-in attempt; its text is the reason the
@@ -101,7 +102,7 @@ const (
 // begin admits an attempt on name from the request's client address, or
 // returns the refusal: throttled for the address or a full table, locked for
 // the name.
-func (t *throttle) begin(name string, r *http.Request, now time.Time) (attempt, refusal) {
+func (t *throttle) begin(name string, r *http.Request, now time.Time) (*attempt, refusal) {
 	key, source := nameKey(name), clientAddress(r)
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -109,18 +110,18 @@ func (t *throttle) begin(name string, r *http.Request, now time.Time) (attempt, 
 		t.prune(now)
 	}
 	if !t.fits(key, source) {
-		return attempt{}, throttled
+		return nil, throttled
 	}
 	byName, bySource := t.entry(t.names, key), t.entry(t.sources, source)
 	if !bySource.open(now, maxSourceFailures) {
-		return attempt{}, throttled
+		return nil, throttled
 	}
 	if !byName.open(now, maxNameFailures) {
-		return attempt{}, locked
+		return nil, locked
 	}
 	byName.pending++
 	bySource.pending++
-	return attempt{throttle: t, name: key, source: source}, admitted
+	return &attempt{throttle: t, name: key, source: source}, admitted
 }
 
 // fits reports whether the counters of key and source, those not yet held,
@@ -175,18 +176,27 @@ const (
 )
 
 // failed settles the attempt as a wrong password or enrolment secret.
-func (a attempt) failed(now time.Time) { a.settle(outcomeFailed, now) }
+func (a *attempt) failed(now time.Time) { a.settle(outcomeFailed, now) }
 
 // succeeded settles a verified attempt: the name's failures are cleared.
-func (a attempt) succeeded() { a.settle(outcomeSucceeded, time.Now()) }
+func (a *attempt) succeeded() { a.settle(outcomeSucceeded, time.Now()) }
 
-// abandoned settles an attempt the gateway could not check.
-func (a attempt) abandoned() { a.settle(outcomeAbandoned, time.Now()) }
+// abandoned settles an attempt the gateway could not check. Handlers defer
+// it, so a panic or early return still frees the attempt; it does nothing
+// once the attempt is settled.
+func (a *attempt) abandoned() { a.settle(outcomeAbandoned, time.Now()) }
 
-func (a attempt) settle(outcome attemptOutcome, now time.Time) {
+func (a *attempt) settle(outcome attemptOutcome, now time.Time) {
+	if a == nil {
+		return
+	}
 	t := a.throttle
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if a.settled {
+		return
+	}
+	a.settled = true
 	failed := outcome == outcomeFailed
 	if c := t.names[a.name]; c != nil {
 		c.settle(failed, maxNameFailures, now)

@@ -78,8 +78,9 @@ func (p *permitTracker) setPermitted(g *compile.Generation) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.permitted = next
-	for pair := range p.used {
-		if _, ok := next[pair]; !ok {
+	cutoff := time.Now().Add(-permitUseWindow)
+	for pair, at := range p.used {
+		if at.Before(cutoff) {
 			delete(p.used, pair)
 		}
 	}
@@ -95,11 +96,6 @@ func (p *permitTracker) load(snap PermitSnapshot, now time.Time) {
 	for pair, at := range snap.Used {
 		if at.Before(cutoff) {
 			continue
-		}
-		if p.permitted != nil {
-			if _, ok := p.permitted[pair]; !ok {
-				continue
-			}
 		}
 		p.used[pair] = at
 	}

@@ -13,6 +13,7 @@ import (
 // controller.
 type Reads interface {
 	Load(ctx context.Context) (Authority, error)
+	LoadProvisional(ctx context.Context) (Authority, ActivationRecord, bool, error)
 	Policy(ctx context.Context, id int64, limits policy.Limits) (policy.Policy, error)
 	Revision(ctx context.Context, id int64) (RevisionInfo, bool, error)
 	Revisions(ctx context.Context, after int64, limit int) ([]RevisionInfo, error)

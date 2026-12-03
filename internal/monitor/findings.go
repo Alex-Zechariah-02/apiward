@@ -222,7 +222,7 @@ func RefusalSpike(o *Observations, now time.Time) *Finding {
 		}
 		return true
 	})
-	if oldest, dropped := o.RetainedSince(); dropped && oldest.After(from) {
+	if latest, dropped := o.CompleteAfter(); dropped && !latest.Before(from) {
 		return nil
 	}
 	if recentRefused < spikeMinRefusals {

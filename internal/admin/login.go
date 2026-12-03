@@ -59,9 +59,9 @@ func (s *Server) handleEnrol(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, http.StatusTooManyRequests, "too_many_attempts", string(reason), nil)
 		return
 	}
+	defer try.abandoned()
 	e, found, err := s.store.Enrolment(r.Context(), session.Hash(body.Secret))
 	if err != nil {
-		try.abandoned()
 		s.fail(w, r, nil, "unavailable", monitor.FailStore, err)
 		return
 	}
@@ -71,7 +71,6 @@ func (s *Server) handleEnrol(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.acquireHashing() {
-		try.abandoned()
 		s.fail(w, r, nil, "busy", monitor.FailBusy, nil)
 		return
 	}
@@ -80,7 +79,6 @@ func (s *Server) handleEnrol(w http.ResponseWriter, r *http.Request) {
 
 	outcome, status := s.control.Enrol(r.Context(), e, passwordHash)
 	if status != http.StatusOK {
-		try.abandoned()
 		pipeline.WriteJSON(w, status, outcome)
 		return
 	}
@@ -110,9 +108,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, http.StatusTooManyRequests, "too_many_attempts", string(reason), nil)
 		return
 	}
+	defer try.abandoned()
 	admin, found, err := s.store.Administrator(r.Context(), body.Name)
 	if err != nil {
-		try.abandoned()
 		s.fail(w, r, nil, "unavailable", monitor.FailStore, err)
 		return
 	}
@@ -121,7 +119,6 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// answer and its timing are the same as for a wrong password.
 	active := found && admin.Status == store.AdminActive
 	if !s.acquireHashing() {
-		try.abandoned()
 		s.fail(w, r, nil, "busy", monitor.FailBusy, nil)
 		return
 	}
@@ -155,7 +152,6 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			s.refuse(w, r, http.StatusUnauthorized, "unauthenticated", "bad_credentials", nil)
 			return
 		}
-		try.abandoned()
 		if errors.Is(err, session.ErrFull) {
 			adminError(w, http.StatusServiceUnavailable, "session_limit", "")
 			return
@@ -236,8 +232,8 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request, who call
 		s.refuse(w, r, http.StatusTooManyRequests, "too_many_attempts", string(reason), &who)
 		return
 	}
+	defer try.abandoned()
 	if !s.acquireHashing() {
-		try.abandoned()
 		s.fail(w, r, &who, "busy", monitor.FailBusy, nil)
 		return
 	}
@@ -255,7 +251,6 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request, who call
 
 	outcome, status := s.control.ChangePassword(r.Context(), who.admin, passwordHash)
 	if status != http.StatusOK {
-		try.abandoned()
 		pipeline.WriteJSON(w, status, outcome)
 		return
 	}

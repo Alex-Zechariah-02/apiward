@@ -111,6 +111,7 @@ func newEntry(event audit.Event) Entry {
 			entryStage = "forward"
 		}
 	}
+	stored := event.Truncated || len(event.Path) > audit.MaxLoggedPath || len(event.ForwardedPath) > audit.MaxLoggedPath
 	e := Entry{
 		Time: event.Time, DurationMS: event.DurationMS, RequestID: event.RequestID, Method: method(event.Method),
 		Path: strings.Clone(audit.Cut(event.Path, keptPath)), Operation: event.Operation, API: event.API,
@@ -118,11 +119,9 @@ func newEntry(event audit.Event) Entry {
 		Upstream: event.Upstream, Decision: entryDecision, Stage: entryStage, Status: event.Status,
 		verified: len(event.Roles), modules: event.Modules, identityKnown: event.IdentityKnown(),
 		canonical: event.Stages[audit.StageCanonical] == audit.StagePass,
-		// The path is cut at the stored record's bound, so live and searched
-		// views show the same text. A live event still holds the whole path;
-		// one read back from the log was cut when written and carries the
-		// record's flag.
-		truncated: len(event.Path) > audit.MaxLoggedPath || (event.Truncated && len(event.Path) == audit.MaxLoggedPath),
+		// stored is the record's truncation flag; applying the read-back rule
+		// to it makes a live view answer as its record will.
+		truncated: len(event.Path) > audit.MaxLoggedPath || (stored && len(event.Path) >= audit.MaxLoggedPath),
 	}
 	if event.ForwardedPath != "" {
 		e.ForwardedPath = strings.Clone(audit.Cut(event.ForwardedPath, audit.MaxLoggedPath))

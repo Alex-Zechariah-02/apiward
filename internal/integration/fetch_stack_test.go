@@ -140,7 +140,10 @@ func TestFetchStackScenarios(t *testing.T) {
 	if receiptCount(2) != before+3 {
 		t.Fatal("gateway report grants did not forward each request exactly once")
 	}
-	gatewaytest.WaitFor(t, time.Now().Add(8*time.Second), "report grant expiry", func() bool { return len(activeOverrides(e, root).GenerationOverrides) == 0 })
+	gatewaytest.WaitFor(t, time.Now().Add(8*time.Second), "report grant expiry", func() bool {
+		view := activeOverrides(e, root)
+		return view.Generation != "" && len(view.GenerationOverrides) == 0
+	})
 	for _, operation := range reportOperations {
 		call("GET", operation.path, "", customer, http.StatusForbidden)
 	}
@@ -184,7 +187,8 @@ func TestFetchStackScenarios(t *testing.T) {
 	refused(1, "POST", "/orders", checkout, floodCustomer, http.StatusForbidden)
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "containment expiry", func() bool {
 		code, _ := e.Get("/orders/wallet", "Authorization", "Bearer "+customer)
-		return code == http.StatusOK && len(activeOverrides(e, root).GenerationOverrides) == 0
+		view := activeOverrides(e, root)
+		return code == http.StatusOK && view.Generation != "" && len(view.GenerationOverrides) == 0
 	})
 	// The old exhausted quota carries over; expiry removes only containment.
 	refused(1, "POST", "/orders", checkout, floodCustomer, http.StatusTooManyRequests)

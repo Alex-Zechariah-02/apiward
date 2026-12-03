@@ -131,21 +131,25 @@ func serveMetrics(w http.ResponseWriter, r *http.Request, o *Observations, gauge
 	}
 	b.family("gateway_metric_series_dropped_total", "counter")
 	b.sample("gateway_metric_series_dropped_total", count(collapsed))
+	published := slices.Clone(gauges())
+	slices.SortStableFunc(published, func(x, y Gauge) int { return strings.Compare(x.Name, y.Name) })
 	previous := ""
-	for _, gauge := range gauges() {
-		if gauge.Spread != nil {
-			b.family(gauge.Name, "histogram")
-			b.histogram(gauge.Name, "", gauge.Spread.Bounds, histogram{buckets: gauge.Spread.Buckets, count: gauge.Spread.Count, sum: gauge.Spread.Sum})
-			continue
-		}
+	for _, gauge := range published {
 		kind := "gauge"
 		if gauge.Counter {
 			kind = "counter"
+		}
+		if gauge.Spread != nil {
+			kind = "histogram"
 		}
 		if gauge.Name != previous {
 			b.family(gauge.Name, kind)
 		}
 		previous = gauge.Name
+		if gauge.Spread != nil {
+			b.histogram(gauge.Name, "", gauge.Spread.Bounds, histogram{buckets: gauge.Spread.Buckets, count: gauge.Spread.Count, sum: gauge.Spread.Sum})
+			continue
+		}
 		b.sample(gauge.Name, strconv.FormatInt(gauge.Value, 10), gauge.Labels...)
 	}
 	o.window(&b)
