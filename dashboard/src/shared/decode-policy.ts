@@ -128,8 +128,14 @@ const decodeOperation: Decoder<Operation> = (raw) => {
     if (!when.ok) return bad
     out.when = when.value
   }
+  // Members owned by compiled-in modules are kept as written, so a save keeps them.
+  for (const [name, value] of Object.entries(raw)) {
+    if (!builtIn.has(name)) out[name] = value
+  }
   return ok(out)
 }
+
+const builtIn = new Set(['id', 'api', 'method', 'target', 'access', 'auth', 'body', 'headers', 'rate', 'when'])
 
 const decodeRole: Decoder<{ id: string }> = (raw) => {
   if (!isRecord(raw)) return bad
@@ -143,14 +149,19 @@ const decodePermit: Decoder<{ role: string; operation: string }> = (raw) => {
   return role !== undefined && operation !== undefined ? ok({ role, operation }) : bad
 }
 
+// listOrNull reads a top-level list; the gateway writes an omitted list as null.
+function listOrNull<T>(raw: unknown, item: Decoder<T>): Decoded<T[]> {
+  return raw === null ? ok([]) : decodeArray(raw, item)
+}
+
 export const decodePolicy: Decoder<Policy> = (raw) => {
   if (!isRecord(raw)) return bad
   const schema_version = num(raw.schema_version), profile = str(raw.profile)
-  const upstreams = decodeArray(raw.upstreams, decodeUpstream)
-  const apis = decodeArray(raw.apis, decodeApi)
-  const operations = decodeArray(raw.operations, decodeOperation)
-  const roles = decodeArray(raw.roles, decodeRole)
-  const permits = decodeArray(raw.permits, decodePermit)
+  const upstreams = listOrNull(raw.upstreams, decodeUpstream)
+  const apis = listOrNull(raw.apis, decodeApi)
+  const operations = listOrNull(raw.operations, decodeOperation)
+  const roles = listOrNull(raw.roles, decodeRole)
+  const permits = listOrNull(raw.permits, decodePermit)
   if (schema_version === undefined || profile === undefined || !upstreams.ok || !apis.ok || !operations.ok || !roles.ok || !permits.ok) return bad
   return ok({ schema_version, profile, upstreams: upstreams.value, apis: apis.value, operations: operations.value, roles: roles.value, permits: permits.value })
 }

@@ -80,6 +80,8 @@ export interface Operation {
   headers?: unknown
   rate?: RateRule
   when?: When
+  // Members owned by compiled-in modules, by module ID; the gateway checks them.
+  [module: string]: unknown
 }
 
 // Upstream is a service address: either dial (an address on the gateway's

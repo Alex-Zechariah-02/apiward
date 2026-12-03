@@ -1,4 +1,5 @@
-import type { Policy } from './api'
+import type { Operation, Policy } from './api'
+import type { ApiEntry, When } from './rules'
 
 // Differences between two policy documents, computed in the browser to help
 // an administrator review a candidate or an earlier revision. It is a reading
@@ -36,6 +37,64 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value, (_, v: unknown) =>
     v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v,
   )
+}
+
+// canonicalPolicy returns a copy in the gateway's canonical form
+// (policy.Canonical): lists whose order carries no meaning are sorted and
+// header names take their canonical case, so reordering never shows as a change.
+export function canonicalPolicy(policy: Policy): Policy {
+  return { ...policy, apis: policy.apis.map(canonicalApi), operations: policy.operations.map(canonicalOperation) }
+}
+
+function canonicalApi(api: ApiEntry): ApiEntry {
+  const out: ApiEntry = { ...api }
+  if (api.cors) {
+    out.cors = { ...api.cors, origins: [...api.cors.origins].sort(), methods: [...api.cors.methods].sort() }
+    if (api.cors.headers) out.cors.headers = headerNames(api.cors.headers)
+    if (api.cors.expose) out.cors.expose = headerNames(api.cors.expose)
+  }
+  if (api.response_headers?.remove) out.response_headers = { ...api.response_headers, remove: headerNames(api.response_headers.remove) }
+  if (api.allow_addresses) out.allow_addresses = [...api.allow_addresses].sort()
+  return out
+}
+
+function canonicalOperation(operation: Operation): Operation {
+  const out: Operation = { ...operation }
+  if (operation.when) out.when = canonicalWhen(operation.when)
+  if (operation.headers !== undefined) out.headers = sortRequired(operation.headers)
+  if (operation.body) out.body = { ...operation.body, schema: sortRequired(operation.body.schema) }
+  return out
+}
+
+function canonicalWhen(when: When): When {
+  const headers = (when.headers ?? []).map((h) => ({ name: headerKey(h.name), value: h.value }))
+  headers.sort((a, b) => (a.name !== b.name ? (a.name < b.name ? -1 : 1) : a.value < b.value ? -1 : a.value > b.value ? 1 : 0))
+  return { hosts: [...(when.hosts ?? [])].sort(), headers }
+}
+
+function headerNames(names: string[]): string[] {
+  return names.map(headerKey).sort()
+}
+
+// headerKey mirrors Go's http.CanonicalHeaderKey: a name with a character
+// outside the header token set stays as written.
+function headerKey(name: string): string {
+  if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)) return name
+  return name.toLowerCase().replace(/(^|-)([a-z])/g, (_, dash: string, letter: string) => dash + letter.toUpperCase())
+}
+
+// sortRequired sorts "required" lists along schema positions only
+// (properties and items), as the gateway does; data inside enum values keeps its order.
+function sortRequired(schema: unknown): unknown {
+  if (!isObject(schema)) return schema
+  const out: Item = { ...schema }
+  const required = schema.required
+  if (Array.isArray(required) && required.every((name) => typeof name === 'string')) out.required = [...required].sort()
+  if (isObject(schema.properties)) {
+    out.properties = Object.fromEntries(Object.entries(schema.properties).map(([name, value]) => [name, sortRequired(value)]))
+  }
+  if (schema.items !== undefined) out.items = sortRequired(schema.items)
+  return out
 }
 
 function isObject(value: unknown): value is Item {
@@ -78,7 +137,9 @@ function sectionItems(policy: Policy, section: (typeof sections)[number]): Item[
   return (policy[section] ?? []).map((entry) => Object.fromEntries(Object.entries(entry)))
 }
 
-export function differences(before: Policy, after: Policy): Change[] {
+export function differences(original: Policy, edited: Policy): Change[] {
+  const before = canonicalPolicy(original)
+  const after = canonicalPolicy(edited)
   const changes: Change[] = []
   for (const section of sections) {
     const name = (item: Item) => (section === 'permits' ? `${item.role} → ${item.operation}` : String(item.id))

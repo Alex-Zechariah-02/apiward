@@ -2,7 +2,7 @@
 
 import type { MenuAction } from '../../shared/overlays'
 import type { ControlChange, Operation, Policy, Upstream } from '../../shared/api'
-import { canonical } from '../../shared/diff'
+import { canonical, canonicalPolicy } from '../../shared/diff'
 import { shapeIssue } from './shape'
 
 export type BoxKind = 'role' | 'operation' | 'api' | 'upstream'
@@ -162,8 +162,8 @@ function identities(policy: Policy): Map<string, unknown> {
   return items
 }
 export function changes(before: Policy, after: Policy): ControlChange[] {
-  const old = identities(before)
-  const next = identities(after)
+  const old = identities(canonicalPolicy(before))
+  const next = identities(canonicalPolicy(after))
   return [...new Set([...old.keys(), ...next.keys()])]
     .filter((key) => canonical(old.get(key)) !== canonical(next.get(key)))
     .map((key) => {
