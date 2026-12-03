@@ -40,7 +40,7 @@ func TestStaleIdleTimerKeepsConnection(t *testing.T) {
 // newer one, so it cannot close the connections made under it.
 func TestRetireKeepsNewerNetwork(t *testing.T) {
 	older, newer := closed(), closed()
-	p := newConnPool(testPool, &http.Transport{}, func() *Network { return newer }, func(*binding) {})
+	p := newConnPool(testPool, &http.Transport{}, func() *Network { return newer })
 	p.retire(newer)
 	p.retire(older)
 	if p.current != newer {

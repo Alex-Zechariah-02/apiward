@@ -117,7 +117,7 @@ func TestQuestionBounds(t *testing.T) {
 		field            string
 	}{
 		{"bounds reached", long, strings.Repeat("h", maxQuestionHost), headers(maxQuestionHeaders), roles(policy.MaxTokenRoles), ""},
-		{"path too long", long + "p", "", nil, nil, "path"},
+		{"canonical path beyond the policy target bound", long + "p", "", nil, nil, ""},
 		{"too many roles", "/", "", nil, roles(policy.MaxTokenRoles + 1), "roles"},
 		{"host too long", "/", strings.Repeat("h", maxQuestionHost+1), nil, nil, "host"},
 		{"too many headers", "/", "", headers(maxQuestionHeaders + 1), nil, "headers"},

@@ -43,7 +43,7 @@ func (p *upstreamProxy) modifyResponse(res *http.Response) error {
 	// switches anyway is not followed into a tunnel. The proxy closes the
 	// response, and with it the connection.
 	if res.StatusCode == http.StatusSwitchingProtocols {
-		return errProtocolSwitched
+		return ExchangeFailure(errProtocolSwitched, DeliveryUnknown)
 	}
 	// Only the gateway assigns the response's correlation reference.
 	res.Header.Del(compile.RequestIDHeader)

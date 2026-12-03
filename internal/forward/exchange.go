@@ -11,46 +11,60 @@ package forward
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptrace"
 	"sync/atomic"
 	"time"
 )
 
-// RoundTrip sends req on an idle connection to its bound endpoint or a new
-// one, and resends it once on a new connection as the file header states.
-// Forward has checked the binding. Once a connection is held the binding is
-// marked connected: from then on a failure may have reached the upstream.
-func (p *connPool) RoundTrip(req *http.Request) (*http.Response, error) {
-	b := bindingOf(req.Context())
+// pooled sends req on an idle connection to its bound endpoint or a new one,
+// and resends it once on a new connection as the file header states. Forward
+// has checked the binding.
+func (p *upstreamProxy) pooled(req *http.Request, b *binding) (*http.Response, error) {
+	pool := p.pool
+	ctx := req.Context()
 	e := b.destination.Endpoint()
-	key := poolKey{network: p.network(), scheme: e.Scheme(), address: e.Address(), profile: e.Profile()}
-	p.retire(key.network)
-	c := p.take(key)
-	reused := c != nil
-	if reused {
-		p.reuses.Add(1)
-	} else {
-		var err error
-		if c, err = p.dial(req.Context(), key); err != nil {
-			return nil, err
-		}
+	key := poolKey{network: pool.network(), scheme: e.Scheme(), address: e.Address(), profile: e.Profile()}
+	pool.retire(key.network)
+	if c := pool.take(key); c != nil {
+		pool.reuses.Add(1)
+		p.ejector.result(key.address, true, 0, time.Now())
+		return pool.reuse(req, c, key)
 	}
-	p.connected(b)
-	if !reused || !resendable(req) {
-		return c.conn.RoundTrip(req)
+	c, err := pool.dial(ctx, key)
+	if err != nil {
+		return nil, p.connectFailure(ctx, b, err)
 	}
+	p.ejector.result(key.address, true, 0, time.Now())
+	return c.send(req)
+}
+
+func (p *connPool) reuse(req *http.Request, c *pooledConn, key poolKey) (*http.Response, error) {
+	if !resendable(req) {
+		return c.send(req)
+	}
+	ctx := req.Context()
 	var answered atomic.Bool
 	trace := &httptrace.ClientTrace{GotFirstResponseByte: func() { answered.Store(true) }}
-	res, err := c.conn.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
-	if err == nil || answered.Load() || req.Context().Err() != nil {
+	res, err := c.send(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
+	if err == nil || answered.Load() || ctx.Err() != nil {
 		return res, err
 	}
-	fresh, dialErr := p.dial(req.Context(), key)
+	fresh, dialErr := p.dial(ctx, key)
 	if dialErr != nil {
-		return nil, errors.Join(err, dialErr)
+		// The dial did not send a second attempt. The first may have reached the upstream.
+		return nil, fmt.Errorf("%w (retry dial: %s)", err, dialErr.Error())
 	}
-	return fresh.conn.RoundTrip(req)
+	return fresh.send(req)
+}
+
+func (c *pooledConn) send(req *http.Request) (*http.Response, error) {
+	res, err := c.conn.RoundTrip(req)
+	if err != nil {
+		return nil, sentFailure(req.Context(), err)
+	}
+	return res, nil
 }
 
 // resendable reports a request that changes no data (RFC 9110 section 9.2.1)

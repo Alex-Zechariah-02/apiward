@@ -59,8 +59,6 @@ type pooledConn struct {
 // closing one may call its state hook, which takes the lock.
 type connPool struct {
 	settings PoolSettings
-	// connected marks a request's binding as holding a connection.
-	connected func(*binding)
 	// dials and reuses count the connections made and taken from the pool.
 	dials, reuses atomic.Int64
 	transport     *http.Transport // keep-alive; used only by NewClientConn
@@ -75,10 +73,10 @@ type connPool struct {
 	closed  bool
 }
 
-func newConnPool(settings PoolSettings, base *http.Transport, network func() *Network, connected func(*binding)) *connPool {
+func newConnPool(settings PoolSettings, base *http.Transport, network func() *Network) *connPool {
 	transport := base.Clone()
 	transport.DisableKeepAlives = false
-	return &connPool{settings: settings, transport: transport, network: network, connected: connected, idle: map[poolKey][]*pooledConn{}}
+	return &connPool{settings: settings, transport: transport, network: network, idle: map[poolKey][]*pooledConn{}}
 }
 
 // take returns an idle connection to key, reserved for one request, or nil.

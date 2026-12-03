@@ -92,7 +92,7 @@ func (c *Controller) EstablishBase(ctx context.Context, base BaseKind, actor str
 func (c *Controller) Activate(ctx context.Context, t store.TransitionRecord, candidate int64, checksum string, seconds int64) (Outcome, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := compile.DeadlineNow()
+	now, keep := compile.DeadlineNow()
 	if !c.ready() {
 		return c.unavailableOutcome(t.ID, t.Actor)
 	}
@@ -149,7 +149,11 @@ func (c *Controller) Activate(ctx context.Context, t store.TransitionRecord, can
 	// restart reads are the same instant.
 	deadline := time.UnixMilli(now.Add(time.Duration(seconds) * time.Second).UnixMilli())
 	change := store.RevisionChange{Parent: a.Confirmed, Origin: store.KindPublish, Actor: t.Actor, Deadline: deadline, Mode: store.ModeNormal, Candidate: candidate}
-	return c.publish(ctx, t, policy, change, a.Overrides, now)
+	result, status := c.publish(ctx, t, policy, change, a.Overrides, now)
+	if result.Outcome == store.OutcomeCommitted {
+		keep()
+	}
+	return result, status
 }
 
 // Resolve confirms or rolls back the current provisional base on an

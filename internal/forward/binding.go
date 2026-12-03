@@ -26,7 +26,7 @@ var (
 type binding struct {
 	destination  compile.Destination
 	forwardedFor string      // validated X-Forwarded-For chain from a trusted proxy; empty for untrusted peers
-	connected    atomic.Bool // a connection to the upstream was held
+	connected    atomic.Bool // the unpooled transport reported a connection
 	probe        uint64
 	upstream     time.Duration // from sending the request to the response headers
 	cancel       context.CancelCauseFunc

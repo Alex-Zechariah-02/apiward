@@ -97,7 +97,7 @@ func (c *Controller) ValidateOverride(ctx context.Context, actor string, expecte
 func (c *Controller) CreateOverride(ctx context.Context, t store.TransitionRecord, request OverrideRequest) (Outcome, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := compile.DeadlineNow()
+	now, keep := compile.DeadlineNow()
 	if !c.ready() {
 		return c.unavailableOutcome(t.ID, t.Actor)
 	}
@@ -123,7 +123,11 @@ func (c *Controller) CreateOverride(ctx context.Context, t store.TransitionRecor
 	}
 	o.Creation = t.ID
 	t.Override = o.ID
-	return c.publishOverrides(ctx, t, a, o, store.OverrideActive, now)
+	result, status := c.publishOverrides(ctx, t, a, o, store.OverrideActive, now)
+	if result.Outcome == store.OutcomeCommitted {
+		keep()
+	}
+	return result, status
 }
 
 // RevokeOverride ends an active override on an administrator's request. It

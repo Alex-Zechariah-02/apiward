@@ -109,12 +109,18 @@ func TestPoolNeverResends(t *testing.T) {
 	cases := []struct {
 		method, reason     string
 		accepted, requests int64
+		refuseRetry        bool
 	}{
-		{http.MethodPost, "outcome_unknown", 1, 2},
-		{http.MethodGet, "", 2, 3},
+		{http.MethodPost, "outcome_unknown", 1, 2, false},
+		{http.MethodGet, "", 2, 3, false},
+		{http.MethodGet, "outcome_unknown", 1, 2, true},
 	}
 	for _, tc := range cases {
-		t.Run(tc.method, func(t *testing.T) {
+		name := tc.method
+		if tc.refuseRetry {
+			name += "/retry-dial-refused"
+		}
+		t.Run(name, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
 				t.Fatal(err)
@@ -151,8 +157,13 @@ func TestPoolNeverResends(t *testing.T) {
 				t.Fatalf("first request: %q", reason)
 			}
 			waitIdle(t, proxy.pool, 1)
+			if tc.refuseRetry {
+				proxy.pool.transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
+					return nil, errRefused
+				}
+			}
 			if reason := send(); reason != tc.reason {
-				t.Fatalf("request failing on a reused connection: %q, want %q", reason, tc.reason)
+				t.Fatalf("delivery after failure on a reused connection: %q, want %q", reason, tc.reason)
 			}
 			listener.Close()
 			proxy.Close()

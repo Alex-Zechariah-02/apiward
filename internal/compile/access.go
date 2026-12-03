@@ -80,7 +80,7 @@ func NewQuestion(method, path, host string, headers map[string]string, roles []s
 // checkedPath applies the request handler's canonical-path check to a path
 // given as text, so the same targets are refused before routing.
 func checkedPath(text string) (string, bool) {
-	if !strings.HasPrefix(text, "/") || len(text) > policy.MaxTargetLength || strings.ContainsAny(text, "?#") {
+	if !strings.HasPrefix(text, "/") || strings.ContainsAny(text, "?#") {
 		return "", false
 	}
 	parsed, err := url.ParseRequestURI(text)

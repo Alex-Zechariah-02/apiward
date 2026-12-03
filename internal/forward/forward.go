@@ -136,7 +136,7 @@ func NewUpstreamProxy(timeouts UpstreamTimeouts, pool PoolSettings, network func
 		Protocols:              protocols,
 	}
 	if pool.MaxIdle > 0 {
-		p.pool = newConnPool(pool, p.transport, network, p.connected)
+		p.pool = newConnPool(pool, p.transport, network)
 	}
 	p.proxy = p.newReverseProxy()
 	return p, nil
@@ -163,12 +163,27 @@ func (p *upstreamProxy) Close() {
 	}
 }
 
-func (p *upstreamProxy) exchange(req *http.Request) (*http.Response, error) {
+func (p *upstreamProxy) exchange(req *http.Request, b *binding) (*http.Response, error) {
 	if p.pool != nil {
-		return p.pool.RoundTrip(req)
+		if b.probe == 0 {
+			return p.pooled(req, b)
+		}
+		// A recovery probe needs its own connection even if the pool has idle ones.
+		p.pool.dials.Add(1)
 	}
-	ctx := withNetwork(req.Context(), p.network())
-	return p.transport.RoundTrip(req.WithContext(ctx))
+	address := b.destination.Endpoint().Address()
+	ctx := httptrace.WithClientTrace(withNetwork(req.Context(), p.network()), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) {
+		b.connected.Store(true)
+		p.ejector.result(address, true, b.probe, time.Now())
+	}})
+	res, err := p.transport.RoundTrip(req.WithContext(ctx))
+	if err == nil {
+		return res, nil
+	}
+	if b.connected.Load() {
+		return nil, sentFailure(ctx, err)
+	}
+	return nil, p.connectFailure(ctx, b, err)
 }
 
 // Forward sends an admitted request to the upstream bound to it and copies
@@ -194,36 +209,8 @@ func (p *upstreamProxy) Forward(w http.ResponseWriter, r *http.Request) error {
 	ctx, cancel := context.WithCancelCause(r.Context())
 	defer cancel(nil)
 	b.cancel = cancel
-	if p.pool == nil {
-		// Only the pool reports its connection itself.
-		ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { p.connected(b) }})
-	}
-	defer func() { // a request that never connected, however it ends
-		if !b.connected.Load() {
-			p.ejector.settle(address, probe, r.Context().Err() != nil, time.Now())
-		}
-	}()
 	p.proxy.ServeHTTP(w, r.WithContext(ctx))
-	if b.failure == nil {
-		return nil
-	}
-	delivery := DeliveryNone
-	if b.connected.Load() {
-		if r.Context().Err() != nil {
-			delivery = DeliveryCancelled
-		} else {
-			delivery = DeliveryUnknown
-		}
-	}
-	return ExchangeFailure(b.failure, delivery)
-}
-
-// connected records that b's exchange holds a connection: a probe of an
-// ejected endpoint settles at once, not when its exchange ends.
-func (p *upstreamProxy) connected(b *binding) {
-	if b.connected.CompareAndSwap(false, true) {
-		p.ejector.result(b.destination.Endpoint().Address(), true, b.probe, time.Now())
-	}
+	return b.failure
 }
 
 // RoundTrip sends the outbound request through the pool or the transport and
@@ -231,8 +218,8 @@ func (p *upstreamProxy) connected(b *binding) {
 func (p *upstreamProxy) RoundTrip(req *http.Request) (*http.Response, error) {
 	b := bindingOf(req.Context())
 	start := time.Now()
-	res, err := p.exchange(req)
-	if err == nil && b != nil {
+	res, err := p.exchange(req, b)
+	if err == nil {
 		b.upstream = time.Since(start)
 	}
 	return res, err

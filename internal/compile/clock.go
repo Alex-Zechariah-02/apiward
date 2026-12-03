@@ -37,25 +37,29 @@ func TrustedNow() time.Time {
 }
 
 // DeadlineNow is trustedNow for setting a deadline: a provisional base's or an
-// override's. It first keeps any lead the wall clock has over the monotonic
-// estimate, so a deadline set from a wall clock that is ahead is still reached
-// after its own period if that clock is later set back. The cost is that, once
-// the lead is kept, later timestamps stay that far ahead until a restart, and
-// that restart waits for real time to pass them (the high-water check); the
-// deadline's own record already carries the lead. Other readings, including
-// every request, never raise it, so a brief forward step with no new deadline
-// leaves no trace.
-func DeadlineNow() time.Time {
+// override's. keep keeps the lead the wall clock has over the monotonic
+// estimate at this reading; the caller calls it once the deadline is
+// committed, so a deadline set from a wall clock that is ahead is still
+// reached after its own period if that clock is later set back. The cost is
+// that, once the lead is kept, later timestamps stay that far ahead until a
+// restart, and that restart waits for real time to pass them (the high-water
+// check); the deadline's own record already carries the lead. Other readings,
+// including every request and every refused change, never raise it, so a
+// brief forward step with no new deadline leaves no trace. now is the same
+// whether or not keep is called: it is already the later of the two clocks.
+func DeadlineNow() (now time.Time, keep func()) {
 	wall := time.Now().Round(0).Add(fault.WallOffset())
 	elapsed := time.Since(processStart)
 	lead := int64(wall.Sub(processStart.Round(0).Add(elapsed)))
-	for {
-		seen := wallLead.Load()
-		if lead <= seen || wallLead.CompareAndSwap(seen, lead) {
-			break
+	keep = func() {
+		for {
+			seen := wallLead.Load()
+			if lead <= seen || wallLead.CompareAndSwap(seen, lead) {
+				return
+			}
 		}
 	}
-	return trustedTime(wall, elapsed)
+	return trustedTime(wall, elapsed), keep
 }
 
 // trustedTime returns the later of the wall clock reading wall and the wall

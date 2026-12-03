@@ -3,10 +3,12 @@
 package forward
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"time"
 )
 
 // ForwardFailure maps a forwarding failure to the gateway's answer: 504 when
@@ -55,6 +57,25 @@ func ExchangeFailure(err error, delivery Delivery) error {
 		return fmt.Errorf("%w: %w: %w", ErrUpstreamTimeout, errMaybeSent, err)
 	}
 	return fmt.Errorf("%w: %w", errMaybeSent, err)
+}
+
+func (p *upstreamProxy) connectFailure(ctx context.Context, b *binding, err error) error {
+	p.ejector.settle(b.destination.Endpoint().Address(), b.probe, clientLeft(ctx, err), time.Now())
+	return ExchangeFailure(err, DeliveryNone)
+}
+
+func sentFailure(ctx context.Context, err error) error {
+	delivery := DeliveryUnknown
+	if clientLeft(ctx, err) {
+		delivery = DeliveryCancelled
+	}
+	return ExchangeFailure(err, delivery)
+}
+
+// clientLeft reports whether err is the request's context ending, read when
+// the exchange failed: a later cancel cannot turn an upstream failure into one.
+func clientLeft(ctx context.Context, err error) bool {
+	return ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded))
 }
 
 // FailureReason states what is known about the delivery of a request whose
