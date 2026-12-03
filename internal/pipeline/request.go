@@ -74,9 +74,9 @@ func (q *request) fail(stage int, reason string) {
 func (q *request) refuse(stage int, result string, status int, code, recorded string) {
 	q.settle(stage, result, status, recorded)
 	if budgetedRefusal(stage, status) {
-		q.audit.RecordRefusal(q.event)
+		q.event.Time = q.audit.RecordRefusal(q.event)
 	} else {
-		q.audit.Record(q.event)
+		q.event.Time = q.audit.Record(q.event)
 	}
 	q.outcome = outcomeRecorded
 	q.answer(status, code)
@@ -103,6 +103,7 @@ func (q *request) summarise(reason string, status int, code string) {
 	q.event.Reason = reason
 	q.settle(audit.StageIngress, audit.StageReject, status, code)
 	q.audit.Summarise(reason, q.event.ClientAddress)
+	q.event.Time = time.Now().UTC()
 	q.outcome = outcomeRecorded
 	q.answer(status, code)
 }
@@ -167,7 +168,7 @@ func (q *request) forwarded(status int, decision, code string) {
 	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
 	outcome := q.event
 	clear(outcome.Stages[:])
-	q.audit.Record(outcome)
+	q.event.Time = q.audit.Record(outcome)
 	q.outcome = outcomeRecorded
 	q.observations.Record(q.event)
 }
@@ -191,9 +192,9 @@ func (q *request) answered(decision, code, result string) {
 	q.event.Decision, q.event.Error, q.event.Stages[audit.StageRoute] = decision, code, result
 	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
 	if result == audit.StageReject {
-		q.audit.RecordRefusal(q.event)
+		q.event.Time = q.audit.RecordRefusal(q.event)
 	} else {
-		q.audit.Record(q.event)
+		q.event.Time = q.audit.Record(q.event)
 	}
 	q.outcome = outcomeRecorded
 	q.observations.Record(q.event)
@@ -222,7 +223,7 @@ func (q *request) recoverPanic() {
 	q.event.Kind, q.event.Decision = audit.RequestRejected, audit.DecisionFailed
 	q.event.Status, q.event.Error, q.event.Reason = http.StatusInternalServerError, codeInternal, codeInternal
 	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
-	q.audit.Record(q.event)
+	q.event.Time = q.audit.Record(q.event)
 	q.observations.Record(q.event)
 	writeError(q.w, http.StatusInternalServerError, codeInternal, q.event.RequestID)
 }

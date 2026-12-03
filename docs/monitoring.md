@@ -22,6 +22,7 @@ What the gateway reports about its own traffic: the metrics listener, the Admin 
 
 - The gateway keeps the last `limits.monitor_window` requests (default 10,000) in memory for the live views, the traffic summary, the refusal-spike alert and the impact preview.
 - At high rates the window covers less time: at 1,000 requests a second, 10,000 requests are about 10 seconds.
+- A request's `time` is the time of its final audit record, the same `time` `GET /admin/security-log` shows; the window counts each request at that time.
 
 ## Admin API reads
 

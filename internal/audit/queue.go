@@ -49,7 +49,7 @@ func (a *AuditLog) Commit(ctx context.Context, e Event) error {
 		return errAuditFailed
 	}
 	entry := &auditEntry{event: e, done: make(chan error, 1)}
-	if err := a.enqueue(entry); err != nil {
+	if err := a.enqueue(entry, time.Now().UTC()); err != nil {
 		return fmt.Errorf("%w: %w", errAuditFailed, err)
 	}
 	start := time.Now()
@@ -67,10 +67,15 @@ func (a *AuditLog) Commit(ctx context.Context, e Event) error {
 // because the log has failed, its queue has no room for it (see RecordRoom)
 // or it is closing, is counted; the writer writes the count with its next
 // batch, or as it ends.
-func (a *AuditLog) Record(e Event) {
-	if a.currentHealth() == healthFailed || a.enqueue(&auditEntry{event: e}) != nil {
+//
+// It returns the time the record is stamped with, also when it is lost,
+// so a live view of the same event shows the same time.
+func (a *AuditLog) Record(e Event) time.Time {
+	at := time.Now().UTC()
+	if a.currentHealth() == healthFailed || a.enqueue(&auditEntry{event: e}, at) != nil {
 		a.lost.Add(1)
 	}
+	return at
 }
 
 // RecordRoom is how many queued events still leave room for an event nobody
@@ -85,7 +90,7 @@ func RecordRoom(capacity int) int { return capacity - capacity/4 }
 // the next loss record; the writer numbers only written records, so seq
 // rises by one in file order. Queueing never waits, so the read lock is held
 // only briefly.
-func (a *AuditLog) enqueue(entry *auditEntry) error {
+func (a *AuditLog) enqueue(entry *auditEntry, at time.Time) error {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.closing {
@@ -94,7 +99,7 @@ func (a *AuditLog) enqueue(entry *auditEntry) error {
 	// Counted before the writer can receive it, so written never exceeds
 	// accepted.
 	a.accepted.Add(1)
-	entry.event = a.stamp(entry.event)
+	entry.event = a.stampAt(entry.event, at)
 	limit := cap(a.queue)
 	if entry.done == nil {
 		limit = RecordRoom(limit)
@@ -123,9 +128,12 @@ func (a *AuditLog) claim(limit int) bool {
 
 // stamp sets the schema and time of e and bounds its client-controlled
 // strings; the writer numbers it (seal) as it writes it.
-func (a *AuditLog) stamp(e Event) Event {
+func (a *AuditLog) stamp(e Event) Event { return a.stampAt(e, time.Now().UTC()) }
+
+// stampAt is stamp with the record's time given.
+func (a *AuditLog) stampAt(e Event, at time.Time) Event {
 	e.Schema = EventSchema
-	e.Time = time.Now().UTC()
+	e.Time = at
 	if e.ClientAddress != "" && a.privacy.Mode != "" {
 		e.ClientAddress = a.privacy.address(e.ClientAddress)
 	}

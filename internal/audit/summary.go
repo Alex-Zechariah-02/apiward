@@ -53,13 +53,13 @@ const RefusalRecords = 60
 // has had fewer than refusalRecords this interval, and otherwise counts it
 // in the summary under "<stage>/<reason>/<operation>", with exact counts.
 // Refusals from addresses beyond the summaryAddresses tracked are counted
-// too.
-func (a *AuditLog) RecordRefusal(e Event) {
+// too. It returns the record's time, or the time it was counted.
+func (a *AuditLog) RecordRefusal(e Event) time.Time {
 	if a.refusalBudget(e.ClientAddress) {
-		a.Record(e)
-		return
+		return a.Record(e)
 	}
 	a.Summarise(e.Stage+"/"+cmp.Or(e.Reason, e.Error)+"/"+e.Operation, e.ClientAddress)
+	return time.Now().UTC()
 }
 
 // refusalBudget takes one full refusal record from address's budget, or
