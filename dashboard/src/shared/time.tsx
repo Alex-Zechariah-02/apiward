@@ -205,6 +205,10 @@ export function Remaining(props: { until: string; onPassed: () => void; format?:
   const end = new Date(props.until).getTime()
   const now = useNow()
   const rereads = useRef(0)
+  // A new instant starts its rereads afresh: a reused countdown never carries spent ones.
+  useEffect(() => {
+    rereads.current = 0
+  }, [props.until])
   useEffect(() => {
     if (rereads.current < rereadsAfterEnd.length && now >= end + rereadsAfterEnd[rereads.current]) {
       rereads.current++

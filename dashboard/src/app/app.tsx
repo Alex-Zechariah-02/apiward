@@ -84,10 +84,13 @@ export function App() {
     setEntry(reply.kind === 'unknown' ? reply : 'done')
     if (reply.kind === 'ok') {
       signedIn(reply.body)
+    } else if (reply.kind === 'refused' && live.current) {
+      // A page restored from the back-forward cache learns here that its session ended.
+      signedOut('Your session has ended. Sign in again.')
     } else {
       setSession(null)
     }
-  }, [signedIn])
+  }, [signedIn, signedOut])
 
   useEffect(() => {
     resume()

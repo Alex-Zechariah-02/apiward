@@ -2,7 +2,8 @@
 
 import { useContext, useId, useState } from 'react'
 import { bad, decodeArray, isRecord, nullableStr, num, ok, str, type Decoder } from '../shared/decode'
-import { Can, usePoll, useResource } from '../shared/hooks'
+import { usePoll, useResource } from '../shared/hooks'
+import { Can } from '../shared/context'
 import { ViewMemory } from '../shared/memory'
 import { searchLog } from '../shared/links'
 import { Badge, Field, TableScroll } from '../shared/ui'

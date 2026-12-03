@@ -14,7 +14,14 @@ export function Explain(props: { term: string; plain: string; technical?: string
   const note = useRef<HTMLDivElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const pinned = useRef(false)
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const frame = useRef(0)
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current)
+      cancelAnimationFrame(frame.current)
+    },
+    [],
+  )
 
   function place() {
     const anchor = button.current?.getBoundingClientRect()
@@ -26,11 +33,17 @@ export function Explain(props: { term: string; plain: string; technical?: string
     element.style.left = `${left}px`
     element.style.top = below ? `${anchor.bottom + 8}px` : `${anchor.top - element.offsetHeight - 8}px`
   }
+  // follow keeps an open note beside its term while the page scrolls or content moves it.
+  function follow() {
+    if (!note.current?.matches(':popover-open')) return
+    place()
+    frame.current = requestAnimationFrame(follow)
+  }
   function show() {
     const element = note.current
     if (!element || element.matches(':popover-open')) return
     element.showPopover()
-    place()
+    follow()
   }
   function hide() {
     if (note.current?.matches(':popover-open')) note.current.hidePopover()

@@ -232,6 +232,7 @@ export function usePageScrollbar() {
     window.addEventListener('pointermove', near, { passive: true })
     return () => {
       clearTimeout(timer)
+      root.classList.remove('is-scrolling')
       window.removeEventListener('scroll', reveal)
       window.removeEventListener('pointermove', near)
     }

@@ -4,18 +4,8 @@ import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
 import { type Admin } from '../shared/http'
 import type { Permission, Reply, SessionInfo, Status } from '../shared/api'
 import { Problem } from '../shared/replies'
-import {
-  Can,
-  GatewayState,
-  inactive,
-  Navigate,
-  Outcomes,
-  liveMs,
-  usePoll,
-  useRereadWhen,
-  useResource,
-  type Gateway,
-} from '../shared/hooks'
+import { inactive, Outcomes, liveMs, usePoll, useRereadWhen, useResource } from '../shared/hooks'
+import { Can, GatewayState, Navigate, type Gateway } from '../shared/context'
 import { anyBody, decodeStatus } from '../shared/decode'
 import { createMemory, ViewMemory } from '../shared/memory'
 import { UnresolvedChanges } from './outcomes'

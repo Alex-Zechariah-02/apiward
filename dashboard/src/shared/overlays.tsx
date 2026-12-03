@@ -14,6 +14,14 @@ export function TooltipLayer() {
     let current: HTMLElement | null = null
     // focused says the tip belongs to the control with keyboard focus, not to the pointer.
     let focused = false
+    // at is where the shown tip's control was; content can move it without a scroll (a list growing above it).
+    let at: DOMRect | null = null
+    let frame = 0
+    const follow = () => {
+      frame = requestAnimationFrame(follow)
+      const box = current?.getBoundingClientRect()
+      if (box && at && (box.top !== at.top || box.left !== at.left)) scrolled()
+    }
     const show = (target: EventTarget | null, keyboard: boolean) => {
       const element = target instanceof Element ? target.closest<HTMLElement>('[data-tip]') : null
       if (element === current) return
@@ -21,15 +29,21 @@ export function TooltipLayer() {
       focused = keyboard
       // A labelled link in the wide sidebar already shows its words.
       const labelled = !!element?.closest('.shell:not(.is-rail)') && element.matches('.nav-group a, .sidebar-toggle')
+      cancelAnimationFrame(frame)
+      at = null
       if (!element?.dataset.tip || labelled || (keyboard && !element.matches(':focus-visible'))) {
         setTip(null)
         return
       }
       // A tip inside an open modal dialog is drawn in it: the dialog's top layer covers the rest of the page.
       const layer = element.closest('dialog[open]') ?? document.body
-      setTip({ text: element.dataset.tip, box: element.getBoundingClientRect(), side: element.closest('.sidebar') ? 'right' : 'top', layer })
+      at = element.getBoundingClientRect()
+      frame = requestAnimationFrame(follow)
+      setTip({ text: element.dataset.tip, box: at, side: element.closest('.sidebar') ? 'right' : 'top', layer })
     }
     const hide = () => {
+      cancelAnimationFrame(frame)
+      at = null
       current = null
       setTip(null)
     }
@@ -51,7 +65,10 @@ export function TooltipLayer() {
     document.addEventListener('focusout', hide)
     document.addEventListener('pointerdown', hide)
     window.addEventListener('scroll', scrolled, true)
+    window.addEventListener('resize', scrolled)
     return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', scrolled)
       document.removeEventListener('pointerover', over)
       document.removeEventListener('focusin', focus)
       document.removeEventListener('focusout', hide)
@@ -125,10 +142,16 @@ export function ActionMenu(props: { label: string; tip?: string; items: MenuActi
       const now = trigger.current?.getBoundingClientRect()
       if (!start || !now || Math.abs(now.top - start.top) > 1 || Math.abs(now.left - start.left) > 1) close(false)
     }
+    // Content can also move the button without a scroll or resize: it is checked each frame.
+    let frame = requestAnimationFrame(function check() {
+      moved()
+      frame = requestAnimationFrame(check)
+    })
     document.addEventListener('pointerdown', away)
     window.addEventListener('scroll', moved, true)
     window.addEventListener('resize', moved)
     return () => {
+      cancelAnimationFrame(frame)
       document.removeEventListener('pointerdown', away)
       window.removeEventListener('scroll', moved, true)
       window.removeEventListener('resize', moved)

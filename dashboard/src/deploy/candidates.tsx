@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { decodeCandidate, decodeRevision } from '../shared/decode'
-import { useGatewayState, usePaged, useRereadWhen, useResource } from '../shared/hooks'
+import { usePaged, useRereadWhen, useResource } from '../shared/hooks'
+import { useGatewayState } from '../shared/context'
 import { ActivationHistory } from './activation'
 import { TrialDecision } from './provisional'
 import { ListToolbar, matches, TableScroll } from '../shared/ui'

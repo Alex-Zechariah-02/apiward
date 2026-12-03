@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { decodePage } from '../shared/decode'
-import { useGatewayState, liveMs, usePoll, useResource } from '../shared/hooks'
+import { liveMs, usePoll, useResource } from '../shared/hooks'
+import { useGatewayState } from '../shared/context'
 import { PageHeader } from '../app/header'
 import { Problem } from '../shared/replies'
 import type { ViewProps } from '../app/views'

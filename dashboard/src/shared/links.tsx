@@ -1,7 +1,7 @@
 // Cross-reference links between pages and the focus they carry.
 
 import { useContext, useEffect, useSyncExternalStore, type ReactNode } from 'react'
-import { Can } from './hooks'
+import { Can } from './context'
 import { memoryKey, ViewMemory, type Memory } from './memory'
 import { focusParam, to, type View } from '../app/views'
 

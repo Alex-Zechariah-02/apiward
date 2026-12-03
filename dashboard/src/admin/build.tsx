@@ -1,7 +1,7 @@
 // The Team page's Gateway Build section: which binary is running and which
 // controls are compiled into it, read from the status reply.
 
-import { useGatewayState } from '../shared/hooks'
+import { useGatewayState } from '../shared/context'
 import { ReplyView } from '../shared/replies'
 import { TableScroll } from '../shared/ui'
 

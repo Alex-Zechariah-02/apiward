@@ -23,8 +23,10 @@ export function newKey(): string {
 // adminClient makes calls with one session's CSRF token. A 401 usually means
 // the session has ended, but a password change also answers 401 for a wrong
 // current password while the session goes on. So after a 401 the gateway is
-// asked whether the session is still live; only a 401 to that question calls
-// signedOut, and the dashboard drops everything it shows. A re-read that gets
+// asked whether the session is still live; only a 401 to that question, or a
+// live session with another CSRF token (this browser signed in again in
+// another tab, replacing it), calls signedOut, and the dashboard drops
+// everything it shows. A re-read that gets
 // no answer leaves the session alone: the gateway may be briefly unreachable. Several calls in flight
 // can all meet the end of one session; it ends once, so the notice made from
 // what the dashboard knew at that moment is not replaced by a later, emptier one.
@@ -34,7 +36,8 @@ export function adminClient(csrf: string, signedOut: () => void): Admin {
     const reply = await request(method, path, decode, init, signal)
     if (reply.kind === 'refused' && reply.status === 401) {
       const session = await request('GET', '/admin/session', decodeSession)
-      if (session.kind === 'refused' && session.status === 401 && !ended) {
+      const replaced = session.kind === 'ok' && session.body.csrf_token !== csrf
+      if (!ended && (replaced || (session.kind === 'refused' && session.status === 401))) {
         ended = true
         signedOut()
       }

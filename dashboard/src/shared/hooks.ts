@@ -1,11 +1,10 @@
-// Shared Dashboard hooks and signed-in context: scoped server reads, paged
-// lists, polling with inactivity pause, serialized mutations and gateway state.
+// Shared Dashboard hooks: scoped server reads, paged lists, polling with
+// inactivity pause, serialized mutations and the outcome register.
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Admin } from './http'
-import type { MutationRequest, Outcome, Permission, Reply, Status } from './api'
+import type { MutationRequest, Outcome, Reply } from './api'
 import { decodePage, type Decoder } from './decode'
-import type { Handoff, View } from '../app/views'
 
 function sameDeps(a: unknown[], b: unknown[]): boolean {
   return a.length === b.length && a.every((value, i) => Object.is(value, b[i]))
@@ -76,9 +75,13 @@ export function usePaged<T>(admin: Admin, path: string, decodeItem: Decoder<T>, 
   const [items, setItems] = useState<T[]>([])
   const [next, setNext] = useState<string | undefined>(undefined)
   const [current, setCurrent] = useState(false)
-  const [paging, setPaging] = useState(false)
+  // paging and pageProblem name the path they belong to, so a changed list never shows them.
+  const [paging, setPaging] = useState<string | null>(null)
   // pageProblem is the answer of a later page that could not be read.
-  const [pageProblem, setPageProblem] = useState<Reply<unknown> | null>(null)
+  const [pageProblem, setPageProblem] = useState<{ path: string; reply: Reply<unknown> } | null>(null)
+  // reading aborts the later-page reads in flight when the list changes or the view closes.
+  const reading = useRef<AbortController | null>(null)
+  useEffect(() => () => reading.current?.abort(), [path])
   // first counts first-page reads, so a later page that arrives after a
   // refresh is not appended to the new list.
   const first = useRef(0)
@@ -109,23 +112,25 @@ export function usePaged<T>(admin: Admin, path: string, decodeItem: Decoder<T>, 
     let cursor = next
     const list = first.current
     const separator = path.includes('?') ? '&' : '?'
-    setPaging(true)
+    const controller = new AbortController()
+    reading.current = controller
+    setPaging(path)
     setPageProblem(null)
     for (let page = 0; cursor && page < pages; page++) {
-      const reply = await admin.get(`${path}${separator}after=${encodeURIComponent(cursor)}`, pageDecoder)
+      const reply = await admin.get(`${path}${separator}after=${encodeURIComponent(cursor)}`, pageDecoder, controller.signal)
       if (list !== first.current) break
       if (reply.kind !== 'ok') {
-        if (reply.kind !== 'aborted') setPageProblem(reply)
+        if (reply.kind !== 'aborted') setPageProblem({ path, reply })
         break
       }
       setItems((current) => [...current, ...reply.body.items])
       cursor = reply.body.next
       setNext(cursor)
     }
-    setPaging(false)
+    if (reading.current === controller) setPaging(null)
   }
 
-  return { ...resource, items, next, current, paging, pageProblem, more: () => read(1), rest: (pages: number) => read(pages) }
+  return { ...resource, items, next, current, paging: paging === path, pageProblem: pageProblem?.path === path ? pageProblem.reply : null, more: () => read(1), rest: (pages: number) => read(pages) }
 }
 
 // Every read renews the administrator's session, so a page left open would
@@ -264,33 +269,3 @@ export interface OutcomeRegister {
 }
 
 export const Outcomes = createContext<OutcomeRegister | null>(null)
-
-// Gateway is the gateway's status as read by the signed-in shell. It is
-// reread on sign-in, on every change of view, after each change a view
-// makes, when a deadline it shows passes, and every second (liveMs).
-export interface Gateway extends Resource<Status> {
-  // facts is the last status read successfully, kept while later reads fail.
-  facts?: Status
-  // version changes when the facts change or someone asks for a reread, so
-  // reads that depend on the status run again then, not at every poll.
-  version: number
-  // critical says a trial or temporary rule is active, as last read.
-  critical: boolean
-}
-
-export const GatewayState = createContext<Gateway | null>(null)
-
-export function useGatewayState(): Gateway {
-  const state = useContext(GatewayState)
-  if (!state) throw new Error('useGatewayState outside the signed-in shell')
-  return state
-}
-
-// Navigate opens a view from a part of the page that is not a view itself,
-// such as the header's search.
-export const Navigate = createContext<((view: View, handoff?: Handoff) => void) | null>(null)
-
-// Can gives parts of the page that are not views, such as the header's search
-// and account links, the signed-in administrator's permissions. Like a view's
-// can(), it only decides what to offer; the server decides what is allowed.
-export const Can = createContext<(permission: Permission) => boolean>(() => false)
