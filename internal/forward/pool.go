@@ -6,6 +6,7 @@ package forward
 
 import (
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,12 +34,16 @@ type poolKey struct {
 	scheme, address, profile string
 }
 
-// connState is a pooled connection's lifecycle: lent may become idle or
-// closed, idle lent or closed, and closed is terminal.
+// connState is a pooled connection's lifecycle: sending (RoundTrip has not
+// returned) becomes lent or closed, lent idle or closed, idle sending or
+// closed, and closed is terminal. Only a lent connection may go back to the
+// pool: Go's transport runs the state hook before RoundTrip hands over a
+// bodyless response, and closing the connection then fails that response.
 type connState int
 
 const (
-	connLent connState = iota
+	connSending connState = iota
+	connLent
 	connIdle
 	connClosed
 )
@@ -107,15 +112,21 @@ func (p *connPool) pop(key poolKey) *pooledConn {
 	}
 	last := len(list) - 1
 	c := list[last]
-	list[last] = nil
-	if last == 0 {
-		delete(p.idle, key)
-	} else {
-		p.idle[key] = list[:last]
-	}
-	c.state = connLent
+	p.keep(key, slices.Delete(list, last, last+1))
+	c.state = connSending
 	c.timer.Stop()
 	return c
+}
+
+// sent marks c lent once RoundTrip has returned, then settles it: a
+// response without a body has already ended its exchange.
+func (p *connPool) sent(c *pooledConn) {
+	p.mu.Lock()
+	if c.state == connSending {
+		c.state = connLent
+	}
+	p.mu.Unlock()
+	p.changed(c)
 }
 
 // changed puts c back once its exchange has ended, or drops it when it can
@@ -181,19 +192,19 @@ func (p *connPool) remove(c *pooledConn) {
 	c.state = connClosed
 	c.timer.Stop()
 	list := p.idle[c.key]
-	for i, other := range list {
-		if other == c {
-			copy(list[i:], list[i+1:])
-			last := len(list) - 1
-			list[last] = nil
-			if last == 0 {
-				delete(p.idle, c.key)
-			} else {
-				p.idle[c.key] = list[:last]
-			}
-			break
-		}
+	if i := slices.Index(list, c); i >= 0 {
+		p.keep(c.key, slices.Delete(list, i, i+1))
 	}
+}
+
+// keep stores the idle list of key, deleting an empty one; the caller holds
+// the lock.
+func (p *connPool) keep(key poolKey, list []*pooledConn) {
+	if len(list) == 0 {
+		delete(p.idle, key)
+		return
+	}
+	p.idle[key] = list
 }
 
 // retire makes n the current network when it is still the loaded one. Idle connections made under another

@@ -37,17 +37,17 @@ func (p *upstreamProxy) pooled(req *http.Request, b *binding) (*http.Response, e
 		return nil, p.connectFailure(ctx, b, err)
 	}
 	p.ejector.result(key.address, true, 0, time.Now())
-	return c.send(req)
+	return pool.send(c, req)
 }
 
 func (p *connPool) reuse(req *http.Request, c *pooledConn, key poolKey) (*http.Response, error) {
 	if !resendable(req) {
-		return c.send(req)
+		return p.send(c, req)
 	}
 	ctx := req.Context()
 	var answered atomic.Bool
 	trace := &httptrace.ClientTrace{GotFirstResponseByte: func() { answered.Store(true) }}
-	res, err := c.send(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
+	res, err := p.send(c, req.WithContext(httptrace.WithClientTrace(ctx, trace)))
 	if err == nil || answered.Load() || ctx.Err() != nil {
 		return res, err
 	}
@@ -56,11 +56,12 @@ func (p *connPool) reuse(req *http.Request, c *pooledConn, key poolKey) (*http.R
 		// The dial did not send a second attempt. The first may have reached the upstream.
 		return nil, fmt.Errorf("%w (retry dial: %s)", err, dialErr.Error())
 	}
-	return fresh.send(req)
+	return p.send(fresh, req)
 }
 
-func (c *pooledConn) send(req *http.Request) (*http.Response, error) {
+func (p *connPool) send(c *pooledConn, req *http.Request) (*http.Response, error) {
 	res, err := c.conn.RoundTrip(req)
+	p.sent(c)
 	if err != nil {
 		return nil, sentFailure(req.Context(), err)
 	}
@@ -89,7 +90,7 @@ func (p *connPool) dial(ctx context.Context, key poolKey) (*pooledConn, error) {
 	if err := conn.Reserve(); err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}
-	c := &pooledConn{conn: conn, key: key}
+	c := &pooledConn{conn: conn, key: key, state: connSending}
 	c.timer = time.AfterFunc(p.settings.IdleTimeout, func() {
 		if p.expire(c, time.Now()) {
 			// #nosec G104 -- an expired idle connection: no request waits on its close

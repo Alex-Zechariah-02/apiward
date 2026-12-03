@@ -244,3 +244,34 @@ func TestPoolRetiresEarlierNetwork(t *testing.T) {
 		t.Fatalf("the earlier connection was not retired: %d dials, %d reuses", stats.Dials, stats.Reuses)
 	}
 }
+
+// Two requests answered without a body run on two connections while the
+// pool keeps one; the connection the full pool cannot keep is closed only
+// after its response reached the request, so both are forwarded.
+func TestPoolFullKeepsBodylessResponse(t *testing.T) {
+	var gate atomic.Pointer[chan struct{}]
+	ready := make(chan struct{}, 2)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		ready <- struct{}{}
+		<-*gate.Load()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(s.Close)
+	_, send := forwarder(t, closed(), PoolSettings{MaxIdle: 1, IdleTimeout: time.Hour}, policy.Upstream{ID: "u", Dial: s.Listener.Addr().String()}, http.MethodGet)
+	for round := range 40 {
+		open := make(chan struct{})
+		gate.Store(&open)
+		reasons := make(chan string, 2)
+		for range 2 {
+			go func() { reasons <- send() }()
+		}
+		<-ready
+		<-ready
+		close(open)
+		for range 2 {
+			if reason := <-reasons; reason != "" {
+				t.Fatalf("round %d: a 204 the upstream sent failed with %q", round, reason)
+			}
+		}
+	}
+}
