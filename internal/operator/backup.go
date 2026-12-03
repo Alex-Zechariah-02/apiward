@@ -28,12 +28,16 @@ type backupManifest struct {
 	Bytes         int64     `json:"bytes"`
 }
 
+// backupKind is the audit record of a written backup, also when a retry records it again.
+const backupKind = "operator.backup"
+
 func manifestPath(backup string) string { return backup + ".manifest.json" }
 
 // runBackup writes a consistent snapshot with VACUUM INTO, which reads the
 // database through SQLite and so includes changes still in the WAL. The
 // snapshot is verified before it gets its final name, so an interrupted or
-// failed backup never looks complete.
+// failed backup never looks complete. A complete output whose audit record
+// was lost is recorded again instead of replaced.
 func runBackup(o *operatorContext, flags map[string]string) (code int, err error) {
 	output := flags["output"]
 	if output == "" {
@@ -47,8 +51,24 @@ func runBackup(o *operatorContext, flags map[string]string) (code int, err error
 	if err != nil {
 		return 1, err
 	}
+	retry := false
+	var existingManifest backupManifest
+	var existingSum string
+	var existingInfo os.FileInfo
 	if outputFound && manifestFound {
-		return 1, fmt.Errorf("%s already exists; a backup never replaces a file", output)
+		exists := fmt.Errorf("%s already exists; a backup never replaces a file", output)
+		manifest, err := backupChecks(output)
+		if err != nil {
+			return 1, exists
+		}
+		sum, size, info, err := fileDigest(output)
+		if err != nil || sum != manifest.SHA256 || size != manifest.Bytes {
+			return 1, exists
+		}
+		retry = true
+		existingManifest = manifest
+		existingSum = sum
+		existingInfo = info
 	}
 	st, err := store.OpenStore(o.config.Database)
 	if err != nil {
@@ -67,6 +87,22 @@ func runBackup(o *operatorContext, flags map[string]string) (code int, err error
 	// the copy instead of after.
 	if o.audit.Failed() {
 		return 1, errors.New("the audit log cannot record a backup now; nothing was copied")
+	}
+	if retry {
+		if existingManifest.Installation != a.Installation {
+			return 1, fmt.Errorf("%s already exists; a backup never replaces a file", output)
+		}
+		if err := samePath(output, existingInfo); err != nil {
+			return 1, err
+		}
+		if err := filecheck.SyncDir(filepath.Dir(output)); err != nil {
+			return 1, fmt.Errorf("syncing the backup's directory: %w", err)
+		}
+		if err := o.record(audit.Event{Kind: backupKind, File: filepath.Base(output), Revision: existingManifest.Revision}); err != nil {
+			return 1, err
+		}
+		fmt.Printf("backup %s written (revision %d, sha256 %s)\n", output, existingManifest.Revision, existingSum)
+		return 0, nil
 	}
 	partial := output + ".partial"
 	if manifestFound {
@@ -149,7 +185,7 @@ func runBackup(o *operatorContext, flags map[string]string) (code int, err error
 	if err := filecheck.SyncDir(filepath.Dir(output)); err != nil {
 		return 1, fmt.Errorf("syncing the backup's directory: %w", err)
 	}
-	if err := o.record(audit.Event{Kind: "operator.backup", File: filepath.Base(output), Revision: a.Confirmed}); err != nil {
+	if err := o.record(audit.Event{Kind: backupKind, File: filepath.Base(output), Revision: a.Confirmed}); err != nil {
 		return 1, err
 	}
 	complete = true
