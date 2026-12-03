@@ -42,7 +42,7 @@ func runEnrol(o *operatorContext, flags map[string]string) (int, error) {
 		return 1, err
 	}
 	if err := st.IssueEnrolment(o.ctx, t, e, now); err != nil {
-		return 1, err
+		return 1, o.recordFailed(t.ID, t.Target, err)
 	}
 	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
 		return 1, err
@@ -81,10 +81,10 @@ func runDisable(o *operatorContext, flags map[string]string) (int, error) {
 	}
 	err = st.DisableAdministrator(o.ctx, t, name, time.Now())
 	if errors.Is(err, store.ErrNotUpdated) {
-		return 1, fmt.Errorf("no administrator is named %q", name)
+		return 1, o.recordFailed(t.ID, name, fmt.Errorf("no administrator is named %q", name))
 	}
 	if err != nil {
-		return 1, err
+		return 1, o.recordFailed(t.ID, name, err)
 	}
 	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
 		return 1, err

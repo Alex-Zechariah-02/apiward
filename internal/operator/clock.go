@@ -38,7 +38,7 @@ func runRecoverClock(o *operatorContext) (int, error) {
 	}
 	ended, err := st.ResetClock(o.ctx, baseID, o.actor, a, now)
 	if err != nil {
-		return 1, fmt.Errorf("resetting clock high-water mark: %w", err)
+		return 1, o.recordFailed(baseID, store.ResetTarget, fmt.Errorf("resetting clock high-water mark: %w", err))
 	}
 	if err := o.record(audit.Event{
 		Kind:         store.KindClockReset,

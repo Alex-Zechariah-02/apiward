@@ -112,6 +112,17 @@ func (o *operatorContext) record(e audit.Event) error {
 	return nil
 }
 
+// recordFailed writes a durable transition.failed event after a mutation fails
+// following transition.intent, joining any audit error onto cause.
+func (o *operatorContext) recordFailed(transitionID, target string, cause error) error {
+	return errors.Join(cause, o.record(audit.Event{
+		Kind:       audit.TransitionFailed,
+		Transition: transitionID,
+		Target:     target,
+		Reason:     "STORE_ERROR",
+	}))
+}
+
 func randomHex(n int) string {
 	b := make([]byte, n)
 	rand.Read(b)
@@ -152,7 +163,7 @@ func runInstall(o *operatorContext, flags map[string]string) (int, error) {
 	}
 	st, err := store.CreateStore(o.ctx, o.config.Database, installation, first, t, now)
 	if err != nil {
-		return 1, fmt.Errorf("installing: %w", err)
+		return 1, o.recordFailed(t.ID, name, fmt.Errorf("installing: %w", err))
 	}
 	defer st.Close()
 	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
@@ -189,7 +200,7 @@ func runMigrate(o *operatorContext) (int, error) {
 		return 1, err
 	}
 	if err := st.Migrate(o.ctx, from, t, time.Now()); err != nil {
-		return 1, fmt.Errorf("migrating: %w", err)
+		return 1, o.recordFailed(t.ID, t.Target, fmt.Errorf("migrating: %w", err))
 	}
 	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
 		return 1, err

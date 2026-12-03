@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
@@ -98,25 +100,36 @@ func readBounded(path string, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-// writeNewFile writes value as JSON to a file that must not exist yet.
-func writeNewFile(path string, value any) error {
-	// 0600 keeps the manifest owner-only where mode bits apply; O_EXCL never replaces.
-	// #nosec G304 -- a manifest path an operator command names
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+// writeNewFile stages value as JSON in a private sibling file, syncs it and
+// publishes it to path without overwriting an existing file.
+func writeNewFile(path string, value any) (err error) {
+	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(value, "", "  ")
+	dir := filepath.Dir(path)
+	file, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
-		return errors.Join(err, file.Close(), os.Remove(path))
+		return err
+	}
+	tmp := file.Name()
+	defer func() {
+		if rmErr := os.Remove(tmp); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			err = errors.Join(err, rmErr)
+		}
+	}()
+	if err := file.Chmod(0o600); err != nil {
+		return errors.Join(err, file.Close())
 	}
 	_, err = file.Write(append(data, '\n'))
 	if err == nil {
 		err = file.Sync()
 	}
-	err = errors.Join(err, file.Close())
-	if err != nil {
-		err = errors.Join(err, os.Remove(path))
+	if err = errors.Join(err, file.Close()); err != nil {
+		return err
 	}
-	return err
+	if err := os.Link(tmp, path); err != nil {
+		return err
+	}
+	return filecheck.SyncDir(dir)
 }

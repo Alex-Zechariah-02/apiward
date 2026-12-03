@@ -74,31 +74,37 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 		return 1, err
 	}
 	if err := markRecovery(o.ctx, staging, t, episode, now); err != nil {
-		return 1, fmt.Errorf("marking the staged database: %w", err)
+		return 1, o.recordFailed(t.ID, filepath.Base(backup), fmt.Errorf("marking the staged database: %w", err))
 	}
 	fault.CrashPoint("restore-before-promote")
 
 	retired := ""
+	liveDir := filepath.Dir(live)
 	_, err = os.Stat(live)
 	switch {
 	case err == nil:
 		retired = fmt.Sprintf("%s.replaced-%s-%s", live, now.UTC().Format("20060102T150405Z"), randomHex(4))
 		if err := filecheck.Rename(live, retired); err != nil {
-			return 1, err
+			return 1, o.recordFailed(t.ID, filepath.Base(backup), err)
+		}
+		// Keep the retired name durable before promoting staging over live.
+		if err := filecheck.SyncDir(liveDir); err != nil {
+			err = errors.Join(err, filecheck.Rename(retired, live), filecheck.SyncDir(liveDir))
+			return 1, o.recordFailed(t.ID, filepath.Base(backup), err)
 		}
 	case !errors.Is(err, fs.ErrNotExist):
-		return 1, fmt.Errorf("inspecting the live database: %w", err)
+		return 1, o.recordFailed(t.ID, filepath.Base(backup), fmt.Errorf("inspecting the live database: %w", err))
 	}
 	fault.CrashPoint("restore-after-retire")
 	if err := filecheck.Rename(staging, live); err != nil {
 		if retired != "" {
-			err = errors.Join(err, filecheck.Rename(retired, live))
+			err = errors.Join(err, filecheck.Rename(retired, live), filecheck.SyncDir(liveDir))
 		}
-		return 1, err
+		return 1, o.recordFailed(t.ID, filepath.Base(backup), err)
 	}
 	// The renamed names must be durable before the restore is recorded done.
-	if err := filecheck.SyncDir(filepath.Dir(live)); err != nil {
-		return 1, err
+	if err := filecheck.SyncDir(liveDir); err != nil {
+		return 1, o.recordFailed(t.ID, filepath.Base(backup), err)
 	}
 	fault.CrashPoint("restore-after-promote")
 
@@ -178,22 +184,22 @@ func removeFiles(paths ...string) error {
 	return joined
 }
 
-// A retry removes only a verified staging database of this installation.
-// Unknown or damaged files need explicit operator disposition, not deletion.
+// A retry removes only a verified staging database of this installation, or an
+// empty regular file left between CreatePrivate and VACUUM INTO with no
+// companion journals. Unknown or damaged files need explicit disposition.
 func removeStagedDatabase(ctx context.Context, path, installation string) error {
-	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-		for _, companion := range []string{path + "-wal", path + "-shm", path + "-journal"} {
-			found, err := present(companion)
-			if err != nil {
-				return err
-			}
-			if found {
-				return fmt.Errorf("unverified staging companion %s; move it aside explicitly", companion)
-			}
-		}
-		return nil
-	} else if err != nil {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ensureNoCompanions(path)
+	}
+	if err != nil {
 		return err
+	}
+	if info.Mode().IsRegular() && info.Size() == 0 {
+		if err := ensureNoCompanions(path); err != nil {
+			return err
+		}
+		return removeFiles(path)
 	}
 	db, err := sql.Open("sqlite", store.DatabaseURI(path)+"?mode=ro&_pragma=foreign_keys(ON)")
 	if err != nil {
@@ -210,4 +216,17 @@ func removeStagedDatabase(ctx context.Context, path, installation string) error 
 		return fmt.Errorf("refusing to remove unverified staging file %s; move it aside explicitly: %w", path, errors.Join(err, errors.New("staging identity must match this installation")))
 	}
 	return removeFiles(path, path+"-wal", path+"-shm", path+"-journal")
+}
+
+func ensureNoCompanions(path string) error {
+	for _, companion := range []string{path + "-wal", path + "-shm", path + "-journal"} {
+		found, err := present(companion)
+		if err != nil {
+			return err
+		}
+		if found {
+			return fmt.Errorf("unverified staging companion %s; move it aside explicitly", companion)
+		}
+	}
+	return nil
 }
