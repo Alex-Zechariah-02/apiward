@@ -169,12 +169,14 @@ test.describe.serial('dashboard', () => {
     expect(changesIdle.length).toBeGreaterThanOrEqual(4)
     expect(changesIdle.length).toBeLessThanOrEqual(8)
     // The Overview also rereads its traffic figures and recent refusals each
-    // second and its alerts every 5 seconds, and nothing more.
+    // second, and its alerts and Policy Timeline every 5 seconds (each of
+    // those reads is a security-log record), and nothing more.
     const idle = await idleReads('Overview')
-    expect(idle.filter((path) => path !== '/admin/traffic' && path !== '/admin/events' && path !== '/admin/status' && path !== '/admin/alerts')).toEqual([])
-    const alertReads = idle.filter((path) => path === '/admin/alerts').length
-    expect(alertReads).toBeGreaterThanOrEqual(1)
-    expect(alertReads).toBeLessThanOrEqual(2)
+    expect(idle.filter((path) => path !== '/admin/traffic' && path !== '/admin/events' && path !== '/admin/status' && path !== '/admin/alerts' && path !== '/admin/history')).toEqual([])
+    for (const path of ['/admin/alerts', '/admin/history']) {
+      expect(idle.filter((p) => p === path).length, path).toBeGreaterThanOrEqual(1)
+      expect(idle.filter((p) => p === path).length, path).toBeLessThanOrEqual(2)
+    }
     for (const path of ['/admin/traffic', '/admin/events', '/admin/status']) {
       expect(idle.filter((p) => p === path).length, path).toBeGreaterThanOrEqual(4)
       expect(idle.filter((p) => p === path).length, path).toBeLessThanOrEqual(8)

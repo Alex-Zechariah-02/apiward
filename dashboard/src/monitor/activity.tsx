@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { Admin } from '../shared/http'
 import type { HistoryEntry } from '../shared/api'
 import { decodeHistoryEntry, decodePage } from '../shared/decode'
-import { liveMs, usePoll, useRereadWhen, useResource } from '../shared/hooks'
+import { liveMs, loggedMs, usePoll, useRereadWhen, useResource } from '../shared/hooks'
 import { useGatewayState } from '../shared/context'
 import { actorName, Problem, ReplyView } from '../shared/replies'
 import { TableScroll, type Tone } from '../shared/ui'
@@ -158,15 +158,15 @@ const timelinePath = `/admin/history?order=desc&outcome=committed&limit=${timeli
 // rules and blocks.
 function PolicyTimeline({ admin }: { admin: Admin }) {
   // It rereads at once when the gateway's status changes or someone asks for
-  // a reread (each change made and each deadline shown), and with the live
-  // figures: blocks and key reloads leave the status unchanged.
+  // a reread (each change made and each deadline shown), and with the alerts:
+  // a block leaves the status unchanged, and each read is a security-log record.
   const state = useGatewayState()
   const history = useResource<HistoryEntry[]>(async (signal) => {
     const reply = await admin.get(timelinePath, decodePage(decodeHistoryEntry), signal)
     return reply.kind === 'ok' ? { ...reply, body: reply.body.items } : reply
   }, [])
   useRereadWhen(state.version, history.refresh)
-  usePoll([history], liveMs, state.critical)
+  usePoll([history], loggedMs, false)
   return (
     <section className="card card-pad" aria-labelledby="timeline-title">
       <div className="card-head">

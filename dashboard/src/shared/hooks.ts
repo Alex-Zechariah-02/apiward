@@ -167,6 +167,11 @@ export function inactive(): boolean {
 // pause above still stops them on an unattended page.
 export const liveMs = 1_000
 
+// loggedMs is how often a page rereads what the gateway records in its
+// security log on each read (alerts, history): every second would add a
+// record each second.
+export const loggedMs = 5_000
+
 // usePoll rereads resources every ms while the page is visible (ms null: no
 // timer), and at once whenever the page becomes visible again, so a tab coming
 // back to the front never goes on showing what it read before it was hidden.

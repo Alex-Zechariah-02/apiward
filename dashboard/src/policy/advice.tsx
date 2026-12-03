@@ -2,7 +2,7 @@
 
 import { useContext, useId, useState } from 'react'
 import { bad, decodeArray, isRecord, nullableStr, num, ok, str, type Decoder } from '../shared/decode'
-import { usePoll, useResource } from '../shared/hooks'
+import { loggedMs, usePoll, useResource } from '../shared/hooks'
 import { Can } from '../shared/context'
 import { ViewMemory } from '../shared/memory'
 import { searchLog } from '../shared/links'
@@ -176,7 +176,7 @@ export function Alerts({ admin, open }: { admin: ViewProps['admin']; open: ViewP
   const can = useContext(Can)
   // Refusals open in the Security Log for an administrator who may read it, else in Live Traffic.
   const seeRefusals = () => (can('read_history') ? searchLog(memory, { decision: 'refused' }) : open('live-traffic'))
-  usePoll([alerts], 5_000, false)
+  usePoll([alerts], loggedMs, false)
   if (alerts.reply && alerts.reply.kind !== 'ok') {
     return (
       <section className="section" aria-label="Alerts">
