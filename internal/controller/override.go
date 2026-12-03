@@ -93,6 +93,12 @@ func (r OverrideRequest) check() (store.Override, error) {
 // that target, or gives them back, so the override would no longer govern
 // the requests it was created for.
 func overrideConflict(before, after policy.Policy, overrides []store.Override) *store.Override {
+	if canonical, err := policy.Canonical(before); err == nil {
+		before = canonical
+	}
+	if canonical, err := policy.Canonical(after); err == nil {
+		after = canonical
+	}
 	changed := map[string]bool{}
 	var movedTargets []string
 	for _, c := range compile.PolicyChanges(before, after) {

@@ -97,18 +97,22 @@ func (c *Controller) startPermitUseSaver() {
 			case <-stop:
 				return
 			case <-ticker.C:
-				c.savePermitUse()
+				if err := c.savePermitUse(context.Background()); err != nil {
+					c.logger.Error("saving permission use", "error", err)
+				}
 			}
 		}
 	})
 }
 
-func (c *Controller) savePermitUse() {
+// savePermitUse saves the permission use within its own ShutdownWait, which
+// a stop bound already spent does not shorten.
+func (c *Controller) savePermitUse(parent context.Context) error {
 	c.mu.Lock()
 	st := c.store
 	c.mu.Unlock()
 	if st == nil {
-		return
+		return nil
 	}
 	now := compile.TrustedNow()
 	snap := c.observations.PermitUseSnapshot(now)
@@ -116,11 +120,9 @@ func (c *Controller) savePermitUse() {
 	for pair, at := range snap.Used {
 		state.Used = append(state.Used, store.PermitUseRow{Role: pair[0], Operation: pair[1], LastUsed: at})
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), ShutdownWait)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), ShutdownWait)
 	defer cancel()
-	if err := st.ReplacePermitUse(ctx, state, now.Add(-monitor.PermitUseWindowDays*24*time.Hour)); err != nil {
-		c.logger.Error("saving permission use", "error", err)
-	}
+	return st.ReplacePermitUse(ctx, state, now.Add(-monitor.PermitUseWindowDays*24*time.Hour))
 }
 
 // Stop begins the stop (see BeginStop), shuts the Admin API down, waiting at
@@ -178,13 +180,13 @@ func (c *Controller) shutdown(ctx context.Context) error {
 	// is shut down without holding it.
 	err := stopAdmin(ctx, admin)
 	c.permitWG.Wait()
-	c.savePermitUse()
+	saveErr := c.savePermitUse(ctx)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.phase = phaseStopped
 	c.state.Store(stateStopped)
-	errs := []error{err}
+	errs := []error{err, saveErr}
 	// A controller stopped before Open finished holds no audit log; Open
 	// closes what it opened when it sees the stop.
 	if c.audit != nil {
