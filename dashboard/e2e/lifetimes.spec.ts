@@ -1,10 +1,12 @@
-// What outlives a session, a list or a layout: a session replaced in another
-// tab, a page restored from the back-forward cache, the page scrollbar after
-// signing out, later pages of a list whose question changed, and the menu and
-// tip of a control that content moves.
+// What outlives a session, a list, a layout or an instant: a session replaced
+// in another tab, a page restored from the back-forward cache, the page
+// scrollbar after signing out, later pages of a list whose question changed,
+// the menu, tip and explanation of a control that content moves, and a
+// countdown whose instant changes.
 
 import { expect, test, type Locator } from '@playwright/test'
 import { adminURL } from './env'
+import { drawer, openLink, send } from './drawer'
 import { go, signIn } from './pages'
 import { admin, adminContext, finish, open, password, ready } from './setup'
 
@@ -28,6 +30,8 @@ async function ended() {
 async function menuTrigger(): Promise<Locator> {
   await go(admin, 'Policy')
   await admin.getByRole('tab', { name: 'Canvas', exact: true }).click()
+  // The Designer focuses the chosen tab a frame after the click; waiting a frame keeps it from taking later focus.
+  await admin.evaluate(() => new Promise((done) => requestAnimationFrame(done)))
   const trigger = admin.locator('.designer-card-add').first()
   await expect(trigger).toBeVisible()
   return trigger
@@ -115,5 +119,52 @@ test.describe('lifetimes', () => {
       })
       .toBe(6)
     await unshift()
+  })
+
+  test('an open explanation follows its term when content moves it', async () => {
+    const item = await send('/reports/summary')
+    await go(admin, 'Overview')
+    await openLink(admin, item.request_id).click()
+    const term = drawer(admin).locator('.explain-term').first()
+    await term.click()
+    const note = admin.locator('.explain-note:popover-open')
+    await expect(note).toBeVisible()
+    const gap = async () => {
+      const [n, t] = await Promise.all([note.boundingBox(), term.boundingBox()])
+      return n && t ? Math.round(n.y - t.y) : null
+    }
+    const before = await gap()
+    await admin.evaluate(() => {
+      const list = document.querySelector('.path-steps')
+      const block = document.createElement('div')
+      block.id = 'shift'
+      block.style.height = '40px'
+      list?.parentElement?.insertBefore(block, list)
+    })
+    await expect.poll(gap).toBe(before)
+    await unshift()
+    await admin.keyboard.press('Escape')
+    await admin.goBack()
+  })
+
+  test('a Designer countdown whose instant changes rereads the trial after the new instant', async () => {
+    // A trial whose deadline passed long ago spends every reread; the gateway then reports a new deadline.
+    let deadline = Date.now() - 30_000
+    const reads: number[] = []
+    await admin.route('**/admin/provisional', (route) => {
+      reads.push(Date.now())
+      const activation = { revision: 9, candidate: 9, rollback_target: 2, deadline: new Date(deadline).toISOString(), activated_at: new Date().toISOString(), actor: 'admin' }
+      return route.fulfill({ json: { activation, changes: [] } })
+    })
+    await go(admin, 'Policy')
+    await expect(admin.getByText('time reached, but the gateway has not reported it ended; refresh')).toBeVisible()
+    deadline = Date.now() + 2_000
+    await admin.getByRole('main').getByRole('button', { name: 'Refresh', exact: true }).click()
+    await expect(admin.getByText(/Version 9 is on trial until .* s left/)).toBeVisible()
+    await expect.poll(() => reads.filter((at) => at > deadline).length, { timeout: 10_000 }).toBeGreaterThan(0)
+    await expect(admin.getByText('time reached; waiting for the gateway to end it')).toBeVisible()
+    await admin.unroute('**/admin/provisional')
+    await admin.getByRole('main').getByRole('button', { name: 'Refresh', exact: true }).click()
+    await expect(admin.getByText(/is on trial until/)).toHaveCount(0)
   })
 })
