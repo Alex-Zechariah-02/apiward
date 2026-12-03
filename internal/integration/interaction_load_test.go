@@ -51,7 +51,7 @@ func TestConcurrentOverridesAndActivation(t *testing.T) {
 		var activationCode, creationCode int
 		concurrently(
 			func() {
-				activationCode, activation, _ = e.Activate(harness, staged.Candidate.CandidateRecord, 60, `"r1"`, fmt.Sprintf("race-activate-%02d-xx", round))
+				activationCode, activation, _ = e.Activate(harness, staged.Candidate, 60, `"r1"`, fmt.Sprintf("race-activate-%02d-xx", round))
 			},
 			func() {
 				creationCode, creation, _ = e.CreateOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 600), `"r1"`, fmt.Sprintf("race-create-%02d-xxxx", round))

@@ -7,7 +7,7 @@ import { decodeCandidate, decodeOutcome } from '../shared/decode'
 import { differences, removedApis } from '../shared/diff'
 import { useMutation, useResource } from '../shared/hooks'
 import { ImpactPreview } from './impact'
-import { Badge, describedBy, Field, fieldError } from '../shared/ui'
+import { describedBy, Field, fieldError } from '../shared/ui'
 import { ChangeSet } from '../shared/review'
 import { Confirm, TypedConfirmation } from '../shared/dialogs'
 import { duration, Time } from '../shared/time'
@@ -103,7 +103,6 @@ export function CandidateDetail(props: {
           Change {props.id}
         </h2>
         {candidate ? <CandidateStatus status={candidate.status} /> : null}
-        {candidate?.active ? <Badge tone="ok">Active</Badge> : null}
       </div>
       {guided ? <Stepper step={step} onStep={setStep} /> : null}
       {detail.loading ? <p className="hint">Reading from the gateway…</p> : null}

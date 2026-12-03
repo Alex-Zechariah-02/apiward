@@ -125,7 +125,7 @@ func TestLifecycleSurvivesCrash(t *testing.T) {
 			if code != http.StatusCreated {
 				t.Fatalf("staging: %d %s", code, body)
 			}
-			candidate := staged.Candidate.CandidateRecord
+			candidate := staged.Candidate
 			if tc.action != "activate" {
 				if code, _, body := e.Activate(harness, candidate, 60, `"r1"`, "activate-before-crash"); code != http.StatusOK {
 					t.Fatalf("activation: %d %s", code, body)

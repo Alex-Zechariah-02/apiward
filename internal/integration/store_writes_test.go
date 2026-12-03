@@ -41,7 +41,7 @@ func TestConcurrencyAndLockContention(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range writers {
 		wg.Go(func() {
-			codes[i], outcomes[i], _ = e.Activate(harness, staged.Candidate.CandidateRecord, 60, `"r1"`, fmt.Sprintf("concurrent-activation-%04d", i))
+			codes[i], outcomes[i], _ = e.Activate(harness, staged.Candidate, 60, `"r1"`, fmt.Sprintf("concurrent-activation-%04d", i))
 		})
 	}
 	wg.Wait()

@@ -17,11 +17,9 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
-// candidateView marks every candidate as not active: staging never changes
-// the enforced policy.
+// candidateView pairs a stored candidate with its optional policy document.
 type candidateView struct {
 	store.CandidateRecord
-	Active   bool            `json:"active"`
 	Document json.RawMessage `json:"document,omitempty"`
 }
 

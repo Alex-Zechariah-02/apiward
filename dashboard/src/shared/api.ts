@@ -128,7 +128,6 @@ export interface Candidate {
   status: string
   actor: string
   created_at: string
-  active: boolean
   document?: Policy
 }
 

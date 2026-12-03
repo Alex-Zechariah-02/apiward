@@ -5,7 +5,7 @@ import { decodeCandidate, decodeRevision } from '../shared/decode'
 import { useGatewayState, usePaged, useRereadWhen, useResource } from '../shared/hooks'
 import { ActivationHistory } from './activation'
 import { TrialDecision } from './provisional'
-import { Badge, ListToolbar, matches, TableScroll } from '../shared/ui'
+import { ListToolbar, matches, TableScroll } from '../shared/ui'
 import { ReadStamp, Time } from '../shared/time'
 import { Problem, ShowMore } from '../shared/replies'
 import { PageHeader } from '../app/header'
@@ -143,7 +143,7 @@ export function Candidates({ admin, can, handoff }: ViewProps & { handoff?: Hand
                         {c.deny_all ? <span className="cell-sub">denies everything</span> : null}
                       </td>
                       <td>
-                        <CandidateStatus status={c.status} /> {c.active ? <Badge tone="ok">Active</Badge> : null}
+                        <CandidateStatus status={c.status} />
                       </td>
                       <td>{c.parent ? `version ${c.parent}` : 'no active version'}</td>
                       <td>

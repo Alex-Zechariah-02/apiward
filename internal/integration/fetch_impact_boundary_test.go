@@ -58,7 +58,7 @@ func TestFetchImpactPreservesRequestTarget(t *testing.T) {
 			if code != http.StatusOK || json.Unmarshal([]byte(body), &impact) != nil || impact.Window.Requests != 1 || impact.Window.Previewed != 1 || len(impact.Flips) != 0 {
 				t.Errorf("preview changed the request target's meaning: %d %s", code, body)
 			}
-			if code, _, body = e.Activate(admin, staged.Candidate.CandidateRecord, 60, `"r1"`, "impact-target-activate"); code != http.StatusOK {
+			if code, _, body = e.Activate(admin, staged.Candidate, 60, `"r1"`, "impact-target-activate"); code != http.StatusOK {
 				t.Fatalf("activate: %d %s", code, body)
 			}
 			if code, _ := e.Get(tc.path); code != tc.status {
@@ -112,7 +112,7 @@ func TestFetchImpactPreservesIndependentControls(t *testing.T) {
 			if after := e.Status(); after.Generation != before.Generation || after.Revision != before.Revision {
 				t.Fatal("preview changed authority")
 			}
-			code, _, body = e.Activate(admin, staged.Candidate.CandidateRecord, 60, `"r1"`, "impact-independent-activate")
+			code, _, body = e.Activate(admin, staged.Candidate, 60, `"r1"`, "impact-independent-activate")
 			if code != http.StatusOK {
 				t.Fatalf("actual activation: %d %s", code, body)
 			}
@@ -162,7 +162,7 @@ func TestFetchImpactAccessGrantHasKnownOutcome(t *testing.T) {
 	if code != http.StatusOK || json.Unmarshal([]byte(body), &impact) != nil || impact.Window.Requests != 1 || impact.Window.Previewed != 0 || impact.Window.IdentityUnknown != 1 || len(impact.Flips) != 0 || !slices.Equal(impact.NotPreviewed, []string{"rate", "body", "unobserved_identity"}) {
 		t.Errorf("preview did not disclose unobserved identity: %d %s", code, body)
 	}
-	code, activation, body := e.Activate(admin, staged.Candidate.CandidateRecord, 60, `"r1"`, "impact-access-activate")
+	code, activation, body := e.Activate(admin, staged.Candidate, 60, `"r1"`, "impact-access-activate")
 	if code != http.StatusOK {
 		t.Fatalf("activate: %d %s", code, body)
 	}
@@ -229,7 +229,7 @@ func TestFetchImpactIdentityCoverage(t *testing.T) {
 			if code != http.StatusOK || json.Unmarshal([]byte(body), &result) != nil || result.Window.Requests != 1 || result.Window.IdentityUnknown != tc.unknown || result.Window.Previewed != 1-tc.unknown || len(result.Flips) != tc.flips || slices.Contains(result.NotPreviewed, "unobserved_identity") != (tc.unknown > 0) {
 				t.Errorf("coverage: %d %s", code, body)
 			}
-			code, _, body = e.Activate(admin, staged.Candidate.CandidateRecord, 60, `"r1"`, "impact-coverage-activate")
+			code, _, body = e.Activate(admin, staged.Candidate, 60, `"r1"`, "impact-coverage-activate")
 			if code != http.StatusOK {
 				t.Fatalf("activate: %d %s", code, body)
 			}

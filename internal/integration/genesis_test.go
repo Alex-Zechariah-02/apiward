@@ -41,7 +41,7 @@ func bootstrapped(t *testing.T, binary string) (*gatewaytest.Env, string, store.
 	if code != http.StatusCreated || !staged.Candidate.DenyAll {
 		t.Fatalf("staging the deny-all candidate: %d %s", code, body)
 	}
-	return e, password, staged.Candidate.CandidateRecord
+	return e, password, staged.Candidate
 }
 
 // publishedEvents returns the transition.published events of one transition.

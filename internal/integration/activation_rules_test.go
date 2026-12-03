@@ -37,7 +37,7 @@ func TestLifecycleNeedsAuthorisedAdministrator(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("staging: %d %s", code, body)
 	}
-	c := staged.Candidate.CandidateRecord
+	c := staged.Candidate
 	activation := string(gatewaytest.MustJSON(map[string]any{"candidate": c.ID, "checksum": c.Checksum, "confirm_within_seconds": 60}))
 	resolution := `{"revision":2}`
 	apiToken := "Bearer " + gatewaytest.Issuer.TokenFor(t, "alice")
@@ -145,10 +145,10 @@ func TestOneProvisionalAndOneDisposition(t *testing.T) {
 	var outcomes [2]controller.Outcome
 	concurrently(
 		func() {
-			codes[0], outcomes[0], _ = e.Activate(harness, first.Candidate.CandidateRecord, 60, `"r1"`, "race-activation-one")
+			codes[0], outcomes[0], _ = e.Activate(harness, first.Candidate, 60, `"r1"`, "race-activation-one")
 		},
 		func() {
-			codes[1], outcomes[1], _ = e.Activate(harness, second.Candidate.CandidateRecord, 60, `"r1"`, "race-activation-two")
+			codes[1], outcomes[1], _ = e.Activate(harness, second.Candidate, 60, `"r1"`, "race-activation-two")
 		},
 	)
 	slices.Sort(codes[:])
@@ -173,10 +173,10 @@ func TestOneProvisionalAndOneDisposition(t *testing.T) {
 	_, third, _ := e.Stage(harness, e.CpaCandidate(), `"r1"`, "stage-race-third")
 	concurrently(
 		func() {
-			codes[0], outcomes[0], _ = e.Activate(harness, third.Candidate.CandidateRecord, 60, `"r1"`, "race-same-key-0001")
+			codes[0], outcomes[0], _ = e.Activate(harness, third.Candidate, 60, `"r1"`, "race-same-key-0001")
 		},
 		func() {
-			codes[1], outcomes[1], _ = e.Activate(harness, third.Candidate.CandidateRecord, 60, `"r1"`, "race-same-key-0001")
+			codes[1], outcomes[1], _ = e.Activate(harness, third.Candidate, 60, `"r1"`, "race-same-key-0001")
 		},
 	)
 	if codes != [2]int{http.StatusOK, http.StatusOK} || outcomes[0].Transition != outcomes[1].Transition ||
@@ -186,7 +186,7 @@ func TestOneProvisionalAndOneDisposition(t *testing.T) {
 	if s := e.Status(); !s.Deadline.Equal(outcomes[0].Deadline) {
 		t.Fatalf("deadline %v, receipt %v", s.Deadline, outcomes[0].Deadline)
 	}
-	if code, _, body := e.Activate(harness, first.Candidate.CandidateRecord, 60, `"r1"`, "race-same-key-0001"); code != http.StatusUnprocessableEntity ||
+	if code, _, body := e.Activate(harness, first.Candidate, 60, `"r1"`, "race-same-key-0001"); code != http.StatusUnprocessableEntity ||
 		!strings.Contains(body, "TRANSITION_ID_REUSED") {
 		t.Fatalf("same key, other candidate: %d %s", code, body)
 	}

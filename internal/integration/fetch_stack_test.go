@@ -210,7 +210,7 @@ func TestFetchStackScenarios(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(impact, `"operation":"orders.jobs"`) || !strings.Contains(impact, `"after":"refused"`) {
 		t.Fatalf("impact missed real rider flip: %d %s", code, impact)
 	}
-	if code, _, body = e.Activate(root, staged.Candidate.CandidateRecord, 1, gatewaytest.RevisionTag(revision), "fetch-stack-bad-activate"); code != http.StatusOK {
+	if code, _, body = e.Activate(root, staged.Candidate, 1, gatewaytest.RevisionTag(revision), "fetch-stack-bad-activate"); code != http.StatusOK {
 		t.Fatalf("bad activation: %d %s", code, body)
 	}
 	refused(1, "GET", "/orders/jobs", "", rider, http.StatusForbidden)

@@ -95,13 +95,13 @@ func TestCandidateAgainstActiveOverrides(t *testing.T) {
 
 	i := 0
 	for name, r := range refused {
-		staged := early.Candidate.CandidateRecord
+		staged := early.Candidate
 		if name != "same permit as an override" {
 			code, s, body := e.Stage(harness, r.policy, `"r1"`, fmt.Sprintf("stage-conflict-%02d-xxxx", i))
 			if code != http.StatusCreated {
 				t.Fatalf("%s: staging %d %s", name, code, body)
 			}
-			staged = s.Candidate.CandidateRecord
+			staged = s.Candidate
 		}
 		code, outcome, body := e.Activate(harness, staged, 60, `"r1"`, fmt.Sprintf("activate-conflict-%02d-x", i))
 		if code != http.StatusConflict || outcome.Reason != "OVERRIDE_CONFLICT" || outcome.Override != r.holder {
@@ -121,7 +121,7 @@ func TestCandidateAgainstActiveOverrides(t *testing.T) {
 	if code, _, body := revokeOverride(e, harness, grant.Override, "candidate-grant-revoke"); code != http.StatusOK {
 		t.Fatalf("revocation: %d %s", code, body)
 	}
-	code, activated, body := e.Activate(harness, early.Candidate.CandidateRecord, 60, `"r1"`, "activate-after-revoke")
+	code, activated, body := e.Activate(harness, early.Candidate, 60, `"r1"`, "activate-after-revoke")
 	if code != http.StatusOK || !strings.HasPrefix(activated.Generation, fmt.Sprintf("r2+o%d.%d-", raise.Override, closeB.Override)) {
 		t.Fatalf("activation after the revocation: %d %s", code, body)
 	}

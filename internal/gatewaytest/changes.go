@@ -46,11 +46,11 @@ func (e *Env) ProvisionalFrom(s AdminSession, policy policy.Policy, parent, seco
 	if code != http.StatusCreated {
 		e.T.Fatalf("staging: %d %s", code, body)
 	}
-	code, outcome, body := e.Activate(s, staged.Candidate.CandidateRecord, seconds, RevisionTag(parent), "activate-"+key)
+	code, outcome, body := e.Activate(s, staged.Candidate, seconds, RevisionTag(parent), "activate-"+key)
 	if code != http.StatusOK {
 		e.T.Fatalf("activation: %d %s", code, body)
 	}
-	return staged.Candidate.CandidateRecord, outcome
+	return staged.Candidate, outcome
 }
 
 // CpaCandidate differs from ProtectedPolicy(alice, bob) in three ways: bob
@@ -67,11 +67,8 @@ func (e *Env) CpaCandidate() policy.Policy {
 
 // StagedCandidate is the reply to a candidate submission.
 type StagedCandidate struct {
-	Receipt   controller.Outcome `json:"receipt"`
-	Candidate struct {
-		store.CandidateRecord
-		Active *bool `json:"active"`
-	} `json:"candidate"`
+	Receipt   controller.Outcome    `json:"receipt"`
+	Candidate store.CandidateRecord `json:"candidate"`
 }
 
 // Stage submits a complete policy candidate as an administrator.

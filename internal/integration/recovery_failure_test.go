@@ -98,7 +98,7 @@ func TestLifecycleAuditFailure(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("staging: %d %s", code, body)
 	}
-	candidate := staged.Candidate.CandidateRecord
+	candidate := staged.Candidate
 
 	// Fields carrying a token, a key marker and a forged record.
 	token := gatewaytest.Issuer.TokenFor(t, "alice")

@@ -35,7 +35,7 @@ func TestActivationAndConfirmation(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("staging: %d %s", code, body)
 	}
-	candidate := staged.Candidate.CandidateRecord
+	candidate := staged.Candidate
 	if s := e.Status(); s.Generation != base.Generation || s.Provisional != 0 {
 		t.Fatalf("staging changed the status: %+v", s)
 	}
@@ -90,7 +90,7 @@ func TestActivationAndConfirmation(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("staging a second candidate: %d %s", code, body)
 	}
-	if code, _, body := e.Activate(harness, other.Candidate.CandidateRecord, 60, `"r1"`, "activate-confirm-path-2"); code != http.StatusConflict ||
+	if code, _, body := e.Activate(harness, other.Candidate, 60, `"r1"`, "activate-confirm-path-2"); code != http.StatusConflict ||
 		!strings.Contains(body, "PROVISIONAL_ACTIVE") {
 		t.Fatalf("second activation: %d %s", code, body)
 	}

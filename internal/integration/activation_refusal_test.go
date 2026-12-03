@@ -29,12 +29,12 @@ func TestActivationRefusals(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("staging: %d %s", code, body)
 	}
-	good := staged.Candidate.CandidateRecord
+	good := staged.Candidate
 	code, staged, body = e.Stage(harness, e.CpaCandidate(), `"r1"`, "stage-refusals-withdrawn")
 	if code != http.StatusCreated {
 		t.Fatalf("staging: %d %s", code, body)
 	}
-	withdrawn := staged.Candidate.CandidateRecord
+	withdrawn := staged.Candidate
 	if code, _, _ := e.As(harness, http.MethodDelete, fmt.Sprintf("/admin/candidates/%d", withdrawn.ID), "", "Idempotency-Key", "withdraw-refusals-x"); code != http.StatusOK {
 		t.Fatalf("withdrawal: %d", code)
 	}

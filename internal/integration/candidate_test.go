@@ -51,19 +51,46 @@ func TestCandidateStagingChangesNothingEnforced(t *testing.T) {
 	if staged.Receipt.Outcome != "committed" || staged.Receipt.Candidate != c.ID || staged.Receipt.Revision != 0 || staged.Receipt.Generation != "" {
 		t.Fatalf("receipt %+v", staged.Receipt)
 	}
-	if c.Active == nil || *c.Active || c.Status != "validated" || c.Parent != 1 || c.DenyAll || c.Actor != gatewaytest.HarnessAdmin {
+	if c.Status != "validated" || c.Parent != 1 || c.DenyAll || c.Actor != gatewaytest.HarnessAdmin {
 		t.Fatalf("stored candidate %s", body)
 	}
+	var stagedRaw struct {
+		Candidate map[string]any `json:"candidate"`
+	}
+	if err := json.Unmarshal([]byte(body), &stagedRaw); err != nil {
+		t.Fatal(err)
+	}
+	if _, found := stagedRaw.Candidate["active"]; found {
+		t.Fatalf("staging reply carried active: %s", body)
+	}
 
-	// The stored document is the submitted policy, under its checksum.
+	// The stored document is the submitted policy, under its checksum, without active.
 	code, body, _ = e.As(harness, http.MethodGet, fmt.Sprintf("/admin/candidates/%d", c.ID), "")
+	var detailRaw map[string]any
+	if err := json.Unmarshal([]byte(body), &detailRaw); err != nil {
+		t.Fatal(err)
+	}
+	if _, found := detailRaw["active"]; found {
+		t.Fatalf("candidate detail carried active: %s", body)
+	}
 	view := fromJSON[struct {
 		store.CandidateRecord
-		Active   bool            `json:"active"`
 		Document json.RawMessage `json:"document"`
 	}](t, body)
-	if code != http.StatusOK || view.Active || string(view.Document) != string(gatewaytest.MustJSON(moved)) || store.DocumentChecksum(view.Document) != c.Checksum {
+	if code != http.StatusOK || string(view.Document) != string(gatewaytest.MustJSON(moved)) || store.DocumentChecksum(view.Document) != c.Checksum {
 		t.Fatalf("candidate read: %d %s", code, body)
+	}
+
+	// Candidate list entries also omit active.
+	code, listBody, _ := e.As(harness, http.MethodGet, "/admin/candidates?limit=100", "")
+	var listRaw struct {
+		Items []map[string]any `json:"items"`
+	}
+	if code != http.StatusOK || json.Unmarshal([]byte(listBody), &listRaw) != nil || len(listRaw.Items) != 1 {
+		t.Fatalf("candidate list: %d %s", code, listBody)
+	}
+	if _, found := listRaw.Items[0]["active"]; found {
+		t.Fatalf("candidate list carried active: %s", listBody)
 	}
 
 	// Nothing enforced changed: revision, generation, confirmed policy and

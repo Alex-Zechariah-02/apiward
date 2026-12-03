@@ -30,7 +30,7 @@ func TestOutcomeAuditFailureRecoversWithoutRestart(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("staging: %d %s", code, body)
 	}
-	candidate := staged.Candidate.CandidateRecord
+	candidate := staged.Candidate
 
 	if err := os.WriteFile(armed, nil, 0o600); err != nil {
 		t.Fatal(err)

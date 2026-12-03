@@ -145,10 +145,10 @@ export const decodeCandidate: Decoder<Candidate> = (raw) => {
   if (!isRecord(raw)) return bad
   const id = num(raw.id), checksum = str(raw.checksum), status = str(raw.status)
   const actor = str(raw.actor), created_at = str(raw.created_at)
-  const deny_all = bool(raw.deny_all), active = bool(raw.active), parent = optNum(raw.parent)
+  const deny_all = bool(raw.deny_all), parent = optNum(raw.parent)
   const doc = raw.document === undefined ? ok(undefined) : decodePolicy(raw.document)
-  if (id === undefined || checksum === undefined || status === undefined || actor === undefined || created_at === undefined || deny_all === undefined || active === undefined || !parent.ok || !doc.ok) return bad
-  return ok({ id, parent: parent.value, checksum, deny_all, status, actor, created_at, active, document: doc.value })
+  if (id === undefined || checksum === undefined || status === undefined || actor === undefined || created_at === undefined || deny_all === undefined || !parent.ok || !doc.ok) return bad
+  return ok({ id, parent: parent.value, checksum, deny_all, status, actor, created_at, document: doc.value })
 }
 
 export const decodeActivation: Decoder<Activation> = (raw) => {
