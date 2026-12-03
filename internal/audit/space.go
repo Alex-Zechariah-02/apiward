@@ -70,7 +70,11 @@ func (a *AuditLog) commitEviction(ctx context.Context, e Event) error {
 	case err := <-entry.done:
 		return err
 	case <-ctx.Done():
-		return ctx.Err()
+		if entry.state.CompareAndSwap(entryQueued, entryWithdrawn) {
+			return ctx.Err()
+		}
+		// The writer took the record; its answer decides whether the file may go.
+		return <-entry.done
 	}
 }
 

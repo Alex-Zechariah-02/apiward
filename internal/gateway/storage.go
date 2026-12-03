@@ -5,6 +5,7 @@ package gateway
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -27,6 +28,9 @@ const (
 // auditStorage checks the storage settings; the archive folder defaults to
 // "archive" beside the active file and must be an absolute path.
 func auditStorage(g gatewaySettings) (audit.Storage, error) {
+	if err := audit.CheckName(g.AuditLog); err != nil {
+		return audit.Storage{}, refuse("gateway.audit_log", fmt.Errorf("gateway.audit_log: %w", err))
+	}
 	s := audit.Storage{Archive: filepath.Join(filepath.Dir(g.AuditLog), "archive"), Plain: g.AuditCompress != nil && !*g.AuditCompress}
 	if g.AuditArchive != nil {
 		if !filepath.IsAbs(*g.AuditArchive) {

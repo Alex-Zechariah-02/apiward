@@ -37,8 +37,12 @@ func describe(name, kind string) (Event, error) {
 		return Event{}, err
 	}
 	defer file.Close()
+	end, err := End(file)
+	if err != nil {
+		return Event{}, err
+	}
 	sum := sha256.New()
-	reader := bufio.NewReaderSize(io.TeeReader(file, sum), MaxRecordBytes)
+	reader := bufio.NewReaderSize(io.TeeReader(io.NewSectionReader(file, 0, end), sum), MaxRecordBytes)
 	e := Event{Kind: kind, File: filepath.Base(name)}
 	for {
 		line, err := reader.ReadSlice('\n')
@@ -113,13 +117,17 @@ func writePacked(src, temporary string, e Event) (int64, error) {
 		return 0, err
 	}
 	defer in.Close()
+	end, err := End(in)
+	if err != nil {
+		return 0, err
+	}
 	// 0600 keeps an archived file readable only by the gateway's user.
 	// #nosec G304 -- a temporary in the configured audit folder
 	out, err := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 0, err
 	}
-	stored, err := writeBlocks(out, in, gzip.Header{Name: filepath.Base(src), Comment: headerComment(e), ModTime: e.Last})
+	stored, err := writeBlocks(out, io.NewSectionReader(in, 0, end), gzip.Header{Name: filepath.Base(src), Comment: headerComment(e), ModTime: e.Last})
 	if err == nil {
 		err = out.Sync()
 	}
@@ -161,16 +169,19 @@ func ReadPacked(path string) (Packed, error) {
 
 func readPackedHeader(name string, zr *gzip.Reader) (Packed, error) {
 	var p Packed
+	var hasFirst, hasLast, hasBytes bool
 	for field := range strings.FieldsSeq(zr.Comment) {
 		key, value, _ := strings.Cut(field, "=")
 		switch key {
 		case "first":
+			hasFirst = true
 			at, err := time.Parse(time.RFC3339Nano, value)
 			if err != nil {
 				return Packed{}, fmt.Errorf("%s: invalid first time in its gzip header", name)
 			}
 			p.First = at
 		case "last":
+			hasLast = true
 			at, err := time.Parse(time.RFC3339Nano, value)
 			if err != nil {
 				return Packed{}, fmt.Errorf("%s: invalid last time in its gzip header", name)
@@ -179,6 +190,7 @@ func readPackedHeader(name string, zr *gzip.Reader) (Packed, error) {
 		case "sha256":
 			p.Digest = value
 		case "bytes":
+			hasBytes = true
 			size, err := strconv.ParseInt(value, 10, 64)
 			if err != nil || size < 0 || size > MaxAuditBytes {
 				return Packed{}, fmt.Errorf("%s: the size in its gzip header is not 0 to %d bytes", name, MaxAuditBytes)
@@ -186,8 +198,17 @@ func readPackedHeader(name string, zr *gzip.Reader) (Packed, error) {
 			p.Bytes = size
 		}
 	}
+	if !hasFirst {
+		return Packed{}, fmt.Errorf("%s: missing first in its gzip header", name)
+	}
+	if !hasLast {
+		return Packed{}, fmt.Errorf("%s: missing last in its gzip header", name)
+	}
 	if p.Digest == "" {
-		return Packed{}, fmt.Errorf("%s: no description in its gzip header", name)
+		return Packed{}, fmt.Errorf("%s: missing sha256 in its gzip header", name)
+	}
+	if !hasBytes {
+		return Packed{}, fmt.Errorf("%s: missing bytes in its gzip header", name)
 	}
 	return p, nil
 }

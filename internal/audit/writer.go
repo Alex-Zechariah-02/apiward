@@ -29,7 +29,10 @@ func (a *AuditLog) run() {
 	for {
 		select {
 		case entry := <-a.evictCh:
-			entry.done <- a.writeEviction(entry)
+			// A record its caller withdrew is never written: the file stays.
+			if entry.state.CompareAndSwap(entryQueued, entryTaken) {
+				entry.done <- a.writeEviction(entry)
+			}
 		case entry, open := <-a.queue:
 			if !open {
 				a.writeSummary()
@@ -55,6 +58,8 @@ func (a *AuditLog) run() {
 			}
 			// Cleared, so finished events are not kept reachable.
 			clear(batch[:cap(batch)])
+		case <-a.moved:
+			a.recount()
 		case <-tick.C:
 			a.writeSummary()
 		case <-checkpoints.C:
@@ -70,6 +75,7 @@ func (a *AuditLog) run() {
 				a.retrySpace()
 			case healthFull:
 				a.retryStartup()
+				a.leaveFull()
 			}
 		}
 	}
@@ -173,6 +179,12 @@ func (a *AuditLog) write(batch []*auditEntry, scope batchScope) error {
 	case healthDown:
 		a.lost.Add(scope.refused(batch))
 		return errDown
+	case healthFull:
+		// The log's own records still go in the room the active file has.
+		if !a.leaveFull() && scope == countedBatch {
+			a.lost.Add(scope.refused(batch))
+			return errStorageFull
+		}
 	}
 	if err := a.flushStartup(); err != nil {
 		a.lost.Add(scope.refused(batch))

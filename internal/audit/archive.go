@@ -81,6 +81,8 @@ func newArchiver(log *AuditLog, s Settings) *archiver {
 		minFree: float64(s.MinFree) / 100, reserve: s.Reserve, generalReserve: general, evictReserve: evict, pause: defaultReservePause, wake: make(chan struct{}, 1), stop: make(chan struct{}),
 		done: make(chan struct{}), ctx: ctx, cancel: cancel}
 	r.usable.Store(true)
+	// The first probe starts from usable so note logs a failure once.
+	r.note(r.probe())
 	r.freeLog.Store(-1)
 	r.freeArchive.Store(-1)
 	return r
@@ -128,7 +130,7 @@ func (r *archiver) halt(ctx context.Context) {
 	}
 }
 
-// pass archives what is waiting, then evicts and keeps the reserve.
+// pass archives what is waiting, keeps the reserve, then evicts.
 func (r *archiver) pass() {
 	r.note(r.probe())
 	// A failed listing skips only the archiving: eviction lists again, and
@@ -149,10 +151,10 @@ func (r *archiver) pass() {
 			break
 		}
 	}
+	r.keepReserve()
 	if r.log.evict {
 		r.trim()
 	}
-	r.keepReserve()
 	r.measure()
 }
 
@@ -185,7 +187,11 @@ func (r *archiver) archive(f RotatedFile) error {
 		return err
 	}
 	fault.CrashPoint("audit-archive-before-delete")
-	return errors.Join(os.Remove(f.Path()), filecheck.SyncDir(r.live))
+	if err := os.Remove(f.Path()); err != nil {
+		return err
+	}
+	r.log.liveChanged()
+	return filecheck.SyncDir(r.live)
 }
 
 // record writes e through the writer and waits until it is synced. The

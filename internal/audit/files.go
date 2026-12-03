@@ -109,6 +109,7 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		signer:        s.Signer,
 		queue:         make(chan *auditEntry, max(s.Queue, AuditQueueSize)),
 		evictCh:       make(chan *auditEntry, 1),
+		moved:         make(chan struct{}, 1),
 		done:          make(chan struct{}),
 	}
 	incomplete, err := a.open()
@@ -160,6 +161,12 @@ func (a *AuditLog) openFile(name string, flag int, perm os.FileMode) (*os.File, 
 // when the file is complete.
 func (a *AuditLog) open() (int64, error) {
 	info, err := os.Lstat(a.path)
+	exists := err == nil
+	if exists {
+		// Windows reads a file's identity from its path at the first
+		// comparison and keeps it; comparing now fixes the file checked here.
+		os.SameFile(info, info)
+	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
@@ -179,6 +186,16 @@ func (a *AuditLog) open() (int64, error) {
 	file, err := a.openFile(a.path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return -1, err
+	}
+	opened, err := file.Stat()
+	if err != nil {
+		return -1, errors.Join(err, file.Close())
+	}
+	if !opened.Mode().IsRegular() {
+		return -1, errors.Join(fmt.Errorf("%s is not a regular file", a.path), file.Close())
+	}
+	if exists && !os.SameFile(info, opened) {
+		return -1, errors.Join(fmt.Errorf("%s changed before it could be opened", a.path), file.Close())
 	}
 	a.file = file
 	if err := file.Chmod(0o600); err != nil {

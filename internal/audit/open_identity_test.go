@@ -1,0 +1,71 @@
+// Opening the checked file and truthful startup failure reporting.
+
+package audit
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestOpenRefusesReplacedFile(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "audit.log")
+	seedEvents(t, path, Event{Kind: RequestAdmitted, Time: time.Now().UTC()})
+	replacement := []byte("{\"kind\":\"request.rejected\"}\n")
+	opener := func(name string, flag int, perm os.FileMode) (*os.File, error) {
+		if err := os.Remove(name); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(name, replacement, 0o600); err != nil {
+			return nil, err
+		}
+		return os.OpenFile(name, flag, perm)
+	}
+	a := &AuditLog{
+		boot:     "test",
+		path:     path,
+		opener:   opener,
+		maxBytes: DefaultAuditBytes,
+		maxFiles: DefaultAuditFiles,
+	}
+	if _, err := a.open(); err == nil {
+		t.Fatal("open accepted a file replaced after its check")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, replacement) {
+		t.Fatalf("replacement changed to %q", data)
+	}
+}
+
+func TestCloseNamesStartupFailure(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "audit.log")
+	seedEvents(t, path, Event{Kind: RequestAdmitted, RequestID: "unresolved", Time: time.Now().UTC()})
+	packed := rotatedName(path, time.Now().Add(-time.Second)) + packedSuffix
+	if err := os.WriteFile(packed, []byte("not gzip"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := OpenAudit(path, Settings{MaxBytes: DefaultAuditBytes, MaxFiles: DefaultAuditFiles, Append: true, OutcomeWindow: time.Minute})
+	openErr := a.OpenErr()
+	err := a.Close(context.Background())
+	if openErr == nil {
+		t.Fatal("a damaged rotated file did not stop startup")
+	}
+	if err == nil {
+		t.Fatal("close of a log whose startup failed reported success")
+	}
+	if strings.Contains(err.Error(), "never opened") {
+		t.Errorf("close misstates a startup failure after the file opened: %v", err)
+	}
+	if !strings.Contains(err.Error(), openErr.Error()) {
+		t.Errorf("close %v does not carry startup failure %v", err, openErr)
+	}
+}

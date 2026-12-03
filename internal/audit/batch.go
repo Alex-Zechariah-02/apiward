@@ -21,20 +21,20 @@ func (scope batchScope) refused(batch []*auditEntry) uint64 {
 func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 	mark := a.seq
 	rotatedNow := false
-	lost := a.lost.Swap(0)
+	lost := a.lost.Load()
 	buffer := a.encode(a.encoded[:0], lost, batch)
 	if !a.needsNewline && a.size > 0 && a.size+int64(len(buffer)) > a.maxBytes {
 		a.seq = mark
 		if err := a.makeRoom(); errors.Is(err, errFull) {
-			a.lost.Add(lost + scope.refused(batch))
+			a.lost.Add(scope.refused(batch))
 			a.markFull(err)
 			return errStorageFull
 		} else if err != nil {
-			a.lost.Add(lost + scope.refused(batch))
+			a.lost.Add(scope.refused(batch))
 			return a.failWrite(err, "rotation_failed")
 		}
 		if err := a.rotate(); err != nil {
-			a.lost.Add(lost + scope.refused(batch))
+			a.lost.Add(scope.refused(batch))
 			return a.failWrite(err, "rotation_failed")
 		}
 		rotatedNow = true
@@ -65,12 +65,13 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 	}
 	if err != nil {
 		a.seq = mark
-		a.lost.Add(lost + scope.refused(batch))
+		a.lost.Add(scope.refused(batch))
 		if spaceError(err) {
 			return a.enterNoSpace(err)
 		}
 		return a.failWrite(err, "sync_failed")
 	}
+	a.lost.Add(-lost)
 	a.lossTotal.Add(lost)
 	if cp != nil {
 		a.lastCheckpoint.Store(cp)

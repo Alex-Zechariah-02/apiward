@@ -35,10 +35,21 @@ func End(file *os.File) (int64, error) {
 
 func endAt(r io.ReaderAt, end int64) (int64, error) {
 	window := make([]byte, min(end, MaxRecordBytes))
+	read := func(dst []byte, off int64) error {
+		n, err := r.ReadAt(dst, off)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		if n < len(dst) {
+			// trim removes only the zero tail, so bytes missing past the file's end are zeros.
+			clear(dst[n:])
+		}
+		return nil
+	}
 	for end > 0 {
 		base := max(end-int64(len(window)), 0)
 		chunk := window[:end-base]
-		if err := readAt(r, chunk, base); err != nil {
+		if err := read(chunk, base); err != nil {
 			return 0, err
 		}
 		if kept := len(bytes.TrimRight(chunk, "\x00")); kept > 0 {
@@ -50,7 +61,7 @@ func endAt(r io.ReaderAt, end int64) (int64, error) {
 	// A record is at most MaxRecordBytes, so the last newline is in reach.
 	base := max(end-int64(len(window)), 0)
 	tail := window[:end-base]
-	if err := readAt(r, tail, base); err != nil {
+	if err := read(tail, base); err != nil {
 		return 0, err
 	}
 	return base + int64(len(Content(tail))), nil

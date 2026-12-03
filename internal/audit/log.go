@@ -76,10 +76,15 @@ type AuditLog struct {
 	// needsNewline keeps the torn line's terminator pending until its recovery record is synced.
 	needsNewline bool
 	evictCh      chan *auditEntry
-	health       atomic.Int32 // logHealth: writing, full, down, noSpace, or terminal failed
+	// moved tells the writer a rotated file left the active folder.
+	moved  chan struct{}
+	health atomic.Int32 // logHealth: writing, full, down, noSpace, or terminal failed
 	// spaceFails counts writes refused for want of space; the archiver evicts
 	// one file on the log disk for each.
 	spaceFails atomic.Uint64
+	// spaceSettled is the spaceFails count when writing last resumed; only
+	// the writer stores it.
+	spaceSettled atomic.Uint64
 	// spaceSince is when the log ran out of space; downSince when it went
 	// down, suspect the file it left and suspectEnd the end of its last
 	// synced batch; used only by the writer.

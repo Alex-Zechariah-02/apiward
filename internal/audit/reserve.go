@@ -19,11 +19,11 @@ import (
 )
 
 func reserveName(active string) string {
-	return active + ".reserve"
+	return active + reserveSuffix
 }
 
 func evictReserveName(active string) string {
-	return active + ".evict.reserve"
+	return active + ".evict" + reserveSuffix
 }
 
 // evictReserveCap is the dedicated eviction headroom taken out of the reserve

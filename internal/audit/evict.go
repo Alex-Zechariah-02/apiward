@@ -109,6 +109,8 @@ func oldestOver(files []RotatedFile, dir string, bound int64) int {
 // on the log disk, whatever its free space reads (a quota or inode limit).
 func (r *archiver) underPressure(files []RotatedFile, seen uint64) eviction {
 	fails := r.log.spaceFails.Load()
+	// Failures the log recovered from need no eviction.
+	seen = max(seen, r.log.spaceSettled.Load())
 	floor := int64(0)
 	if r.reserve > 0 && r.held.Load() < r.reserve {
 		floor = 2 * r.reserve
@@ -162,6 +164,8 @@ func (r *archiver) evict(files []RotatedFile, at int, reason string) error {
 	}
 	if f.Dir == r.dir {
 		r.stored.Add(-f.Bytes)
+	} else {
+		r.log.liveChanged()
 	}
 	if err := filecheck.SyncDir(f.Dir); err != nil {
 		return err

@@ -132,6 +132,7 @@ The JSON settings file that `apiward run --config <file>` reads. Upstream TLS pr
 
 - A forwarded request has two records with one `request_id`: `request.admitted`, written before forwarding, holds the result of every stage; `request.forwarded`, written after the response, holds the outcome without repeating them (envelope `schema` 9).
 - The log is the file `gateway.audit_log` plus rotated files named by the UTC time they were rotated (`audit-2026-11-19T08-22-33.123.log` for `audit.log`), so names never repeat; a file rotates at `gateway.audit_max_bytes` (4 KiB to 1 GiB, default 64 MiB).
+- The `gateway.audit_log` file name must not end with `.gz`, `.evicted` or `.reserve`, the endings of the log's own files; such a name stops the start.
 - After each rotation a background task compresses the rotated file (gzip, `.log.gz`) into the archive folder, records `audit.archived` and only then deletes the original. It never runs on the request path. `gzip -dc` reads an archived file.
 - `gateway.audit_archive` (absolute path, default `archive` beside `audit_log`) may be on another disk; `gateway.audit_archive_max_bytes` (64 MiB to 16 TiB, default 10 GiB) bounds it by size only, with no age limit; `gateway.audit_compress` (default `true`) set `false` moves files uncompressed.
 - `gateway.audit_max_files` × `gateway.audit_max_bytes` (default 8 × 64 MiB) bounds the log folder: the active file plus rotated files not yet archived.

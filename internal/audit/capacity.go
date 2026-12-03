@@ -63,6 +63,37 @@ func (a *AuditLog) makeRoom() error {
 	return fmt.Errorf("%w: rotated files take %d of %d bytes, leaving no room for another file; move rotated files away and writing resumes", errFull, set.room, a.budget())
 }
 
+// leaveFull moves a full log back to writing once its folder has room for
+// another file, and reports whether it did. Only the writer calls it.
+func (a *AuditLog) leaveFull() bool {
+	if a.currentHealth() != healthFull || a.makeRoom() != nil {
+		return false
+	}
+	return a.moveHealth(healthFull, healthWriting)
+}
+
+// liveChanged tells the writer that a rotated file left the active folder;
+// it never waits.
+func (a *AuditLog) liveChanged() {
+	select {
+	case a.moved <- struct{}{}:
+	default:
+	}
+}
+
+// recount takes the active folder's rotated files again, so the usage the
+// limits read drops once the archiver moved or deleted some. Only the writer
+// calls it.
+func (a *AuditLog) recount() {
+	set, err := rotatedFiles(a.path, a.maxBytes)
+	if err != nil {
+		slog.Error("counting security log files; counted again at the next rotation", "error", err)
+		return
+	}
+	a.rotated, a.rotatedBytes = set.count, set.bytes
+	a.publishUsage()
+}
+
 // budget is the active folder's bound, files × file size.
 func (a *AuditLog) budget() int64 { return a.maxBytes * int64(a.maxFiles) }
 

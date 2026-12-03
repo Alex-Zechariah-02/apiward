@@ -115,6 +115,9 @@ func TestNativeConfigRefusals(t *testing.T) {
 			gatewaytest.Section(s, "upstream")["unsigned_identity"] = true
 		})), "exclude each other", "upstream.identity_key"},
 		{"ignored read outside the Admin API", string(configDocument(t, dir, set("gateway", "audit_ignore_reads", []any{"/healthz"}))), "gateway.audit_ignore_reads", "gateway.audit_ignore_reads"},
+		{"compressed audit log name", string(configDocument(t, dir, set("gateway", "audit_log", filepath.Join(dir, "audit.log.gz")))), "gateway.audit_log: the file name must not end with \".gz\"", "gateway.audit_log"},
+		{"reserve audit log name", string(configDocument(t, dir, set("gateway", "audit_log", filepath.Join(dir, "audit.reserve")))), "gateway.audit_log: the file name must not end with \".reserve\"", "gateway.audit_log"},
+		{"tombstone audit log name", string(configDocument(t, dir, set("gateway", "audit_log", filepath.Join(dir, "audit.log.evicted")))), "gateway.audit_log: the file name must not end with \".evicted\"", "gateway.audit_log"},
 	}...)
 	// Without a key file the configuration serves only with the explicit
 	// opt-out; operator commands, which create the key, still read it.

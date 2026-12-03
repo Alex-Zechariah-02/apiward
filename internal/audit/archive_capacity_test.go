@@ -31,7 +31,8 @@ func TestRefuseArchiveRespectsBudgetDuringFirstPass(t *testing.T) {
 			saveRotated(t, path+".2", line)
 			saveRotated(t, path+".3", line)
 			if test.seed {
-				if err := os.Mkdir(r.dir, 0o700); err != nil {
+				// The archiver made the folder at its start.
+				if err := os.MkdirAll(r.dir, 0o700); err != nil {
 					t.Fatal(err)
 				}
 				suffix := ".1"
@@ -70,6 +71,10 @@ func TestRefuseArchiveKeepsOversizedCompressedFileLive(t *testing.T) {
 func TestArchiveReportsPackedFilesWaitingInLiveFolder(t *testing.T) {
 	t.Parallel()
 	path, r := archivePass(t, Storage{})
+	// A file where the folder the archiver made at its start was.
+	if err := os.Remove(r.dir); err != nil {
+		t.Fatal(err)
+	}
 	saveRotated(t, r.dir, nil)
 	for _, n := range []string{".1", ".2", ".3"} {
 		saveRotated(t, path+n, []byte("{\"kind\":\"request.admitted\"}\n"))

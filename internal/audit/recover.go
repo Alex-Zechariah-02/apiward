@@ -93,6 +93,7 @@ func (a *AuditLog) resume() {
 	if !a.moveHealth(from, healthWriting) {
 		return
 	}
+	a.spaceSettled.Store(a.spaceFails.Load())
 	if replacement {
 		slog.Info("audit file replaced; protected admission resumed", "suspect", e.File, "synced_end", e.Offset)
 		return

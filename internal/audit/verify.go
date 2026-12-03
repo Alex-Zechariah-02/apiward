@@ -25,6 +25,9 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 )
 
+// VerifyUsage is the synopsis of the command that runs VerifyChain.
+const VerifyUsage = "apiward audit verify --jwks <key set file> <audit file>... (oldest first; rotated files sort by name)"
+
 // ChainReport is what VerifyChain found.
 type ChainReport struct {
 	Records     int      `json:"records"`
@@ -82,6 +85,7 @@ func VerifyChain(paths []string, keys map[string]crypto.PublicKey) (ChainReport,
 	for _, path := range paths {
 		given[strings.TrimSuffix(filepath.Base(path), packedSuffix)] = true
 		v.file = path
+		v.before = append(v.before, "")
 		data, err := v.content(path)
 		if err != nil {
 			return v.report, err
@@ -143,12 +147,8 @@ func (v *verifier) line(line []byte, where string, head bool) {
 	v.report.Records++
 	var r chainLine
 	parsed := json.Unmarshal(bytes.TrimSpace(line), &r) == nil
-	if head {
-		before := ""
-		if parsed && r.Kind == KindRotated {
-			before = r.File
-		}
-		v.before = append(v.before, before)
+	if head && parsed && r.Kind == KindRotated {
+		v.before[len(v.before)-1] = r.File
 	}
 	if parsed {
 		if boot, _, found := strings.Cut(r.ID, "-"); found && boot != v.boot {

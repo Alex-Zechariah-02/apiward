@@ -103,8 +103,9 @@ func TestTailReadsRejectShortRead(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer file.Close()
-			if end, err := endAt(file, tc.staleEnd); end != 0 || !errors.Is(err, io.ErrUnexpectedEOF) {
-				t.Errorf("endAt(stale=%d) = (%d, %v), want (0, %v)", tc.staleEnd, end, err, io.ErrUnexpectedEOF)
+			// endAt measures the file as it is now: bytes gone past its end read as zeros.
+			if end, err := endAt(file, tc.staleEnd); end != int64(len(tc.actual)) || err != nil {
+				t.Errorf("endAt(stale=%d) = (%d, %v), want (%d, nil)", tc.staleEnd, end, err, len(tc.actual))
 			}
 			if off, err := incompleteRecord(file, tc.staleEnd); off != -1 || !errors.Is(err, io.ErrUnexpectedEOF) {
 				t.Errorf("incompleteRecord(stale=%d) = (%d, %v), want (-1, %v)", tc.staleEnd, off, err, io.ErrUnexpectedEOF)
@@ -115,7 +116,7 @@ func TestTailReadsRejectShortRead(t *testing.T) {
 		})
 	}
 
-	t.Run("endAt rejects short second tail read", func(t *testing.T) {
+	t.Run("endAt reads a short second tail as trimmed", func(t *testing.T) {
 		t.Parallel()
 		reads := 0
 		r := readerFunc(func(p []byte, _ int64) (int, error) {
@@ -126,8 +127,8 @@ func TestTailReadsRejectShortRead(t *testing.T) {
 			}
 			return 0, io.EOF
 		})
-		if end, err := endAt(r, 16); end != 0 || !errors.Is(err, io.ErrUnexpectedEOF) {
-			t.Fatalf("endAt(short tail) = (%d, %v), want (0, %v)", end, err, io.ErrUnexpectedEOF)
+		if end, err := endAt(r, 16); end != 0 || err != nil {
+			t.Fatalf("endAt(short tail) = (%d, %v), want (0, nil)", end, err)
 		}
 	})
 

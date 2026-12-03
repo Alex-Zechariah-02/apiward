@@ -10,6 +10,7 @@ package audit
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -25,11 +26,25 @@ import (
 const rotatedLayout = "2006-01-02T15-04-05.000"
 
 // packedSuffix marks a gzip-compressed file; evictedSuffix an empty
-// tombstone naming a file evicted while older files remained.
+// tombstone naming a file evicted while older files remained; reserveSuffix
+// ends both reserve files' names.
 const (
 	packedSuffix  = ".gz"
 	evictedSuffix = ".evicted"
+	reserveSuffix = ".reserve"
 )
+
+// CheckName refuses an active file name ending as the log's own files do: a
+// compressed file's suffix hides rotated files from the listing and makes the
+// active file read as gzip; a tombstone's or reserve's makes it read as one.
+func CheckName(active string) error {
+	for _, suffix := range []string{packedSuffix, evictedSuffix, reserveSuffix} {
+		if strings.HasSuffix(filepath.Base(active), suffix) {
+			return fmt.Errorf("the file name must not end with %q", suffix)
+		}
+	}
+	return nil
+}
 
 // RotatedFile is one rotated file of the log. Name is its stored base name;
 // Plain is the name audit.rotated records, without ".gz". Number is set for

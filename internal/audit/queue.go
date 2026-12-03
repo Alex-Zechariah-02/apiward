@@ -186,7 +186,7 @@ func (a *AuditLog) Close(ctx context.Context) error {
 		}
 	}
 	if a.openErr != nil {
-		return fmt.Errorf("audit log never opened: %w", a.openErr)
+		return fmt.Errorf("audit log failed to start: %w", a.openErr)
 	}
 	if events, lost := a.Unconfirmed(); events > 0 || lost > 0 {
 		return fmt.Errorf("%w: %d accepted events and the count of %d refused events not written", ErrIncomplete, events, lost)
