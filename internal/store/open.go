@@ -241,6 +241,9 @@ func (s *DB) Load(ctx context.Context) (Authority, error) {
 	if err != nil {
 		return Authority{}, fmt.Errorf("%w: reading overrides: %v", ErrUnavailable, err)
 	}
+	if a.Mode == ModeBootstrap && (a.Confirmed != 0 || a.Provisional != 0) {
+		return Authority{}, fmt.Errorf("%w: bootstrap mode with a confirmed or provisional base", ErrUnavailable)
+	}
 	if a.Mode != ModeNormal {
 		return a, nil
 	}

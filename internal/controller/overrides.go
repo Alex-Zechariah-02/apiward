@@ -230,9 +230,7 @@ func (c *Controller) publishOverrides(ctx context.Context, t store.TransitionRec
 	c.state.Store(store.ModeNormal)
 	c.scheduleDeadline(g)
 	fault.CrashPoint(stage + "-after-swap")
-	if err := c.store.MarkPublished(ctx, t.ID, "publisher", now); err != nil {
-		c.logger.Error("recording publication receipt", "error", err)
-	}
+	c.markPublished(ctx, t.ID, now)
 	fault.CrashPoint(stage + "-after-receipt")
 
 	c.generations.record(t.ID, g.ID())

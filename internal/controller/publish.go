@@ -20,6 +20,15 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
+// markPublished stores the publication receipt of a change already in force.
+// It outlives the request's cancellation and deadline, as the audit receipt
+// does: once the swap happened, a missing receipt would misreport the change.
+func (c *Controller) markPublished(ctx context.Context, id string, now time.Time) {
+	if err := c.store.MarkPublished(context.WithoutCancel(ctx), id, "publisher", now); err != nil {
+		c.logger.Error("recording publication receipt", "transition", id, "error", err)
+	}
+}
+
 func (c *Controller) publishGeneration(g *compile.Generation) {
 	c.observations.SetPermitted(g)
 	c.current.Store(g)
@@ -112,9 +121,7 @@ func (c *Controller) publish(ctx context.Context, t store.TransitionRecord, poli
 	c.warn(g)
 	fault.CrashPoint("after-swap")
 
-	if err := c.store.MarkPublished(ctx, t.ID, "publisher", now); err != nil {
-		c.logger.Error("recording publication receipt", "error", err)
-	}
+	c.markPublished(ctx, t.ID, now)
 	fault.CrashPoint("after-receipt")
 
 	t.Revision, t.Candidate = revision, change.Candidate

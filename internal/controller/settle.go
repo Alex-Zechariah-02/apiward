@@ -164,9 +164,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 	}
 	fault.CrashPoint(stage + "-after-swap")
 	for _, id := range ids {
-		if err := c.store.MarkPublished(ctx, id, "publisher", now); err != nil {
-			c.logger.Error("recording publication receipt", "error", err)
-		}
+		c.markPublished(ctx, id, now)
 	}
 	fault.CrashPoint(stage + "-after-receipt")
 	c.finishDue(ctx, a, d, g)

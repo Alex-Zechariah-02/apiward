@@ -149,7 +149,9 @@ func TestUnavailableAuthorityAdmitsNothing(t *testing.T) {
 			if _, err := db.Exec(`UPDATE revision SET document = ? WHERE id = 1`, gatewaytest.MustJSON(e.Policy(e.B, true))); err != nil {
 				e.T.Fatal(err)
 			}
-			db.Close()
+			if err := db.Close(); err != nil {
+				e.T.Fatal(err)
+			}
 		}, "checksum mismatch"},
 		{"stored revision in the earlier format", func(e *gatewaytest.Env) {
 			gatewaytest.Seed(e.T, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
@@ -159,7 +161,9 @@ func TestUnavailableAuthorityAdmitsNothing(t *testing.T) {
 			if _, err := db.Exec(`UPDATE revision SET document = ?, checksum = ? WHERE id = 1`, earlier, store.DocumentChecksum(earlier)); err != nil {
 				e.T.Fatal(err)
 			}
-			db.Close()
+			if err := db.Close(); err != nil {
+				e.T.Fatal(err)
+			}
 		}, "SCHEMA_VERSION_UNSUPPORTED"},
 		// A stored routing-only document never enforced authentication, so it
 		// must not be served by a gateway that is expected to.
@@ -172,14 +176,27 @@ func TestUnavailableAuthorityAdmitsNothing(t *testing.T) {
 			if _, err := db.Exec(`UPDATE revision SET document = ?, checksum = ? WHERE id = 1`, earlier, store.DocumentChecksum(earlier)); err != nil {
 				e.T.Fatal(err)
 			}
-			db.Close()
+			if err := db.Close(); err != nil {
+				e.T.Fatal(err)
+			}
 		}, "SCHEMA_VERSION_UNSUPPORTED"},
 		{"recovery required", func(e *gatewaytest.Env) {
 			gatewaytest.Seed(e.T, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{Mode: store.ModeRecovery})
 		}, store.ModeRecovery},
+		// As install leaves it: bootstrap mode and no base.
 		{"bootstrap locked", func(e *gatewaytest.Env) {
 			gatewaytest.Seed(e.T, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{Mode: store.ModeBootstrap})
+			db := gatewaytest.Inspect(e.T, e.Database)
+			if _, err := db.Exec(`UPDATE base SET confirmed = NULL WHERE id = 1`); err != nil {
+				e.T.Fatal(err)
+			}
+			if err := db.Close(); err != nil {
+				e.T.Fatal(err)
+			}
 		}, store.ModeBootstrap},
+		{"bootstrap mode with a base", func(e *gatewaytest.Env) {
+			gatewaytest.Seed(e.T, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{Mode: store.ModeBootstrap})
+		}, "bootstrap mode with a confirmed or provisional base"},
 		{"rollback recorded but provisional still active", func(e *gatewaytest.Env) {
 			provisional := e.Policy(e.A, true)
 			gatewaytest.Seed(e.T, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{Provisional: &provisional, Deadline: time.Now().Add(-time.Second)})
@@ -188,7 +205,9 @@ func TestUnavailableAuthorityAdmitsNothing(t *testing.T) {
 				VALUES ('auto-rollback:2', 'rollback', 'controller', 'revision 2', 'auto-rollback:2', 'committed', '', 1, 0)`); err != nil {
 				e.T.Fatal(err)
 			}
-			db.Close()
+			if err := db.Close(); err != nil {
+				e.T.Fatal(err)
+			}
 		}, "auto-rollback:2"},
 	}
 	for _, tc := range cases {

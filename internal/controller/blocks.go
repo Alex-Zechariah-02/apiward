@@ -85,9 +85,7 @@ func (c *Controller) finishControl(ctx context.Context, cmd command, now time.Ti
 	fault.CrashPoint("after-commit")
 	cmd.publish()
 	fault.CrashPoint("after-swap")
-	if err := c.store.MarkPublished(ctx, t.ID, "publisher", now); err != nil {
-		c.logger.Error("recording control publication receipt", "error", err)
-	}
+	c.markPublished(ctx, t.ID, now)
 	fault.CrashPoint("after-receipt")
 	// A gateway changed only by control changes commits no revision, so
 	// revision pruning alone would never bound its history.
