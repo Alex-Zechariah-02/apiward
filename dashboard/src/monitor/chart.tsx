@@ -59,7 +59,8 @@ function intervalWords(step: number): string {
 // on top. Hovering, or moving along the bars with the arrow keys, shows the
 // interval's figures beside it; the table view lists them all.
 export function TrafficChart({ traffic, end }: { traffic: Traffic; end: number }) {
-  const [active, setActive] = useState<number | null>(null)
+  // The chosen interval is kept by its start, so it stays chosen as the bars move left.
+  const [chosen, setChosen] = useState<string | null>(null)
   const id = useId()
   const { bars, step } = useMemo(() => intervals(traffic, end), [traffic, end])
   const zone = useZone()
@@ -69,6 +70,9 @@ export function TrafficChart({ traffic, end }: { traffic: Traffic; end: number }
   const height = 150
   const band = width / bars.length
   const bar = Math.max(2, Math.min(9, band * 0.7))
+  const found = chosen === null ? -1 : bars.findIndex((p) => p.at === chosen)
+  const active = found < 0 ? null : found
+  const choose = (n: number | null) => setChosen(n === null ? null : bars[n].at)
   const shown = active !== null ? bars[active] : null
   const seconds = traffic.window_seconds <= 300
   const label = (iso: string) => axis(iso, seconds, zone)
@@ -137,15 +141,15 @@ export function TrafficChart({ traffic, end }: { traffic: Traffic; end: number }
         role="group"
         aria-label="Requests allowed and refused over the window"
         aria-describedby={`${id}-h`}
-        onMouseLeave={() => setActive(null)}
-        onBlur={() => setActive(null)}
+        onMouseLeave={() => choose(null)}
+        onBlur={() => choose(null)}
         onKeyDown={(event) => {
           if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
             event.preventDefault()
             const from = active ?? bars.length
-            setActive(Math.min(bars.length - 1, Math.max(0, from + (event.key === 'ArrowLeft' ? -1 : 1))))
+            choose(Math.min(bars.length - 1, Math.max(0, from + (event.key === 'ArrowLeft' ? -1 : 1))))
           }
-          if (event.key === 'Escape') setActive(null)
+          if (event.key === 'Escape') choose(null)
         }}
       >
         <span id={`${id}-h`} className="visually-hidden">
@@ -162,7 +166,7 @@ export function TrafficChart({ traffic, end }: { traffic: Traffic; end: number }
             const gap = p.refused > 0 && p.allowed > 0 ? 2 : 0
             const x = n * band + (band - bar) / 2
             return (
-              <g key={p.at} onMouseEnter={() => setActive(n)}>
+              <g key={p.at} onMouseEnter={() => choose(n)}>
                 <rect x={n * band} y={0} width={band} height={height} className={active === n ? 'chart-hover' : 'chart-hit'} />
                 {p.unknown ? <rect x={n * band} y={0} width={band} height={height} className="chart-unknown" /> : null}
                 {p.allowed > 0 ? (
@@ -173,7 +177,7 @@ export function TrafficChart({ traffic, end }: { traffic: Traffic; end: number }
             )
           })}
         </svg>
-        <LatencyStrip bars={bars} active={active} onActive={setActive} />
+        <LatencyStrip bars={bars} active={active} onActive={choose} />
         {tip}
       </div>
       <div className="chart-axis" aria-hidden="true">

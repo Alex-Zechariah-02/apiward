@@ -18,7 +18,7 @@ export interface Limit {
 export function usePolicyLimit(admin: Admin): number | undefined {
   const limits = useResource((signal) => admin.get('/admin/limits', decodeLimits, signal), [])
   const unread = limits.failed && !limits.last
-  usePoll(limits.refresh, unread ? limitRetry : null, false)
+  usePoll([limits], unread ? limitRetry : null, false)
   return limits.last?.body.policy_bytes?.max
 }
 

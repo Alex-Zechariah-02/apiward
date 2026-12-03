@@ -47,7 +47,7 @@ export function ApisView({ admin, can, open }: ViewProps) {
   const policy = useResource((signal) => admin.get('/admin/policy', decodeRevision, signal), [])
   // Five minutes give each API's figures enough requests to mean something while staying current.
   const traffic = useResource((signal) => admin.get('/admin/traffic?window=300', decodeTraffic, signal), [])
-  usePoll(traffic.refresh, liveMs, state.critical)
+  usePoll([traffic], liveMs, state.critical)
   // The last figures read stay shown when a refresh fails; the problem
   // notice above says the latest read failed.
   const health = traffic.last?.body.by_api ?? []

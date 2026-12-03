@@ -1,7 +1,7 @@
 // Shared Dashboard hooks: scoped server reads, paged lists, polling with
 // inactivity pause, serialized mutations and the outcome register.
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import type { Admin } from './http'
 import type { MutationRequest, Outcome, Reply } from './api'
 import { decodePage, type Decoder } from './decode'
@@ -26,6 +26,8 @@ export function useResource<T>(load: ((signal: AbortSignal) => Promise<Reply<T>>
     loading: boolean
   }>({ scope: deps, reply: null, last: null, loading: enabled })
   const [tick, setTick] = useState(0)
+  // reading says a read is in flight; poll leaves it to finish instead of aborting it.
+  const reading = useRef(false)
 
   useEffect(() => {
     if (!load) {
@@ -33,9 +35,12 @@ export function useResource<T>(load: ((signal: AbortSignal) => Promise<Reply<T>>
       return
     }
     const controller = new AbortController()
+    reading.current = true
     setState((prev) => (sameDeps(prev.scope, deps) ? { ...prev, loading: true } : { scope: deps, reply: null, last: null, loading: true }))
     load(controller.signal).then((r) => {
-      if (controller.signal.aborted || r.kind === 'aborted') return
+      if (controller.signal.aborted) return
+      reading.current = false
+      if (r.kind === 'aborted') return
       setState((prev) => ({
         scope: deps,
         reply: r,
@@ -43,14 +48,22 @@ export function useResource<T>(load: ((signal: AbortSignal) => Promise<Reply<T>>
         loading: false,
       }))
     })
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      reading.current = false
+    }
   }, [enabled, ...deps, tick])
 
   const match = enabled && sameDeps(state.scope, deps)
   const reply = match ? state.reply : null
   const last = match ? state.last : null
   const loading = enabled ? (match ? state.loading : true) : false
-  return { reply, last, loading, failed: reply !== null && reply.kind !== 'ok', refresh: () => setTick((t) => t + 1) }
+  // refresh starts a new read at once, aborting one in flight; poll starts one only when none is in flight.
+  const refresh = useCallback(() => setTick((t) => t + 1), [])
+  const poll = () => {
+    if (!reading.current) refresh()
+  }
+  return { reply, last, loading, failed: reply !== null && reply.kind !== 'ok', refresh, poll }
 }
 
 export type Resource<T> = ReturnType<typeof useResource<T>>
@@ -154,21 +167,21 @@ export function inactive(): boolean {
 // pause above still stops them on an unattended page.
 export const liveMs = 1_000
 
-// usePoll rereads every ms while the page is visible (ms null: no timer),
-// and at once whenever the page becomes visible again, so a tab coming back
-// to the front never goes on showing what it read before it was hidden.
+// usePoll rereads resources every ms while the page is visible (ms null: no
+// timer), and at once whenever the page becomes visible again, so a tab coming
+// back to the front never goes on showing what it read before it was hidden.
+// A read slower than ms is left to finish, never aborted by the next one.
 // Unless keepAwake (a trial or temporary rule is active), it skips its reads
 // while the page is inactive.
-export function usePoll(refresh: () => void, ms: number | null, keepAwake: boolean) {
-  const latest = useRef(refresh)
-  latest.current = refresh
-  const awake = useRef(keepAwake)
-  awake.current = keepAwake
+export function usePoll(resources: { poll: () => void }[], ms: number | null, keepAwake: boolean) {
+  // reread sees this render's resources and keepAwake without restarting the timer.
+  const reread = useEffectEvent(() => {
+    if (document.visibilityState !== 'visible') return
+    if (!keepAwake && inactive()) return
+    for (const resource of resources) resource.poll()
+  })
   useEffect(() => {
-    const due = () => document.visibilityState === 'visible' && (awake.current || !inactive())
-    const onVisible = () => {
-      if (due()) latest.current()
-    }
+    const onVisible = () => reread()
     document.addEventListener('visibilitychange', onVisible)
     const timer = ms === null ? undefined : setInterval(onVisible, ms)
     return () => {

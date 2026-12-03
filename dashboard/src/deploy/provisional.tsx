@@ -60,7 +60,7 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
         : Promise.resolve<Reply<Traffic>>({ kind: 'aborted' }),
     [activatedAt, variant],
   )
-  usePoll(traffic.refresh, activatedAt && variant === 'full' ? liveMs : null, true)
+  usePoll([traffic], activatedAt && variant === 'full' ? liveMs : null, true)
 
   // runCheck runs readCheck and shows its result, unless a later check began.
   async function runCheck(whileOpen: boolean) {

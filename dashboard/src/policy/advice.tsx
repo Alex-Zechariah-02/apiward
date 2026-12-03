@@ -176,7 +176,7 @@ export function Alerts({ admin, open }: { admin: ViewProps['admin']; open: ViewP
   const can = useContext(Can)
   // Refusals open in the Security Log for an administrator who may read it, else in Live Traffic.
   const seeRefusals = () => (can('read_history') ? searchLog(memory, { decision: 'refused' }) : open('live-traffic'))
-  usePoll(alerts.refresh, 5_000, false)
+  usePoll([alerts], 5_000, false)
   if (alerts.reply && alerts.reply.kind !== 'ok') {
     return (
       <section className="section" aria-label="Alerts">

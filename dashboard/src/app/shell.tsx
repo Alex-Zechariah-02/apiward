@@ -82,7 +82,7 @@ export function Shell(props: {
   // trial or temporary rule is active it goes on after the inactivity pause.
   const facts = status.last?.body
   const critical = facts !== undefined && (facts.provisional !== undefined || (facts.overrides?.length ?? 0) > 0)
-  usePoll(status.refresh, liveMs, critical)
+  usePoll([status], liveMs, critical)
   const factsKey = facts ? JSON.stringify(facts) : ''
   const [version, setVersion] = useState(0)
   useEffect(() => {

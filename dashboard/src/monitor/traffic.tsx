@@ -26,7 +26,7 @@ export function LiveTraffic({ admin }: ViewProps) {
   // Opens on the last minute, the gateway's default window and the closest to live.
   const [span, setSpan] = useState<TrafficWindow>(liveTrafficWindow)
   const traffic = useResource((signal) => admin.get(`/admin/traffic?window=${span}`, decodeTraffic, signal), [span])
-  usePoll(traffic.refresh, liveMs, state.critical)
+  usePoll([traffic], liveMs, state.critical)
   const [events, setEvents] = useState<RequestEvent[]>([])
   const [paused, setPaused] = useState(false)
   const [held, setHeld] = useState(0)
@@ -42,11 +42,19 @@ export function LiveTraffic({ admin }: ViewProps) {
   // list on Resume.
   const waiting = useRef<RequestEvent[]>([])
 
+  // The list starts with the latest recorded requests; the stream adds newer
+  // ones on top. A request in both appears once. 50 fill the first screen in one short read.
+  // They are read again when the stream first opens: a request decided between
+  // the first read and the subscription is in neither otherwise.
+  const recent = useResource((signal) => admin.get('/admin/events?limit=50', decodePage(decodeRequestEvent), signal), [])
+  const reread = recent.refresh
+
   useEffect(() => {
     const source = new EventSource('/admin/events/stream')
     let opened = false
     source.onopen = () => {
       if (opened) setReconnected(true)
+      else reread()
       opened = true
       setStream('live')
     }
@@ -74,11 +82,8 @@ export function LiveTraffic({ admin }: ViewProps) {
       setDropped((n) => n + decoded.value.count)
     })
     return () => source.close()
-  }, [])
+  }, [reread])
 
-  // The list starts with the latest recorded requests; the stream adds newer
-  // ones on top. A request in both appears once. 50 fill the first screen in one short read.
-  const recent = useResource((signal) => admin.get('/admin/events?limit=50', decodePage(decodeRequestEvent), signal), [])
   const recentItems = recent.reply?.kind === 'ok' ? recent.reply.body.items : undefined
   const all = useMemo(() => {
     const live = new Set(events.map((e) => e.request_id))

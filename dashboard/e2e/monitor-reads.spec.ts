@@ -1,0 +1,125 @@
+// What the monitor pages read and keep: traffic figures slower to read than
+// the refresh, a request decided before the stream subscribes, a block on the
+// Policy Timeline, the Getting Started guide after a change that keeps the
+// version, Close after leaving a request and coming back, and an interval
+// chosen on the chart while the bars move on.
+// Each file starts its own gateway; setup.ts builds the state the tests read.
+
+import { expect, test } from '@playwright/test'
+import { drawer, drawerFact, openLink, send } from './drawer'
+import { go } from './pages'
+import { admin, adminCall, finish, open, ready, status, summary } from './setup'
+
+test.describe.serial('monitor reads', () => {
+  test.beforeAll(async ({ browser }) => {
+    await open(browser)
+    await ready()
+  })
+
+  test.afterAll(finish)
+
+  test('traffic figures slower to read than the one-second refresh still arrive', async () => {
+    await go(admin, 'Changes')
+    await admin.route(/\/admin\/traffic\?/, async (route) => {
+      await new Promise((done) => setTimeout(done, 2_500))
+      await route.continue()
+    })
+    await go(admin, 'Live Traffic')
+    await expect(admin.getByRole('heading', { name: 'Traffic', exact: true })).toBeVisible({ timeout: 10_000 })
+    await admin.unrouteAll({ behavior: 'ignoreErrors' })
+  })
+
+  test('a request decided after the first read and before the stream subscribes still shows on Live Traffic', async () => {
+    await go(admin, 'Changes')
+    let release = () => {}
+    const held = new Promise<void>((done) => {
+      release = done
+    })
+    await admin.route('**/admin/events/stream', async (route) => {
+      await held
+      await route.continue()
+    })
+    const first = admin.waitForResponse((reply) => reply.url().includes('/admin/events?limit=50'))
+    await go(admin, 'Live Traffic')
+    await first
+    const missed = await send('/reports/sales', 'cust-001')
+    release()
+    const stream = admin.getByRole('region', { name: /^Request Stream/ })
+    await expect(stream.getByRole('status')).toHaveText('Live')
+    await expect(stream.getByRole('row').filter({ hasText: missed.request_id.slice(0, 8) })).toBeVisible()
+    await admin.unroute('**/admin/events/stream')
+  })
+
+  test('the Policy Timeline shows a block, which leaves the gateway status unchanged', async () => {
+    await go(admin, 'Overview')
+    const timeline = admin.getByRole('main').getByRole('region', { name: 'Policy Timeline' })
+    await expect(timeline.getByRole('listitem').first()).toBeVisible()
+    const before = await status()
+    const blocked = await adminCall('PUT', '/admin/blocked-accounts/cust-002', { reason: 'Timeline check' }, { 'Idempotency-Key': crypto.randomUUID() })
+    expect(blocked.status).toBe(200)
+    expect(await status()).toEqual(before)
+    await expect(timeline.getByRole('listitem').first()).toContainText('Blocked')
+  })
+
+  test('the Getting Started guide rereads its steps when the gateway state changes and the version stays', async () => {
+    // The gateway lists no trial until a temporary rule changes its state; the trial then listed has not ended.
+    let trialed = false
+    await admin.route(/\/admin\/activations\?limit=1$/, async (route) => {
+      const response = await route.fetch()
+      const page = await response.json()
+      const items = trialed ? page.items.map(({ disposition: _ended, ...rest }: { disposition?: string }) => rest) : []
+      await route.fulfill({ response, json: { ...page, items } })
+    })
+    await go(admin, 'Changes')
+    await go(admin, 'Overview')
+    const guide = admin.getByRole('main').locator('details.getting-started')
+    await expect(guide.locator('summary')).toHaveText('Getting Started · 1 of 3 done')
+    const before = await status()
+    trialed = true
+    const rules = await adminCall('GET', '/admin/overrides')
+    const added = await adminCall(
+      'POST',
+      '/admin/overrides',
+      { type: 'containment', control: 'operation', operation: 'orders.all', expires_in_seconds: 300 },
+      { 'If-Match': rules.etag ?? '', 'Idempotency-Key': crypto.randomUUID() },
+    )
+    expect(added.status).toBe(201)
+    expect((await status()).revision).toBe(before.revision)
+    await expect(guide.locator('summary')).toHaveText('Getting Started · 2 of 3 done')
+    const removed = await adminCall('DELETE', `/admin/overrides/${added.body.override}`, undefined, { 'Idempotency-Key': crypto.randomUUID() })
+    expect(removed.status).toBe(200)
+    await admin.unrouteAll({ behavior: 'ignoreErrors' })
+  })
+
+  test('Close after following a link away and coming back returns to the page the request was opened over', async () => {
+    const item = await send('/reports/sales', 'cust-001')
+    await go(admin, 'Live Traffic')
+    await go(admin, 'Overview')
+    await openLink(admin, item.request_id).click()
+    await drawerFact(admin, 'Method and Path').getByRole('link').click()
+    await expect(admin.getByRole('heading', { level: 1, name: 'Policy' })).toBeVisible()
+    await admin.goBack()
+    await expect(drawerFact(admin, 'Response')).toBeVisible()
+    await drawer(admin).getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(drawer(admin)).toHaveCount(0)
+    await expect(admin.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible()
+    await admin.goBack()
+    await expect(admin.getByRole('heading', { level: 1, name: 'Live Traffic' })).toBeVisible()
+  })
+
+  test('an interval chosen with the arrow keys stays chosen as the chart moves on', async () => {
+    await summary('cust-001')
+    await go(admin, 'Live Traffic')
+    const chart = admin.getByRole('group', { name: 'Requests allowed and refused over the window' })
+    await admin.mouse.move(0, 0)
+    await chart.focus()
+    for (let step = 0; step < 5; step++) await chart.press('ArrowLeft')
+    const chosen = admin.locator('.chart-tip-time')
+    const before = await chosen.innerText()
+    // The one-minute window moves on by a bar each second.
+    const start = admin.locator('.chart-axis span').first()
+    const first = await start.innerText()
+    await expect(start).not.toHaveText(first, { timeout: 10_000 })
+    await expect(chosen).toHaveText(before)
+  })
+})

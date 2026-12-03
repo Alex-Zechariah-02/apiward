@@ -24,14 +24,7 @@ export function OverviewLive({ admin, history }: { admin: Admin; history: boolea
   const [span, setSpan] = useState<TrafficWindow>(defaultTrafficWindow)
   const traffic = useResource((signal) => admin.get(`/admin/traffic?window=${span}`, decodeTraffic, signal), [span])
   const refusals = useResource((signal) => admin.get(`/admin/events?decision=refused&limit=${recentRefusalsLimit}`, decodePage(decodeRequestEvent), signal), [])
-  usePoll(
-    () => {
-      traffic.refresh()
-      refusals.refresh()
-    },
-    liveMs,
-    state.critical,
-  )
+  usePoll([traffic, refusals], liveMs, state.critical)
   const t = traffic.last?.body
   // Recent refusals show only when there are some: the Refusals card already
   // says when nothing was refused.
@@ -164,14 +157,16 @@ const timelinePath = `/admin/history?order=desc&outcome=committed&limit=${timeli
 // history, newest first: trials, confirmations, rollbacks, temporary
 // rules and blocks.
 function PolicyTimeline({ admin }: { admin: Admin }) {
-  // It rereads when the gateway's status changes or someone asks for a
-  // reread (each change made and each deadline shown), not at every poll.
+  // It rereads at once when the gateway's status changes or someone asks for
+  // a reread (each change made and each deadline shown), and with the live
+  // figures: blocks and key reloads leave the status unchanged.
   const state = useGatewayState()
   const history = useResource<HistoryEntry[]>(async (signal) => {
     const reply = await admin.get(timelinePath, decodePage(decodeHistoryEntry), signal)
     return reply.kind === 'ok' ? { ...reply, body: reply.body.items } : reply
   }, [])
   useRereadWhen(state.version, history.refresh)
+  usePoll([history], liveMs, state.critical)
   return (
     <section className="card card-pad" aria-labelledby="timeline-title">
       <div className="card-head">

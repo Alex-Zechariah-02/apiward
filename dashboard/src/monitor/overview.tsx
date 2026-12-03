@@ -3,7 +3,7 @@
 import type { Status } from '../shared/api'
 import { useContext } from 'react'
 import { decodeActivation, decodeOverrides, decodePage, decodeRevision } from '../shared/decode'
-import { useResource } from '../shared/hooks'
+import { useRereadWhen, useResource } from '../shared/hooks'
 import { useGatewayState } from '../shared/context'
 import { memoryKey, useRemembered, ViewMemory } from '../shared/memory'
 import { Alerts } from '../policy/advice'
@@ -143,7 +143,11 @@ export const guideHidden = memoryKey<boolean | undefined>('overview.guide.hidden
 function GettingStarted({ admin, can, status, open }: ViewProps & { status: Status }) {
   const [hidden, setHidden] = useRemembered(guideHidden, undefined)
   const memory = useContext(ViewMemory)
-  const trials = useResource((signal) => admin.get('/admin/activations?limit=1', decodePage(decodeActivation), signal), [status.revision])
+  // Trials are reread whenever the gateway's state changes: keeping a trial
+  // leaves the version number as it was.
+  const state = useGatewayState()
+  const trials = useResource((signal) => admin.get('/admin/activations?limit=1', decodePage(decodeActivation), signal), [])
+  useRereadWhen(state.version, trials.refresh)
   // Until the trials are read, the steps are unknown: nothing is shown, so
   // a finished guide never flashes before it hides itself.
   if (hidden || !trials.reply) return null

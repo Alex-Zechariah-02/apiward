@@ -20,6 +20,15 @@ import { decodeRequestEvent } from './decode'
 import { RequestLine, type RequestEvent } from './requests'
 import { RequestFacts } from './facts'
 
+// drawerMark marks a history entry whose drawer was opened over its own page,
+// so Close goes back to it even after a link away and Back; a pasted or
+// reloaded address has no mark.
+const drawerMark = 'drawerOpened'
+
+function marked(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && drawerMark in state
+}
+
 interface Found {
   event: RequestEvent | null
   // log says the Security Log was searched as well as the latest requests.
@@ -45,9 +54,6 @@ export function RequestDrawer({ admin }: { admin: Admin }) {
   const titleId = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const opener = useRef<Element | null>(null)
-  // Back closes a drawer opened from its page; a pasted or reloaded address
-  // has no earlier entry to go back to, so Close replaces it instead.
-  const pushed = useRef(false)
   const rawRef = useFocus('ref')
   const parsedRef = rawRef !== null ? parseFullRef(rawRef) : null
   const ref = parsedRef ?? rawRef?.toLowerCase() ?? null
@@ -71,7 +77,8 @@ export function RequestDrawer({ admin }: { admin: Admin }) {
       const before = new URL(event.oldURL).hash
       const after = new URL(event.newURL).hash
       if (!new URLSearchParams(after.split('?')[1] ?? '').has('ref')) return
-      pushed.current = !new URLSearchParams(before.split('?')[1] ?? '').has('ref') && refAddress(null, before) === refAddress(null, after)
+      const fromPage = !new URLSearchParams(before.split('?')[1] ?? '').has('ref') && refAddress(null, before) === refAddress(null, after)
+      if (fromPage) window.history.replaceState({ [drawerMark]: true }, '')
     }
     window.addEventListener('hashchange', changed)
     return () => window.removeEventListener('hashchange', changed)
@@ -94,11 +101,11 @@ export function RequestDrawer({ admin }: { admin: Admin }) {
     }
   }, [open])
 
+  // Back closes a drawer opened from its page; an unmarked entry has no
+  // earlier entry of that page to go back to, so Close replaces it instead.
   const close = () => {
-    if (pushed.current) {
-      pushed.current = false
-      window.history.back()
-    } else window.location.replace(refAddress(null))
+    if (marked(window.history.state)) window.history.back()
+    else window.location.replace(refAddress(null))
   }
 
   const answer = found.reply
