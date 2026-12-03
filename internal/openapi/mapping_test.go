@@ -8,12 +8,65 @@ package openapi
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
+
+func TestImportWideningKeepsSignInNotes(t *testing.T) {
+	for _, c := range []struct {
+		name, security, note string
+		auth                 policy.Auth
+	}{
+		{"default", "", "sign-in required by default", "required"},
+		{"public", `, "security": []`, "public: consider a rate limit", "none"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			spec := `{"openapi": "3.1.0", "paths": {"/orders/{id}": {"get": {"operationId": "get"` + c.security + `}}}}`
+			report := imported(t, spec, testOptions())
+			if len(report.Widened) != 1 || report.Widened[0].Auth != c.auth || report.Exit() != ExitPartial {
+				t.Fatalf("widened %+v, refused %+v, exit %d", report.Widened, report.Refused, report.Exit())
+			}
+			note := report.Widened[0].Note
+			if !strings.Contains(note, "matches /orders/<anything>, including deeper paths") || !strings.Contains(note, c.note) {
+				t.Fatalf("widened note lost path or sign-in information: %q", note)
+			}
+		})
+	}
+}
+
+func TestImportReportsUnsupportedMediaTypeParameters(t *testing.T) {
+	for _, c := range []struct {
+		media string
+		warn  bool
+	}{
+		{"application/json", false},
+		{`Application/JSON; Charset="UTF-8"`, false},
+		{"application/json; charset=latin1", true},
+		{"application/json; profile=example", true},
+		{"application/json; charset=UTF-8; profile=example", true},
+	} {
+		t.Run(c.media, func(t *testing.T) {
+			spec := fmt.Sprintf(`{"openapi":"3.1.0","paths":{"/orders":{"post":{"operationId":"create",
+				"requestBody":{"required":true,"content":{%q:{"schema":{"type":"object","additionalProperties":false}}}}}}}}`, c.media)
+			report := imported(t, spec, testOptions())
+			if len(report.Mapped) != 1 || len(report.Refused) != 0 {
+				t.Fatalf("JSON body should map: mapped %+v, refused %+v", report.Mapped, report.Refused)
+			}
+			warned := slices.ContainsFunc(report.Changed, func(change Changed) bool {
+				return change.Field == "body.media_type" && strings.Contains(change.Note, c.media) && strings.Contains(change.Note, "415")
+			})
+			if warned != c.warn || !c.warn && len(report.Changed) != 0 {
+				t.Errorf("media type warning=%t, want %t; changed %+v", warned, c.warn, report.Changed)
+			}
+		})
+	}
+}
 
 // imported runs the import of a JSON description and fails on an error.
 func imported(t *testing.T, spec string, options Options) *Report {

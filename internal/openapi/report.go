@@ -73,6 +73,14 @@ func limitsOf(l policy.Limits) Limits {
 // the import requires sign-in, which is stricter than the description.
 const NoteDefaultSignIn = "no security stated; sign-in required by default"
 
+func (m *Mapped) addNote(note string) {
+	if m.Note == "" {
+		m.Note = note
+		return
+	}
+	m.Note += " (" + note + ")"
+}
+
 // Mapped is an imported operation; Note explains a default it relies on.
 type Mapped struct {
 	Method    string      `json:"method"`

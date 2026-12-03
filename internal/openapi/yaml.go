@@ -149,22 +149,23 @@ func scalar(node *yaml.Node) (any, error) {
 		return false, nil
 	case coreSpecial.MatchString(text):
 		return nil, fmt.Errorf("line %d: %s is not representable in JSON", node.Line, text)
-	case len(text) > policy.MaxNumberLength && isNumber(text):
-		// The same bound as JSON numbers, before any conversion could round.
-		return nil, fmt.Errorf("line %d: number longer than %d characters", node.Line, policy.MaxNumberLength)
 	case jsonNumber.MatchString(text):
-		return json.Number(text), nil
+		return bounded(json.Number(text), node.Line)
 	case coreDecimal.MatchString(text):
-		return integer(strings.TrimPrefix(text, "+"), 10)
+		return integer(strings.TrimPrefix(text, "+"), 10, node.Line)
 	case coreOctal.MatchString(text):
-		return integer(text[2:], 8)
+		return integer(text[2:], 8, node.Line)
 	case coreHex.MatchString(text):
-		return integer(text[2:], 16)
+		return integer(text[2:], 16, node.Line)
 	case coreFloat.MatchString(text):
-		if _, err := strconv.ParseFloat(text, 64); err != nil {
+		number, err := bounded(float(text), node.Line)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := strconv.ParseFloat(string(number), 64); err != nil {
 			return nil, fmt.Errorf("line %d: number out of range", node.Line)
 		}
-		return float(text), nil
+		return number, nil
 	}
 	return text, nil
 }
@@ -194,18 +195,35 @@ func float(text string) json.Number {
 	return json.Number(sign + whole + exponent)
 }
 
-func isNumber(text string) bool {
-	return coreDecimal.MatchString(text) || coreOctal.MatchString(text) || coreHex.MatchString(text) || coreFloat.MatchString(text)
+func bounded(number json.Number, line int) (json.Number, error) {
+	if len(number) > policy.MaxNumberLength {
+		return "", longNumber(line)
+	}
+	return number, nil
 }
 
-// integer writes an integer literal in decimal, at any size; the JSON gate
-// then bounds its length.
-func integer(digits string, base int) (any, error) {
+func longNumber(line int) error {
+	return fmt.Errorf("line %d: number longer than %d characters", line, policy.MaxNumberLength)
+}
+
+func integer(text string, base, line int) (json.Number, error) {
+	digits, negative := strings.CutPrefix(text, "-")
+	digits = strings.TrimLeft(digits, "0")
+	if digits == "" {
+		return "0", nil
+	}
+	// Even in base eight, two significant digits per decimal digit suffice to bound the conversion.
+	if len(digits) > 2*policy.MaxNumberLength {
+		return "", longNumber(line)
+	}
+	if negative {
+		digits = "-" + digits
+	}
 	number, ok := new(big.Int).SetString(digits, base)
 	if !ok {
-		return nil, fmt.Errorf("invalid integer %q", policy.Clip(digits))
+		return "", fmt.Errorf("line %d: invalid integer %q", line, policy.Clip(digits))
 	}
-	return json.Number(number.String()), nil
+	return bounded(json.Number(number.String()), line)
 }
 
 // encode writes a description as 2-space JSON, or as block YAML

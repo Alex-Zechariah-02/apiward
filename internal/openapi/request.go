@@ -26,13 +26,15 @@ func (m *mapper) security(object map[string]any, c *candidate) *refusal {
 	list, isList := requirements.([]any)
 	switch {
 	case !stated:
-		c.op.Auth, c.entry.Note = "required", NoteDefaultSignIn
+		c.op.Auth = "required"
+		c.entry.addNote(NoteDefaultSignIn)
 		return nil
 	case !isList:
 		// A malformed requirement must never read as the empty list (public).
 		return refuse(CodeSecurity, "", "The security requirement must be a list.")
 	case len(list) == 0:
-		c.op.Auth, c.entry.Note = "none", "public: consider a rate limit by client address"
+		c.op.Auth = "none"
+		c.entry.addNote("public: consider a rate limit by client address")
 		return nil
 	}
 	components, _ := m.root["components"].(map[string]any)
@@ -212,11 +214,13 @@ func (m *mapper) body(object map[string]any, pointer string, c *candidate, s *sc
 	// since the gateway refuses a body it cannot validate with 415.
 	var types, others []string
 	for _, name := range sortedKeys(content) {
-		mediaType, _, err := mime.ParseMediaType(name)
+		mediaType, params, err := mime.ParseMediaType(name)
 		if err == nil && (mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")) {
 			types = append(types, name)
 		}
-		if err != nil || mediaType != "application/json" {
+		// The data plane accepts only application/json with at most a UTF-8 charset.
+		jsonParams := len(params) == 0 || len(params) == 1 && strings.EqualFold(params["charset"], "utf-8")
+		if err != nil || mediaType != "application/json" || !jsonParams {
 			others = append(others, policy.Clip(name))
 		}
 	}

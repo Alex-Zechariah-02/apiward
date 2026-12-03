@@ -55,6 +55,41 @@ func TestImportPermitsFlag(t *testing.T) {
 	})
 }
 
+func TestImportTargetNote(t *testing.T) {
+	spec := described(`, "x-apiward-target": "/orders/*"`)
+	exact := strings.ReplaceAll(string(spec), "/orders/{rest}", "/orders")
+	exact = strings.ReplaceAll(exact, "/orders/*", "/orders")
+	report := imported(t, exact, testOptions())
+	if len(report.Mapped) != 1 || report.Mapped[0].Target != "/orders" || len(report.Widened) != 0 {
+		t.Fatalf("matching exact target: mapped %+v, widened %+v, refused %+v", report.Mapped, report.Widened, report.Refused)
+	}
+	if note := report.Mapped[0].Note; strings.Contains(note, "deeper paths") {
+		t.Errorf("exact target falsely reports deeper path matching: %q", note)
+	}
+
+	report = imported(t, string(spec), testOptions())
+	if len(report.Mapped) != 1 || len(report.Widened) != 0 || !strings.Contains(report.Mapped[0].Note, "deeper paths") {
+		t.Errorf("stated prefix: mapped %+v, widened %+v, refused %+v", report.Mapped, report.Widened, report.Refused)
+	}
+}
+
+func TestImportNullAddresses(t *testing.T) {
+	for _, c := range []struct {
+		format Format
+		spec   string
+	}{
+		{JSON, `{"openapi": "3.1.0", "x-apiward-addresses": null, "paths": {}}`},
+		{YAML, "openapi: 3.1.0\nx-apiward-addresses: null\npaths: {}\n"},
+	} {
+		t.Run(string(c.format), func(t *testing.T) {
+			_, report, err := Import([]byte(c.spec), c.format, testOptions())
+			if err == nil || report != nil || !strings.Contains(err.Error(), "x-apiward-addresses") {
+				t.Fatalf("null address list must refuse the description: report returned=%t, error=%v", report != nil, err)
+			}
+		})
+	}
+}
+
 func TestImportExtensions(t *testing.T) {
 	permitted := testOptions()
 	permitted.WithPermits = true

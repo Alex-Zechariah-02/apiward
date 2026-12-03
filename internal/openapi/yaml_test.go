@@ -59,7 +59,7 @@ func TestImportYAML(t *testing.T) {
 			{"infinity", "b: -.Inf\n", "line 1: -.Inf is not representable in JSON"},
 			{"too deep", "a: " + strings.Repeat("[", policy.MaxJSONDepth) + strings.Repeat("]", policy.MaxJSONDepth) + "\n", fmt.Sprintf("line 1: nested deeper than %d", policy.MaxJSONDepth)},
 			{"long float", "a: ." + strings.Repeat("7", policy.MaxNumberLength) + "\n", fmt.Sprintf("line 1: number longer than %d characters", policy.MaxNumberLength)},
-			{"long octal", "a: 0o" + strings.Repeat("7", policy.MaxNumberLength-1) + "\n", fmt.Sprintf("line 1: number longer than %d characters", policy.MaxNumberLength)},
+			{"long octal", "a: 0o" + strings.Repeat("7", policy.MaxNumberLength+4) + "\n", fmt.Sprintf("line 1: number longer than %d characters", policy.MaxNumberLength)},
 			{"malformed", "a: [1\n", "not valid YAML"},
 			{"empty", "", "empty"},
 		}
@@ -104,4 +104,29 @@ func TestImportYAML(t *testing.T) {
 			t.Fatalf("got %#v, %v", got, err)
 		}
 	})
+}
+
+func TestImportYAMLNumberLength(t *testing.T) {
+	for _, c := range []struct{ name, literal, want string }{
+		{"padded decimal", strings.Repeat("0", policy.MaxNumberLength) + "1", "1"},
+		{"padded negative", "-" + strings.Repeat("0", policy.MaxNumberLength) + "1", "-1"},
+		{"padded fraction", strings.Repeat("0", policy.MaxNumberLength) + "1.50", "1.50"},
+		{"octal", "0o" + strings.Repeat("7", 31), "9903520314283042199192993791"},
+		{"hexadecimal at limit", "0x" + strings.Repeat("f", 26), "20282409603651670423947251286015"},
+		{"hexadecimal over limit", "0x" + strings.Repeat("f", 27), ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			spec := []byte("openapi: 3.1.0\ninfo:\n  version: " + c.literal + "\npaths: {}\n")
+			_, report, err := Import(spec, YAML, testOptions())
+			if c.want == "" {
+				if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("line 3: number longer than %d characters", policy.MaxNumberLength)) {
+					t.Fatalf("oversized decimal conversion should be refused on its YAML line: %v", err)
+				}
+				return
+			}
+			if err != nil || report.DescriptionVersion != c.want {
+				t.Fatalf("number within the JSON limit should import as %s: report %+v, error %v", c.want, report, err)
+			}
+		})
+	}
 }

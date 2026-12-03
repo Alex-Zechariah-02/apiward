@@ -40,8 +40,10 @@ func (m *mapper) extensions(object map[string]any, c *candidate) *refusal {
 		if target, _ := value.(string); target != c.op.Target {
 			return refuse(CodeExtension, targetExtension, targetExtension+" must be %s for this path.", policy.Clip(c.op.Target))
 		}
-		c.widened = false
-		c.entry.Note = "matches deeper paths too, as " + targetExtension + " states"
+		if c.widened {
+			c.widened = false
+			c.entry.Note = "matches deeper paths too, as " + targetExtension + " states"
+		}
 	}
 	if value, present := object[accessExtension]; present {
 		text, _ := value.(string)
@@ -125,7 +127,9 @@ func settingsOf(root map[string]any) (policy.API, error) {
 			continue
 		}
 		refused := errors.New(member.extension + " must have the form of the API's member in a policy")
-		if _, isObject := value.(map[string]any); isObject != member.object {
+		_, object := value.(map[string]any)
+		_, list := value.([]any)
+		if member.object && !object || !member.object && !list {
 			return policy.API{}, refused
 		}
 		data, err := json.Marshal(value)
