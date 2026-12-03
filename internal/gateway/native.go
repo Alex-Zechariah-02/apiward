@@ -169,7 +169,12 @@ func serveDeployment(d *deployment, logger *slog.Logger) (*nativeGateway, error)
 		draining: &d.draining, grace: d.config.shutdownGrace, delay: d.config.shutdownDelay}
 	// A second stop, from a signal or the run loop, returns the first's result.
 	g.stop = sync.OnceValue(g.shutdown)
-	go func() { g.served <- g.data.Serve(listener) }()
+	go func() {
+		err := g.data.Serve(listener)
+		// Readiness drops with the data plane, before the run loop acts on it.
+		g.draining.Store(true)
+		g.served <- err
+	}()
 	go serveAuxiliary("metrics", g.metrics, metricsListener, &d.failures, logger)
 	if healthListener != nil {
 		go serveAuxiliary("health", g.health, healthListener, &d.failures, logger)

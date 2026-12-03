@@ -14,6 +14,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
+	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
 
 // weakening is one setting in force that weakens protection.
@@ -83,14 +84,15 @@ const keyKind = "gateway.key"
 // of the settings as resolved (after ${NAME} substitution), one
 // gateway.weakened per setting that weakens protection, then each token
 // verification key (its ID and fingerprint) and the identity assertion key
-// (its ID, a thumbprint).
-func recordStart(c *controller.Controller, cfg nativeConfig) {
+// (its ID, a thumbprint). keys are the verification keys the start loaded,
+// read before the Admin API could reload them.
+func recordStart(c *controller.Controller, cfg nativeConfig, keys []pipeline.KeyInfo) {
 	log := c.Audit()
 	log.Record(audit.Event{Kind: "gateway.started", File: cfg.source.path, Digest: cfg.source.digest, ResolvedDigest: resolvedDigest(cfg.file)})
 	for _, w := range weakenings(cfg) {
 		log.Record(audit.Event{Kind: "gateway.weakened", Target: w.setting, Reason: w.message})
 	}
-	for _, key := range c.Verifier().Keys() {
+	for _, key := range keys {
 		log.Record(audit.Event{Kind: keyKind, Target: key.Kid, Digest: key.Fingerprint, Reason: "verification"})
 	}
 	if cfg.signer != nil {

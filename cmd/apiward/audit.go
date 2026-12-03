@@ -22,7 +22,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 )
 
-const auditUsage = "usage: apiward audit verify --jwks <key set file> <audit file>... (oldest first; rotated files sort by name)"
+const auditUsage = "usage: " + audit.VerifyUsage
 
 // maxKeySet bounds the key set file; a published set holds a few keys.
 const maxKeySet = 1 << 20

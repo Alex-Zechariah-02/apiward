@@ -39,7 +39,7 @@ var layers = map[string][]string{
 	"once":        nil,
 	"demoports":   nil,
 	"openapi":     {"filecheck", "policy", "compile", "once"},
-	"gateway":     {"fault", "filecheck", "policy", "compile", "forward", "store", "audit", "session", "monitor", "pipeline", "controller", "admin", "operator", "adminui", "connections", "once"},
+	"gateway":     {"fault", "filecheck", "policy", "compile", "forward", "store", "audit", "session", "monitor", "pipeline", "controller", "admin", "operator", "adminui", "connections", "once", "openapi"},
 	// integration tests reach the gateway only through its processes.
 	"integration": {"fault", "policy", "compile", "store", "audit", "session", "monitor", "pipeline", "controller"},
 }

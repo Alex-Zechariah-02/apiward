@@ -239,8 +239,15 @@ func (v *Verifier) Use(kid string) *KeyUse { return v.uses[kid] }
 func (u *KeyUse) Count() uint64 { return u.verified.Load() }
 
 // last returns when the key last verified a token, in Unix nanoseconds; zero
-// means never.
-func (u *KeyUse) Last() int64 { return u.lastNano.Load() }
+// means never. verify stores the time before the count, so a time is
+// reported only with a count: a reader never sees one without the other.
+func (u *KeyUse) Last() int64 {
+	// A key ID the verifier does not hold has no use.
+	if u == nil || u.verified.Load() == 0 {
+		return 0
+	}
+	return u.lastNano.Load()
+}
 
 // seen records a verification at nano, keeping the latest time when
 // verifications finish out of order. A retry happens only when another

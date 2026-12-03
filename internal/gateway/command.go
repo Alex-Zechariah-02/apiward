@@ -11,7 +11,9 @@ import (
 	"os"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/admin"
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/once"
+	"github.com/Alex-Zechariah-02/apiward/internal/openapi"
 	"github.com/Alex-Zechariah-02/apiward/internal/operator"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
@@ -27,10 +29,10 @@ const nativeUsage = `usage: apiward run --config <file>
   apiward backup --config <file> --output <file>
   apiward restore --config <file> --backup <file>
   apiward recover-clock --config <file>
-  apiward policy import-openapi --spec <file> --api <id> --upstream <id> --base <file> --out <file> --report <file> [--config <file>]
-  apiward policy export-openapi --policy <file> --api <id> --out <file> --report <file> [--config <file>]
-  apiward policy validate --policy <file> [--config <file>]
-  apiward audit verify --jwks <file> <files...>`
+  ` + openapi.ImportUsage + `
+  ` + openapi.ExportUsage + `
+  ` + openapi.ValidateUsage + `
+  ` + audit.VerifyUsage
 
 // Main runs the native gateway command line and returns the exit status.
 // Every diagnostic is a JSON log line on stderr; the usage text is printed

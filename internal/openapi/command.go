@@ -17,13 +17,13 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
-// Synopses of the commands.
+// Synopses of the commands, also listed by the gateway's own usage.
 const (
-	importUsage = `apiward policy import-openapi --spec <file.json|.yaml|.yml> --api <id> --upstream <id>
+	ImportUsage = `apiward policy import-openapi --spec <file.json|.yaml|.yml> --api <id> --upstream <id>
   --base <policy.json> [--max-body-bytes <n>] [--with-permits] [--config <settings>] --out <new file> --report <new file>`
-	exportUsage = `apiward policy export-openapi --policy <policy.json> --api <id>
+	ExportUsage = `apiward policy export-openapi --policy <policy.json> --api <id>
   --out <new file.json|.yaml|.yml> --report <new file> [--with-upstream] [--config <settings>]`
-	validateUsage = `apiward policy validate --policy <policy.json> [--config <settings>]`
+	ValidateUsage = `apiward policy validate --policy <policy.json> [--config <settings>]`
 )
 
 // command is one subcommand: its flags and what it runs once they parse.
@@ -40,10 +40,10 @@ type command struct {
 type LimitsReader func(path string) (policy.Limits, error)
 
 var commands = map[string]command{
-	"import-openapi": {importUsage, []string{"spec", "api", "upstream", "base", "out", "report"},
+	"import-openapi": {ImportUsage, []string{"spec", "api", "upstream", "base", "out", "report"},
 		map[string]string{"max-body-bytes": strconv.Itoa(DefaultBodyBytes), "config": ""}, []string{"with-permits"}, runImport},
-	"validate":       {validateUsage, []string{"policy"}, map[string]string{"config": ""}, nil, runValidate},
-	"export-openapi": {exportUsage, []string{"policy", "api", "out", "report"}, map[string]string{"config": ""}, []string{"with-upstream"}, runExport},
+	"validate":       {ValidateUsage, []string{"policy"}, map[string]string{"config": ""}, nil, runValidate},
+	"export-openapi": {ExportUsage, []string{"policy", "api", "out", "report"}, map[string]string{"config": ""}, []string{"with-upstream"}, runExport},
 }
 
 // Command runs "policy <subcommand>" and returns the exit status. It reads
@@ -57,7 +57,10 @@ func Command(args []string, stderr io.Writer, read LimitsReader) int {
 		c, known = commands[args[0]]
 	}
 	if !known {
-		fmt.Fprintln(stderr, "usage: "+importUsage+"\n       "+exportUsage+"\n       "+validateUsage)
+		usage := "usage: " + ImportUsage + "\n       " + ExportUsage + "\n       " + ValidateUsage
+		if _, err := fmt.Fprintln(stderr, usage); err != nil {
+			return ExitFailed
+		}
 		return ExitFailed
 	}
 	values, err := c.parse(args[1:])

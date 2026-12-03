@@ -51,8 +51,9 @@ func bufferBody(r *http.Request, maxBytes int64) ([]byte, *rejection) {
 	if r.ContentLength == 0 && len(r.TransferEncoding) == 0 {
 		return nil, nil
 	}
-	// The connection's turn bounds what its HTTP/2 streams buffer together
-	// to one body; a stream whose client goes away while waiting is refused.
+	// The connection's turn lets its HTTP/2 streams read one body at a time;
+	// bodies already read wait for their upstream within the in-flight cap,
+	// not the turn. A stream whose client goes away while waiting is refused.
 	if turn, ok := r.Context().Value(turnKey{}).(chan struct{}); ok {
 		select {
 		case turn <- struct{}{}:

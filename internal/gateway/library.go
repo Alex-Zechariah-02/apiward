@@ -230,11 +230,12 @@ func (d *deployment) listen(serving admin.Serving) (metrics, health net.Listener
 	if d.controller.Signer() != nil {
 		jwksFn = func() []byte { return d.controller.Signer().JWKS() }
 	}
+	keys := d.controller.Verifier().Keys()
 	if err := d.controller.Start(admin.New(admin.Deps{Control: d.controller, Limiter: d.limiter, UI: ui, Serving: serving, Logger: d.logger, JWKS: jwksFn}).Handler()); err != nil {
 		return nil, nil, errors.Join(classify(ErrListen, fmt.Errorf("admin listener: %w", err)), closeListeners(metrics, health))
 	}
 	// Every listener is bound by now: the native data listener before this.
-	recordStart(d.controller, d.config)
+	recordStart(d.controller, d.config, keys)
 	return metrics, health, nil
 }
 
