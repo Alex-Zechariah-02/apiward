@@ -56,9 +56,7 @@ func (r *generationRing) lookup(transitionID string) (string, bool) {
 	return id, ok
 }
 
-// committedReceipt builds the receipt for a committed transition from its
-// stored facts and optional generation, shared by first answers and replays so
-// both return the exact same fields.
+// First answers and replays share committedReceipt so their fields cannot diverge.
 func committedReceipt(t store.TransitionRecord, activation *store.ActivationRecord, override *store.Override, generation string) Outcome {
 	result := Outcome{
 		Transition: t.ID,

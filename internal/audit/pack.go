@@ -77,7 +77,6 @@ func recordTime(line []byte) (time.Time, bool) {
 	return at, err == nil
 }
 
-// pack publishes the compressed file only if its stored size fits room.
 func pack(src, dir string, room int64) (Event, error) {
 	e, err := describe(src, KindArchived)
 	if err != nil {

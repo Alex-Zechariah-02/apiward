@@ -112,8 +112,6 @@ func (o *operatorContext) record(e audit.Event) error {
 	return nil
 }
 
-// recordFailed writes a durable transition.failed event after a mutation fails
-// following transition.intent, joining any audit error onto cause.
 func (o *operatorContext) recordFailed(transitionID, target string, cause error) error {
 	return errors.Join(cause, o.record(audit.Event{
 		Kind:       audit.TransitionFailed,

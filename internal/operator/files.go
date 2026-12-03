@@ -100,8 +100,6 @@ func readBounded(path string, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-// writeNewFile stages value as JSON in a private sibling file, syncs it and
-// publishes it to path without overwriting an existing file.
 func writeNewFile(path string, value any) (err error) {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {

@@ -52,7 +52,6 @@ func (a *AuditLog) Archive() (ArchiveState, bool) {
 		ReserveSize: r.reserve, Pressure: r.pressure.Load()}, true
 }
 
-// measure publishes disk space and the files still in the live folder.
 func (r *archiver) measure() {
 	for _, side := range []struct {
 		dir         string

@@ -17,7 +17,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
-// candidateView pairs a stored candidate with its optional policy document.
 type candidateView struct {
 	store.CandidateRecord
 	Document json.RawMessage `json:"document,omitempty"`

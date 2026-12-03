@@ -188,8 +188,6 @@ func checkVariants(targets map[string]*target, ops []policy.Operation) error {
 	return nil
 }
 
-// shareWindows gives every permitted rule sharing base's counter and rate key
-// the sorted distinct windows of that group, when more than one window applies.
 func shareWindows(base *Rule, variants []*Rule) {
 	for _, keyType := range [2]string{RateKeySubject, RateKeyAddress} {
 		var windows []int64
