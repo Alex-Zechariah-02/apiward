@@ -76,12 +76,14 @@ const (
 
 // Request decisions a record holds that more than one package writes or
 // reads: forwarded, a gateway failure, an upstream with no complete answer,
-// and a CORS preflight the gateway answered.
+// a CORS preflight the gateway answered, and an admission reconciled after
+// an unclean stop.
 const (
 	DecisionForwarded = "forwarded"
 	DecisionFailed    = "failed"
 	DecisionUpstream  = "upstream_failure"
 	DecisionAllowed   = "allowed"
+	DecisionUnknown   = "unknown"
 )
 
 // Event is one security record. Client-controlled strings are bounded and

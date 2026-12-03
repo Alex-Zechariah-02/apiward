@@ -74,10 +74,16 @@ export function reasonOf(code: string | null): string {
 
 // outcomeOf is a request's short outcome with its HTTP status, such as "Refused · 401".
 export function outcomeOf(event: Pick<RequestEvent, 'decision' | 'status'>): string {
-  return `${decisionWords[event.decision]} · ${event.status}`
+  return event.status > 0 ? `${decisionWords[event.decision]} · ${event.status}` : decisionWords[event.decision]
 }
 
-export const decisionTone: Record<RequestEvent['decision'], Tone> = { allowed: 'ok', refused: 'refused', failed: 'unknown', upstream_failed: 'unknown' }
+export const decisionTone: Record<RequestEvent['decision'], Tone> = {
+  allowed: 'ok',
+  refused: 'refused',
+  failed: 'unknown',
+  upstream_failed: 'unknown',
+  unknown: 'unknown',
+}
 
 // beforeRouting says the gateway decided a request before matching it to an
 // operation: it was refused on its form, or no policy could be captured (a

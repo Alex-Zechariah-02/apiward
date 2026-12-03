@@ -42,16 +42,18 @@ type RequestView struct {
 }
 
 // The view decisions. Failed is the gateway's own error; UpstreamFailed a
-// request whose upstream gave no complete answer.
+// request whose upstream gave no complete answer; Unknown an admission
+// reconciled after an unclean stop.
 const (
 	Allowed        = "allowed"
 	Refused        = "refused"
 	Failed         = "failed"
 	UpstreamFailed = "upstream_failed"
+	Unknown        = "unknown"
 )
 
 // decisions are the view decisions a request list may be filtered by.
-var decisions = []string{Allowed, Refused, Failed, UpstreamFailed}
+var decisions = []string{Allowed, Refused, Failed, UpstreamFailed, Unknown}
 
 // ValidDecision reports whether text is a view decision a request list may
 // be filtered by.
@@ -101,11 +103,19 @@ type Entry struct {
 // that may share a request's buffers (method, path) are copied, so a kept
 // entry never holds a whole request line.
 func newEntry(event audit.Event) Entry {
+	entryDecision := decision(event.Decision)
+	entryStage := stage(event.Stage, event.Error)
+	if event.Kind == audit.RequestUnknown {
+		entryDecision = Unknown
+		if event.Stage == "" {
+			entryStage = "forward"
+		}
+	}
 	e := Entry{
 		Time: event.Time, DurationMS: event.DurationMS, RequestID: event.RequestID, Method: method(event.Method),
 		Path: strings.Clone(audit.Cut(event.Path, keptPath)), Operation: event.Operation, API: event.API,
 		Subject: event.Subject, ClientAddress: event.ClientAddress, Code: event.Error, Generation: event.Generation,
-		Upstream: event.Upstream, Decision: decision(event.Decision), Stage: stage(event.Stage, event.Error), Status: event.Status,
+		Upstream: event.Upstream, Decision: entryDecision, Stage: entryStage, Status: event.Status,
 		verified: len(event.Roles), modules: event.Modules, identityKnown: event.IdentityKnown(),
 		canonical: event.Stages[audit.StageCanonical] == audit.StagePass,
 		// The path is cut at the stored record's bound, so live and searched
@@ -142,6 +152,8 @@ func decision(recorded string) string {
 		return UpstreamFailed
 	case audit.DecisionFailed:
 		return Failed
+	case audit.DecisionUnknown:
+		return Unknown
 	default:
 		return Refused
 	}

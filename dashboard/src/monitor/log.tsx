@@ -121,6 +121,7 @@ export function SecurityLogView({ admin }: ViewProps) {
             <option value="refused">Refused</option>
             <option value="failed">Gateway Error</option>
             <option value="upstream_failed">Outcome Unknown</option>
+            <option value="unknown">Unknown (Unclean Stop)</option>
           </select>
         </Field>
         <Field id={`${id}-from`} label="From" hint={`Times are in ${zoneLabel(zone)}, the zone set on My Account.`}>

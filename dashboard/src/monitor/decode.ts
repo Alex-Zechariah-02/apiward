@@ -6,7 +6,7 @@ import { bad, bool, decodeArray, isRecord, nullableStr, num, ok, optStr, str, st
 import type { RequestEvent } from './requests'
 import type { Traffic } from './summary'
 
-const decisions = new Set<Decision>(['allowed', 'refused', 'failed', 'upstream_failed'])
+const decisions = new Set<Decision>(['allowed', 'refused', 'failed', 'upstream_failed', 'unknown'])
 const stages = new Set<Stage>(['route', 'access', 'token', 'blocked', 'permit', 'rate', 'validation', 'record', 'forward'])
 
 function isDecision(raw: unknown): raw is Decision {

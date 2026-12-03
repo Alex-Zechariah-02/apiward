@@ -5,8 +5,10 @@ package integration
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
@@ -62,5 +64,79 @@ func TestAdminSecurityLog(t *testing.T) {
 	reader, _ := addAdmin(e, gatewaytest.Binaries.Plain, "viewer", "read")
 	if code, body, _ := e.As(reader, "GET", "/admin/security-log", ""); code != http.StatusForbidden {
 		t.Errorf("without the history permission: %d %s", code, body)
+	}
+}
+
+// A crash after durable admission and before any outcome leaves a
+// request.outcome_unknown record on restart; the security log lists it as
+// decision=unknown and excludes it from decision=refused.
+func TestAdminSecurityLogCrashReconciledUnknown(t *testing.T) {
+	t.Parallel()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-entered:
+		default:
+			close(entered)
+		}
+		<-release
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer slow.Close()
+
+	e := gatewaytest.NewEnv(t)
+	gatewaytest.Seed(t, e.Database, e.PolicyWithUpstream(slow.Listener.Addr().String()), gatewaytest.SeedOptions{})
+	e.Start(gatewaytest.Binaries.Plain)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		client := &http.Client{Timeout: 5 * time.Second}
+		resp, err := client.Get("http://" + e.DataAddr + "/z")
+		if err == nil {
+			if closeErr := resp.Body.Close(); closeErr != nil {
+				t.Logf("closing interrupted response: %v", closeErr)
+			}
+		}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		close(release)
+		t.Fatal("upstream never received the admitted request")
+	}
+
+	e.Stop()
+	close(release)
+	<-done
+
+	e.Start(gatewaytest.Binaries.Plain)
+	events := e.EventsWhen(func(events []map[string]any) bool {
+		return gatewaytest.CountKind(events, "audit.reconciled") >= 1 && gatewaytest.CountKind(events, "request.outcome_unknown") >= 1
+	})
+	var ref string
+	for _, ev := range events {
+		if ev["kind"] == "request.outcome_unknown" {
+			if id, ok := ev["request_id"].(string); ok {
+				ref = id
+				break
+			}
+		}
+	}
+	if ref == "" {
+		t.Fatalf("no request.outcome_unknown after crash restart: %v", events)
+	}
+
+	admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
+	code, body, _ := e.As(admin, "GET", "/admin/security-log?decision=unknown", "")
+	var page struct {
+		Items []map[string]any `json:"items"`
+	}
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &page) != nil || len(page.Items) != 1 || page.Items[0]["request_id"] != ref || page.Items[0]["decision"] != "unknown" || page.Items[0]["stage"] != "forward" {
+		t.Fatalf("security-log?decision=unknown: %d %s", code, body)
+	}
+	if code, body, _ := e.As(admin, "GET", "/admin/security-log?decision=refused", ""); code != http.StatusOK || strings.Contains(body, ref) {
+		t.Fatalf("security-log?decision=refused included %s: %d %s", ref, code, body)
 	}
 }

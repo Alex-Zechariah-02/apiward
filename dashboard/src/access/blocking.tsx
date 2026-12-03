@@ -197,7 +197,7 @@ export function BlockingView(props: ViewProps) {
                             <>
                               <RequestLine event={e} className="soft" />
                               <span className={`cell-sub ${e.decision === 'allowed' ? '' : 'refused-word'}`}>
-                                {e.decision === 'allowed' ? 'Allowed' : reasonOf(e.code)}
+                                {e.decision === 'allowed' ? 'Allowed' : e.decision === 'unknown' ? 'Unknown (Unclean Stop)' : reasonOf(e.code)}
                               </span>
                             </>
                           ) : (

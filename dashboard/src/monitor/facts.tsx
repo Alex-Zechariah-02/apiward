@@ -24,7 +24,13 @@ export function RequestFacts(props: { event: RequestEvent; blocked: boolean; unr
     <>
       <p className="drawer-outcome">
         <Badge tone={decisionTone[event.decision]}>{outcomeOf(event)}</Badge>
-        <span>{event.decision === 'allowed' ? 'Forwarded to the service' : reasonOf(event.code)}</span>
+        <span>
+          {event.decision === 'allowed'
+            ? 'Forwarded to the service'
+            : event.decision === 'unknown'
+              ? 'Admitted before an unclean stop; forwarding is unknown'
+              : reasonOf(event.code)}
+        </span>
       </p>
       <dl className="facts drawer-facts">
         <div className="fact">
@@ -60,7 +66,7 @@ export function RequestFacts(props: { event: RequestEvent; blocked: boolean; unr
         <div className="fact">
           <dt>Response</dt>
           <dd>
-            {outcomeOf(event)} <span className="muted">in {event.duration_ms.toFixed(1)} ms</span>
+            {outcomeOf(event)} {event.status > 0 ? <span className="muted">in {event.duration_ms.toFixed(1)} ms</span> : null}
           </dd>
         </div>
         <div className="fact">
@@ -124,6 +130,8 @@ export function RequestFacts(props: { event: RequestEvent; blocked: boolean; unr
               <>
                 {reasonOf(event.code)} <code className="soft">{event.code}</code>
               </>
+            ) : event.decision === 'unknown' ? (
+              'Gateway stopped before recording an outcome'
             ) : (
               'None: every check passed'
             )}

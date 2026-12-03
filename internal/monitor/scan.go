@@ -21,8 +21,9 @@ var ErrCursorGone = errors.New("the file the search stopped in is no longer pres
 
 // Search reads the files, by path, newest first from start, at most
 // scan bytes, until limit records match. Only the final record of each
-// request (request.rejected or request.forwarded) is read, as the live views
-// do. A line still being written at the end of the active file is skipped.
+// request (request.rejected, request.forwarded or request.outcome_unknown)
+// is read, as the live views do. A line still being written at the end of
+// the active file is skipped.
 // The search stops with ctx's error when ctx ends, such as when the client
 // that asked has gone.
 func Search(ctx context.Context, files []string, start *Cursor, query Query, limit int, scan int64) (Result, error) {
@@ -196,12 +197,13 @@ func scanLinesBackward(ctx context.Context, file audit.LogReader, end, floor int
 var (
 	rejectedKind  = []byte(`"kind":"` + audit.RequestRejected + `"`)
 	forwardedKind = []byte(`"kind":"` + audit.RequestForwarded + `"`)
+	unknownKind   = []byte(`"kind":"` + audit.RequestUnknown + `"`)
 )
 
 // securityLogRecord decodes a request's final record and applies the
 // filters. A request record that cannot be decoded is counted, not hidden.
 func securityLogRecord(line []byte, query Query, result *Result) (RequestView, bool) {
-	if !bytes.Contains(line, rejectedKind) && !bytes.Contains(line, forwardedKind) {
+	if !bytes.Contains(line, rejectedKind) && !bytes.Contains(line, forwardedKind) && !bytes.Contains(line, unknownKind) {
 		return RequestView{}, false
 	}
 	if query.ref != "" && !bytes.Contains(line, []byte(query.ref)) {

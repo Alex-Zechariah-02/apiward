@@ -92,7 +92,7 @@ func (a *AuditLog) reconcile(incomplete int64, files ...RotatedFile) error {
 	}
 	if !closed {
 		for _, r := range pending {
-			event := Event{Kind: RequestUnknown, RequestID: r.RequestID, Decision: "unknown", Operation: r.Operation, API: r.API,
+			event := Event{Kind: RequestUnknown, RequestID: r.RequestID, Decision: DecisionUnknown, Operation: r.Operation, API: r.API,
 				Subject: r.Subject, Method: r.Method, Path: r.Path, ClientAddress: r.ClientAddress, Reason: "unclean_stop"}
 			a.startup = append(a.startup, &auditEntry{event: a.stamp(event)})
 		}

@@ -115,10 +115,10 @@ func TestTrafficCoverage(t *testing.T) {
 // is listed apart from an upstream failure.
 func TestEventsDecisionFilter(t *testing.T) {
 	s := testServer(openController(t))
-	for i, recorded := range []string{"forwarded", "reject", "failed", "upstream_failure"} {
+	for i, recorded := range []string{"forwarded", "reject", "failed", "upstream_failure", "unknown"} {
 		s.observations.Record(audit.Event{RequestID: fmt.Sprint(i), Time: time.Now(), Decision: recorded, Status: http.StatusOK})
 	}
-	for _, filter := range []string{"allowed", "refused", "failed", "upstream_failed"} {
+	for _, filter := range []string{"allowed", "refused", "failed", "upstream_failed", "unknown"} {
 		reply := httptest.NewRecorder()
 		s.handleEvents(reply, httptest.NewRequest(http.MethodGet, "/admin/events?decision="+filter, nil), caller{})
 		var page struct {

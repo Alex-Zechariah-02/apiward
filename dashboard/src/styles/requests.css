@@ -42,7 +42,8 @@
 }
 
 .dp-label-failed,
-.dp-label-upstream_failed {
+.dp-label-upstream_failed,
+.dp-label-unknown {
   color: var(--unknown);
 }
 
@@ -69,7 +70,8 @@
 }
 
 .outcome-failed,
-.outcome-upstream_failed {
+.outcome-upstream_failed,
+.outcome-unknown {
   color: var(--unknown);
 }
 

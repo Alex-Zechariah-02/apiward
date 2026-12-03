@@ -134,3 +134,42 @@ func TestSecurityLogMissingPredecessorIsIncomplete(t *testing.T) {
 		})
 	}
 }
+
+func TestSecurityLogUnknownExports(t *testing.T) {
+	t.Parallel()
+	c := openController(t)
+	s := testServer(c)
+	if err := c.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	ref := "000000000000000000000000000000cd"
+	content := `{"event_id":"e1","time":"2026-12-03T08:00:00Z","kind":"request.admitted","request_id":"` + ref + `","stage":"AUDIT","decision":"admit","method":"GET","path":"/a/x","operation":"read-a","api":"a","subject":"bob","client_address":"127.0.0.1"}` + "\n" +
+		`{"event_id":"e2","time":"2026-12-03T08:00:01Z","kind":"request.outcome_unknown","request_id":"` + ref + `","decision":"unknown","method":"GET","path":"/a/x","operation":"read-a","api":"a","subject":"bob","client_address":"127.0.0.1","reason":"unclean_stop"}` + "\n"
+	if err := os.WriteFile(s.audit.Path(), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	jsonReply := listed(s.handleSecurityLog, "/admin/security-log?decision=unknown&format=json")
+	if jsonReply.Code != http.StatusOK {
+		t.Fatalf("json export: %d %s", jsonReply.Code, jsonReply.Body)
+	}
+	var page struct {
+		Items []monitor.RequestView `json:"items"`
+	}
+	if err := json.Unmarshal(jsonReply.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].RequestID != ref || page.Items[0].Decision != "unknown" {
+		t.Fatalf("json export items = %+v, want one unknown row for %s", page.Items, ref)
+	}
+
+	csvReply := listed(s.handleSecurityLog, "/admin/security-log?decision=unknown&format=csv")
+	if csvReply.Code != http.StatusOK || !strings.Contains(csvReply.Body.String(), ref+",unknown,") {
+		t.Fatalf("csv export: %d %s", csvReply.Code, csvReply.Body)
+	}
+
+	refusedReply := listed(s.handleSecurityLog, "/admin/security-log?decision=refused")
+	if refusedReply.Code != http.StatusOK || strings.Contains(refusedReply.Body.String(), ref) {
+		t.Fatalf("refused filter included unknown row: %d %s", refusedReply.Code, refusedReply.Body)
+	}
+}

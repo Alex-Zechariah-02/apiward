@@ -82,14 +82,16 @@ export const stepWords: Record<StepState, string> = {
 }
 
 // The outcome of a whole request: failed is the gateway's own error,
-// upstream_failed a service address that gave no complete answer.
-export type Decision = 'allowed' | 'refused' | 'failed' | 'upstream_failed'
+// upstream_failed a service address that gave no complete answer, and
+// unknown an admission reconciled after an unclean stop.
+export type Decision = 'allowed' | 'refused' | 'failed' | 'upstream_failed' | 'unknown'
 
 export const decisionWords: Record<Decision, string> = {
   allowed: 'Allowed',
   refused: 'Refused',
   failed: 'Gateway Error',
   upstream_failed: 'Outcome Unknown',
+  unknown: 'Unknown (Unclean Stop)',
 }
 
 // The administrator permissions in plain words; the exact names stay beside them.
