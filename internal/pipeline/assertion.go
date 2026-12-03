@@ -221,10 +221,7 @@ func (s *Signer) signature(input []byte) ([]byte, error) {
 // and path are the request's as forwarded, so the upstream can refuse the
 // assertion on any other request.
 func (h *Handler) assert(q *request, rule *compile.Rule, roles []string, method, path string) (assertion string, ok bool) {
-	var signer *Signer
-	if h.signer != nil {
-		signer = h.signer()
-	}
+	signer := q.keys.Signer
 	if signer == nil {
 		return "", true
 	}

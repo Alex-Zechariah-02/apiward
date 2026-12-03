@@ -20,14 +20,18 @@ import (
 // Current returns the published generation, or nil when nothing may be served.
 func (c *Controller) Current() *compile.Generation { return c.current.Load() }
 
+// Keys returns the published verifier, upstream network and identity
+// assertion signer, which a key reload replaces together.
+func (c *Controller) Keys() pipeline.KeySnapshot { return *c.keys.Load() }
+
 // Verifier returns the published token verifier.
-func (c *Controller) Verifier() *pipeline.Verifier { return c.verifier.Load() }
+func (c *Controller) Verifier() *pipeline.Verifier { return c.keys.Load().Verifier }
 
 // Network returns the published upstream network settings.
-func (c *Controller) Network() *forward.Network { return c.network.Load() }
+func (c *Controller) Network() *forward.Network { return c.keys.Load().Network }
 
 // Signer returns the published identity assertion signer, or nil when unsigned.
-func (c *Controller) Signer() *pipeline.Signer { return c.signer.Load() }
+func (c *Controller) Signer() *pipeline.Signer { return c.keys.Load().Signer }
 
 // Blocked returns the published blocked accounts.
 func (c *Controller) Blocked() *store.BlockedAccounts { return c.blocked.Load() }

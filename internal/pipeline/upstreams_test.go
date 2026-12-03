@@ -43,14 +43,13 @@ func TestUpstreamSlotBeforeAssertion(t *testing.T) {
 	t.Cleanup(func() { log.Close(t.Context()) })
 	held, release := make(chan struct{}), make(chan struct{})
 	h, err := New(Deps{
-		Authority:    fixedAuthority{g},
+		Authority:    keyedAuthority{fixedAuthority{g}, KeySnapshot{Signer: signer}},
 		Audit:        log,
 		Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs),
 		Limiter:      NewLimiter(policy.DefaultRateCounters),
 		Clock:        NewClock(),
 		AuditTimeout: time.Second,
 		Limits:       Limits{MaxInFlightPerUpstream: 1},
-		Signer:       func() *Signer { return signer },
 		Forward: func(w http.ResponseWriter, r *http.Request) error {
 			if r.URL.Path == "/a/held" {
 				close(held)

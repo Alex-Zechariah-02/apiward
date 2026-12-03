@@ -43,7 +43,7 @@ func (c *Controller) StageCandidate(ctx context.Context, t store.TransitionRecor
 	if err == nil {
 		var g *compile.Generation
 		if g, err = compile.Compile(policy, 0, time.Time{}, c.config.Limits); err == nil {
-			err = g.CheckNetwork(c.network.Load())
+			err = g.CheckNetwork(c.Network())
 		}
 	}
 	if err != nil {

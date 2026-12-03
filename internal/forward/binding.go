@@ -25,6 +25,7 @@ var (
 // proxy, its closures and a client trace.
 type binding struct {
 	destination  compile.Destination
+	network      *Network    // the network settings the request captured
 	forwardedFor string      // validated X-Forwarded-For chain from a trusted proxy; empty for untrusted peers
 	connected    atomic.Bool // the unpooled transport reported a connection
 	probe        uint64
@@ -36,11 +37,12 @@ type binding struct {
 type bindingKey struct{}
 
 // Bind returns ctx carrying the destination the compiled rule chose: the one
-// upstream the request may reach and the path it is forwarded with, plus the
-// validated X-Forwarded-For chain when the peer is a trusted proxy (empty
-// otherwise). It is the only way to attach a binding.
-func Bind(ctx context.Context, d compile.Destination, forwardedFor string) context.Context {
-	return context.WithValue(ctx, bindingKey{}, &binding{destination: d, forwardedFor: forwardedFor})
+// upstream the request may reach and the path it is forwarded with, the
+// network settings it captured with its policy (a nil network reaches no
+// upstream), plus the validated X-Forwarded-For chain when the peer is a
+// trusted proxy (empty otherwise). It is the only way to attach a binding.
+func Bind(ctx context.Context, d compile.Destination, network *Network, forwardedFor string) context.Context {
+	return context.WithValue(ctx, bindingKey{}, &binding{destination: d, network: network, forwardedFor: forwardedFor})
 }
 
 // Bound returns the destination ctx is bound to, if a binding is attached.

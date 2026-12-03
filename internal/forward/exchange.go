@@ -25,7 +25,7 @@ func (p *upstreamProxy) pooled(req *http.Request, b *binding) (*http.Response, e
 	pool := p.pool
 	ctx := req.Context()
 	e := b.destination.Endpoint()
-	key := poolKey{network: pool.network(), scheme: e.Scheme(), address: e.Address(), profile: e.Profile()}
+	key := poolKey{network: b.network, scheme: e.Scheme(), address: e.Address(), profile: e.Profile()}
 	pool.retire(key.network)
 	if c := pool.take(key); c != nil {
 		pool.reuses.Add(1)

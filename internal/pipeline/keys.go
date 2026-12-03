@@ -62,6 +62,16 @@ type VerificationKey struct {
 	PublicKeyFile string `json:"public_key_file"`
 }
 
+// KeySnapshot is the trust material published together and captured once
+// per request: verification, the upstream network, and the identity
+// assertion signer. Signer is nil when no assertion is sent; the controller
+// always publishes a Network, and the forwarder refuses a request without one.
+type KeySnapshot struct {
+	Verifier *Verifier
+	Network  *forward.Network
+	Signer   *Signer
+}
+
 type KeyInfo struct {
 	Kid         string    `json:"kid"`
 	Fingerprint string    `json:"fingerprint"`

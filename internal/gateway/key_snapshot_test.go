@@ -1,0 +1,181 @@
+// Requests through the controller, enforcement and proxy across a key reload.
+
+package gateway
+
+import (
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/controller"
+	"github.com/Alex-Zechariah-02/apiward/internal/forward"
+	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
+	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/store"
+)
+
+type reloadAuthority struct {
+	*controller.Controller
+	reload func()
+}
+
+func (a reloadAuthority) Blocked() *store.BlockedAccounts {
+	a.reload()
+	return a.Controller.Blocked()
+}
+
+func TestRequestKeepsCapturedKeysAcrossReload(t *testing.T) {
+	t.Parallel()
+	for _, pooled := range []bool{false, true} {
+		name := "unpooled"
+		if pooled {
+			name = "pooled"
+		}
+		t.Run(name, func(t *testing.T) {
+			checkKeySnapshot(t, pooled)
+		})
+	}
+}
+
+func checkKeySnapshot(t *testing.T, pooled bool) {
+	t.Helper()
+	e := gatewaytest.NewEnv(t)
+	upstream, ca := snapshotUpstream(t, e.Dir)
+	p := e.ProtectedPolicy()
+	p.SchemaVersion = policy.LatestSchemaVersion
+	p.Upstreams[0] = policy.Upstream{ID: "A", URL: upstream.URL, TLS: "pin"}
+	gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})
+
+	previous := snapshotNetwork(t, "")
+	next := snapshotNetwork(t, ca)
+	oldSigner := snapshotSigner(t, e.Dir, "old")
+	newSigner := snapshotSigner(t, e.Dir, "new")
+	issuer := issuertest.New(2048)
+	public := filepath.Join(e.Dir, "rotated.pem")
+	if err := os.WriteFile(public, issuer.PublicPEM(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	trust := gatewaytest.TestTrust(issuertest.Name, issuertest.Audience, public)
+	cfg := controllerConfig(e)
+	cfg.Network = previous
+	cfg.Signer = oldSigner
+	cfg.ReloadKeys = func() (pipeline.TrustConfig, *forward.Network, *pipeline.Signer, []string, error) {
+		return trust, next, newSigner, nil, nil
+	}
+	c, _ := own(e, cfg)
+	// The first token is already verified when its account lookup triggers the reload.
+	reload := sync.OnceFunc(func() {
+		record := store.TransitionRecord{ID: "key-snapshot-reload", Actor: "operator"}
+		if body, status := c.ReloadKeys(t.Context(), record); status != http.StatusOK {
+			t.Errorf("reloading keys: %d %s", status, body)
+		}
+	})
+	pool := forward.PoolSettings{}
+	if pooled {
+		pool = forward.PoolSettings{MaxIdle: 1, IdleTimeout: forwardTimeouts.ReadIdle}
+	}
+	proxy, err := forward.NewUpstreamProxy(forwardTimeouts, pool, c.Network, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(proxy.Close)
+	var assertion string
+	var failure error
+	h, err := pipeline.New(pipeline.Deps{
+		Authority: reloadAuthority{c, reload}, Audit: c.Audit(), Observations: c.Observations(),
+		Limiter: pipeline.NewLimiter(policy.DefaultRateCounters), Clock: pipeline.NewClock(), AuditTimeout: c.Settings().AuditTimeout,
+		Forward: func(w http.ResponseWriter, r *http.Request) error {
+			assertion = r.Header.Get(pipeline.AssertionHeader)
+			failure = proxy.Forward(w, r)
+			return failure
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldToken := gatewaytest.Issuer.TokenFor(t, "alice")
+	for _, tc := range []struct {
+		name, token, key, reason string
+		status                   int
+	}{
+		{"request spanning reload", oldToken, oldSigner.KeyID(), "certificate_invalid", http.StatusBadGateway},
+		{"request with retired token", oldToken, "", "", http.StatusUnauthorized},
+		{"request after reload", issuer.TokenFor(t, "alice"), newSigner.KeyID(), "", http.StatusNoContent},
+	} {
+		assertion, failure = "", nil
+		req := httptest.NewRequest(http.MethodGet, "/a/x", nil)
+		req.Header.Set("Authorization", "Bearer "+tc.token)
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		if res.Code != tc.status || forward.FailureReason(failure) != tc.reason {
+			t.Errorf("%s: key snapshot gave HTTP %d and forwarding reason %q, want %d and %q", tc.name, res.Code, forward.FailureReason(failure), tc.status, tc.reason)
+		}
+		if kid := assertionKey(t, assertion); kid != tc.key {
+			t.Errorf("%s: assertion used key %q, want captured key %q", tc.name, kid, tc.key)
+		}
+	}
+}
+
+func snapshotUpstream(t *testing.T, dir string) (*httptest.Server, string) {
+	t.Helper()
+	cert, key := filepath.Join(dir, "upstream.crt"), filepath.Join(dir, "upstream.key")
+	writeCertificate(t, cert, key, "127.0.0.1", 1)
+	pair, err := tls.LoadX509KeyPair(cert, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	s.TLS = &tls.Config{Certificates: []tls.Certificate{pair}}
+	s.StartTLS()
+	t.Cleanup(s.Close)
+	return s, cert
+}
+
+func snapshotNetwork(t *testing.T, ca string) *forward.Network {
+	t.Helper()
+	n, err := forward.LoadNetwork(false, []forward.ProfileSettings{{ID: "pin", CAFile: ca}}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func snapshotSigner(t *testing.T, dir, name string) *pipeline.Signer {
+	t.Helper()
+	key := filepath.Join(dir, name+".key")
+	writeCertificate(t, filepath.Join(dir, name+".crt"), key, "127.0.0.1", 1)
+	s, err := pipeline.LoadSigner(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func assertionKey(t *testing.T, assertion string) string {
+	t.Helper()
+	if assertion == "" {
+		return ""
+	}
+	encoded, _, _ := strings.Cut(assertion, ".")
+	data, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var header struct{ Kid string }
+	if err := json.Unmarshal(data, &header); err != nil {
+		t.Fatal(err)
+	}
+	return header.Kid
+}

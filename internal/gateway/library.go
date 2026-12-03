@@ -253,14 +253,13 @@ func (d *deployment) logAdmission(logger *slog.Logger) {
 // newHandler returns the enforcement handler for the policy c publishes,
 // counting rates in limiter, within limits (a zero member selects its
 // default). forward is called only for admitted requests, each carrying an
-// identity assertion when signer is set.
+// identity assertion when a signer is published.
 func newHandler(c *controller.Controller, limiter *pipeline.Limiter, limits pipeline.Limits, forward pipeline.Forward) (*pipeline.Handler, error) {
 	return pipeline.New(pipeline.Deps{
 		Authority:    c,
 		Audit:        c.Audit(),
 		Observations: c.Observations(),
 		AuditTimeout: c.Settings().AuditTimeout,
-		Signer:       c.Signer,
 		Limiter:      limiter,
 		Clock:        pipeline.NewClock(),
 		Limits:       limits,

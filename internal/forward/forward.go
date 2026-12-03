@@ -55,7 +55,6 @@ type upstreamProxy struct {
 	transport *http.Transport
 	pool      *connPool // nil: every request on a new connection
 	dialer    *net.Dialer
-	network   func() *Network
 	readIdle  time.Duration
 	writeIdle time.Duration
 	errorLog  *log.Logger
@@ -87,8 +86,9 @@ func (c *copyBuffers) Put(buffer []byte) {
 
 // NewUpstreamProxy returns the proxy whose exchanges are bounded by timeouts.
 // Every timeout must be positive: a zero would leave its phase unbounded.
-// pool bounds the idle connections kept. Each exchange uses a snapshot of
-// the current upstream network settings. The reverse proxy's own
+// pool bounds the idle connections kept. Each exchange uses the network
+// settings its binding carries; network returns the current ones, so the
+// pool closes idle connections made under earlier settings. The reverse proxy's own
 // warnings, such as a failed response body read, go to logger.
 func NewUpstreamProxy(timeouts UpstreamTimeouts, pool PoolSettings, network func() *Network, logger *slog.Logger) (*upstreamProxy, error) {
 	if timeouts.Dial <= 0 || timeouts.ResponseHeader <= 0 || timeouts.ReadIdle <= 0 {
@@ -104,7 +104,6 @@ func NewUpstreamProxy(timeouts UpstreamTimeouts, pool PoolSettings, network func
 	// HTTP/1.1 only: the pool reuses a connection for one request at a time.
 	protocols.SetHTTP1(true)
 	p := &upstreamProxy{
-		network:   network,
 		readIdle:  timeouts.ReadIdle,
 		writeIdle: timeouts.ResponseHeader,
 		errorLog:  slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
@@ -172,7 +171,7 @@ func (p *upstreamProxy) exchange(req *http.Request, b *binding) (*http.Response,
 		p.pool.dials.Add(1)
 	}
 	address := b.destination.Endpoint().Address()
-	ctx := httptrace.WithClientTrace(withNetwork(req.Context(), p.network()), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) {
+	ctx := httptrace.WithClientTrace(withNetwork(req.Context(), b.network), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) {
 		b.connected.Store(true)
 		p.ejector.result(address, true, b.probe, time.Now())
 	}})

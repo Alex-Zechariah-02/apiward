@@ -100,8 +100,6 @@ type Handler struct {
 	// proxies are the trusted proxies (Limits.TrustedProxies).
 	proxies []netip.Prefix
 	forward Forward
-	// signer returns the current identity assertion signer; nil sends none.
-	signer func() *Signer
 	// held is set while an embedded gateway has not started its own
 	// listeners; every request is then refused at capture, so nothing is
 	// admitted before the Admin API and metrics can observe it.
@@ -128,7 +126,8 @@ type Authority interface {
 	Current() *compile.Generation
 	// Expired asks the publisher to end what expired in g.
 	Expired(g *compile.Generation)
-	Verifier() *Verifier
+	// Keys returns the trust material a request captures once.
+	Keys() KeySnapshot
 	Blocked() *store.BlockedAccounts
 	// AddressIndex returns the lookup of the blocked address list; nil
 	// until the list was read.
@@ -146,8 +145,6 @@ type Deps struct {
 	Limits       Limits
 	// Forward is called only for admitted requests.
 	Forward Forward
-	// Signer, when set, returns the current identity assertion signer.
-	Signer func() *Signer
 }
 
 // New returns the enforcement handler for the policy d.Authority
@@ -186,7 +183,7 @@ func New(d Deps) (*Handler, error) {
 		authority: d.Authority, audit: d.Audit, observations: d.Observations,
 		limiter: d.Limiter, clock: d.Clock, auditTimeout: d.AuditTimeout,
 		maxBodyBytes: limits.MaxBodyBytes, maxInFlight: limits.MaxInFlight, ipv6Prefix: limits.IPv6RatePrefix, proxies: slices.Clone(limits.TrustedProxies),
-		forward: d.Forward, signer: d.Signer, ingress: ingress,
+		forward: d.Forward, ingress: ingress,
 	}
 	h.upstreams.max = limits.MaxInFlightPerUpstream
 	h.moduleTimeout = limits.ModuleTimeout

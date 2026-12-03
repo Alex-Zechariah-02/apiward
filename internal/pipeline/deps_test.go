@@ -24,7 +24,7 @@ type noAuthority struct{}
 
 func (noAuthority) Current() *compile.Generation      { return nil }
 func (noAuthority) Expired(*compile.Generation)       {}
-func (noAuthority) Verifier() *Verifier               { return nil }
+func (noAuthority) Keys() KeySnapshot                 { return KeySnapshot{} }
 func (noAuthority) Blocked() *store.BlockedAccounts   { return nil }
 func (noAuthority) AddressIndex() *store.AddressIndex { return nil }
 

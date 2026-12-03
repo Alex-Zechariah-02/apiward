@@ -27,6 +27,8 @@ const (
 
 // request tracks one request through the stages for its security event.
 type request struct {
+	// keys is the trust material captured with the generation.
+	keys         KeySnapshot
 	event        audit.Event
 	w            http.ResponseWriter
 	audit        *audit.AuditLog

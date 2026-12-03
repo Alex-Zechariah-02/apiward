@@ -49,7 +49,7 @@ func TestPooledDialKeepsTLSProfileAcrossReload(t *testing.T) {
 	}
 	d := destination(t, policy.Upstream{ID: "u", URL: srv.URL, TLS: "pin"}, http.MethodGet)
 	send := func() error {
-		ctx := Bind(t.Context(), d, "")
+		ctx := Bind(t.Context(), d, current.Load(), "")
 		return p.Forward(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, "/x", nil))
 	}
 	if err := send(); !errors.Is(err, errCertificate) {
@@ -109,7 +109,7 @@ func TestDialKeepsAddressPolicyAcrossReload(t *testing.T) {
 				return accepted
 			}
 			d := destination(t, policy.Upstream{ID: "u", Dial: "127.0.0.1:1"}, http.MethodGet)
-			ctx := Bind(t.Context(), d, "")
+			ctx := Bind(t.Context(), d, current.Load(), "")
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/x", nil)
 			if err := p.Forward(httptest.NewRecorder(), req); !errors.Is(err, errRefused) {
 				t.Fatalf("dial spanning the address-policy reload: got %v, want destination refusal", err)

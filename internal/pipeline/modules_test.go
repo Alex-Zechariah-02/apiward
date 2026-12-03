@@ -85,7 +85,7 @@ type fixedAuthority struct{ g *compile.Generation }
 
 func (f fixedAuthority) Current() *compile.Generation    { return f.g }
 func (fixedAuthority) Expired(*compile.Generation)       {}
-func (fixedAuthority) Verifier() *Verifier               { return nil }
+func (fixedAuthority) Keys() KeySnapshot                 { return KeySnapshot{} }
 func (fixedAuthority) Blocked() *store.BlockedAccounts   { return &store.BlockedAccounts{} }
 func (fixedAuthority) AddressIndex() *store.AddressIndex { return nil }
 

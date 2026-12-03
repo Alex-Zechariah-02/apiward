@@ -63,7 +63,7 @@ func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule 
 	if assertion != "" {
 		r.Header.Set(AssertionHeader, assertion)
 	}
-	r = r.WithContext(forward.Bind(r.Context(), destination, q.forwardedFor))
+	r = r.WithContext(forward.Bind(r.Context(), destination, q.keys.Network, q.forwardedFor))
 	q.pass(audit.StageBind)
 
 	recorder := &statusRecorder{ResponseWriter: w}

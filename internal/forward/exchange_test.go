@@ -90,7 +90,7 @@ func lateCancel(t *testing.T, connect bool, want string) {
 		}
 	}
 	r := httptest.NewRequest(http.MethodGet, "/x", nil)
-	ctx, cancel := context.WithCancel(Bind(r.Context(), destination(t, upstream, r.Method), ""))
+	ctx, cancel := context.WithCancel(Bind(r.Context(), destination(t, upstream, r.Method), network, ""))
 	defer cancel()
 	handle := proxy.proxy.ErrorHandler
 	proxy.proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {

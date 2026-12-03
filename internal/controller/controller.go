@@ -126,11 +126,10 @@ type Controller struct {
 
 	current atomic.Pointer[compile.Generation]
 
-	// Trust and account containment are published independently of policy.
-	verifier atomic.Pointer[pipeline.Verifier]
-	network  atomic.Pointer[forward.Network]
-	signer   atomic.Pointer[pipeline.Signer]
-	blocked  atomic.Pointer[store.BlockedAccounts]
+	// Trust and account containment are published independently of policy;
+	// keys holds the trust material one request captures together.
+	keys    atomic.Pointer[pipeline.KeySnapshot]
+	blocked atomic.Pointer[store.BlockedAccounts]
 	// addresses is the blocked address list and lookup; nil until read from the store.
 	addresses atomic.Pointer[addressSnapshot]
 
@@ -208,9 +207,7 @@ func Prepare(cfg Config, logger *slog.Logger) (*Controller, error) {
 		sessions:     session.New(cfg.AdminIdleTimeout, cfg.AdminSessionLifetime, cfg.AdminSessions),
 		logger:       logger,
 	}
-	c.verifier.Store(verifier)
-	c.network.Store(cfg.Network)
-	c.signer.Store(cfg.Signer)
+	c.keys.Store(&pipeline.KeySnapshot{Verifier: verifier, Network: cfg.Network, Signer: cfg.Signer})
 	return c, nil
 }
 
@@ -238,9 +235,9 @@ func (c *Controller) Open() error {
 		return c.abandonOpen(errors.Join(err, ownership.Close()))
 	}
 	auditSigner := cfg.AuditSigner
-	if auditSigner == nil && c.signer.Load() != nil {
+	if auditSigner == nil && c.Signer() != nil {
 		auditSigner = func(message []byte) (string, []byte, error) {
-			return c.signer.Load().Checkpoint(message)
+			return c.Signer().Checkpoint(message)
 		}
 	}
 	log := audit.OpenAudit(cfg.AuditLog, audit.Settings{MaxBytes: cfg.AuditMaxBytes, MaxFiles: cfg.AuditMaxFiles, WhenFull: cfg.AuditWhenFull, Queue: cfg.AuditQueue, Window: cfg.AuditSyncWindow, Append: cfg.AuditAppend, Privacy: cfg.AuditPrivacy, OutcomeWindow: cfg.AuditOutcomeWindow, Signer: auditSigner, Storage: cfg.AuditStorage})

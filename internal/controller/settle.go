@@ -217,7 +217,7 @@ func (c *Controller) settleIntents(ctx context.Context, records []store.Transiti
 // base of a, each with the overrides still active.
 func (c *Controller) compileDue(ctx context.Context, a store.Authority, d due) (*compile.Generation, error) {
 	if d.timeout == nil {
-		return authorityGeneration(c.network.Load(), a, d.next, c.config.Limits)
+		return authorityGeneration(c.Network(), a, d.next, c.config.Limits)
 	}
 	g, err := c.compileEffective(ctx, a.Confirmed, time.Time{}, d.next)
 	if err == nil {

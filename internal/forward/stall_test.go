@@ -54,7 +54,7 @@ func TestUpstreamThatStopsReadingTimesOut(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/x", body)
 	done := make(chan error, 1)
 	go func() {
-		done <- proxy.Forward(httptest.NewRecorder(), r.WithContext(Bind(context.Background(), d, "")))
+		done <- proxy.Forward(httptest.NewRecorder(), r.WithContext(Bind(context.Background(), d, closed(), "")))
 	}()
 	select {
 	case err := <-done:
@@ -85,7 +85,9 @@ func TestSlowResponseStreams(t *testing.T) {
 		t.Fatal(err)
 	}
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		proxy.Forward(w, r.WithContext(Bind(r.Context(), d, "")))
+		if err := proxy.Forward(w, r.WithContext(Bind(r.Context(), d, closed(), ""))); err != nil {
+			t.Errorf("forwarding a slow response: %v", err)
+		}
 	}))
 	t.Cleanup(front.Close)
 

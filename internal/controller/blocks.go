@@ -17,7 +17,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
-	"github.com/Alex-Zechariah-02/apiward/internal/forward"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -111,7 +110,7 @@ func (c *Controller) reloadKeys(ctx context.Context, t store.TransitionRecord) (
 	if c.config.ReloadCertificate != nil {
 		c.config.ReloadCertificate()
 	}
-	loaded, network, signer, warnings, err := c.readKeys()
+	loaded, warnings, err := c.readKeys()
 	if err != nil {
 		c.logger.Warn("keys not reloaded", "error", err)
 		c.observations.KeyReloadFailed()
@@ -123,14 +122,10 @@ func (c *Controller) reloadKeys(ctx context.Context, t store.TransitionRecord) (
 	receipt := struct {
 		Items    []pipeline.KeyInfo `json:"items"`
 		Warnings []string           `json:"warnings,omitempty"`
-	}{loaded.Keys(), warnings}
+	}{loaded.Verifier.Keys(), warnings}
 	return c.finishControl(ctx, command{record: t, receipt: receipt, publish: func() {
-		loaded.AdoptUses(c.verifier.Load())
-		c.verifier.Store(loaded)
-		c.network.Store(network)
-		if signer != nil {
-			c.signer.Store(signer)
-		}
+		loaded.Verifier.AdoptUses(c.Verifier())
+		c.keys.Store(&loaded)
 		if c.config.Reloaded != nil {
 			c.audit.Record(c.config.Reloaded())
 		}
@@ -140,25 +135,29 @@ func (c *Controller) reloadKeys(ctx context.Context, t store.TransitionRecord) (
 // readKeys reads the trust, upstream network and identity key settings again
 // and checks that they may replace the running ones: the issuer and audience
 // unchanged, and every upstream the served generation uses still reachable.
-func (c *Controller) readKeys() (*pipeline.Verifier, *forward.Network, *pipeline.Signer, []string, error) {
+// A reload that reads no signer keeps the current one.
+func (c *Controller) readKeys() (pipeline.KeySnapshot, []string, error) {
 	if c.config.ReloadKeys == nil {
-		return nil, nil, nil, nil, errors.New("this gateway has no settings file to reload")
+		return pipeline.KeySnapshot{}, nil, errors.New("this gateway has no settings file to reload")
 	}
 	trust, network, signer, warnings, err := c.config.ReloadKeys()
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return pipeline.KeySnapshot{}, nil, err
 	}
 	if g := c.current.Load(); g != nil {
 		if err := g.CheckNetwork(network); err != nil {
-			return nil, nil, nil, nil, err
+			return pipeline.KeySnapshot{}, nil, err
 		}
 	}
-	current := c.verifier.Load()
-	if trust.Issuer != current.Issuer() || trust.Audience != current.Audience() {
-		return nil, nil, nil, nil, errors.New("the issuer and audience take effect only at a restart")
+	current := c.Keys()
+	if trust.Issuer != current.Verifier.Issuer() || trust.Audience != current.Verifier.Audience() {
+		return pipeline.KeySnapshot{}, nil, errors.New("the issuer and audience take effect only at a restart")
+	}
+	if signer == nil {
+		signer = current.Signer
 	}
 	loaded, err := pipeline.LoadVerifier(trust)
-	return loaded, network, signer, warnings, err
+	return pipeline.KeySnapshot{Verifier: loaded, Network: network, Signer: signer}, warnings, err
 }
 
 func (c *Controller) changeBlock(ctx context.Context, t store.TransitionRecord, reason string) (json.RawMessage, int) {

@@ -22,12 +22,12 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
-type verifiedAuthority struct {
+type keyedAuthority struct {
 	fixedAuthority
-	verifier *Verifier
+	keys KeySnapshot
 }
 
-func (a verifiedAuthority) Verifier() *Verifier { return a.verifier }
+func (a keyedAuthority) Keys() KeySnapshot { return a.keys }
 
 // budgetPolicy is the policy of the budget tests: public reads on API a and
 // one operation that needs a token and checks its body.
@@ -71,7 +71,7 @@ func serveRecorded(t *testing.T, p policy.Policy, v *Verifier, count int, makeRe
 	path := filepath.Join(t.TempDir(), "audit.log")
 	log := audit.OpenAudit(path, audit.Settings{MaxBytes: 4 << 20, MaxFiles: 4})
 	h, err := New(Deps{
-		Authority:    verifiedAuthority{fixedAuthority: fixedAuthority{g}, verifier: v},
+		Authority:    keyedAuthority{fixedAuthority{g}, KeySnapshot{Verifier: v}},
 		Audit:        log,
 		Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs),
 		Limiter:      NewLimiter(policy.DefaultRateCounters),

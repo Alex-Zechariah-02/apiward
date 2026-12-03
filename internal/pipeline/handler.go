@@ -127,8 +127,9 @@ func (h *Handler) receive(q *request, r *http.Request) ([]byte, bool) {
 	return body, true
 }
 
-// capture takes the single generation used for every later decision and
-// the request's canonical path; it reports whether the request goes on.
+// capture takes the single generation and the keys used for every later
+// decision and the request's canonical path; it reports whether the request
+// goes on.
 func (h *Handler) capture(q *request, r *http.Request) (*compile.Generation, string, bool) {
 	g := h.authority.Current()
 	if g == nil || h.held.Load() {
@@ -144,6 +145,7 @@ func (h *Handler) capture(q *request, r *http.Request) (*compile.Generation, str
 		q.reject(audit.StageCapture, http.StatusServiceUnavailable, compile.CodeUnavailable)
 		return nil, "", false
 	}
+	q.keys = h.authority.Keys()
 	q.event.Generation, q.event.Profile = g.ID(), g.Profile()
 	q.pass(audit.StageCapture)
 	fault.SignalCapture(r.URL.Path, g.ID())
@@ -220,7 +222,7 @@ func (h *Handler) identify(q *request, r *http.Request, g *compile.Generation, r
 	token, reason := bearerToken(credentials)
 	var verified verifiedToken
 	if reason == "" {
-		verified, reason = h.authority.Verifier().verify(token, time.Now())
+		verified, reason = q.keys.Verifier.verify(token, time.Now())
 		q.event.Subject = verified.subject
 	}
 	if reason != "" {
