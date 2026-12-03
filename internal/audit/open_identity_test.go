@@ -17,11 +17,14 @@ func TestOpenRefusesReplacedFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
 	seedEvents(t, path, Event{Kind: RequestAdmitted, Time: time.Now().UTC()})
 	replacement := []byte("{\"kind\":\"request.rejected\"}\n")
+	// The replacement is made before the swap, so it cannot reuse the
+	// original's inode number, as a file made after a deletion can on Linux.
+	staged := filepath.Join(filepath.Dir(path), "replacement")
+	if err := os.WriteFile(staged, replacement, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	opener := func(name string, flag int, perm os.FileMode) (*os.File, error) {
-		if err := os.Remove(name); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(name, replacement, 0o600); err != nil {
+		if err := os.Rename(staged, name); err != nil {
 			return nil, err
 		}
 		return os.OpenFile(name, flag, perm)

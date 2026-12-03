@@ -5,7 +5,10 @@ package integration
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"slices"
@@ -24,10 +27,38 @@ import (
 // not one JSON record. A rotated file must hold no zero tail.
 func auditRecords(e *gatewaytest.Env) []map[string]any {
 	e.T.Helper()
+	// The archiver can move a rotated file between the listing and its read;
+	// the files are then listed again, a few times at most.
+	for range 5 {
+		if records, moved := readAuditFiles(e); !moved {
+			return records
+		}
+	}
+	e.T.Fatal("rotated audit files kept moving while they were read")
+	return nil
+}
+
+// readAuditFiles reads the records of the log's files, reporting moved when a
+// listed file was gone by the time it was opened.
+func readAuditFiles(e *gatewaytest.Env) (records []map[string]any, moved bool) {
+	e.T.Helper()
 	files := append(gatewaytest.RotatedAudit(e.T, e.AuditLog), e.AuditLog)
-	var records []map[string]any
 	for _, file := range files {
-		data := gatewaytest.ReadAudit(e.T, file)
+		reader, err := audit.OpenRecords(file)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, true
+		}
+		if err != nil {
+			e.T.Fatal(err)
+		}
+		raw, err := io.ReadAll(reader)
+		if closeErr := reader.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			e.T.Fatal(err)
+		}
+		data := audit.Content(raw)
 		// Splitting nothing yields one empty line, which is no record.
 		if len(data) == 0 {
 			continue
@@ -40,7 +71,7 @@ func auditRecords(e *gatewaytest.Env) []map[string]any {
 			records = append(records, record)
 		}
 	}
-	return records
+	return records, false
 }
 
 // An active audit file just made by rotation holds no record yet: it reads as
