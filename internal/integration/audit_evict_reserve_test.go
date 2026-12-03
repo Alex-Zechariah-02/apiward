@@ -30,8 +30,8 @@ func TestEvictionReserveRecoversFullDisk(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-full-evict-reserve", "GATEWAY_FAULT_ARMED="+armed)
 
 	dir := filepath.Dir(e.AuditLog)
-	generalReserve := filepath.Join(dir, "audit.reserve")
-	evictReserve := filepath.Join(dir, "audit.evict.reserve")
+	generalReserve := e.AuditLog + ".reserve"
+	evictReserve := e.AuditLog + ".evict.reserve"
 
 	stored := func() int { return len(gatewaytest.RotatedAudit(t, e.AuditLog)) }
 	for range 300 {
@@ -111,8 +111,7 @@ func TestEvictionReserveOnlyForEvictions(t *testing.T) {
 	armed := filepath.Join(e.Dir, "fault-armed")
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-full-evict-reserve", "GATEWAY_FAULT_ARMED="+armed)
 
-	dir := filepath.Dir(e.AuditLog)
-	evictReserve := filepath.Join(dir, "audit.evict.reserve")
+	evictReserve := e.AuditLog + ".evict.reserve"
 	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "eviction reserve to be created", func() bool {
 		_, err := os.Stat(evictReserve)
 		return err == nil

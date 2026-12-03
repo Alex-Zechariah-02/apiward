@@ -77,10 +77,8 @@ func recordTime(line []byte) (time.Time, bool) {
 	return at, err == nil
 }
 
-// pack compresses the plain rotated file src into dir as <name>.gz and
-// returns its description with Bytes, the stored size, in Archived. An
-// earlier attempt's temporary file is replaced.
-func pack(src, dir string) (Event, error) {
+// pack publishes the compressed file only if its stored size fits room.
+func pack(src, dir string, room int64) (Event, error) {
 	e, err := describe(src, KindArchived)
 	if err != nil {
 		return Event{}, err
@@ -94,15 +92,18 @@ func pack(src, dir string) (Event, error) {
 	if err != nil {
 		return Event{}, errors.Join(err, os.Remove(temporary))
 	}
+	if stored > room {
+		if err := os.Remove(temporary); err != nil {
+			return Event{}, err
+		}
+		return Event{}, errArchiveFull
+	}
 	fault.CrashPoint("audit-pack-before-rename")
 	if err := filecheck.Rename(temporary, target); err != nil {
 		return Event{}, errors.Join(err, os.Remove(temporary))
 	}
-	if err := filecheck.SyncDir(dir); err != nil {
-		return Event{}, err
-	}
 	e.Archived = stored
-	return e, nil
+	return e, filecheck.SyncDir(dir)
 }
 
 // writePacked writes src compressed to temporary, with e's description in

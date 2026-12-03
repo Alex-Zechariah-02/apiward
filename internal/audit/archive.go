@@ -14,7 +14,6 @@ package audit
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -157,30 +156,29 @@ func (r *archiver) pass() {
 	r.measure()
 }
 
-// archive compresses or moves one rotated file of the active folder,
-// records it and deletes the original. A compressed file waits in the
-// active folder while the archive cannot take it; uncompressed moves need
-// the archive.
+// archive keeps the original until its new copy has been recorded.
 func (r *archiver) archive(f RotatedFile) error {
-	target, where := r.live, "live"
-	if r.usable.Load() && !r.over() {
-		target, where = r.dir, "archive"
-	}
 	var e Event
 	var err error
-	switch {
-	case target == r.live && (f.Packed || r.plain):
-		return nil
-	case f.Packed || r.plain:
-		e, err = place(f, target)
-	default:
-		e, err = pack(f.Path(), target)
-	}
-	if err != nil {
-		if target == r.dir {
+	where := "live"
+	if r.usable.Load() && r.dir != r.live {
+		e, err = r.store(f)
+		switch {
+		case err == nil:
+			where = "archive"
+		case !errors.Is(err, errArchiveFull):
 			r.note(err)
+			return err
 		}
-		return err
+	}
+	if where == "live" {
+		if f.Packed || r.plain {
+			return nil
+		}
+		e, err = pack(f.Path(), r.live, unboundedArchive)
+		if err != nil {
+			return err
+		}
 	}
 	e.Kind, e.File, e.Target = KindArchived, f.Plain(), where
 	if err := r.record(e); err != nil {
@@ -188,12 +186,6 @@ func (r *archiver) archive(f RotatedFile) error {
 	}
 	fault.CrashPoint("audit-archive-before-delete")
 	return errors.Join(os.Remove(f.Path()), filecheck.SyncDir(r.live))
-}
-
-// over reports whether the archive is at its bound under FullRefuse, which
-// never deletes: archiving then stops and the active folder fills.
-func (r *archiver) over() bool {
-	return !r.log.evict && r.budget > 0 && r.stored.Load() >= r.budget
 }
 
 // record writes e through the writer and waits until it is synced. The
@@ -205,45 +197,6 @@ func (r *archiver) record(e Event) error {
 	return r.log.Commit(ctx, e)
 }
 
-// place copies f into dir under the same name (temporary name, sync,
-// rename, folder sync) and returns its description.
-func place(f RotatedFile, dir string) (Event, error) {
-	e, err := describeStored(f)
-	if err != nil {
-		return Event{}, err
-	}
-	target := filepath.Join(dir, f.Name)
-	temporary := target + ".tmp"
-	if err := copyFile(f.Path(), temporary); err != nil {
-		return Event{}, errors.Join(err, os.Remove(temporary))
-	}
-	if err := filecheck.Rename(temporary, target); err != nil {
-		return Event{}, errors.Join(err, os.Remove(temporary))
-	}
-	e.Archived = f.Bytes
-	return e, filecheck.SyncDir(dir)
-}
-
-// copyFile copies src to a new file dst and syncs it.
-func copyFile(src, dst string) (err error) {
-	in, err := OpenShared(src)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, in.Close()) }()
-	// 0600 keeps an archived file readable only by the gateway's user.
-	// #nosec G304 -- a copy in the configured archive folder
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, in)
-	if err == nil {
-		err = out.Sync()
-	}
-	return errors.Join(err, out.Close())
-}
-
 // probe checks the archive folder can be listed and takes a synced write,
 // creating it first: files that cannot be listed escape the archive budget
 // and eviction.
@@ -252,7 +205,7 @@ func (r *archiver) probe() error {
 	if err := os.MkdirAll(r.dir, 0o700); err != nil {
 		return err
 	}
-	if _, err := os.ReadDir(r.dir); err != nil {
+	if err := r.measureArchive(); err != nil {
 		return err
 	}
 	path := filepath.Join(r.dir, ".probe")

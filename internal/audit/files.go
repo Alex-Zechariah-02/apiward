@@ -254,13 +254,14 @@ func (a *AuditLog) rotate() error {
 	if a.downReason == "" {
 		a.suspect, a.suspectEnd = name, closed
 	}
+	a.size, a.filled = 0, 0
 	a.publishUsage()
 	// 0600 keeps a new audit file readable and writable only by the gateway's user.
 	file, err := a.openFile(a.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
-	a.file, a.size, a.filled, a.fresh = file, 0, 0, true
+	a.file, a.fresh = file, true
 	// The rename and the new file are durable before any record goes in it.
 	if err := filecheck.SyncDir(filepath.Dir(a.path)); err != nil {
 		return err

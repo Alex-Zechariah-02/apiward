@@ -1,0 +1,59 @@
+// Rotation and eviction tests for live storage accounting.
+
+package audit
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestRotationPublishesOnlyOneCopyOfTheRotatedBytes(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "audit.log")
+	content := []byte("{\"kind\":\"request.admitted\"}\n")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := &AuditLog{path: path, opener: os.OpenFile, maxBytes: int64(len(content)), maxFiles: 1}
+	if _, err := log.open(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if log.file != nil {
+			if err := log.file.Close(); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	if err := log.rotate(); err != nil {
+		t.Fatal(err)
+	}
+	active, _, _, _ := log.Usage()
+	used, bound := log.Budget()
+	if active != 0 || used != int64(len(content)) || used != bound {
+		t.Fatalf("after rotation: active=%d used=%d bound=%d, want active=0 and used=bound=%d", active, used, bound, len(content))
+	}
+}
+
+func TestQueuedSpaceFailuresEachSelectOneFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	log := &AuditLog{}
+	log.health.Store(int32(healthNoSpace))
+	log.spaceFails.Store(3)
+	r := &archiver{live: dir, log: log}
+	files := []RotatedFile{{Dir: dir, Name: "oldest"}, {Dir: dir, Name: "older"}, {Dir: dir, Name: "newer"}, {Dir: dir, Name: "newest"}}
+	var seen uint64
+	for i := range 3 {
+		picked := r.underPressure(files, seen)
+		if picked.at != 0 {
+			t.Fatalf("after %d evictions: selected index %d, want the oldest remaining file", i, picked.at)
+		}
+		seen = picked.seen
+		files = files[1:]
+	}
+	if picked := r.underPressure(files, seen); picked.at != -1 {
+		t.Fatalf("after three evictions for three failures, selected index %d again", picked.at)
+	}
+}

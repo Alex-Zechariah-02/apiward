@@ -30,7 +30,7 @@ func TestRotatedFilesPrefersLiveArchiveDuplicates(t *testing.T) {
 				original := rotatedName(path, at)
 				seedEvents(t, original, Event{Kind: RequestForwarded, Time: at})
 				if mode == "packed" {
-					if _, err := pack(original, dir); err != nil {
+					if _, err := pack(original, dir, unboundedArchive); err != nil {
 						t.Fatal(err)
 					}
 					if err := os.Remove(original); err != nil {
@@ -163,7 +163,7 @@ func TestStartupReconcilesAcrossRotatedFiles(t *testing.T) {
 				if err := os.Mkdir(archive, 0o700); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := pack(recent, archive); err != nil {
+				if _, err := pack(recent, archive, unboundedArchive); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.Remove(recent); err != nil {
@@ -221,7 +221,7 @@ func TestStartupRestoresRotationMarker(t *testing.T) {
 				if err := os.Mkdir(archive, 0o700); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := pack(last, archive); err != nil {
+				if _, err := pack(last, archive, unboundedArchive); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.Remove(last); err != nil {

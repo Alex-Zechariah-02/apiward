@@ -31,7 +31,7 @@ func TestPackedReadsAtOffsets(t *testing.T) {
 	if err := os.WriteFile(src, content.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e, err := pack(src, dir)
+	e, err := pack(src, dir, unboundedArchive)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,20 +12,18 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 )
 
-// reserveName is the reserve file of the active file: <name>.reserve.
 func reserveName(active string) string {
-	dir, base := filepath.Split(active)
-	return filepath.Join(dir, strings.TrimSuffix(base, filepath.Ext(base))+".reserve")
+	return active + ".reserve"
 }
 
 func evictReserveName(active string) string {
-	return filepath.Join(filepath.Dir(active), "audit.evict.reserve")
+	return active + ".evict.reserve"
 }
 
 // evictReserveCap is the dedicated eviction headroom taken out of the reserve
@@ -46,26 +44,23 @@ func reserveSplit(budget int64) (general, evict int64) {
 // releaseEvictReserve deletes the eviction reserve file and syncs its folder
 // so commitEviction can write an audit.evicted record while in noSpace.
 func (a *AuditLog) releaseEvictReserve() bool {
-	if !removeReserve(a.evictReservePath, "eviction reserve", "audit eviction reserve released to record an eviction while the disk is full") {
-		return false
-	}
+	var released *atomic.Pointer[time.Time]
 	if a.archive != nil {
-		now := time.Now()
-		a.archive.evictReleased.Store(&now)
+		released = &a.archive.evictReleased
 	}
-	return true
+	return removeReserve(a.evictReservePath, "eviction reserve", "audit eviction reserve released to record an eviction while the disk is full", released)
 }
 
 // releaseReserve deletes the reserve file so a write that met no space can
 // be tried again, and reports whether one was deleted. Only the writer
 // calls it.
 func (a *AuditLog) releaseReserve() bool {
-	if !removeReserve(a.reservePath, "audit reserve", "audit reserve released: the disk is full; the oldest security log files are evicted to make room") {
-		return false
-	}
+	var released *atomic.Pointer[time.Time]
 	if a.archive != nil {
-		now := time.Now()
-		a.archive.released.Store(&now)
+		released = &a.archive.released
+	}
+	if !removeReserve(a.reservePath, "audit reserve", "audit reserve released: the disk is full; the oldest security log files are evicted to make room", released) {
+		return false
 	}
 	a.archive.signal()
 	return true
@@ -73,11 +68,23 @@ func (a *AuditLog) releaseReserve() bool {
 
 // removeReserve deletes the reserve at path, syncs its folder and logs
 // warning, reporting whether a reserve was deleted.
-func removeReserve(path, name, warning string) bool {
+func removeReserve(path, name, warning string, released *atomic.Pointer[time.Time]) bool {
 	if path == "" {
 		return false
 	}
+	var previous *time.Time
+	if released != nil {
+		// The keeper checks the pause after observing the file is absent.
+		now := time.Now()
+		previous = released.Swap(&now)
+	}
 	if err := os.Remove(path); err != nil {
+		if released != nil {
+			released.Store(previous)
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			slog.Error("releasing the "+name, "error", err)
+		}
 		return false
 	}
 	if err := filecheck.SyncDir(filepath.Dir(path)); err != nil {

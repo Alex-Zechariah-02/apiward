@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -51,8 +52,7 @@ func (a *AuditLog) Archive() (ArchiveState, bool) {
 		ReserveSize: r.reserve, Pressure: r.pressure.Load()}, true
 }
 
-// measure publishes the disks' state and, when the folders can be listed,
-// what they hold.
+// measure publishes disk space and the files still in the live folder.
 func (r *archiver) measure() {
 	for _, side := range []struct {
 		dir         string
@@ -65,22 +65,28 @@ func (r *archiver) measure() {
 		side.free.Store(d.Free)
 		side.total.Store(d.Total)
 	}
-	files, err := RotatedFiles(r.log.path, r.dir)
-	if err != nil {
-		slog.Error("listing security log files; their sizes keep the last reading", "error", err)
+	if r.dir == "" || r.dir == r.live {
 		return
 	}
-	var stored, waiting int64
+	files, err := RotatedFiles(r.log.path, "")
+	if err != nil {
+		slog.Error("listing live security log files; the backlog keeps its last reading", "error", err)
+		return
+	}
+	r.waiting.Store(int64(len(files)))
+}
+
+func (r *archiver) measureArchive() error {
+	files, err := listRotated(r.dir, filepath.Base(r.log.path))
+	if err != nil {
+		return err
+	}
+	var stored int64
 	for _, f := range files {
-		switch {
-		case f.Dir == r.dir:
-			stored += f.Bytes
-		case !f.Packed:
-			waiting++
-		}
+		stored += f.Bytes
 	}
 	r.stored.Store(stored)
-	r.waiting.Store(waiting)
+	return nil
 }
 
 // keepReserve makes each reserve file when it is missing and the disk has

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"math"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -90,10 +89,10 @@ func WriteAudit(file *os.File, data []byte, offset int64, sync func(*os.File) er
 	switch {
 	case faultEnabled("audit-full"):
 		return noSpace(file)
-	case faultEnabled("audit-full-reserve") && reserveExists(file):
+	case faultEnabled("audit-full-reserve") && reserveExists(file, ".reserve"):
 		// A disk that is full until the reserve file is deleted.
 		return noSpace(file)
-	case faultEnabled("audit-full-evict-reserve") && evictReserveExists(file):
+	case faultEnabled("audit-full-evict-reserve") && reserveExists(file, ".evict.reserve"):
 		// A disk that is full until the eviction reserve file is deleted.
 		return noSpace(file)
 	case faultEnabled("audit-fail-outcome") && outcome:
@@ -130,15 +129,8 @@ func noSpace(file *os.File) error {
 	return &os.PathError{Op: "write", Path: file.Name(), Err: errno}
 }
 
-// reserveExists reports whether the audit reserve file beside file exists.
-func reserveExists(file *os.File) bool {
-	name := file.Name()
-	_, err := os.Stat(strings.TrimSuffix(name, filepath.Ext(name)) + ".reserve")
-	return err == nil
-}
-
-func evictReserveExists(file *os.File) bool {
-	_, err := os.Stat(filepath.Join(filepath.Dir(file.Name()), "audit.evict.reserve"))
+func reserveExists(file *os.File, suffix string) bool {
+	_, err := os.Stat(file.Name() + suffix)
 	return err == nil
 }
 

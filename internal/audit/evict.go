@@ -123,7 +123,7 @@ func (r *archiver) underPressure(files []RotatedFile, seen uint64) eviction {
 		for i, f := range files {
 			if same, err := disk.Of(f.Dir); err == nil && same.ID == d.ID {
 				if full {
-					return eviction{at: i, seen: fails}
+					return eviction{at: i, seen: seen + 1}
 				}
 				return eviction{at: i, seen: seen}
 			}
@@ -157,7 +157,13 @@ func (r *archiver) evict(files []RotatedFile, at int, reason string) error {
 			return err
 		}
 	}
-	if err := errors.Join(os.Remove(f.Path()), filecheck.SyncDir(f.Dir)); err != nil {
+	if err := os.Remove(f.Path()); err != nil {
+		return err
+	}
+	if f.Dir == r.dir {
+		r.stored.Add(-f.Bytes)
+	}
+	if err := filecheck.SyncDir(f.Dir); err != nil {
 		return err
 	}
 	r.log.evictions.Add(1)
