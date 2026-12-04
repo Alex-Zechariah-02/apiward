@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -33,10 +34,13 @@ func TestRunClosesActiveRequestAfterShutdownDeadline(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// The declared body is never completed, so the real POST /orders stays in its body read.
+	const request = "POST /orders HTTP/1.1\r\nHost: fixture\r\nContent-Type: application/json\r\nContent-Length: 40\r\n\r\n{\"customer\":"
+	reading := make(chan struct{})
 	stopped := make(chan error, 1)
 	finished := make(chan struct{})
 	go func() {
-		stopped <- serve(ctx, service, listeners[0], listeners[1], make([]byte, minSecretBytes))
+		stopped <- serve(ctx, service, &tap{Listener: listeners[0], reading: reading, request: len(request)}, listeners[1], make([]byte, minSecretBytes))
 		close(finished)
 	}()
 	t.Cleanup(func() {
@@ -54,23 +58,14 @@ func TestRunClosesActiveRequestAfterShutdownDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer connection.Close()
-	// The declared body is never completed, so the real POST /orders stays in its body read.
-	if _, err := io.WriteString(connection, "POST /orders HTTP/1.1\r\nHost: fixture\r\nContent-Type: application/json\r\nContent-Length: 40\r\n\r\n{\"customer\":"); err != nil {
+	if _, err := io.WriteString(connection, request); err != nil {
 		t.Fatal(err)
 	}
-	// An answer on a second connection proves the first was accepted, so shutdown waits on it.
-	probe := &http.Client{Timeout: 5 * time.Second}
-	req, err := http.NewRequest(http.MethodGet, "http://"+address+"/orders", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := probe.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("readiness probe: status %d", resp.StatusCode)
+	// The handler is now reading the body, so the shutdown must wait on this request.
+	select {
+	case <-reading:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the held request never reached its body read")
 	}
 	cancel()
 	// Exercise Run's real five-second grace period, then require forced cleanup
@@ -141,4 +136,38 @@ func (w *stuckWriter) Write(p []byte) (int, error) {
 	w.once.Do(func() { close(w.writing) })
 	<-w.release
 	return len(p), nil
+}
+
+// tap wraps a listener to signal when a Read starts on a connection that has
+// already read the whole request written: only the handler's body read waits
+// for more, and a request read after the shutdown began never reaches it.
+type tap struct {
+	net.Listener
+	reading chan struct{}
+	request int
+	once    sync.Once
+}
+
+func (t *tap) Accept() (net.Conn, error) {
+	conn, err := t.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &tapped{Conn: conn, tap: t}, nil
+}
+
+// tapped counts the bytes its connection has read for tap.
+type tapped struct {
+	net.Conn
+	tap  *tap
+	read atomic.Int64
+}
+
+func (c *tapped) Read(p []byte) (int, error) {
+	if c.read.Load() >= int64(c.tap.request) {
+		c.tap.once.Do(func() { close(c.tap.reading) })
+	}
+	n, err := c.Conn.Read(p)
+	c.read.Add(int64(n))
+	return n, err
 }
