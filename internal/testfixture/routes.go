@@ -62,8 +62,8 @@ func (s *Service) route(r *http.Request, body []byte, readErr error) result {
 		Status:        res.status,
 		Effect:        res.effect,
 		Authorization: r.Header.Get("Authorization") != "",
-		Subject:       allValues(r.Header, "X-Gateway-Subject"),
-		Roles:         allValues(r.Header, "X-Gateway-Roles"),
+		Subject:       allValues(r.Header, subjectHeader),
+		Roles:         allValues(r.Header, rolesHeader),
 		BodyBytes:     len(body),
 	}
 	for _, field := range []*string{&receipt.RequestID, &receipt.Generation, &receipt.Target, &receipt.Subject, &receipt.Roles} {
@@ -118,7 +118,7 @@ func matchPattern(pattern, path string) (string, bool) {
 
 func (s *Service) write(w http.ResponseWriter, res result) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Service", s.name)
+	w.Header().Set(serviceHeader, s.name)
 	w.Header().Set("X-Fixture-Instance", s.instance)
 	w.WriteHeader(res.status)
 	json.NewEncoder(w).Encode(res.body)

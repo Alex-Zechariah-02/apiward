@@ -31,6 +31,10 @@ const (
 	maxRecordedTarget = 512
 	// minSecretBytes: 256 bits, so the control secret cannot be guessed.
 	minSecretBytes = 32
+
+	subjectHeader = "X-Gateway-Subject"
+	rolesHeader   = "X-Gateway-Roles"
+	serviceHeader = "X-Service"
 )
 
 // Receipt is the fixture's own record of one request it received, written
@@ -156,7 +160,7 @@ func (s *Service) Control(secret []byte) http.Handler {
 		writeJSON(w, http.StatusOK, state)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Service", s.name)
+		w.Header().Set(serviceHeader, s.name)
 		token, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		// A short or empty secret refuses every caller, also when the
 		// handler was built without Run's check.

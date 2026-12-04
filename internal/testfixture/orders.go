@@ -1,3 +1,5 @@
+// Orders fixture: seed orders, object ownership and order creation.
+
 package testfixture
 
 import (
@@ -65,7 +67,7 @@ func (d *orders) listOrders(_ string, _ *http.Request, _ []byte) result {
 // the gateway sets after verifying the caller, which only the gateway can
 // reach this listener to send.
 func seesAllOrders(r *http.Request) bool {
-	for role := range strings.SplitSeq(r.Header.Get("X-Gateway-Roles"), ",") {
+	for role := range strings.SplitSeq(r.Header.Get(rolesHeader), ",") {
 		if role == "STAFF" || role == "MANAGER" {
 			return true
 		}
@@ -77,7 +79,7 @@ func (d *orders) getOrder(id string, r *http.Request, _ []byte) result {
 	for _, o := range d.list {
 		// Another customer's order is reported as absent, so its existence
 		// is not revealed.
-		if o.ID == id && (seesAllOrders(r) || o.Customer == r.Header.Get("X-Gateway-Subject")) {
+		if o.ID == id && (seesAllOrders(r) || o.Customer == r.Header.Get(subjectHeader)) {
 			return result{status: http.StatusOK, body: o}
 		}
 	}
@@ -94,7 +96,7 @@ func (d *orders) createOrder(_ string, r *http.Request, body []byte) result {
 		return *rejected
 	}
 
-	if !seesAllOrders(r) && request.Customer != r.Header.Get("X-Gateway-Subject") {
+	if !seesAllOrders(r) && request.Customer != r.Header.Get(subjectHeader) {
 		return result{status: http.StatusForbidden, body: errorBody("not_owner")}
 	}
 	if !slices.Contains(orderCustomers, request.Customer) {
