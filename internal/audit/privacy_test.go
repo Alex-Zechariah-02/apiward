@@ -27,4 +27,11 @@ func TestPrivacyNeverRecordsAnUnmaskedAddress(t *testing.T) {
 	if got := hash.address("not an address"); !strings.HasPrefix(got, "hmac:") {
 		t.Errorf("hash of unparsed text = %q", got)
 	}
+	if got := (Privacy{Mode: "unknown"}).address("192.0.2.77"); got != "" {
+		t.Errorf("unknown mode = %q, want no address", got)
+	}
+	shortKey := Privacy{Mode: AddressHash, Key: []byte(strings.Repeat("k", MinAddressKey-1))}
+	if got := shortKey.address("192.0.2.77"); got != "" {
+		t.Errorf("short hash key = %q, want no address", got)
+	}
 }

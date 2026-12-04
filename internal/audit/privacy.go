@@ -32,10 +32,14 @@ type Privacy struct {
 // half, so the key is never the weak part (RFC 2104 section 3).
 const MinAddressKey = 32
 
-// address is how the log records a client address. Prefix mode leaves out
-// any text it cannot mask, so the record never holds a whole address there.
+// address is how the log records a client address. It records nothing for a
+// mode other than "", full, prefix and hash, or in hash mode with a key
+// shorter than MinAddressKey; prefix mode also leaves out any text it cannot
+// mask, so the record never holds a whole address there.
 func (p Privacy) address(text string) string {
 	switch p.Mode {
+	case "", AddressFull:
+		return text
 	case AddressPrefix:
 		addr, err := netip.ParseAddr(text)
 		if err != nil {
@@ -51,10 +55,13 @@ func (p Privacy) address(text string) string {
 		}
 		return prefix.String()
 	case AddressHash:
+		if len(p.Key) < MinAddressKey {
+			return ""
+		}
 		mac := hmac.New(sha256.New, p.Key)
 		mac.Write([]byte(text))
 		// 128 bits keep distinct clients apart in any log's lifetime.
 		return "hmac:" + hex.EncodeToString(mac.Sum(nil)[:16])
 	}
-	return text
+	return ""
 }
