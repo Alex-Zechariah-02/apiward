@@ -71,15 +71,8 @@ func (c *Controller) ValidateOverride(ctx context.Context, actor string, expecte
 		return c.storeFailure("", err)
 	}
 	o, code, field, holder := proposeOverride(a, expected, request, actor, now)
-	if code == "" && len(a.Overrides) > 0 {
-		// An override must compile on its own against the active base so that
-		// revoking or expiring another override cannot invalidate it.
-		if _, err := authorityGeneration(c.Network(), a, []store.Override{o}, c.config.Limits); err != nil {
-			code, field = policyRejection(err)
-		}
-	}
 	if code == "" {
-		if _, err := authorityGeneration(c.Network(), a, append(slices.Clone(a.Overrides), o), c.config.Limits); err != nil {
+		if _, err := c.acceptOverride(a, a.Overrides, o); err != nil {
 			code, field = policyRejection(err)
 		}
 	}
@@ -89,6 +82,19 @@ func (c *Controller) ValidateOverride(ctx context.Context, actor string, expecte
 	}
 	c.audit.Record(audit.Event{Kind: "tpo.validated", Actor: actor, Target: o.Target, Revision: a.Revision, Expires: o.ExpiresAt})
 	return Outcome{Outcome: "valid", Revision: a.Revision, Target: o.Target, Expires: o.ExpiresAt}, http.StatusOK
+}
+
+// acceptOverride compiles a proposed override as acceptance requires and
+// returns the generation with it and others. With others active it must also
+// compile alone against the base, so that revoking or expiring another
+// override cannot invalidate it.
+func (c *Controller) acceptOverride(a store.Authority, others []store.Override, o store.Override) (*compile.Generation, error) {
+	if len(others) > 0 {
+		if _, err := authorityGeneration(c.Network(), a, []store.Override{o}, c.config.Limits); err != nil {
+			return nil, err
+		}
+	}
+	return authorityGeneration(c.Network(), a, append(slices.Clone(others), o), c.config.Limits)
 }
 
 // CreateOverride creates and publishes a temporary override of the confirmed
@@ -190,17 +196,13 @@ func (c *Controller) publishOverrides(ctx context.Context, t store.TransitionRec
 	}
 
 	next := slices.DeleteFunc(slices.Clone(a.Overrides), func(active store.Override) bool { return active.ID == o.ID })
+	var g *compile.Generation
+	var err error
 	if status == store.OverrideActive {
-		if len(next) > 0 {
-			if _, err := authorityGeneration(c.Network(), a, []store.Override{o}, c.config.Limits); err != nil {
-				t.Override = 0
-				code, field := policyRejection(err)
-				return c.reject(ctx, t, code, field, now)
-			}
-		}
-		next = append(next, o)
+		g, err = c.acceptOverride(a, next, o)
+	} else {
+		g, err = authorityGeneration(c.Network(), a, next, c.config.Limits)
 	}
-	g, err := authorityGeneration(c.Network(), a, next, c.config.Limits)
 	if err != nil {
 		if status == store.OverrideActive {
 			// The override was never created, so the refusal names none.

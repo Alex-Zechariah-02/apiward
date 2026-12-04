@@ -31,7 +31,7 @@ type OverrideRequest struct {
 // by a path, so no two spellings of one target exist.
 func overrideTarget(control, operation, role string) string {
 	if control == store.ControlPermit {
-		return store.ControlPermit + ":" + role + ":" + operation
+		return store.ControlPermit + ":" + policy.PermitKey(role, operation)
 	}
 	return control + ":" + operation
 }
@@ -73,7 +73,7 @@ func (r OverrideRequest) check() (store.Override, error) {
 	}
 	if r.Count != nil {
 		// The same count range a policy rate rule accepts.
-		if *r.Count < 1 || *r.Count > compile.MaxRateCount {
+		if !compile.RateCountValid(*r.Count) {
 			return store.Override{}, policy.Invalid(policy.CodeInvalidValue, "count")
 		}
 		o.Count = *r.Count

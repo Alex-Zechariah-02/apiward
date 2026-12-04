@@ -121,17 +121,13 @@ func effectiveGeneration(network compile.Network, base policy.Policy, revision i
 	if err != nil {
 		return nil, err
 	}
-	notAfter := deadline
 	ids := make([]int64, 0, len(overrides))
 	for _, o := range overrides {
-		if notAfter.IsZero() || o.ExpiresAt.Before(notAfter) {
-			notAfter = o.ExpiresAt
-		}
 		ids = append(ids, o.ID)
 	}
 	slices.Sort(ids)
 
-	g, err := compile.Compile(p, revision, notAfter, limits)
+	g, err := compile.Compile(p, revision, earliest(deadline, overrides), limits)
 	if err != nil {
 		return nil, err
 	}
@@ -143,4 +139,16 @@ func effectiveGeneration(network compile.Network, base policy.Policy, revision i
 		g = g.Relabel(revision, ids)
 	}
 	return g, nil
+}
+
+// earliest is the first of deadline (zero: none) and the overrides' expiry
+// times: the moment a generation built from them stops serving.
+func earliest(deadline time.Time, overrides []store.Override) time.Time {
+	notAfter := deadline
+	for _, o := range overrides {
+		if notAfter.IsZero() || o.ExpiresAt.Before(notAfter) {
+			notAfter = o.ExpiresAt
+		}
+	}
+	return notAfter
 }

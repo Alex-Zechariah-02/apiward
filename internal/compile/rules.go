@@ -29,6 +29,11 @@ const (
 	ForwardedForHeader = "X-Forwarded-For"
 )
 
+// RateCountValid reports whether count is inside the accepted rate count range.
+func RateCountValid(count int64) bool {
+	return count >= 1 && count <= MaxRateCount
+}
+
 // RateRule is a compiled rate rule: at most count requests per window
 // milliseconds for each verified subject or each direct client address.
 type RateRule struct {
@@ -50,7 +55,7 @@ func CompileRate(rule policy.RateRule, field string) (*RateRule, error) {
 	if rule.Key != RateKeySubject && rule.Key != RateKeyAddress {
 		return nil, policy.Invalid(policy.CodeUnsupported, "%s.key", field)
 	}
-	if rule.Count < 1 || rule.Count > MaxRateCount {
+	if !RateCountValid(rule.Count) {
 		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.count", field)
 	}
 	if rule.WindowSeconds < 1 || rule.WindowSeconds > MaxRateWindowSec {

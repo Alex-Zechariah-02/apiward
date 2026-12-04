@@ -96,7 +96,7 @@ func TestReadsNilBeforeOpenAndAfterStop(t *testing.T) {
 	}
 }
 
-// The list and its lookup are one publication: a reader never sees a list without an index.
+// A published address list always comes with its lookup: a reader never sees a list without an index.
 func TestAddressesAndIndexPublishTogether(t *testing.T) {
 	first := store.BlockedAddresses{
 		"192.0.2.1/32": {Range: "192.0.2.1/32", Prefix: netip.MustParsePrefix("192.0.2.1/32")},

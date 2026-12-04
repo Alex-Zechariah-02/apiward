@@ -132,6 +132,11 @@ const (
 	ControlPermit    = "permit"
 )
 
+// PermitKey is the target key a permit change or override uses.
+func PermitKey(role, operation string) string {
+	return role + ":" + operation
+}
+
 // Policy error codes used in more than one place. The strings are the
 // codes the Admin API and the policy checks report; each name is Code plus
 // the code's subject.

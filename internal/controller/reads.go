@@ -61,7 +61,6 @@ func (c *Controller) AddressIndex() *store.AddressIndex {
 	return snapshot.index
 }
 
-// publishAddresses publishes a blocked address list and its lookup in one snapshot.
 func (c *Controller) publishAddresses(list store.BlockedAddresses) {
 	c.addresses.Store(&addressSnapshot{list: list, index: store.NewAddressIndex(list)})
 }
@@ -185,15 +184,10 @@ func (c *Controller) Capture(ctx context.Context) (*compile.Generation, store.Au
 // compiledFrom reports whether g is the generation of a's active base with
 // a's active overrides and deadlines (see effectiveGeneration).
 func compiledFrom(g *compile.Generation, a store.Authority) bool {
-	var notAfter time.Time
+	var deadline time.Time
 	if a.Provisional != 0 {
-		notAfter = a.Deadline
+		deadline = a.Deadline
 	}
-	for _, o := range a.Overrides {
-		if notAfter.IsZero() || o.ExpiresAt.Before(notAfter) {
-			notAfter = o.ExpiresAt
-		}
-	}
-	return a.Mode == store.ModeNormal && g.Revision() == a.Revision && g.NotAfter().Equal(notAfter) &&
+	return a.Mode == store.ModeNormal && g.Revision() == a.Revision && g.NotAfter().Equal(earliest(deadline, a.Overrides)) &&
 		slices.Equal(g.Overrides(), overrideIDs(a.Overrides))
 }

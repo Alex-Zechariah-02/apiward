@@ -54,7 +54,7 @@ func PolicyChanges(before, after policy.Policy) []ControlChange {
 			d[policy.ControlRole][r.ID] = ""
 		}
 		for _, permit := range p.Permits {
-			d[policy.ControlPermit][permit.Role+":"+permit.Operation] = ""
+			d[policy.ControlPermit][policy.PermitKey(permit.Role, permit.Operation)] = ""
 		}
 		return d
 	}
