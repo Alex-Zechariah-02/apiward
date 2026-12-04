@@ -82,32 +82,9 @@ func PolicyLimits(path string) (policy.Limits, error) {
 // name the database, the audit log and the trusted keys, so the file is
 // trusted as a key is: no other local account may rewrite it.
 func readSettings(path string) ([]byte, error) {
-	named, err := filecheck.Regular(path)
+	data, err := filecheck.Read(path, maxConfigBytes, filecheck.Trusted)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	if err := filecheck.Trusted(named); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	// #nosec G304 -- the operator's settings file, checked as a key is
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	opened, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !os.SameFile(named, opened) {
-		return nil, fmt.Errorf("%s was replaced while it was opened", path)
-	}
-	data, err := io.ReadAll(io.LimitReader(file, maxConfigBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxConfigBytes {
-		return nil, fmt.Errorf("the file is larger than %d bytes", maxConfigBytes)
 	}
 	return data, nil
 }
