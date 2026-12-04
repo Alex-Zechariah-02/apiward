@@ -15,6 +15,10 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/disk"
 )
 
+type diskSpace struct {
+	free, total int64
+}
+
 // ArchiveState is the archiver's last measurement: the archive folder and
 // whether it took the last probe, its bytes and bound and the rotated files
 // not yet archived (both from the last listing that succeeded), the free
@@ -47,22 +51,23 @@ func (a *AuditLog) Archive() (ArchiveState, bool) {
 	if r == nil {
 		return ArchiveState{}, false
 	}
+	logSpace := r.logSpace.Load()
+	archiveSpace := r.archiveSpace.Load()
 	return ArchiveState{Folder: r.dir, Usable: r.usable.Load(), Bytes: r.stored.Load(), Budget: r.budget, Waiting: r.waiting.Load(),
-		FreeLog: r.freeLog.Load(), FreeArchive: r.freeArchive.Load(), TotalLog: r.totalLog.Load(), TotalArchive: r.totalArchive.Load(), MinFree: r.minFree, Reserve: r.held.Load(),
+		FreeLog: logSpace.free, FreeArchive: archiveSpace.free, TotalLog: logSpace.total, TotalArchive: archiveSpace.total, MinFree: r.minFree, Reserve: r.held.Load(),
 		ReserveSize: r.reserve, Pressure: r.pressure.Load()}, true
 }
 
 func (r *archiver) measure() {
 	for _, side := range []struct {
-		dir         string
-		free, total *atomic.Int64
-	}{{r.live, &r.freeLog, &r.totalLog}, {r.dir, &r.freeArchive, &r.totalArchive}} {
+		dir   string
+		space *atomic.Pointer[diskSpace]
+	}{{r.live, &r.logSpace}, {r.dir, &r.archiveSpace}} {
 		d, err := disk.Of(side.dir)
 		if err != nil {
 			d.Free, d.Total = -1, -1
 		}
-		side.free.Store(d.Free)
-		side.total.Store(d.Total)
+		side.space.Store(&diskSpace{free: d.Free, total: d.Total})
 	}
 	if r.dir == "" || r.dir == r.live {
 		return

@@ -63,14 +63,14 @@ type archiver struct {
 	cancel         context.CancelFunc
 	// Published for the metrics and alerts: whether the archive folder
 	// took the last probe, its bytes, the rotated files not yet archived,
-	// the disks' free bytes (-1 unknown), pressure evictions and the
-	// reserve bytes in place.
-	usable                 atomic.Bool
-	stored, waiting        atomic.Int64
-	freeLog, freeArchive   atomic.Int64
-	totalLog, totalArchive atomic.Int64
-	pressure               atomic.Int64
-	held                   atomic.Int64
+	// the disks' free and total bytes (-1 unknown), pressure evictions and
+	// the reserve bytes in place.
+	usable          atomic.Bool
+	stored, waiting atomic.Int64
+	logSpace        atomic.Pointer[diskSpace]
+	archiveSpace    atomic.Pointer[diskSpace]
+	pressure        atomic.Int64
+	held            atomic.Int64
 	// spaceSeen is the spaceFails count last answered by an eviction; archiver only.
 	spaceSeen uint64
 	// released and evictReleased hold when each reserve was last released
@@ -89,8 +89,8 @@ func newArchiver(log *AuditLog, s Settings) *archiver {
 	r.usable.Store(true)
 	// The first probe starts from usable so note logs a failure once.
 	r.note(r.probe())
-	r.freeLog.Store(-1)
-	r.freeArchive.Store(-1)
+	r.logSpace.Store(&diskSpace{free: -1})
+	r.archiveSpace.Store(&diskSpace{free: -1})
 	return r
 }
 
