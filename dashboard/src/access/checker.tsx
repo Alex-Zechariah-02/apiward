@@ -1,9 +1,10 @@
 // The Access Checker page: the gateway's answer to who may call an endpoint.
 
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import type { Candidate, Operation, Reply, Revision } from '../shared/api'
 import { decodeCandidate, decodeRevision } from '../shared/decode'
 import { useResource } from '../shared/hooks'
+import { useQuestion } from '../shared/question'
 import { Badge, Field } from '../shared/ui'
 import { uncheckedWords } from '../shared/checks'
 import { PageHeader } from '../app/header'
@@ -40,12 +41,11 @@ export function AccessCheckView({ admin }: ViewProps) {
     endpoint: '',
     candidate: null,
   })
-  // asked counts the questions put: an answer is shown only while it answers
-  // the form as it stands, so a changed form drops the verdict on screen and
-  // any answer still on its way.
-  const asked = useRef(0)
+  // An answer is shown only while it answers the form as it stands: a changed
+  // form drops the verdict on screen and aborts any question still on its way.
+  const question = useQuestion()
   const setForm = (next: typeof form) => {
-    asked.current++
+    question.reset()
     setFields(next)
     setReply(null)
     setPending(false)
@@ -72,25 +72,26 @@ export function AccessCheckView({ admin }: ViewProps) {
     const operation = operations.find((op) => op.id === form.endpoint)
     if (!operation) return
     const conditions = conditionsOf(operation)
-    const question = ++asked.current
     setPending(true)
-    const answer = await admin.send(
-      {
-        method: 'POST',
-        path: '/admin/access-check',
-        body: {
-          method: operation.method,
-          // A prefix endpoint is checked with a sample path inside it.
-          path: operation.target.endsWith('/*') ? operation.target.slice(0, -1) + 'example' : operation.target,
-          roles: role ? [role] : [],
-          subject: form.subject.trim() || null,
-          candidate: form.candidate,
-          ...conditions,
+    const answer = await question.ask((signal) =>
+      admin.ask(
+        {
+          path: '/admin/access-check',
+          body: {
+            method: operation.method,
+            // A prefix endpoint is checked with a sample path inside it.
+            path: operation.target.endsWith('/*') ? operation.target.slice(0, -1) + 'example' : operation.target,
+            roles: role ? [role] : [],
+            subject: form.subject.trim() || null,
+            candidate: form.candidate,
+            ...conditions,
+          },
         },
-      },
-      decodeAccessAnswer,
+        decodeAccessAnswer,
+        signal,
+      ),
     )
-    if (question !== asked.current) return
+    if (!answer) return
     setPending(false)
     setSent(conditions)
     setReply(answer)

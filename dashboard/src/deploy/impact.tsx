@@ -1,8 +1,10 @@
 // The impact preview: recent requests a draft change would decide differently.
 
+import { useState } from 'react'
 import type { Admin } from '../shared/http'
+import type { Reply } from '../shared/api'
 import { bad, decodeArray, isRecord, nullableStr, num, ok, str, strArray, type Decoder } from '../shared/decode'
-import { useMutation } from '../shared/hooks'
+import { useQuestion } from '../shared/question'
 import { Badge, TableScroll } from '../shared/ui'
 import { Problem } from '../shared/replies'
 import { Time } from '../shared/time'
@@ -63,8 +65,18 @@ function unknownText(count: number): string {
 // decide differently. The gateway's own compiler evaluates it; rate
 // limits and bodies cannot be replayed and are said so.
 export function ImpactPreview({ admin, candidate }: { admin: Admin; candidate: number }) {
-  const preview = useMutation(admin, decodeImpact, () => {})
-  const result = preview.phase.state === 'replied' && preview.phase.reply.kind === 'ok' ? preview.phase.reply.body : null
+  // The preview changes nothing, so leaving it aborts a replay still on its way.
+  const question = useQuestion()
+  const [reply, setReply] = useState<Reply<Impact> | null>(null)
+  const [pending, setPending] = useState(false)
+  async function preview() {
+    setPending(true)
+    const answer = await question.ask((signal) => admin.ask({ path: `/admin/candidates/${candidate}/impact` }, decodeImpact, signal))
+    if (!answer) return
+    setPending(false)
+    setReply(answer)
+  }
+  const result = reply?.kind === 'ok' ? reply.body : null
   const changed = result ? result.flips.reduce((n, f) => n + f.count, 0) : 0
   const refused = result ? result.flips.filter((f) => f.after !== 'allowed').reduce((n, f) => n + f.count, 0) : 0
   const unknown = result?.window.identity_unknown ?? 0
@@ -72,8 +84,8 @@ export function ImpactPreview({ admin, candidate }: { admin: Admin; candidate: n
     <section className="impact" aria-labelledby={`impact-${candidate}`}>
       <div className="impact-head">
         <h3 id={`impact-${candidate}`}>Impact on Recent Traffic</h3>
-        <button type="button" className="btn btn-small" disabled={preview.pending} onClick={() => void preview.run({ method: 'POST', path: `/admin/candidates/${candidate}/impact` })}>
-          {preview.pending ? 'Replaying…' : result ? 'Preview Again' : 'Preview Impact'}
+        <button type="button" className="btn btn-small" disabled={pending} onClick={() => void preview()}>
+          {pending ? 'Replaying…' : result ? 'Preview Again' : 'Preview Impact'}
         </button>
       </div>
       {result ? (
@@ -139,8 +151,8 @@ export function ImpactPreview({ admin, candidate }: { admin: Admin; candidate: n
             <Time value={result.window.to} />. Not replayed: {listOf(result.not_previewed.map((n) => (Object.hasOwn(notPreviewed, n) ? notPreviewed[n] : n)))}.
           </p>
         </>
-      ) : preview.phase.state === 'replied' ? (
-        <Problem reply={preview.phase.reply} />
+      ) : reply ? (
+        <Problem reply={reply} />
       ) : (
         <p className="hint">Replays recent requests against this change. Read-only.</p>
       )}

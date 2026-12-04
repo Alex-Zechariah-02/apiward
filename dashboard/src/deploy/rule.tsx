@@ -1,9 +1,10 @@
 // Adding a temporary rule: what each rule does, in words, and the step-by-step dialog.
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useId, useState, type ReactNode } from 'react'
 import { newKey } from '../shared/http'
 import type { Outcome, Override, Policy, Reply } from '../shared/api'
 import { useMutation } from '../shared/hooks'
+import { useQuestion } from '../shared/question'
 import { decodeOutcome } from '../shared/decode'
 import { MutationResult, Problem, Receipt } from '../shared/replies'
 import { Badge, fieldError, MoreDetails } from '../shared/ui'
@@ -81,15 +82,16 @@ export function AddRule(props: {
   const [step, setStep] = useState(0)
   const [check, setCheck] = useState<Reply<Outcome> | null>(null)
   const [checking, setChecking] = useState(false)
-  // checkSeq tags each validation request so a late answer cannot overwrite newer choices, ETag or a closed dialog.
-  const checkSeq = useRef(0)
+  // A validation still on its way is aborted when the choices, the ETag or the dialog change.
+  const question = useQuestion()
   const resetCheck = () => {
-    checkSeq.current++
+    question.reset()
     setCheck(null)
     setChecking(false)
   }
+  const dropCheck = useEffectEvent(resetCheck)
   useEffect(() => {
-    resetCheck()
+    dropCheck()
   }, [props.etag, props.open])
   const mutation = useMutation(props.admin, decodeOutcome, props.created)
 
@@ -112,10 +114,9 @@ export function AddRule(props: {
   }
 
   async function validate() {
-    const seq = ++checkSeq.current
     setChecking(true)
-    const reply = await props.admin.send({ method: 'POST', path: '/admin/overrides/validate', body: body(), ifMatch: props.etag ?? undefined }, decodeOutcome)
-    if (seq !== checkSeq.current) return
+    const reply = await question.ask((signal) => props.admin.ask({ path: '/admin/overrides/validate', body: body(), ifMatch: props.etag ?? undefined }, decodeOutcome, signal))
+    if (!reply) return
     setCheck(reply)
     setChecking(false)
   }

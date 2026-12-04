@@ -196,11 +196,17 @@ export interface Seen {
 // compares them with what the administrator was looking at. It never sends
 // anything: the administrator decides with the result in front of them.
 // refresh says the status must be reread, as the trial ended or changed.
-export async function readCheck(admin: Admin, before: Seen, whileOpen: boolean, last: { at: Date; mono?: number; date?: number } | null): Promise<{ check: Check; refresh: boolean }> {
+export async function readCheck(
+  admin: Admin,
+  before: Seen,
+  whileOpen: boolean,
+  last: { at: Date; mono?: number; date?: number } | null,
+  signal: AbortSignal,
+): Promise<{ check: Check; refresh: boolean }> {
   const [trial, status, figures] = await Promise.all([
-    admin.get('/admin/provisional', decodeProvisional),
-    admin.get('/admin/status', decodeStatus),
-    admin.get(`/admin/traffic?window=${trafficWindow(before.activatedAt, gatewayNow(last))}`, decodeTraffic),
+    admin.get('/admin/provisional', decodeProvisional, signal),
+    admin.get('/admin/status', decodeStatus, signal),
+    admin.get(`/admin/traffic?window=${trafficWindow(before.activatedAt, gatewayNow(last))}`, decodeTraffic, signal),
   ])
   if (trial.kind === 'refused' && trial.error === 'no_provisional') {
     return { check: { phase: 'blocked', why: 'No change is on trial any more: it was kept or undone elsewhere, or its deadline passed. Nothing was sent.' }, refresh: true }

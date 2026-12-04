@@ -13,7 +13,19 @@ const timeoutMs = 35_000
 export interface Admin {
   get<T>(path: string, decode: Decoder<T>, signal?: AbortSignal): Promise<Reply<T>>
   send<T>(request: MutationRequest, decode: Decoder<T>): Promise<Reply<T>>
+  ask<T>(question: Question, decode: Decoder<T>, signal: AbortSignal): Promise<Reply<T>>
 }
+
+// Question is a POST the gateway marks as changing nothing: an access check, a
+// temporary-rule validation or an impact preview. Aborting one loses no
+// change, so only these paths take a signal; a state-changing send never does.
+export interface Question {
+  path: '/admin/access-check' | '/admin/overrides/validate' | `/admin/candidates/${number}/impact`
+  body?: unknown
+  ifMatch?: string
+}
+
+const unencodable: Reply<never> = { kind: 'unknown', message: 'the request body could not be encoded as JSON' }
 
 // newKey returns a fresh Idempotency-Key (16 to 64 of A-Z a-z 0-9 _ -).
 export function newKey(): string {
@@ -45,30 +57,39 @@ export function adminClient(csrf: string, signedOut: () => void): Admin {
     return reply
   }
 
+  // prepare carries the CSRF token and the body; null when the body cannot be encoded as JSON.
+  function prepare(r: { body?: unknown; rawBody?: string; ifMatch?: string; key?: string }): RequestInit | null {
+    const headers: Record<string, string> = { 'X-CSRF-Token': csrf }
+    if (r.ifMatch !== undefined) headers['If-Match'] = r.ifMatch
+    if (r.key !== undefined) headers['Idempotency-Key'] = r.key
+    const init: RequestInit = { headers }
+    if (r.rawBody !== undefined) {
+      headers['Content-Type'] = 'application/json'
+      init.body = r.rawBody
+      return init
+    }
+    if (r.body === undefined) return init
+    let encoded: string | undefined
+    try {
+      encoded = JSON.stringify(r.body)
+    } catch {
+      return null
+    }
+    if (encoded === undefined) return null
+    headers['Content-Type'] = 'application/json'
+    init.body = encoded
+    return init
+  }
+
   return {
     get: (path, decode, signal) => call('GET', path, decode, {}, signal),
     send: (r, decode) => {
-      const headers: Record<string, string> = { 'X-CSRF-Token': csrf }
-      if (r.ifMatch !== undefined) headers['If-Match'] = r.ifMatch
-      if (r.key !== undefined) headers['Idempotency-Key'] = r.key
-      const init: RequestInit = { headers }
-      if (r.rawBody !== undefined) {
-        headers['Content-Type'] = 'application/json'
-        init.body = r.rawBody
-      } else if (r.body !== undefined) {
-        let encoded: string | undefined
-        try {
-          encoded = JSON.stringify(r.body)
-        } catch {
-          return Promise.resolve({ kind: 'unknown', message: 'the request body could not be encoded as JSON' })
-        }
-        if (encoded === undefined) {
-          return Promise.resolve({ kind: 'unknown', message: 'the request body could not be encoded as JSON' })
-        }
-        headers['Content-Type'] = 'application/json'
-        init.body = encoded
-      }
-      return call(r.method, r.path, decode, init)
+      const init = prepare(r)
+      return init ? call(r.method, r.path, decode, init) : Promise.resolve(unencodable)
+    },
+    ask: (q, decode, signal) => {
+      const init = prepare(q)
+      return init ? call('POST', q.path, decode, init, signal) : Promise.resolve(unencodable)
     },
   }
 }

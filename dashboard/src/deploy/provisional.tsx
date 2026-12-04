@@ -6,6 +6,7 @@ import type { Outcome, ProvisionalView, Reply } from '../shared/api'
 import { decodeOutcome, decodeProvisional } from '../shared/decode'
 import { useMutation, liveMs, usePoll, useRereadWhen, useResource } from '../shared/hooks'
 import { useGatewayState } from '../shared/context'
+import { useQuestion } from '../shared/question'
 import { decodeTraffic } from '../monitor/decode'
 import type { Traffic } from '../monitor/summary'
 import { MutationResult, Problem, Receipt } from '../shared/replies'
@@ -39,7 +40,8 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
   // The trial the open undo is about, with the ETag read with it: the undo is
   // sent for this trial, and the gateway refuses it once another is on trial.
   const [undoing, setUndoing] = useState<{ view: ProvisionalView; etag: string | null } | null>(null)
-  const checks = useRef(0)
+  // The keep dialog's check: a later check, Cancel or leaving the page aborts its reads.
+  const question = useQuestion()
   // The latest status version, so a check can tell that the status changed
   // while its reads were in flight.
   const latest = useRef(state.version)
@@ -62,16 +64,15 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
   )
   usePoll([traffic], activatedAt && variant === 'full' ? liveMs : null, true)
 
-  // runCheck runs readCheck and shows its result, unless a later check began.
+  // runCheck runs readCheck and shows its result, unless it was aborted.
   async function runCheck(whileOpen: boolean) {
     const before = seen.current
     if (!before) return
-    const mine = ++checks.current
     const version = latest.current
     setCheck({ phase: 'reading' })
     setReviewed(false)
-    const result = await readCheck(admin, before, whileOpen, current.last)
-    if (mine !== checks.current) return
+    const result = await question.ask((signal) => readCheck(admin, before, whileOpen, current.last, signal))
+    if (!result) return
     if (result.check.phase === 'ready' && latest.current !== version) {
       void runCheck(true)
       return
@@ -105,7 +106,7 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
   }, [state.version])
 
   function cancel() {
-    checks.current++
+    question.reset()
     seen.current = null
     setAsking(null)
   }
