@@ -41,9 +41,13 @@ func Percentiles(durations []float64) (float64, float64) {
 	return durations[(n-1)/2], durations[(95*n+99)/100-1]
 }
 
+// Settle calculates the percentiles and returns a copy that owns its
+// durations, so a later Add to g leaves the copy unchanged.
 func (g *TrafficGroup) Settle() TrafficGroup {
 	g.P50, g.P95 = Percentiles(g.durations)
-	return *g
+	settled := *g
+	settled.durations = slices.Clone(g.durations)
+	return settled
 }
 
 // TrafficTop keeps the groups with the most requests, at most limit of them,
