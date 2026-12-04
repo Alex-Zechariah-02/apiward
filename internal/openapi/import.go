@@ -156,25 +156,36 @@ func replaceAPI(options Options, settings policy.API, report *Report) policy.Pol
 	return result
 }
 
-// crossCheck refuses every operation whose identifier, or method and
-// target, is shared with another candidate or a kept base operation. It
-// returns the candidates left.
+// crossCheck refuses every operation whose identifier is shared, or that
+// collides on its method and target with another candidate or a kept base
+// operation as the compiler judges it (compile.WhenCollide). It returns the
+// candidates left.
 func (m *mapper) crossCheck(found []*candidate, kept []policy.Operation) []*candidate {
-	ids, routes := map[string]int{}, map[string]int{}
+	ids := map[string]int{}
+	routes := map[string][]policy.Operation{}
 	for _, op := range kept {
 		ids[op.ID]++
-		routes[op.Method+" "+op.Target]++
+		key := op.Method + " " + op.Target
+		routes[key] = append(routes[key], op)
 	}
 	for _, c := range found {
 		ids[c.op.ID]++
-		routes[c.op.Method+" "+c.op.Target]++
+		key := c.op.Method + " " + c.op.Target
+		routes[key] = append(routes[key], c.op)
 	}
 	var accepted []*candidate
 	for _, c := range found {
+		key := c.op.Method + " " + c.op.Target
+		overlaps := 0
+		for _, op := range routes[key] {
+			if compile.WhenCollide(op.When, c.op.When) {
+				overlaps++
+			}
+		}
 		switch {
 		case ids[c.op.ID] > 1:
 			m.refuse(c.entry.Method, c.entry.Path, refuse(CodeDuplicateID, "", "Another operation has the identifier %s.", c.op.ID))
-		case routes[c.op.Method+" "+c.op.Target] > 1:
+		case overlaps > 1:
 			m.refuse(c.entry.Method, c.entry.Path, refuse(CodeTargetCollision, "", "Another operation maps to %s %s.", c.op.Method, policy.Clip(c.op.Target)))
 		default:
 			accepted = append(accepted, c)
