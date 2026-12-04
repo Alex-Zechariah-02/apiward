@@ -10,12 +10,48 @@ import (
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
+
+// Every reloadable name is a path of JSON tags in nativeFile, so the list
+// cannot drift from the configuration structure restartOnly reads.
+func TestReloadableSettingsAreNativeTags(t *testing.T) {
+	t.Parallel()
+	fieldType := func(typ reflect.Type, tag string) (reflect.Type, bool) {
+		if typ.Kind() != reflect.Struct {
+			return nil, false
+		}
+		for i := 0; i < typ.NumField(); i++ {
+			field := typ.Field(i)
+			name := strings.Split(field.Tag.Get("json"), ",")[0]
+			if name == tag {
+				return field.Type, true
+			}
+		}
+		return nil, false
+	}
+	for _, setting := range reloadable {
+		typ := reflect.TypeOf(nativeFile{})
+		found := true
+		for _, part := range strings.Split(setting, ".") {
+			typ, found = fieldType(typ, part)
+			if !found {
+				break
+			}
+			if typ.Kind() == reflect.Pointer {
+				typ = typ.Elem()
+			}
+		}
+		if !found {
+			t.Errorf("reloadable setting %q is not a JSON tag path of nativeFile", setting)
+		}
+	}
+}
 
 // A reload takes a changed key list; a changed restart-only setting is
 // refused by name, and a file that is no longer a regular file is refused as

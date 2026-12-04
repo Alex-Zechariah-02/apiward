@@ -135,6 +135,33 @@ func TestSecurityLogMissingPredecessorIsIncomplete(t *testing.T) {
 	}
 }
 
+// A file gone when the scan opens it is reported missing, not a scan error.
+func TestSecurityLogScanMissingFileIsIncomplete(t *testing.T) {
+	t.Parallel()
+	c := openController(t)
+	s := testServer(c)
+	if err := c.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(s.audit.Path()); err != nil {
+		t.Fatal(err)
+	}
+	reply := listed(s.handleSecurityLog, "/admin/security-log?format=json")
+	if reply.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", reply.Code, reply.Body)
+	}
+	var body struct {
+		Complete bool     `json:"complete"`
+		Missing  []string `json:"files_missing"`
+	}
+	if err := json.Unmarshal(reply.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if missing := "audit.log"; body.Complete || !slices.Equal(body.Missing, []string{missing}) {
+		t.Errorf("coverage = %+v; want incomplete with %q", body, missing)
+	}
+}
+
 func TestSecurityLogUnknownExports(t *testing.T) {
 	t.Parallel()
 	c := openController(t)
