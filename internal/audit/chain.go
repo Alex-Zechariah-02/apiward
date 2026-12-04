@@ -30,14 +30,21 @@ func checkpointMessage(boot, head string) []byte {
 	return []byte("apiward audit checkpoint\n" + boot + "\n" + head + "\n")
 }
 
+// link returns SHA-256(head || batch), one link of the chain.
+func link(head [sha256.Size]byte, batch []byte) [sha256.Size]byte {
+	sum := sha256.New()
+	sum.Write(head[:])
+	sum.Write(batch)
+	var out [sha256.Size]byte
+	copy(out[:], sum.Sum(nil))
+	return out
+}
+
 // chain appends the batch's audit.chain record to buffer, which holds only
 // this batch, and returns it with the new head; the caller keeps the head
 // only once the batch is synced.
 func (a *AuditLog) chain(buffer []byte, head [sha256.Size]byte) ([]byte, [sha256.Size]byte) {
-	sum := sha256.New()
-	sum.Write(head[:])
-	sum.Write(buffer)
-	copy(head[:], sum.Sum(nil))
+	head = link(head, buffer)
 	return a.appendEvent(buffer, a.stamp(Event{Kind: KindChain, Digest: hex.EncodeToString(head[:])})), head
 }
 

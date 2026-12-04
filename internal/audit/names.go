@@ -104,10 +104,9 @@ func listRotated(dir, base string) ([]RotatedFile, error) {
 		return nil, err
 	}
 	ext := filepath.Ext(base)
-	stem := strings.TrimSuffix(base, ext) + "-"
 	var files []RotatedFile
 	for _, entry := range entries {
-		file, ok := parseRotated(entry.Name(), base, stem, ext)
+		file, ok := parseRotated(entry.Name(), base, ext)
 		// A directory or link named like a rotated file is not one: only
 		// regular files are counted, packed or evicted.
 		if !ok || !entry.Type().IsRegular() {
@@ -148,7 +147,7 @@ func boolRank(b bool) int {
 
 // parseRotated reads name as a rotated file of base: <stem><time><ext> or
 // the earlier <base>.<n>, either with ".gz".
-func parseRotated(name, base, stem, ext string) (RotatedFile, bool) {
+func parseRotated(name, base, ext string) (RotatedFile, bool) {
 	plain, packed := strings.CutSuffix(name, packedSuffix)
 	file := RotatedFile{Name: name, Packed: packed}
 	if suffix, found := strings.CutPrefix(plain, base+"."); found {
@@ -157,6 +156,7 @@ func parseRotated(name, base, stem, ext string) (RotatedFile, bool) {
 			return file, true
 		}
 	}
+	stem := strings.TrimSuffix(base, ext) + "-"
 	middle, found := strings.CutPrefix(plain, stem)
 	if !found || !strings.HasSuffix(middle, ext) {
 		return RotatedFile{}, false

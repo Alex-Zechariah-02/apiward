@@ -4,6 +4,12 @@ package audit
 
 import "errors"
 
+// reasonRotation fills the Reason field of recovery records for rotation failures.
+const reasonRotation = "rotation_failed"
+
+// reasonSync fills the Reason field of recovery records for write or sync failures.
+const reasonSync = "sync_failed"
+
 type batchScope uint8
 
 const (
@@ -31,11 +37,11 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 			return errStorageFull
 		} else if err != nil {
 			a.lost.Add(scope.refused(batch))
-			return a.failWrite(err, "rotation_failed")
+			return a.failWrite(err, reasonRotation)
 		}
 		if err := a.rotate(); err != nil {
 			a.lost.Add(scope.refused(batch))
-			return a.failWrite(err, "rotation_failed")
+			return a.failWrite(err, reasonRotation)
 		}
 		rotatedNow = true
 		a.moveHealth(healthFull, healthWriting)
@@ -69,7 +75,7 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 		if spaceError(err) {
 			return a.enterNoSpace(err)
 		}
-		return a.failWrite(err, "sync_failed")
+		return a.failWrite(err, reasonSync)
 	}
 	a.lost.Add(-lost)
 	a.lossTotal.Add(lost)

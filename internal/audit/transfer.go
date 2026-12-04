@@ -90,7 +90,7 @@ func copyFile(src, dst string) (err error) {
 	defer func() { err = errors.Join(err, in.Close()) }()
 	// 0600 keeps an archived file readable only by the gateway's user.
 	// #nosec G304 -- a copy in the configured archive folder
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, fileMode)
 	if err != nil {
 		return err
 	}

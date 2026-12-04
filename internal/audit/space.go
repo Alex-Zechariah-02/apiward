@@ -112,7 +112,7 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 	if err := a.persist(buffer); err != nil {
 		a.seq = mark
 		if !spaceError(err) {
-			return a.failWrite(err, "sync_failed")
+			return a.failWrite(err, reasonSync)
 		}
 		if failure := a.rollback(err); failure != nil {
 			return failure

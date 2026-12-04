@@ -146,9 +146,9 @@ func (r *archiver) evict(files []RotatedFile, at int, reason string) error {
 	if err != nil {
 		return err
 	}
-	where := "live"
+	where := placeLive
 	if f.Dir == r.dir {
-		where = "archive"
+		where = placeArchive
 	}
 	e.Kind, e.File, e.Bytes, e.Digest, e.Reason, e.Target, e.Archived = KindEvicted, f.Plain(), f.Bytes, digest, reason, where, 0
 	if err := r.recordEviction(e); err != nil {
@@ -216,7 +216,7 @@ func fileDigest(path string) (string, error) {
 func tombstone(dir, name string) error {
 	// 0600: the tombstone is the gateway's own file.
 	// #nosec G304 -- a tombstone in the configured audit folder
-	file, err := os.OpenFile(filepath.Join(dir, name+evictedSuffix), os.O_CREATE|os.O_WRONLY, 0o600)
+	file, err := os.OpenFile(filepath.Join(dir, name+evictedSuffix), os.O_CREATE|os.O_WRONLY, fileMode)
 	if err != nil {
 		return err
 	}
@@ -236,9 +236,8 @@ func (r *archiver) sweep(files []RotatedFile) {
 	}
 	base := filepath.Base(r.log.path)
 	ext := filepath.Ext(base)
-	stem := base[:len(base)-len(ext)] + "-"
 	for name := range names {
-		gone, ok := parseRotated(name, base, stem, ext)
+		gone, ok := parseRotated(name, base, ext)
 		present := slices.ContainsFunc(files, func(f RotatedFile) bool { return f.Plain() == name })
 		if ok && !present && len(files) > 0 && compareAge(gone, files[0]) > 0 {
 			continue

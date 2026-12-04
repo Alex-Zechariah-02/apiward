@@ -16,6 +16,9 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 )
 
+// fileMode is the owner-only permission audit files are created and corrected with.
+const fileMode os.FileMode = 0o600
+
 // Default size of the active audit file and the number of such files that
 // bound the log folder (active plus rotated files not yet archived).
 const (
@@ -183,7 +186,7 @@ func (a *AuditLog) open() (int64, error) {
 	// 0600 keeps the audit file readable and writable only by the gateway's
 	// user: set on creation, and again on a file an earlier version or an
 	// operator left with a wider mode.
-	file, err := a.openFile(a.path, os.O_CREATE|os.O_RDWR, 0o600)
+	file, err := a.openFile(a.path, os.O_CREATE|os.O_RDWR, fileMode)
 	if err != nil {
 		return -1, err
 	}
@@ -198,7 +201,7 @@ func (a *AuditLog) open() (int64, error) {
 		return -1, errors.Join(fmt.Errorf("%s changed before it could be opened", a.path), file.Close())
 	}
 	a.file = file
-	if err := file.Chmod(0o600); err != nil {
+	if err := file.Chmod(fileMode); err != nil {
 		return -1, err
 	}
 	if err := filecheck.SyncDir(filepath.Dir(a.path)); err != nil {
@@ -274,7 +277,7 @@ func (a *AuditLog) rotate() error {
 	a.size, a.filled = 0, 0
 	a.publishUsage()
 	// 0600 keeps a new audit file readable and writable only by the gateway's user.
-	file, err := a.openFile(a.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	file, err := a.openFile(a.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, fileMode)
 	if err != nil {
 		return err
 	}

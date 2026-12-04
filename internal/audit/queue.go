@@ -78,11 +78,14 @@ func (a *AuditLog) Record(e Event) time.Time {
 	return at
 }
 
+// ackShare divides queue capacity; the last 1/ackShare is kept for acknowledged events.
+const ackShare = 4
+
 // RecordRoom is how many queued events still leave room for an event nobody
 // waits for: the last quarter of a queue of capacity events is kept for
 // acknowledged ones (admissions, administrator intents). Refused requests
 // need no sign-in, and a flood of their records must not refuse those.
-func RecordRoom(capacity int) int { return capacity - capacity/4 }
+func RecordRoom(capacity int) int { return capacity - capacity/ackShare }
 
 // enqueue stamps and queues an entry, unless the log is closing or its queue
 // has no room for it: an acknowledged entry (done set) may take any free

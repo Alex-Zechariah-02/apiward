@@ -40,7 +40,7 @@ const (
 // take at most RecordRoom, three quarters, so the last quarter must hold one
 // admission per request in flight.
 func QueueSize(maxInFlight int64) int {
-	return max(AuditQueueSize, int(4*maxInFlight))
+	return max(AuditQueueSize, int(ackShare*maxInFlight))
 }
 
 // EventSchema is the version of the event envelope below.

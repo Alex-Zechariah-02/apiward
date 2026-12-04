@@ -39,6 +39,12 @@ const defaultReservePause = time.Minute
 // left for the next pass.
 const recordWait = 30 * time.Second
 
+// placeLive labels the active folder in audit records.
+const placeLive = "live"
+
+// placeArchive labels the archive folder in audit records.
+const placeArchive = "archive"
+
 type archiver struct {
 	log            *AuditLog
 	live           string // the active file's folder
@@ -162,18 +168,18 @@ func (r *archiver) pass() {
 func (r *archiver) archive(f RotatedFile) error {
 	var e Event
 	var err error
-	where := "live"
+	where := placeLive
 	if r.usable.Load() && r.dir != r.live {
 		e, err = r.store(f)
 		switch {
 		case err == nil:
-			where = "archive"
+			where = placeArchive
 		case !errors.Is(err, errArchiveFull):
 			r.note(err)
 			return err
 		}
 	}
-	if where == "live" {
+	if where == placeLive {
 		if f.Packed || r.plain {
 			return nil
 		}
@@ -216,7 +222,7 @@ func (r *archiver) probe() error {
 	}
 	path := filepath.Join(r.dir, ".probe")
 	// #nosec G304 -- the probe in the configured archive folder
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, fileMode)
 	if err != nil {
 		return err
 	}

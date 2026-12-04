@@ -176,11 +176,7 @@ func (v *verifier) line(line []byte, where string, head bool) {
 		}
 	}
 	if parsed && r.Kind == KindChain {
-		sum := sha256.New()
-		sum.Write(v.head[:])
-		sum.Write(v.pending)
-		var head [sha256.Size]byte
-		copy(head[:], sum.Sum(nil))
+		head := link(v.head, v.pending)
 		matches := hex.EncodeToString(head[:]) == r.Digest
 		// A restart can mark a predecessor while starting its own chain at zero.
 		if v.phase == runAnchoring && matches {

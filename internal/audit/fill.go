@@ -69,7 +69,7 @@ func (a *AuditLog) reserve(need int64) error {
 
 func (a *AuditLog) rollback(err error) error {
 	if truncErr := a.file.Truncate(a.size); truncErr != nil {
-		return a.failWrite(errors.Join(err, truncErr), "sync_failed")
+		return a.failWrite(errors.Join(err, truncErr), reasonSync)
 	}
 	a.filled = a.size
 	return nil

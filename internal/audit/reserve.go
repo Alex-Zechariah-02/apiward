@@ -103,7 +103,7 @@ func makeReserve(path string, size int64) error {
 	}
 	// 0600: the reserve is the gateway's own file.
 	// #nosec G304 -- a temporary in the configured audit folder
-	file, err := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	file, err := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
 	if err != nil {
 		return err
 	}
