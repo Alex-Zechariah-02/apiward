@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Dis
 import { committedAnyway, type Candidate, type Policy, type Revision } from '../../shared/api'
 import { decodeCandidate, decodeList, decodeOverrides, decodePage, decodeProvisional, decodeRevision, decodeStaged } from '../../shared/decode'
 import { useMutation, useResource } from '../../shared/hooks'
+import { useQuestion } from '../../shared/question'
 import { useGatewayState } from '../../shared/context'
 import { ViewMemory } from '../../shared/memory'
 import { sizeProblem, usePolicyLimit } from '../../shared/limits'
@@ -18,8 +19,8 @@ import {
   changes,
   copy,
   fieldBox,
+  findBox,
   localIssues,
-  sections,
   splitKey,
   type BoxKey,
   type BoxKind,
@@ -68,6 +69,9 @@ export function Designer({
   const [json, setJson] = useState('')
   const [jsonError, setJsonError] = useState('')
   const [buffers, setBuffers] = useState<Record<string, string>>({})
+  // edition counts the times all buffered input is dropped; the forms remount
+  // with it, so no field keeps text the draft no longer has.
+  const [edition, setEdition] = useState(0)
   const [expanded, setExpanded] = useState(false)
   // Temporary rules show by default: they change what requests get now, so hiding them is a deliberate choice.
   const [showLive, setShowLive] = useState(true)
@@ -83,6 +87,8 @@ export function Designer({
   const [checkMessage, setCheckMessage] = useState('')
   const [templateNote, setTemplateNote] = useState('')
   const review = useRef<HTMLButtonElement>(null)
+  // Check after a lost save answer: a second Check or leaving the page aborts the read in flight.
+  const candidatesCheck = useQuestion()
   const submitted = useRef<Policy | null>(null)
 
   const current = policy.reply?.kind === 'ok' ? policy.reply.body : undefined
@@ -97,6 +103,10 @@ export function Designer({
           ? provisionalDocument.reply.body.document
           : undefined
   const editable = can('manage_policy') && mode === 'draft'
+  // A selection or trace role the document no longer has (deleted, or replaced
+  // by JSON, a discard or a refresh) selects nothing.
+  const chosen = selection !== null && document && findBox(document, ...splitKey(selection)) ? selection : null
+  const actor = who.startsWith('role:') && !document?.roles.some((role) => role.id === who.slice(5)) ? 'none' : who
   // Changed means the canonical forms differ, so member order or spacing alone never counts as a change.
   const dirty = !!draft && canonical(draft.document) !== canonical(draft.base)
   // The saved change is read back from the gateway: a withdrawal there, from any page or tab, ends the saved state.
@@ -161,15 +171,16 @@ export function Designer({
     setJson(serialised)
     setJsonError('')
   }, [serialised, mode])
+  const buffered = Object.keys(buffers).length > 0
   useEffect(() => {
-    if ((!dirty || saved) && !(editable && tab === 'json' && json !== serialised)) return
+    if ((!dirty || saved) && !buffered && !(editable && tab === 'json' && json !== serialised)) return
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault()
       event.returnValue = ''
     }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty, saved, editable, tab, json, serialised])
+  }, [dirty, saved, buffered, editable, tab, json, serialised])
   useEffect(() => {
     if (mode === 'provisional' && pendingId === undefined) setMode('confirmed')
   }, [mode, pendingId])
@@ -211,18 +222,17 @@ export function Designer({
     if (key.startsWith('operation:')) setWhat(splitKey(key)[1])
   }, [])
   // A link from another page opens the policy on one box: the canvas shows it
-  // selected, its group open, with its editor beside it.
+  // selected, its group open, with its editor beside it. A box the draft lacks
+  // is selected once a refresh brings it in.
   const linked = useFocus('select')
-  const linkedReady = !!draft
+  const linkedKey = linked ? boxKey(linked) : null
+  const linkedFound = !!linkedKey && !!draft && findBox(draft.document, ...splitKey(linkedKey)) !== null
   useEffect(() => {
-    const key = linked ? boxKey(linked) : null
-    if (!key || !draft) return
-    const [kind, id] = splitKey(key)
-    if (!draft.document[sections[kind]].some((item) => item.id === id)) return
+    if (!linkedKey || !linkedFound) return
     setTab('canvas')
     setShowTrace(false)
-    select(key)
-  }, [linked, linkedReady])
+    select(linkedKey)
+  }, [linkedKey, linkedFound, select])
   // Another page asks for Connect an API once the draft can be edited.
   const memory = useContext(ViewMemory)
   useEffect(() => {
@@ -235,6 +245,10 @@ export function Designer({
       setDraft((previous) => (previous ? { ...previous, document: next } : previous))
       setRefused(undefined)
     }
+  }
+  function dropBuffers() {
+    setBuffers({})
+    setEdition((value) => value + 1)
   }
   function onBufferIssue(key: string, issue: string | null) {
     setBuffers((previous) => {
@@ -308,7 +322,7 @@ export function Designer({
         return false
       }
       update(parsed as Policy)
-      setBuffers({})
+      dropBuffers()
       setJsonError('')
       return true
     } catch (error) {
@@ -325,13 +339,14 @@ export function Designer({
   function changeMode(next: Mode) {
     if (tab === 'json' && !applyJson()) return
     setMode(next)
-    setBuffers({})
+    dropBuffers()
     setRefused(undefined)
     setSelection(null)
   }
   async function checkCandidates() {
     setCheckMessage('Reading draft changes…')
-    const answer = await admin.get('/admin/candidates', decodePage(decodeCandidate))
+    const answer = await candidatesCheck.ask((signal) => admin.get('/admin/candidates', decodePage(decodeCandidate), signal))
+    if (!answer) return
     setCheckMessage(
       answer.kind === 'ok'
         ? `${answer.body.items.length} draft changes listed. Look for this draft on the Changes page; until you find it, whether it was saved stays unknown.`
@@ -339,8 +354,8 @@ export function Designer({
     )
   }
   const currentOperation = document?.operations.find((item) => item.id === what) ?? document?.operations[0]
-  const steps = document && currentOperation ? trace(document, who, currentOperation) : []
-  const traceRoles = who.startsWith('role:') ? [who.slice(5)] : []
+  const steps = document && currentOperation ? trace(document, actor, currentOperation) : []
+  const traceRoles = actor.startsWith('role:') ? [actor.slice(5)] : []
   const tracePath: TracePath | undefined =
     showTrace && currentOperation
       ? { operation: currentOperation.id, roles: traceRoles, forward: steps.find((step) => step.name === 'Forward')?.state === 'passed' }
@@ -363,7 +378,7 @@ export function Designer({
     !!draft && (dirty || draft.baseRevision !== current?.id || (tab === 'json' && json !== serialised) || Object.keys(buffers).length > 0)
 
   return (
-    <ProfilesContext.Provider value={profiles.last?.body.items ?? (profiles.failed ? null : [])}>
+    <ProfilesContext.Provider value={profiles.last?.body.items ?? (profiles.failed ? null : undefined)}>
       <PageHeader
         title="Policy"
         lede="Define which roles may call each endpoint and where each API forwards requests."
@@ -542,7 +557,7 @@ export function Designer({
                   <DesignerCanvas
                     policy={document}
                     editable={editable}
-                    selection={selection}
+                    selection={chosen}
                     issues={issues}
                     overlays={live}
                     provisional={
@@ -551,7 +566,7 @@ export function Designer({
                     refused={refused}
                     trace={tracePath}
                     expanded={expanded}
-                    panelOpen={showTrace || (selection !== null && formProps !== null)}
+                    panelOpen={showTrace || (chosen !== null && formProps !== null)}
                     onExpand={() => setExpanded((value) => !value)}
                     onSelect={select}
                     onDelete={setDeleteKey}
@@ -582,13 +597,14 @@ export function Designer({
                     }
                   />
                 </div>
-                {showTrace || (selection && formProps) ? (
+                {showTrace || (chosen && formProps) ? (
                   <SidePanel
-                    selection={selection}
+                    key={edition}
+                    selection={chosen}
                     setSelection={setSelection}
                     showTrace={showTrace}
                     setShowTrace={setShowTrace}
-                    who={who}
+                    who={actor}
                     setWho={setWho}
                     setWhat={setWhat}
                     document={document}
@@ -599,7 +615,7 @@ export function Designer({
                 ) : null}
               </div>
             ) : null}
-            {tab === 'form' && formProps ? <FormView {...formProps} actions={addActions} selection={selection} onSelect={select} /> : null}
+            {tab === 'form' && formProps ? <FormView key={edition} {...formProps} actions={addActions} selection={chosen} onSelect={select} /> : null}
             {tab === 'json' ? (
               <JsonView
                 draft={draft}
@@ -624,12 +640,13 @@ export function Designer({
             changed={changed}
             mutation={mutation}
             canStage={canStage}
+            setTemplateNote={setTemplateNote}
           />
           <DiscardDialog
             setDraft={setDraft}
             setJson={setJson}
             setJsonError={setJsonError}
-            setBuffers={setBuffers}
+            dropBuffers={dropBuffers}
             discardConfirm={discardConfirm}
             setDiscardConfirm={setDiscardConfirm}
             setRefused={setRefused}

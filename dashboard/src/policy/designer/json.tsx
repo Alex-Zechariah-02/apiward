@@ -10,7 +10,8 @@ import { readPolicy } from '../../shared/limits'
 // JsonTools copies or downloads the document shown, or loads one from a
 // file into the editor; loading changes nothing until Apply JSON.
 function JsonTools(props: { text: string; name: string; editable: boolean; limit: number | undefined; onLoad: (text: string) => void }) {
-  const [copied, setCopied] = useState(false)
+  // copied is the text last copied: Copied shows only while that text is the one shown.
+  const [copied, setCopied] = useState<string | null>(null)
   const [href, setHref] = useState('')
   const [fileProblem, setFileProblem] = useState('')
   const file = useRef<HTMLInputElement>(null)
@@ -26,7 +27,6 @@ function JsonTools(props: { text: string; name: string; editable: boolean; limit
   // The download link is a blob URL of the shown text, released when the
   // text changes or the page closes.
   useEffect(() => {
-    setCopied(false)
     const url = URL.createObjectURL(new Blob([props.text], { type: 'application/json' }))
     setHref(url)
     return () => URL.revokeObjectURL(url)
@@ -38,12 +38,12 @@ function JsonTools(props: { text: string; name: string; editable: boolean; limit
         className="btn btn-small"
         onClick={() =>
           navigator.clipboard.writeText(props.text).then(
-            () => setCopied(true),
-            () => setCopied(false),
+            () => setCopied(props.text),
+            () => setCopied(null),
           )
         }
       >
-        {copied ? 'Copied' : 'Copy'}
+        {copied === props.text ? 'Copied' : 'Copy'}
       </button>
       <a className="btn btn-small" href={href || undefined} download={props.name}>
         Download JSON

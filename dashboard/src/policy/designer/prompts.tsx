@@ -18,8 +18,9 @@ export function SaveDialog(props: {
   changed: ReturnType<typeof changes>
   mutation: Mutation<Staged>
   canStage: boolean
+  setTemplateNote: (value: string) => void
 }) {
-  const { draft, stageConfirm, setStageConfirm, submitted, changed, mutation, canStage } = props
+  const { draft, stageConfirm, setStageConfirm, submitted, changed, mutation, canStage, setTemplateNote } = props
   return (
     <Confirm
       open={stageConfirm}
@@ -30,6 +31,8 @@ export function SaveDialog(props: {
         setStageConfirm(false)
         if (!canStage) return
         submitted.current = copy(draft.document)
+        // The note said nothing was saved yet; the save's own answer replaces it.
+        setTemplateNote('')
         void mutation.run(candidateSaveRequest(JSON.stringify(draft.document), `"r${draft.baseRevision}"`))
       }}
     >
@@ -50,7 +53,7 @@ export function DiscardDialog(props: {
   setDraft: Dispatch<SetStateAction<DesignerDraft | null>>
   setJson: (value: string) => void
   setJsonError: (value: string) => void
-  setBuffers: Dispatch<SetStateAction<Record<string, string>>>
+  dropBuffers: () => void
   discardConfirm: boolean
   setDiscardConfirm: (value: boolean) => void
   setRefused: Dispatch<SetStateAction<{ box?: BoxKey; edge?: string; code: string } | undefined>>
@@ -59,7 +62,7 @@ export function DiscardDialog(props: {
   confirmed: Policy | undefined
   mutation: Mutation<Staged>
 }) {
-  const { setDraft, setJson, setJsonError, setBuffers, discardConfirm, setDiscardConfirm, setRefused, setTemplateNote, current, confirmed, mutation } = props
+  const { setDraft, setJson, setJsonError, dropBuffers, discardConfirm, setDiscardConfirm, setRefused, setTemplateNote, current, confirmed, mutation } = props
   return (
     <Confirm
       open={discardConfirm}
@@ -73,7 +76,7 @@ export function DiscardDialog(props: {
         setDraft({ document: copy(confirmed), base: copy(confirmed), baseRevision: current.id })
         setJson(JSON.stringify(confirmed, null, 2))
         setJsonError('')
-        setBuffers({})
+        dropBuffers()
         mutation.clear()
         setRefused(undefined)
         setTemplateNote('')

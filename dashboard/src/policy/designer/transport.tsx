@@ -22,8 +22,9 @@ export const decodeServiceProfile: Decoder<ServiceProfile> = (raw) => {
     ? ok({ id, ca_pinned, client_certificate, client_certificate_expires_at: expires.value }) : bad
 }
 
-// The gateway's profiles; null when they could not be read, which is not "none".
-export const ProfilesContext = createContext<ServiceProfile[] | null>([])
+// The gateway's profiles; null when they could not be read and undefined while
+// they are read, neither of which is "none".
+export const ProfilesContext = createContext<ServiceProfile[] | null | undefined>([])
 
 // secure reports an https service address, the only kind with TLS settings.
 export function secure(address: string): boolean {
@@ -44,6 +45,7 @@ export function TransportFields(props: {
 }) {
   const known = useContext(ProfilesContext)
   const profiles = known ?? []
+  const unread = known === null ? ' The gateway’s profiles could not be read, so none are listed here.' : known === undefined ? ' The gateway’s profiles are still being read.' : ''
   const host = props.upstream.host ?? 'upstream'
   const listed = profiles.some((profile) => profile.id === props.upstream.tls)
   const disabled = props.editable === false
@@ -52,13 +54,13 @@ export function TransportFields(props: {
       <Field
         id={`${props.id}-tls`}
         label="TLS Profile"
-        hint={`Which certificate authority the service’s certificate must come from, and the client certificate the gateway presents. Profiles are set in the gateway’s settings.${known ? '' : ' The gateway’s profiles could not be read, so none are listed here.'}`}
+        hint={`Which certificate authority the service’s certificate must come from, and the client certificate the gateway presents. Profiles are set in the gateway’s settings.${unread}`}
       >
         <select
           id={`${props.id}-tls`}
           className="input"
           value={props.upstream.tls ?? ''}
-          disabled={disabled}
+          disabled={disabled || known === undefined}
           onChange={(event) => props.onChange({ tls: event.target.value || undefined, host: props.upstream.host })}
         >
           <option value="">None (Public CAs)</option>

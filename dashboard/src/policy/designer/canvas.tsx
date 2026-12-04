@@ -49,11 +49,12 @@ function CanvasGraph(props: CanvasProps) {
   const [open, setOpen] = useState<Set<string>>(() => new Set(['roles']))
   const focusedOperation = props.selection?.startsWith('operation:') ? splitKey(props.selection)[1] : props.trace?.operation
   const focusedApi = props.policy.operations.find((operation) => operation.id === focusedOperation)?.api
+  // The group follows the API list too: an endpoint whose API is added moves into that API's group.
+  const focusedGroup = focusedApi === undefined ? undefined : props.policy.apis.some((api) => api.id === focusedApi) ? `api:${focusedApi}` : 'api:'
   useEffect(() => {
-    if (focusedApi === undefined) return
-    const group = props.policy.apis.some((api) => api.id === focusedApi) ? `api:${focusedApi}` : 'api:'
-    if (!open.has(group)) setOpen((previous) => new Set(previous).add(group))
-  }, [focusedApi, focusedOperation])
+    if (focusedGroup === undefined) return
+    setOpen((previous) => (previous.has(focusedGroup) ? previous : new Set(previous).add(focusedGroup)))
+  }, [focusedGroup, focusedOperation])
 
   const zone = useZone()
   const graph = useMemo(() => buildGraph(props, zone), [props.policy, props.selection, props.issues, props.overlays, props.provisional, props.refused, props.trace, zone])
