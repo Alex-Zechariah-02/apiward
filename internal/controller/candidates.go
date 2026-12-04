@@ -84,7 +84,7 @@ func (c *Controller) WithdrawCandidate(ctx context.Context, t store.TransitionRe
 		return c.storeFailure(t.ID, err)
 	case !found:
 		return c.reject(ctx, t, reasonNotFound, "", now)
-	case record.Status != "validated":
+	case record.Status != store.CandidateValidated:
 		return c.reject(ctx, t, reasonCandidateUnavailable, "", now)
 	}
 	if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: t.Actor}); err != nil {

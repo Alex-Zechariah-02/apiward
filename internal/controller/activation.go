@@ -66,10 +66,12 @@ func (c *Controller) EstablishBase(ctx context.Context, base BaseKind, actor str
 		return c.storeFailure(t.ID, err)
 	case !found:
 		return c.reject(ctx, t, reasonNotFound, "", now)
-	case record.Status != "validated":
+	case record.Status != store.CandidateValidated:
 		return c.reject(ctx, t, reasonCandidateUnavailable, "", now)
-	case record.Checksum != checksum || store.DocumentChecksum(record.Document) != checksum:
+	case record.Checksum != checksum:
 		return c.reject(ctx, t, reasonPrecondition, "checksum", now)
+	case store.DocumentChecksum(record.Document) != record.Checksum:
+		return c.reject(ctx, t, reasonCandidateIntegrity, "", now)
 	}
 	policy, err := policy.DecodePolicy(record.Document, c.config.Limits)
 	if err != nil {
@@ -125,7 +127,7 @@ func (c *Controller) Activate(ctx context.Context, t store.TransitionRecord, can
 		return c.storeFailure(t.ID, err)
 	case !found:
 		return c.reject(ctx, t, reasonNotFound, "", now)
-	case record.Status != "validated":
+	case record.Status != store.CandidateValidated:
 		return c.reject(ctx, t, reasonCandidateUnavailable, "", now)
 	case record.Parent != a.Confirmed:
 		return c.reject(ctx, t, reasonCandidateStale, "", now)

@@ -166,6 +166,9 @@ type RevisionChange struct {
 	Keep      int       // newest revisions kept; older history is pruned in the commit (0: none pruned)
 }
 
+// CandidateValidated is the status of a candidate whose validation succeeded.
+const CandidateValidated = "validated"
+
 // CandidateRecord is an immutable staged policy and its validation result.
 type CandidateRecord struct {
 	ID        int64     `json:"id"`
