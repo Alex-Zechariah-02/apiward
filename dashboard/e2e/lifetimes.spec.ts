@@ -129,6 +129,8 @@ test.describe('lifetimes', () => {
     await term.click()
     const note = admin.locator('.explain-note:popover-open')
     await expect(note).toBeVisible()
+    // The note slides 2 px as it opens: measure where it settles.
+    await note.evaluate((n) => Promise.all(n.getAnimations().map((a) => a.finished)))
     const gap = async () => {
       const [n, t] = await Promise.all([note.boundingBox(), term.boundingBox()])
       return n && t ? Math.round(n.y - t.y) : null
