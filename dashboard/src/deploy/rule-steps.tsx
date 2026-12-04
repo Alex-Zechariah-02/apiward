@@ -1,5 +1,6 @@
 // The steps of the temporary-rule dialog and their choices: rule kinds, quick rules and lifetimes.
 
+import { useState } from 'react'
 import type { Policy } from '../shared/api'
 import { describedBy, Field } from '../shared/ui'
 
@@ -82,6 +83,15 @@ type Edit = <T>(set: (value: T) => void) => (value: T) => void
 
 // The fields whose errors the gateway can name.
 type Errors = Record<'operation' | 'role' | 'count' | 'seconds', string | undefined>
+
+// useChoice keeps a choice among the ids the active policy offers: a choice
+// the policy no longer offers shows as its first id, so the dialog never
+// sends an endpoint or role the policy dropped.
+export function useChoice(offered: readonly { id: string }[]): [string, (id: string) => void] {
+  const [chosen, choose] = useState('')
+  const shown = offered.some((item) => item.id === chosen) ? chosen : (offered[0]?.id ?? '')
+  return [shown, choose]
+}
 
 // RuleAction is the first step: a quick rule, or the exact action.
 export function RuleAction(props: {

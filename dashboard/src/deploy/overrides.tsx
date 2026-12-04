@@ -32,6 +32,7 @@ export function Overrides({ admin, can }: ViewProps) {
   const active = useResource((signal) => admin.get('/admin/overrides', decodeOverrides, signal), [])
   const policy = useResource((signal) => admin.get('/admin/policy', decodeRevision, signal), [])
   const [reads, setReads] = useState(0)
+  const [guided, setGuided] = useState(false)
   // A rule's end, revocation or a new rule made elsewhere changes the
   // gateway's status, which the shell rereads every 3 s while rules are
   // active; the rules in force, the policy and past rules are then read
@@ -41,6 +42,8 @@ export function Overrides({ admin, can }: ViewProps) {
     active.refresh()
     policy.refresh()
     setReads((n) => n + 1)
+    // The gateway refuses new rules during a trial, so one starting closes the dialog.
+    if (state.facts?.provisional !== undefined) setGuided(false)
   })
   const refresh = state.refresh
   const mutation = useMutation(admin, decodeOutcome, refresh)
@@ -50,7 +53,6 @@ export function Overrides({ admin, can }: ViewProps) {
   const linkedRule = useFocus('rule')
   useTarget(active.reply?.kind === 'ok', linkedRule)
   const [query, setQuery] = useState('')
-  const [guided, setGuided] = useState(false)
 
   const view = active.reply?.kind === 'ok' ? active.reply.body : undefined
   const etag = active.reply?.kind === 'ok' ? active.reply.etag : null
@@ -187,7 +189,7 @@ export function Overrides({ admin, can }: ViewProps) {
         </div>
       </section>
 
-      {manage && document && view ? (
+      {manage && document && view && view.provisional === undefined ? (
         <AddRule
           admin={admin}
           policy={document}

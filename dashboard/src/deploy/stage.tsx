@@ -31,14 +31,13 @@ export function StageForm(props: {
   // advanced shows the document editor; a draft handed over from another page opens it.
   const [advanced, setAdvanced] = useState(props.handoff?.draft !== undefined)
   // reads counts file choices and edits: a file read applies only while it
-  // is the latest choice and the text has not changed since.
+  // is the latest choice and the text has not changed since. Each edit counts
+  // in its own handler, so a read finishing before React commits it still loses.
   const reads = useRef(0)
-  useEffect(
-    () => () => {
-      reads.current++
-    },
-    [text],
-  )
+  const edit = (next: string) => {
+    reads.current++
+    setText(next)
+  }
   const seen = useRef(props.handoff)
   useEffect(() => {
     if (props.handoff === seen.current) return
@@ -75,7 +74,7 @@ export function StageForm(props: {
 
   // show puts a document in the editor and opens it.
   function show(document: string) {
-    setText(document)
+    edit(document)
     setAdvanced(true)
     requestAnimationFrame(() => editor.current?.focus())
   }
@@ -142,7 +141,7 @@ export function StageForm(props: {
               value={text}
               aria-invalid={localError ? true : undefined}
               aria-describedby={describedBy(`${id}-text`, 'hint', localError)}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => edit(e.target.value)}
             />
           </Field>
           <div className="actions">

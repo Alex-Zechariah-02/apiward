@@ -22,6 +22,7 @@ import {
   RuleTarget,
   type Kind,
   type Preset,
+  useChoice,
 } from './rule-steps'
 
 const kindParts: Record<Kind, { control: 'permit' | 'rate' | 'operation'; type: 'exception' | 'containment' }> = {
@@ -75,8 +76,8 @@ export function AddRule(props: {
 }) {
   const id = useId()
   const [kind, setKind] = useState<Kind>('permit-exception')
-  const [operation, setOperation] = useState(props.policy.operations[0]?.id ?? '')
-  const [role, setRole] = useState(props.policy.roles[0]?.id ?? '')
+  const [operation, setOperation] = useChoice(props.policy.operations)
+  const [role, setRole] = useChoice(props.policy.roles)
   const [count, setCount] = useState(String(minRuleCount))
   const [seconds, setSeconds] = useState(String(defaultRuleSeconds))
   const [step, setStep] = useState(0)
