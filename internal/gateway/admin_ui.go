@@ -49,13 +49,16 @@ const pageCaching = "no-store"
 // compressedSuffix names the gzip copy a build may hold in place of an asset.
 const compressedSuffix = ".gz"
 
+// indexFile is the dashboard's only page.
+const indexFile = "index.html"
+
 // dashboard serves the dashboard's page and assets from files, for the Admin
 // API to mount at "GET /{$}" and "GET /assets/{file}". The files hold no data,
 // so no session is needed; everything the dashboard shows comes from the
 // Admin API.
 func dashboard(files fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name, contentType := "index.html", "text/html; charset=utf-8"
+		name, contentType := indexFile, "text/html; charset=utf-8"
 		file := r.PathValue("file")
 		if file != "" {
 			name, contentType = "assets/"+file, assetTypes[path.Ext(file)]
@@ -198,12 +201,12 @@ func dashboardFiles(dir string, embedded fs.FS) (fs.FS, string, error) {
 	case dir != "":
 		files := rootDir(dir)
 		if !hasIndex(files) {
-			return nil, "", fmt.Errorf("admin_ui %q must be a directory holding index.html", dir)
+			return nil, "", fmt.Errorf("admin_ui %q must be a directory holding "+indexFile, dir)
 		}
 		return files, uiDirectory, nil
 	case embedded != nil:
 		if !hasIndex(embedded) {
-			return nil, "", errors.New("the embedded dashboard has no index.html")
+			return nil, "", errors.New("the embedded dashboard has no " + indexFile)
 		}
 		return embedded, uiEmbedded, nil
 	}
@@ -225,6 +228,6 @@ func (dir rootDir) Open(name string) (fs.File, error) {
 }
 
 func hasIndex(files fs.FS) bool {
-	info, err := fs.Stat(files, "index.html")
+	info, err := fs.Stat(files, indexFile)
 	return err == nil && info.Mode().IsRegular()
 }

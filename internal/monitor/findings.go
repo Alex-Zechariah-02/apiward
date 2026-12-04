@@ -188,7 +188,7 @@ func UnusedPermissions(g *compile.Generation, snap PermitSnapshot, now time.Time
 		for _, role := range r.Roles() {
 			last, ok := snap.Used[[2]string{role, r.Operation()}]
 			if !ok || last.Before(cutoff) {
-				report.Items = append(report.Items, Finding{"U1", SeverityLow, role + " → " + r.Operation(), "No admitted request in the last 30 days used this permission. Review whether the role still needs it."})
+				report.Items = append(report.Items, Finding{"U1", SeverityLow, role + " → " + r.Operation(), "No admitted request in the last " + strconv.Itoa(PermitUseWindowDays) + " days used this permission. Review whether the role still needs it."})
 			}
 		}
 	}

@@ -105,7 +105,7 @@ func (s *Server) traffic(window int) summary {
 			return true
 		}
 		current.Total++
-		api := cmp.Or(event.API, "unknown")
+		api := cmp.Or(event.API, monitor.Unrouted)
 		if apis[api] == nil {
 			apis[api] = &monitor.TrafficGroup{API: api}
 		}

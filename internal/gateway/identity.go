@@ -33,12 +33,12 @@ func (cfg *nativeConfig) identity(u upstreamSettings) error {
 	if u.RetiringIdentityKey != nil {
 		cfg.retiringIdentityKey = *u.RetiringIdentityKey
 	}
-	if _, err := os.Lstat(cfg.identityKey); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	signer, err := pipeline.LoadSigner(cfg.identityKey)
+	signer, err := loadIdentity(cfg.identityKey)
 	if err != nil {
-		return fmt.Errorf("upstream.identity_key %s: %w", cfg.identityKey, err)
+		return err
+	}
+	if signer == nil {
+		return nil
 	}
 	if cfg.retiringIdentityKey != "" {
 		signer, err = signer.WithRetiringKey(cfg.retiringIdentityKey)
@@ -72,12 +72,25 @@ func (cfg nativeConfig) checkpointSigner() (audit.Signer, error) {
 	if cfg.unsigned {
 		return nil, nil
 	}
-	if _, err := os.Lstat(cfg.identityKey); errors.Is(err, fs.ErrNotExist) {
+	signer, err := loadIdentity(cfg.identityKey)
+	if err != nil {
+		return nil, err
+	}
+	if signer == nil {
 		return nil, nil
 	}
-	signer, err := pipeline.LoadSigner(cfg.identityKey)
-	if err != nil {
-		return nil, fmt.Errorf("upstream.identity_key %s: %w", cfg.identityKey, err)
-	}
 	return signer.Checkpoint, nil
+}
+
+// loadIdentity loads the signing key at path. An absent file returns nil,
+// nil: a missing key is each caller's case, not a load error.
+func loadIdentity(path string) (*pipeline.Signer, error) {
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	signer, err := pipeline.LoadSigner(path)
+	if err != nil {
+		return nil, fmt.Errorf("upstream.identity_key %s: %w", path, err)
+	}
+	return signer, nil
 }

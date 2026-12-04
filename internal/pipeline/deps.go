@@ -56,6 +56,9 @@ const DefaultIPv6RatePrefix = 64
 // MinIPv6RatePrefix is the widest IPv6 rate key: a /48 is a whole site.
 const MinIPv6RatePrefix = 48
 
+// MaxIPv6RatePrefix is the narrowest IPv6 rate key: one address.
+const MaxIPv6RatePrefix = 128
+
 // Limits bound the handler's work; a zero member selects its default.
 type Limits struct {
 	MaxBodyBytes int64
@@ -170,8 +173,7 @@ func New(d Deps) (*Handler, error) {
 	if limits.IPv6RatePrefix == 0 {
 		limits.IPv6RatePrefix = DefaultIPv6RatePrefix
 	}
-	const maxPrefix = 128
-	if limits.IPv6RatePrefix < MinIPv6RatePrefix || limits.IPv6RatePrefix > maxPrefix {
+	if limits.IPv6RatePrefix < MinIPv6RatePrefix || limits.IPv6RatePrefix > MaxIPv6RatePrefix {
 		return nil, errors.New("the IPv6 rate prefix must be 48 to 128")
 	}
 	extensions := module.Extensions()

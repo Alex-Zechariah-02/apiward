@@ -150,7 +150,8 @@ func logFilling(used, budget int64, rate float64, evicts bool) *monitor.Finding 
 	if left >= 0 {
 		message += " At the current rate it is full in " + about(left) + "."
 	}
-	return &monitor.Finding{ID: "A3", Severity: severity, Object: "security_log", Message: message}
+	f := storageAlert(severity, message)
+	return &f
 }
 
 const (

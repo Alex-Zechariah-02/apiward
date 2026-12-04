@@ -23,30 +23,35 @@ func storageAlerts(state audit.ArchiveState, archives bool) []monitor.Finding {
 	}
 	var items []monitor.Finding
 	if !state.Usable {
-		items = append(items, monitor.Finding{ID: "A3", Severity: monitor.SeverityCritical, Object: "security_log",
-			Message: "The security log archive folder " + state.Folder + " cannot be written. Rotated files are compressed in the log folder and the oldest are evicted there. Check the disk, mount and permissions."})
+		items = append(items, storageAlert(monitor.SeverityCritical,
+			"The security log archive folder "+state.Folder+" cannot be written. Rotated files are compressed in the log folder and the oldest are evicted there. Check the disk, mount and permissions."))
 	}
-	for _, disk := range []struct {
+	for _, space := range []struct {
 		name        string
 		free, total int64
 	}{{"log", state.FreeLog, state.TotalLog}, {"archive", state.FreeArchive, state.TotalArchive}} {
-		if disk.free < 0 || disk.total <= 0 {
+		if space.free < 0 || space.total <= 0 {
 			continue
 		}
 		switch {
-		case disk.free < state.ReserveSize:
-			items = append(items, monitor.Finding{ID: "A3", Severity: monitor.SeverityCritical, Object: "security_log",
-				Message: fmt.Sprintf("The security log's %s disk has %s free, less than the reserve. Free space now: the gateway refuses requests once no record can be saved.", disk.name, size(disk.free))})
-		case float64(disk.free) < state.MinFree*float64(disk.total):
-			items = append(items, monitor.Finding{ID: "A3", Severity: monitor.SeverityMedium, Object: "security_log",
-				Message: fmt.Sprintf("The security log's %s disk has %s free, below its threshold; the oldest log files are being evicted early.", disk.name, size(disk.free))})
+		case space.free < state.ReserveSize:
+			items = append(items, storageAlert(monitor.SeverityCritical,
+				fmt.Sprintf("The security log's %s disk has %s free, less than the reserve. Free space now: the gateway refuses requests once no record can be saved.", space.name, size(space.free))))
+		case float64(space.free) < state.MinFree*float64(space.total):
+			items = append(items, storageAlert(monitor.SeverityMedium,
+				fmt.Sprintf("The security log's %s disk has %s free, below its threshold; the oldest log files are being evicted early.", space.name, size(space.free))))
 		}
 	}
 	if state.Waiting > waitingLimit {
-		items = append(items, monitor.Finding{ID: "A3", Severity: monitor.SeverityMedium, Object: "security_log",
-			Message: fmt.Sprintf("%d rotated security log files are waiting to be archived; the archiver is falling behind or failing.", state.Waiting)})
+		items = append(items, storageAlert(monitor.SeverityMedium,
+			fmt.Sprintf("%d rotated security log files are waiting to be archived; the archiver is falling behind or failing.", state.Waiting)))
 	}
 	return items
+}
+
+// storageAlert words alert A3's finding on the security log.
+func storageAlert(severity, message string) monitor.Finding {
+	return monitor.Finding{ID: "A3", Severity: severity, Object: "security_log", Message: message}
 }
 
 const (

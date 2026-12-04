@@ -25,6 +25,10 @@ var splitBuckets = []float64{.0001, .00025, .0005, .001, .0025, .005, .01, .025,
 // bounds policy churn over a run.
 const maxSeries = 4096
 
+// Unrouted is the label of an API, operation or code a request series cannot
+// name: no route matched, or a new series came past the series cap.
+const Unrouted = "unknown"
+
 type metricLabels struct{ api, operation, decision, code, module string }
 
 type series struct {
@@ -77,10 +81,10 @@ type requestMetrics struct {
 func (m *requestMetrics) Record(event audit.Event) {
 	api, operation := event.API, event.Operation
 	if api == "" {
-		api = "unknown"
+		api = Unrouted
 	}
 	if operation == "" {
-		operation = "unknown"
+		operation = Unrouted
 	}
 	code, module := codeLabel(event.Error)
 	labels := metricLabels{api, operation, decision(event.Decision), code, module}
@@ -91,7 +95,7 @@ func (m *requestMetrics) Record(event audit.Event) {
 	}
 	i, exists := m.index[labels]
 	if !exists && len(m.series) >= maxSeries {
-		labels = metricLabels{"unknown", "unknown", labels.decision, "unknown", ""}
+		labels = metricLabels{Unrouted, Unrouted, labels.decision, Unrouted, ""}
 		m.collapsed++
 		i, exists = m.index[labels]
 	}
@@ -103,7 +107,7 @@ func (m *requestMetrics) Record(event audit.Event) {
 	m.series[i].count++
 	t, exists := m.timeIndex[api]
 	if !exists && len(m.times) >= m.apis {
-		api = "unknown"
+		api = Unrouted
 		t, exists = m.timeIndex[api]
 	}
 	if !exists {
