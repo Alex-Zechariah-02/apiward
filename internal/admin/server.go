@@ -159,7 +159,7 @@ func unsafeMethod(method string) bool {
 // administrator, so a quarantined administrator or a replaced credential loses
 // access at once.
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (caller, bool) {
-	reason := "no_session"
+	reason := session.NoSession
 	var who caller
 	if cookie, err := r.Cookie(sessionCookie); err == nil {
 		who.token = cookie.Value

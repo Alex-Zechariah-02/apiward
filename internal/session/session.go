@@ -46,6 +46,9 @@ const (
 // ErrFull is returned by Create when Max sessions are live.
 var ErrFull = errors.New("session limit reached")
 
+// NoSession is Lookup's reason for a token it never issued or no longer holds.
+const NoSession = "no_session"
+
 // Session is one authenticated administrator session. The server keeps only
 // the SHA-256 of the session token; the token itself exists only in the
 // administrator's cookie.
@@ -152,7 +155,7 @@ func (e *entry) touch(now time.Time) {
 func (s *Table) Lookup(token string, now time.Time) (Session, string) {
 	// A token of another length was never issued: it is not hashed.
 	if len(token) != tokenLength {
-		return Session{}, "no_session"
+		return Session{}, NoSession
 	}
 	hash := key(sha256.Sum256([]byte(token)))
 	s.mu.RLock()
@@ -164,7 +167,7 @@ func (s *Table) Lookup(token string, now time.Time) (Session, string) {
 	s.mu.RUnlock()
 	switch {
 	case found == nil:
-		return Session{}, "no_session"
+		return Session{}, NoSession
 	case !live:
 		s.mu.Lock()
 		// Ended only if still the same entry and still not alive.
