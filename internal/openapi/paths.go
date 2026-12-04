@@ -147,7 +147,7 @@ func (m *mapper) operation(method, path string, item map[string]any, itemPointer
 	if refused != nil {
 		return nil, refused
 	}
-	c := &candidate{op: policy.Operation{ID: id, API: m.options.API, Method: upper, Target: target, Access: "allow"}, widened: widened}
+	c := &candidate{op: policy.Operation{ID: id, API: m.options.API, Method: upper, Target: target, Access: policy.AccessAllow}, widened: widened}
 	c.entry = Mapped{Method: upper, Path: policy.Clip(path), Operation: id, Target: target}
 	if widened {
 		c.entry.Note = "matches " + strings.TrimSuffix(target, "*") + "<anything>, including deeper paths"
@@ -158,7 +158,7 @@ func (m *mapper) operation(method, path string, item map[string]any, itemPointer
 	if refused := m.security(object, c); refused != nil {
 		return nil, refused
 	}
-	if c.op.Auth != "required" && len(c.roles) > 0 {
+	if c.op.Auth != policy.AuthRequired && len(c.roles) > 0 {
 		return nil, refuse(CodeExtension, rolesExtension, rolesExtension+" names who may call a signed-in operation; this one is public.")
 	}
 	c.entry.Auth = c.op.Auth

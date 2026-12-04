@@ -48,7 +48,7 @@ func (m *mapper) extensions(object map[string]any, c *candidate) *refusal {
 	if value, present := object[accessExtension]; present {
 		text, _ := value.(string)
 		access := policy.Access(text)
-		if access != "allow" && access != "deny" {
+		if access != policy.AccessAllow && access != policy.AccessDeny {
 			return refuse(CodeExtension, accessExtension, accessExtension+" must be allow or deny.")
 		}
 		c.op.Access = access

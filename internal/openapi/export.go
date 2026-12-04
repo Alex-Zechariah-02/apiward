@@ -105,7 +105,7 @@ func Export(p policy.Policy, options ExportOptions) (map[string]any, *ExportRepo
 			continue
 		}
 		item[method] = operation
-		signedIn = signedIn || op.Auth == "required"
+		signedIn = signedIn || op.Auth == policy.AuthRequired
 		report.Exported = append(report.Exported, Exported{Operation: op.ID, Method: op.Method, Path: path})
 	}
 	slices.SortFunc(report.Exported, func(a, b Exported) int { return strings.Compare(a.Operation, b.Operation) })
@@ -166,7 +166,7 @@ func describe(op policy.Operation, roles []string, report *ExportReport) (string
 		report.Changed = append(report.Changed, Changed{Operation: op.ID, Field: "target",
 			Note: "In OpenAPI {" + restParameter + "} is one path segment; the gateway also matches deeper paths under " + prefix + "."})
 	}
-	if op.Auth == "required" { // the compiler permits only signed-in operations
+	if op.Auth == policy.AuthRequired { // the compiler permits only signed-in operations
 		sorted := slices.Clone(roles)
 		slices.Sort(sorted)
 		list := make([]any, len(sorted))
@@ -216,7 +216,7 @@ func responses(op policy.Operation) map[string]any {
 		"503":     refusal("The gateway could not decide on or record the request, or the service is out of rotation or not configured."),
 		"504":     refusal("The service did not answer within the gateway's upstream timeout."),
 	}
-	if op.Auth == "required" {
+	if op.Auth == policy.AuthRequired {
 		out["401"] = refusal("Refused by the gateway: no valid bearer token.")
 	}
 	if op.Body != nil {

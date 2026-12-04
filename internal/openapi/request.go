@@ -26,7 +26,7 @@ func (m *mapper) security(object map[string]any, c *candidate) *refusal {
 	list, isList := requirements.([]any)
 	switch {
 	case !stated:
-		c.op.Auth = "required"
+		c.op.Auth = policy.AuthRequired
 		c.entry.addNote(NoteDefaultSignIn)
 		return nil
 	case !isList:
@@ -64,7 +64,7 @@ func (m *mapper) security(object map[string]any, c *candidate) *refusal {
 			}
 		}
 	}
-	c.op.Auth = "required"
+	c.op.Auth = policy.AuthRequired
 	return nil
 }
 

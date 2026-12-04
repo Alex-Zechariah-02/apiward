@@ -202,7 +202,7 @@ func accept(c *candidate, result *policy.Policy, report *Report) {
 	} else {
 		report.Mapped = append(report.Mapped, c.entry)
 	}
-	if c.op.Auth == "required" && len(c.roles) == 0 {
+	if c.op.Auth == policy.AuthRequired && len(c.roles) == 0 {
 		report.NeedsPermissions = append(report.NeedsPermissions, c.op.ID)
 	}
 	for _, role := range c.roles {

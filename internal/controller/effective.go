@@ -55,7 +55,7 @@ func applyOverride(p *policy.Policy, o store.Override) error {
 			return policy.Invalid(policy.CodeUnknownReference, "role")
 		}
 		// A public operation reads no token, so a permit on it means nothing.
-		if op.Auth != "required" {
+		if op.Auth != policy.AuthRequired {
 			return policy.Invalid(policy.CodeInvalidValue, "operation")
 		}
 		permit := policy.Permit{Role: o.Role, Operation: o.Operation}
@@ -63,7 +63,7 @@ func applyOverride(p *policy.Policy, o store.Override) error {
 		switch {
 		case exception && held >= 0:
 			return policy.Invalid(policy.CodeInvalidValue, "role")
-		case exception && op.Access != "allow":
+		case exception && op.Access != policy.AccessAllow:
 			// A permit cannot open an operation the base denies.
 			return policy.Invalid(policy.CodeInvalidValue, "operation")
 		case exception:
@@ -90,7 +90,7 @@ func applyOverride(p *policy.Policy, o store.Override) error {
 		op.Rate = &rule
 
 	case store.ControlOperation:
-		if o.Type != store.OverrideContainment || op.Access != "allow" {
+		if o.Type != store.OverrideContainment || op.Access != policy.AccessAllow {
 			return policy.Invalid(policy.CodeInvalidValue, "operation")
 		}
 		op.Access = "deny"
