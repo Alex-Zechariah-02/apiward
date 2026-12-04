@@ -83,7 +83,7 @@ func WriteAudit(file *os.File, data []byte, offset int64, sync func(*os.File) er
 	outcome := bytes.Contains(data, []byte(`"kind":"request.forwarded"`))
 	published := false
 	for _, kind := range []string{"transition.published", "cpa.activated", "cpa.confirmed", "cpa.rolled_back", "cpa.timed_out",
-		"tpo.created", "tpo.revoked", "tpo.expired", "account.block", "account.unblock", "keys.reload"} {
+		"tpo.created", "tpo.revoked", "tpo.expired", "account.block", "account.unblock", "address.block", "address.unblock", "keys.reload"} {
 		published = published || bytes.Contains(data, []byte(`"kind":"`+kind+`"`))
 	}
 	switch {
