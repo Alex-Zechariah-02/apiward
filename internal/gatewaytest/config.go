@@ -5,6 +5,7 @@ package gatewaytest
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -85,8 +86,30 @@ func (e *Env) WriteNativeFile(content []byte) {
 	e.T.Helper()
 	// The one file a started gateway and the admin commands read; each write replaces it whole.
 	e.Config = filepath.Join(e.Dir, "gateway.json")
+	file, err := os.CreateTemp(e.Dir, ".gateway.json.tmp-*")
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	scratch := file.Name()
+	defer func() {
+		if err := os.Remove(scratch); err != nil && !errors.Is(err, os.ErrNotExist) {
+			e.T.Errorf("removing the temporary configuration: %v", err)
+		}
+	}()
 	// Created owner-only: it names the database, audit log, admin listener and token issuer.
-	if err := os.WriteFile(e.Config, content, 0o600); err != nil {
+	writeErr := file.Chmod(0o600)
+	if writeErr == nil {
+		_, writeErr = file.Write(content)
+	}
+	if writeErr == nil {
+		writeErr = file.Sync()
+	}
+	writeErr = errors.Join(writeErr, file.Close())
+	if writeErr != nil {
+		e.T.Fatal(writeErr)
+	}
+	// Renamed into place, so a concurrent reload never reads half a write.
+	if err := os.Rename(scratch, e.Config); err != nil {
 		e.T.Fatal(err)
 	}
 }

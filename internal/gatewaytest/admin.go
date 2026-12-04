@@ -54,9 +54,9 @@ func (e *Env) AdminSend(method, path, body string, header ...string) (int, strin
 		}
 		req.Header.Set(header[i], header[i+1])
 	}
-	// 30 s matches the gateway's write limit for admin changes, the longest
-	// an admin request may take.
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	// Five seconds beyond the gateway's write limit makes the server's own
+	// limit act before the client gives up.
+	resp, err := (&http.Client{Timeout: controller.AdminWriteTimeout + 5*time.Second}).Do(req)
 	if err != nil {
 		return 0, err.Error(), nil
 	}
@@ -84,6 +84,9 @@ func (e *Env) Login(name, password string) (AdminSession, int) {
 	}
 	for _, cookie := range (&http.Response{Header: header}).Cookies() {
 		if cookie.Name == AdminCookie {
+			if view.CSRF == "" {
+				e.T.Fatalf("login answered 201 with an empty CSRF token: %s", data)
+			}
 			return AdminSession{Cookie: cookie.Value, CSRF: view.CSRF}, code
 		}
 	}
@@ -222,7 +225,7 @@ func (e *Env) UnavailableReason() string {
 func (e *Env) RunOperator(binary string, extraEnv []string, command string, args ...string) (string, int) {
 	e.T.Helper()
 	cmd := exec.Command(binary, append([]string{command, "--config", e.Config}, args...)...)
-	cmd.Env = append(os.Environ(), "GATEWAY_FAULT=")
+	cmd.Env = append(os.Environ(), faultEnv...)
 	cmd.Env = append(cmd.Env, extraEnv...)
 	// Unbounded: the operator commands end by themselves, and the test's own
 	// timeout stops a hung one.

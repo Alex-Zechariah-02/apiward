@@ -106,7 +106,7 @@ func (e *Env) CreateOverride(s AdminSession, request any, ifMatch, key string) (
 func (e *Env) MustOverride(s AdminSession, request controller.OverrideRequest, ifMatch, key string) controller.Outcome {
 	e.T.Helper()
 	code, outcome, body := e.CreateOverride(s, request, ifMatch, key)
-	if code != http.StatusCreated || outcome.Outcome != "committed" || outcome.Override == 0 {
+	if code != http.StatusCreated || outcome.Outcome != store.OutcomeCommitted || outcome.Override == 0 {
 		e.T.Fatalf("creating override %+v: %d %s", request, code, body)
 	}
 	return outcome

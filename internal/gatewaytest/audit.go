@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -60,11 +62,30 @@ func (e *Env) AuditEvents() []map[string]any {
 }
 
 // RotatedAudit returns the paths of the rotated files of the audit log at
-// active, in its folder and in the default archive folder beside it, oldest
-// first.
+// active, in its folder and in the archive folder the harness configuration
+// beside it names ("archive" beside it when unnamed), oldest first.
 func RotatedAudit(t *testing.T, active string) []string {
 	t.Helper()
-	rotated, err := audit.RotatedFiles(active, filepath.Join(filepath.Dir(active), "archive"))
+	archive := filepath.Join(filepath.Dir(active), "archive")
+	settings, err := os.ReadFile(filepath.Join(filepath.Dir(active), "gateway.json"))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		t.Fatal(err)
+	default:
+		var config struct {
+			Gateway struct {
+				Archive string `json:"audit_archive"`
+			} `json:"gateway"`
+		}
+		if err := json.Unmarshal(settings, &config); err != nil {
+			t.Fatal(err)
+		}
+		if config.Gateway.Archive != "" {
+			archive = config.Gateway.Archive
+		}
+	}
+	rotated, err := audit.RotatedFiles(active, archive)
 	if err != nil {
 		t.Fatal(err)
 	}

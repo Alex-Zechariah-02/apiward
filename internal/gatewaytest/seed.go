@@ -9,7 +9,9 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -59,6 +61,18 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 	if err := store.CreatePrivate(path); err != nil {
 		t.Fatal(err)
 	}
+	// A failed seed removes the database files, so the path can be retried.
+	seeded := false
+	defer func() {
+		if seeded {
+			return
+		}
+		for _, file := range []string{path, path + "-wal", path + "-shm"} {
+			if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("removing failed seed file %s: %v", file, err)
+			}
+		}
+	}()
 	db, err := sql.Open("sqlite", store.DatabaseURI(path)+"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)")
 	if err != nil {
 		t.Fatal(err)
@@ -95,6 +109,11 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 	// Schema version 1 had no activation record.
 	if opts.Provisional != nil {
 		deadline := opts.Deadline.UnixMilli()
+		activated := time.Now().UnixMilli()
+		if activated >= deadline {
+			// An expired activation was necessarily activated before its deadline.
+			activated = deadline - 1
+		}
 		statements = append(statements,
 			statement{`INSERT INTO candidate VALUES (1, 1, ?, ?, 0, 'established', 'seed', ?)`, revisionArgs(*opts.Provisional)},
 			statement{`INSERT INTO revision VALUES (2, 1, 'publish', ?, ?, 'seed', ?)`, revisionArgs(*opts.Provisional)},
@@ -102,7 +121,7 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 		if opts.Version > 1 {
 			statements = append(statements, statement{
 				`INSERT INTO activation (revision, candidate, rollback_target, deadline, activated_at, actor) VALUES (2, 1, 1, ?, ?, 'seed')`,
-				[]any{deadline, deadline - time.Minute.Milliseconds()}})
+				[]any{deadline, activated}})
 		}
 		statements = append(statements, statement{`UPDATE base SET provisional = 2, deadline = ? WHERE id = 1`, []any{deadline}})
 	}
@@ -114,6 +133,7 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
+	seeded = true
 }
 
 func revisionArgs(p policy.Policy) []any {

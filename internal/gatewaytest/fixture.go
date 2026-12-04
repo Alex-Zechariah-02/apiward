@@ -61,7 +61,7 @@ func StartFixtureSet(t *testing.T, binary string, extraEnv ...string) map[string
 			t.Fatal(err)
 		}
 		cmd := exec.Command(binary, "-service", name, "-listen", f.Addr, "-control", f.Control, "-secret-file", secretFile)
-		cmd.Env = append(os.Environ(), "FIXTURE_FAULT=")
+		cmd.Env = append(os.Environ(), faultEnv...)
 		cmd.Env = append(cmd.Env, extraEnv...)
 		if Binaries.race {
 			cmd.Env = append(cmd.Env, "GORACE=halt_on_error=1")
@@ -128,11 +128,11 @@ func (f *FixtureProcess) Call(method, path, secret string) (int, []byte) {
 func (f *FixtureProcess) Receipts() []fixture.Receipt {
 	f.T.Helper()
 	code, data := f.Call(http.MethodGet, "/receipts", f.Secret)
-	var body struct{ Receipts []fixture.Receipt }
-	if code != http.StatusOK || json.Unmarshal(data, &body) != nil {
+	var body struct{ Receipts *[]fixture.Receipt }
+	if code != http.StatusOK || json.Unmarshal(data, &body) != nil || body.Receipts == nil {
 		f.T.Fatalf("fixture %s receipts: %d %s", f.Name, code, data)
 	}
-	return body.Receipts
+	return *body.Receipts
 }
 
 // State reads the fixture's current state.

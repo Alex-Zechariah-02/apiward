@@ -213,15 +213,27 @@ func (e *Env) WaitOutput(text string) {
 	})
 }
 
+// faultEnv clears the fault-injection variables a gateway or fixture process
+// may inherit; extraEnv may set one again for the child.
+var faultEnv = []string{
+	"GATEWAY_FAULT=",
+	"GATEWAY_FAULT_ARMED=",
+	"GATEWAY_HOLD_PATH=",
+	"GATEWAY_HOLD_FILE=",
+	"GATEWAY_HOLD_RELEASE=",
+	"GATEWAY_RATE_CLOCK=",
+	"GATEWAY_WALL_OFFSET=",
+	"GATEWAY_AUDIT_HOLD=",
+	"FIXTURE_FAULT=",
+}
+
 // Launch stops any running gateway and starts binary with args, clearing the
 // fault-injection variables so only extraEnv can set them.
 func (e *Env) Launch(binary string, args []string, extraEnv ...string) {
 	e.T.Helper()
 	e.Stop()
 	cmd := exec.Command(binary, args...)
-	cmd.Env = append(os.Environ(),
-		"GATEWAY_FAULT=", "GATEWAY_FAULT_ARMED=", "GATEWAY_HOLD_PATH=", "GATEWAY_HOLD_FILE=", "GATEWAY_HOLD_RELEASE=", "GATEWAY_RATE_CLOCK=", "GATEWAY_WALL_OFFSET=", "GATEWAY_AUDIT_HOLD=",
-	)
+	cmd.Env = append(os.Environ(), faultEnv...)
 	if Binaries.race {
 		// Stop at the first race so it cannot be lost when the test later
 		// kills the process; checkRaces reports it.
