@@ -69,9 +69,18 @@ type Result struct {
 	Unreadable int
 }
 
+const (
+	filterRef       = "ref"
+	filterSubject   = "subject"
+	filterOperation = "operation"
+	filterDecision  = "decision"
+	filterFrom      = "from"
+	filterTo        = "to"
+)
+
 // queryFilters are the filter names ParseQuery reads, in the order its
 // diagnostics name them.
-var queryFilters = []string{"ref", "subject", "operation", "decision", "from", "to"}
+var queryFilters = []string{filterRef, filterSubject, filterOperation, filterDecision, filterFrom, filterTo}
 
 // QueryFilters returns the filter names ParseQuery reads.
 func QueryFilters() []string {
@@ -93,24 +102,24 @@ func ParseQuery(values map[string][]string) (Query, string) {
 		}
 		return ""
 	}
-	q := Query{ref: strings.ToLower(get("ref")), subject: get("subject"), operation: get("operation"), decision: get("decision")}
+	q := Query{ref: strings.ToLower(get(filterRef)), subject: get(filterSubject), operation: get(filterOperation), decision: get(filterDecision)}
 	// No record holds a longer value, so a longer filter could match nothing.
 	if len(q.ref) > policy.MaxIDLength {
-		return q, "ref"
+		return q, filterRef
 	}
 	if len(q.subject) > policy.MaxSubjectLength {
-		return q, "subject"
+		return q, filterSubject
 	}
 	if len(q.operation) > policy.MaxIDLength {
-		return q, "operation"
+		return q, filterOperation
 	}
 	if q.decision != "" && !ValidDecision(q.decision) {
-		return q, "decision"
+		return q, filterDecision
 	}
 	for _, field := range []struct {
 		name string
 		at   *time.Time
-	}{{"from", &q.from}, {"to", &q.to}} {
+	}{{filterFrom, &q.from}, {filterTo, &q.to}} {
 		if text := get(field.name); text != "" {
 			parsed, err := time.Parse(time.RFC3339Nano, text)
 			if err != nil {
@@ -120,7 +129,7 @@ func ParseQuery(values map[string][]string) (Query, string) {
 		}
 	}
 	if !q.from.IsZero() && !q.to.IsZero() && q.to.Before(q.from) {
-		return q, "to"
+		return q, filterTo
 	}
 	return q, ""
 }

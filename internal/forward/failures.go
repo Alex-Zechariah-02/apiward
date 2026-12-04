@@ -9,7 +9,11 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 )
+
+const upstreamUnavailable = "upstream_unavailable"
 
 // ForwardFailure maps a forwarding failure to the gateway's answer: 504 when
 // the upstream timed out, 503 when no upstream could be used, and 502
@@ -19,11 +23,11 @@ func ForwardFailure(err error) (int, string) {
 	case errors.Is(err, ErrUpstreamTimeout):
 		return http.StatusGatewayTimeout, "upstream_timeout"
 	case errors.Is(err, ErrNoUpstream):
-		return http.StatusServiceUnavailable, "gateway_unavailable"
+		return http.StatusServiceUnavailable, compile.CodeUnavailable
 	case errors.Is(err, errEjected):
-		return http.StatusServiceUnavailable, "upstream_unavailable"
+		return http.StatusServiceUnavailable, upstreamUnavailable
 	}
-	return http.StatusBadGateway, "upstream_unavailable"
+	return http.StatusBadGateway, upstreamUnavailable
 }
 
 // Delivery states what is known about whether an exchange reached an upstream
