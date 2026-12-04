@@ -6,6 +6,7 @@ package gatewaytest
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 )
@@ -43,12 +44,21 @@ func (e *Env) checkRaces() {
 	}
 }
 
-// WaitExit waits for a gateway that is expected to terminate itself.
+// WaitExit waits for a gateway that is expected to terminate itself. Until
+// the next launch, every wait sees the same exit.
 func (e *Env) WaitExit() int {
 	e.T.Helper()
 	select {
 	case <-e.exited:
-		code := e.Process.ProcessState.ExitCode()
+		code := 0
+		var exitErr *exec.ExitError
+		switch {
+		case e.waitErr == nil:
+		case errors.As(e.waitErr, &exitErr):
+			code = exitErr.ExitCode()
+		default:
+			e.T.Fatalf("waiting for the gateway: %v\n%s", e.waitErr, e.Output)
+		}
 		e.Process = nil
 		e.checkRaces()
 		return code

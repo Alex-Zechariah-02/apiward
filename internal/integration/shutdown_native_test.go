@@ -154,6 +154,9 @@ func TestNativeStopDrainsQueuedEvents(t *testing.T) {
 			if code := e.WaitExit(); code != gatewaytest.ExitStopped {
 				t.Fatalf("exit status %d\n%s", code, e.Output)
 			}
+			if code := e.WaitExit(); code != gatewaytest.ExitStopped {
+				t.Fatalf("second wait: exit status %d\n%s", code, e.Output)
+			}
 			if !strings.Contains(e.Output.String(), `"msg":"stopped"`) || strings.Contains(e.Output.String(), "stop incomplete") {
 				t.Fatalf("stop not reported complete\n%s", e.Output)
 			}

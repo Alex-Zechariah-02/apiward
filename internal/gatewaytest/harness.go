@@ -144,7 +144,8 @@ type Env struct {
 	Metrics   string
 	Config    string // the gateway's configuration file
 	Process   *exec.Cmd
-	exited    chan error
+	exited    chan struct{}
+	waitErr   error      // valid once exited closes
 	Output    *LogBuffer // the process's output, readable while it runs
 	A, B, C   *Receiver
 	session   AdminSession // the harness administrator's session, if any
@@ -249,9 +250,13 @@ func (e *Env) Launch(binary string, args []string, extraEnv ...string) {
 		e.T.Fatal(err)
 	}
 	e.Process = cmd
-	// One buffered result, so the waiting goroutine ends even if none reads it.
-	e.exited = make(chan error, 1)
-	go func() { e.exited <- cmd.Wait() }()
+	// Closing exited publishes the wait result to every waiter.
+	exited := make(chan struct{})
+	e.exited = exited
+	go func() {
+		e.waitErr = cmd.Wait()
+		close(exited)
+	}()
 }
 
 func (e *Env) waitReady() {
@@ -260,9 +265,9 @@ func (e *Env) waitReady() {
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
-		case err := <-e.exited:
+		case <-e.exited:
 			e.Process = nil
-			e.T.Fatalf("gateway exited during startup: %v\n%s", err, e.Output)
+			e.T.Fatalf("gateway exited during startup: %v\n%s", e.waitErr, e.Output)
 		default:
 		}
 		// Listening is not readiness: the gateway reports its protected

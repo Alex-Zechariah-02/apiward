@@ -26,16 +26,17 @@ func startGroup(cmd *exec.Cmd) (*processGroup, error) {
 	return &processGroup{pid: cmd.Process.Pid}, nil
 }
 
-// kill stops every process in the group at once.
+// kill stops every process in the group at once; a group already empty is
+// already stopped.
 func (g *processGroup) kill() error {
-	return syscall.Kill(-g.pid, syscall.SIGKILL)
-}
-
-// close stops any process left in the group; a group already empty is not
-// an error.
-func (g *processGroup) close() error {
-	if err := g.kill(); err != nil && !errors.Is(err, syscall.ESRCH) {
+	err := syscall.Kill(-g.pid, syscall.SIGKILL)
+	if err != nil && !errors.Is(err, syscall.ESRCH) {
 		return err
 	}
 	return nil
+}
+
+// close has no Unix handle to release: it only stops what remains.
+func (g *processGroup) close() error {
+	return g.kill()
 }
