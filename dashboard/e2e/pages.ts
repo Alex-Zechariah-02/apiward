@@ -1,9 +1,9 @@
+// UI steps shared by the tests. They use only what a person sees and
+// operates: roles, labels and visible text.
+
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
-
-// UI steps shared by the tests. They use only what a person sees and
-// operates: roles, labels and visible text.
 
 function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

@@ -1,16 +1,16 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
-import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { adminURL, applicationDist, deployment, raw, siteURL, type Demo, type Receipt } from './env'
-import { activate, dialogButton, enrol, resolve, revisions, signIn, stage } from './pages'
-import { expectLayoutOnlyStorage } from './storage'
-
 // The dashboard suite's shared deployment and steps. Each spec file opens one
 // demonstration deployment in beforeAll and drives it as an operator and its
 // administrators would. Every step checks what the dashboard shows against
 // independent evidence: the Admin API read directly, the gateway's data plane
 // called with test tokens, the Fetch services' own receipts and state, and the
 // gateway's security events.
+
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { adminURL, applicationDist, deployment, raw, siteURL, type Demo, type Receipt } from './env'
+import { activate, dialogButton, enrol, resolve, revisions, signIn, stage } from './pages'
+import { expectLayoutOnlyStorage } from './storage'
 
 export const password = 'correct horse battery staple 42'
 // The content policy the gateway must send with the Dashboard: nothing inline, nothing external, no framing, no form post.
