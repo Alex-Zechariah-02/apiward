@@ -4,6 +4,7 @@
 package monitor
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -198,7 +199,7 @@ func (e *Entry) View() RequestView {
 		Operation: OptionalString(e.Operation), API: OptionalString(e.API), Subject: OptionalString(e.Subject),
 		Roles: append([]string{}, e.roles[:e.verified]...), ClientAddress: e.ClientAddress, Decision: e.Decision,
 		Status: e.Status, Stage: e.Stage, Code: OptionalString(e.Code), Generation: e.Generation, DurationMS: e.DurationMS,
-		Upstream: OptionalString(e.Upstream), ForwardedPath: OptionalString(e.ForwardedPath), Modules: e.modules, Truncated: e.truncated,
+		Upstream: OptionalString(e.Upstream), ForwardedPath: OptionalString(e.ForwardedPath), Modules: maps.Clone(e.modules), Truncated: e.truncated,
 	}
 }
 
