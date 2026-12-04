@@ -76,7 +76,7 @@ type Rule struct {
 // deadline the generation depends on. The policy must fit limits (zero
 // members: the defaults).
 func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.Limits) (*Generation, error) {
-	if p.SchemaVersion != policy.SchemaVersion && p.SchemaVersion != policy.LatestSchemaVersion {
+	if !policy.SupportedSchema(p.SchemaVersion) {
 		return nil, policy.Invalid(policy.CodeSchemaVersion, "schema_version")
 	}
 	if p.Profile == "" {
@@ -163,8 +163,8 @@ func compileOperations(p policy.Policy, apis map[string]*apiRule, endpoints map[
 			endpoint:  endpoints[api.upstream],
 			forward:   api.forward,
 			settings:  api,
-			permitted: op.Access == "allow",
-			public:    op.Auth == "none",
+			permitted: op.Access == policy.AccessAllow,
+			public:    op.Auth == policy.AuthNone,
 			roles:     map[string]bool{},
 		}
 		if err := compileControls(op, i, r, schemas); err != nil {
@@ -201,10 +201,10 @@ func checkOperation(op policy.Operation, i int, apis map[string]*apiRule) (*apiR
 	if !api.forward.under(op.Target) {
 		return nil, "", policy.Invalid(policy.CodeRewriteInvalid, "operations[%d].target", i)
 	}
-	if op.Access != "allow" && op.Access != "deny" {
+	if op.Access != policy.AccessAllow && op.Access != policy.AccessDeny {
 		return nil, "", policy.Invalid(policy.CodeInvalidValue, "operations[%d].access", i)
 	}
-	if op.Auth != "required" && op.Auth != "none" {
+	if op.Auth != policy.AuthRequired && op.Auth != policy.AuthNone {
 		return nil, "", policy.Invalid(policy.CodeInvalidValue, "operations[%d].auth", i)
 	}
 	return api, prefix, nil

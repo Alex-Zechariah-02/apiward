@@ -206,7 +206,7 @@ func checkHeaderSchema(root map[string]any, field string) error {
 	properties, _ := root["properties"].(map[string]any)
 	for name, value := range properties {
 		path := field + ".properties." + name
-		if !isHeaderName(name) || IsGatewayHeader(name) || unforwardedHeaders[name] {
+		if !policyHeader(name) {
 			return policy.Invalid(policy.CodeInvalidValue, "%s", path)
 		}
 		if property, ok := value.(map[string]any); !ok || property["type"] != "string" {
@@ -229,4 +229,9 @@ func isHeaderName(name string) bool {
 		}
 	}
 	return true
+}
+
+// policyHeader reports whether name is a canonical header reaching the upstream as validated, the only kind a policy may name.
+func policyHeader(name string) bool {
+	return isHeaderName(name) && !IsGatewayHeader(name) && !unforwardedHeaders[name]
 }

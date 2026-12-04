@@ -54,7 +54,7 @@ func compileWhen(w *policy.When, i int) (*condition, error) {
 	}
 	for j, h := range w.Headers {
 		name := http.CanonicalHeaderKey(h.Name)
-		if !isHeaderName(name) || IsGatewayHeader(name) || unforwardedHeaders[name] || slices.ContainsFunc(c.headers, func(o policy.HeaderCondition) bool { return o.Name == name }) {
+		if !policyHeader(name) || slices.ContainsFunc(c.headers, func(o policy.HeaderCondition) bool { return o.Name == name }) {
 			return nil, policy.Invalid(policy.CodeInvalidValue, "operations[%d].when.headers[%d].name", i, j)
 		}
 		if !headerValue(h.Value) {

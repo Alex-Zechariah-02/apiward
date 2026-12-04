@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
@@ -167,7 +168,7 @@ func stage(recorded, code string) string {
 	case "JWT":
 		return "token"
 	case "RBAC":
-		if code == "account_blocked" {
+		if code == compile.CodeBlocked {
 			return "blocked"
 		}
 		return "permit"

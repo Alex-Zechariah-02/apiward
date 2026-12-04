@@ -23,8 +23,10 @@ const (
 	CodeAddress         = "address_not_allowed"
 	CodeForbidden       = "forbidden"
 	CodeUnauthenticated = "unauthenticated"
-	CodePreflight       = "cors_preflight"
-	CodeCORS            = "cors_refused"
+	// CodeBlocked refuses an account on the blocked list.
+	CodeBlocked   = "account_blocked"
+	CodePreflight = "cors_preflight"
+	CodeCORS      = "cors_refused"
 )
 
 // Bounds of the host and headers a question may give: a host name with a
@@ -120,9 +122,13 @@ func (g *Generation) Decide(q Question, blocked func() bool) Answer {
 		return refuse("route", code)
 	}
 	answer.Operation, answer.API, answer.Public = rule.Operation(), rule.API(), rule.Public()
+	answer.NotChecked = []string{"address"}
+	if !rule.Public() && rule.Permitted() {
+		answer.NotChecked = append(answer.NotChecked, "token")
+	}
+	answer.NotChecked = append(answer.NotChecked, "rate", "body")
 	// Module checks run only on a real request.
-	modules := rule.hasChecks()
-	if modules {
+	if rule.hasChecks() {
 		answer.NotChecked = append(answer.NotChecked, "modules")
 	}
 	if !rule.Permitted() {
@@ -131,16 +137,12 @@ func (g *Generation) Decide(q Question, blocked func() bool) Answer {
 	if !rule.Public() {
 		// A real request also needs a valid token from the trusted issuer;
 		// the roles asked about stand for its verified roles.
-		answer.NotChecked = []string{"address", "token", "rate", "body"}
-		if modules {
-			answer.NotChecked = append(answer.NotChecked, "modules")
-		}
 		roles, ignored, reason := g.Admit(q.roles, rule, blocked)
 		answer.Roles, answer.Ignored = nonNil(roles), nonNil(ignored)
 		// As the request handler reads it: any reason but a block is the role check's.
 		switch reason {
 		case "":
-		case "account_blocked":
+		case CodeBlocked:
 			return refuse("blocked", reason)
 		default:
 			return refuse("role", CodeForbidden)
@@ -173,11 +175,11 @@ func (g *Generation) Route(path, method string, in Inbound) (t *target, rule *Ru
 // is not public: asserted roles are kept only when declared, then a blocked
 // account is refused before a missing permit. blocked reports whether the
 // account is on the blocked list. reason is empty when admitted, else
-// "account_blocked" or "no_permit".
+// CodeBlocked or "no_permit".
 func (g *Generation) Admit(asserted []string, rule *Rule, blocked func() bool) (roles, ignored []string, reason string) {
 	roles, ignored, reason = g.Authorise(asserted, rule)
 	if blocked() {
-		return roles, ignored, "account_blocked"
+		return roles, ignored, CodeBlocked
 	}
 	return roles, ignored, reason
 }

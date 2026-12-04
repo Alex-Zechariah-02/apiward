@@ -42,7 +42,7 @@ func PreviewDecision(g *compile.Generation, event Observed) (decision, code, ope
 			return Refused, compile.CodeUnauthenticated, rule.Operation(), true
 		}
 		if event.Stage == "blocked" {
-			return Refused, "account_blocked", rule.Operation(), true
+			return Refused, compile.CodeBlocked, rule.Operation(), true
 		}
 		if _, _, reason := g.Authorise(event.assertedRoles, rule); reason != "" {
 			return Refused, compile.CodeForbidden, rule.Operation(), true

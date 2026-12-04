@@ -247,7 +247,7 @@ func (h *Handler) identify(q *request, r *http.Request, g *compile.Generation, r
 	q.event.Roles, q.event.IgnoredRoles = roles, ignored
 	switch reason {
 	case "":
-	case "account_blocked":
+	case compile.CodeBlocked:
 		q.event.Reason = reason
 		q.reject(audit.StageRBAC, http.StatusForbidden, reason)
 		return nil, false

@@ -23,6 +23,11 @@ const (
 	LatestSchemaVersion = 5
 )
 
+// SupportedSchema reports whether version is a policy schema version the gateway accepts.
+func SupportedSchema(version int) bool {
+	return version == SchemaVersion || version == LatestSchemaVersion
+}
+
 // ProfileCore is the only enforcement profile that can be activated. Under it
 // the gateway enforces routing, the per-operation access flag, bearer JWT
 // authentication and role permits on every operation declared auth
@@ -74,6 +79,20 @@ type Access string
 
 // Auth is whether an operation needs a verified token: "required" or "none".
 type Auth string
+
+const (
+	// AccessAllow permits calls to the operation it is declared on.
+	AccessAllow Access = "allow"
+
+	// AccessDeny refuses every call to the operation it is declared on.
+	AccessDeny Access = "deny"
+
+	// AuthRequired requires a verified token to call the operation.
+	AuthRequired Auth = "required"
+
+	// AuthNone makes the operation public: no token is read.
+	AuthNone Auth = "none"
+)
 
 // Operation binds a method and target of an API to an access decision and
 // the controls that apply to it.
@@ -217,7 +236,7 @@ func DecodePolicy(document []byte, limits Limits) (Policy, error) {
 	if err := DecodeStrict(stripped, &p); err != nil {
 		return Policy{}, decodeError(stripped, err)
 	}
-	if p.SchemaVersion != SchemaVersion && p.SchemaVersion != LatestSchemaVersion {
+	if !SupportedSchema(p.SchemaVersion) {
 		return Policy{}, Invalid(CodeSchemaVersion, "schema_version")
 	}
 	for i, members := range taken {
@@ -253,7 +272,7 @@ func versionError(document []byte) error {
 	if json.Unmarshal(document, &header) != nil {
 		return Invalid(CodeSchemaInvalid, "")
 	}
-	if header.SchemaVersion != SchemaVersion && header.SchemaVersion != LatestSchemaVersion {
+	if !SupportedSchema(header.SchemaVersion) {
 		return Invalid(CodeSchemaVersion, "schema_version")
 	}
 	return nil

@@ -93,8 +93,7 @@ func TestQuestionRepeatedHeader(t *testing.T) {
 	}
 }
 
-// The first public operation decides an API's preflight rule: without a rate
-// of its own, preflights are not counted, even when a later one has a rate.
+// The strictest public rate rule governs preflights even when the first public operation has none.
 func TestPreflightRateFirstPublic(t *testing.T) {
 	counted := &policy.RateRule{Algorithm: "sliding-window", Count: 4, WindowSeconds: 60, Key: "client_address"}
 	g, err := Compile(policy.Policy{

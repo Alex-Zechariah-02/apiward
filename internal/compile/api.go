@@ -97,13 +97,13 @@ func checkAPIs(p policy.Policy, apis map[string]*apiRule, rules map[string]*Rule
 				continue
 			}
 			methods[op.Method] = true
-			public = public && op.Auth == "none"
-			open = open || op.Auth == "none"
+			public = public && op.Auth == policy.AuthNone
+			open = open || op.Auth == policy.AuthNone
 			rate := rules[op.ID].rate
 			if rate != nil && (strictest == nil || rate.stricter(strictest)) {
 				strictest = rate
 			}
-			if op.Auth == "none" && rate != nil && (api.preflight == nil || rate.stricter(api.preflight)) {
+			if op.Auth == policy.AuthNone && rate != nil && (api.preflight == nil || rate.stricter(api.preflight)) {
 				api.preflight = rate
 			}
 		}

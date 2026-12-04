@@ -90,10 +90,10 @@ func isLoopbackDial(dial string) bool {
 func DenyAll(p policy.Policy) bool {
 	allowed := map[string]bool{}
 	for _, op := range p.Operations {
-		if op.Access != "allow" {
+		if op.Access != policy.AccessAllow {
 			continue
 		}
-		if op.Auth == "none" {
+		if op.Auth == policy.AuthNone {
 			return false
 		}
 		allowed[op.ID] = true

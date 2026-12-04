@@ -113,7 +113,9 @@ func (r *Rule) CORS() *CORS { return r.settings.cors }
 func (r *Rule) Response() *ResponseRule { return r.settings.response }
 
 // PreflightRate is the rate rule that limits CORS preflights to the rule's
-// API, per client address; nil when no public operation has one.
+// API, per client address: the strictest rate rule of the API's public
+// operations, or of all its operations when none is public; nil when none
+// of those has a rate rule.
 func (r *Rule) PreflightRate() *RateRule { return r.settings.preflight }
 
 // AddressAllowed reports whether the API's allow list admits the client
