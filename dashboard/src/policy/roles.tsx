@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react'
+// What one role may call under the active policy, chosen from tabs.
+
+import { useState } from 'react'
 import type { Override, Policy } from '../shared/api'
 import { capital } from './designer/model'
 import type { RequestEvent } from '../monitor/requests'
@@ -9,18 +11,12 @@ import { XRef } from '../shared/links'
 import { limitWords, publicTab, recentRequests, sharedLimit } from './policy'
 import { PermitMatrix } from './revision'
 
-// What one role may call under the active policy, chosen from tabs.
-
 // RolesSection shows what one role may call under the active policy, chosen
 // from tabs: its endpoints grouped by API in one table, the rate limit said
 // once per group, and the temporary rules that change it now listed beside
 // it, never merged in. A role comes only from a verified sign-in token.
-export function RolesSection(props: { policy: Policy; active: Override[]; recent: RequestEvent[]; canChange: boolean; linked: string | null }) {
+export function RolesSection(props: { policy: Policy; active: Override[]; recent: RequestEvent[]; canChange: boolean; chosen: string | null; choose: (role: string) => void }) {
   const { policy: doc, active } = props
-  const [chosen, setChosen] = useState(props.linked ?? doc.roles[0]?.id ?? publicTab)
-  useEffect(() => {
-    if (props.linked) setChosen(props.linked)
-  }, [props.linked])
   const [query, setQuery] = useState('')
   const seen = new Map<string, string[]>()
   for (const event of props.recent) {
@@ -37,7 +33,7 @@ export function RolesSection(props: { policy: Policy; active: Override[]; recent
       ? open.filter((operation) => operation.auth === 'none')
       : open.filter((operation) => doc.permits.some((permit) => permit.role === role && permit.operation === operation.id))
   const tabs: [string, string][] = [...doc.roles.map((role): [string, string] => [role.id, role.id]), [publicTab, 'Public']]
-  const role = tabs.some(([id]) => id === chosen) ? chosen : tabs[0][0]
+  const role = props.chosen !== null && tabs.some(([id]) => id === props.chosen) ? props.chosen : tabs[0][0]
   const allowed = allowedFor(role)
   const shown = allowed.filter((operation) => matches(query, operation.id, operation.api, `${operation.method} ${operation.target}`))
   const groups = [...new Set(shown.map((operation) => operation.api))].map((api) => ({
@@ -66,7 +62,7 @@ export function RolesSection(props: { policy: Policy; active: Override[]; recent
             aria-selected={id === role}
             aria-controls="role-view"
             tabIndex={id === role ? 0 : -1}
-            onClick={() => setChosen(id)}
+            onClick={() => props.choose(id)}
             onKeyDown={(event) => {
               const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
               let next = step ? (index + step + tabs.length) % tabs.length : -1
@@ -74,7 +70,7 @@ export function RolesSection(props: { policy: Policy; active: Override[]; recent
               if (event.key === 'End') next = tabs.length - 1
               if (next < 0) return
               event.preventDefault()
-              setChosen(tabs[next][0])
+              props.choose(tabs[next][0])
               document.getElementById(`role-tab-${next}`)?.focus()
             }}
           >

@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react'
 import type { Operation } from '../shared/api'
 import { decodeOverrides, decodePage, decodeRevision } from '../shared/decode'
-import { usePaged, useResource } from '../shared/hooks'
+import { usePaged, useRereadWhen, useResource } from '../shared/hooks'
+import { useGatewayState } from '../shared/context'
 import { decodeRequestEvent } from '../monitor/decode'
 import { Badge, Empty, TableScroll } from '../shared/ui'
 import { PageHeader } from '../app/header'
@@ -31,12 +32,20 @@ export function PolicyView({ admin, can, open }: ViewProps) {
     rules.refresh()
     recent.refresh()
   }
+  // A trial, a kept or undone change, or a temporary rule that starts or ends
+  // changes the gateway's status; the page then reads its policy and rules again.
+  const state = useGatewayState()
+  useRereadWhen(state.version, refresh)
   const revision = policy.reply?.kind === 'ok' ? policy.reply.body : undefined
   const none = policy.reply?.kind === 'refused' && policy.reply.error === 'no_confirmed_policy'
   const [part, setPart] = useState<Part>('roles')
   // A link from another page opens one version's detail or one role's tab.
   const linkedVersion = useFocus('version')
   const linkedRole = useFocus('role')
+  // The chosen role outlives the Roles tab: a role link shows its role until
+  // another is chosen, and a link followed earlier never replaces that choice.
+  const [choice, setChoice] = useState({ link: linkedRole, role: linkedRole })
+  const role = choice.link === linkedRole ? choice.role : linkedRole
   useEffect(() => {
     if (linkedVersion && /^\d+$/.test(linkedVersion)) {
       setPart('history')
@@ -176,7 +185,8 @@ export function PolicyView({ admin, can, open }: ViewProps) {
           <div id="versions-part" role="tabpanel" aria-labelledby={`versions-tab-${part}`}>
             {part === 'roles' ? (
               <RolesSection
-                linked={linkedRole}
+                chosen={role}
+                choose={(next) => setChoice({ link: linkedRole, role: next })}
                 policy={revision.document}
                 active={rules.reply?.kind === 'ok' ? rules.reply.body.overrides : []}
                 recent={recent.reply?.kind === 'ok' ? recent.reply.body.items : []}

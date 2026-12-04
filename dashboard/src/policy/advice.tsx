@@ -104,16 +104,27 @@ const decodeAdvice: Decoder<AdviceAnswer> = (raw) => {
 export function AdviceView({ admin }: ViewProps) {
   const id = useId()
   const [candidate, setCandidate] = useState<number | null>(null)
-  const open = useValidatedCandidates(admin)
-  const advice = useResource((signal) => admin.get(`/admin/advice${candidate !== null ? `?candidate=${candidate}` : ''}`, decodeAdvice, signal), [candidate])
+  const drafts = useValidatedCandidates(admin)
+  const open = drafts.items
+  // A draft withdrawn since the list was read is neither offered nor asked about.
+  const chosen = open.some((c) => c.id === candidate) ? candidate : null
+  const advice = useResource((signal) => admin.get(`/admin/advice${chosen !== null ? `?candidate=${chosen}` : ''}`, decodeAdvice, signal), [chosen])
   return (
     <>
       <PageHeader title="Advice" lede="Settings worth a second look and permissions no request has used. Advice only.">
-        <ReadStamp okAt={advice.last?.at ?? null} failed={advice.failed} loading={advice.loading} onRefresh={advice.refresh} />
+        <ReadStamp
+          okAt={advice.last?.at ?? null}
+          failed={advice.failed}
+          loading={advice.loading}
+          onRefresh={() => {
+            advice.refresh()
+            drafts.refresh()
+          }}
+        />
       </PageHeader>
       <div className="section card card-pad log-form">
         <Field id={`${id}-policy`} label="Policy">
-          <select id={`${id}-policy`} className="input" value={candidate ?? ''} onChange={(e) => setCandidate(parseCandidateChoice(e.target.value, open))}>
+          <select id={`${id}-policy`} className="input" value={chosen ?? ''} onChange={(e) => setCandidate(parseCandidateChoice(e.target.value, open))}>
             <option value="">The policy in force</option>
             {open.map((c) => (
               <option key={c.id} value={c.id}>

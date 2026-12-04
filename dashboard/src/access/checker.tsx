@@ -34,7 +34,7 @@ function conditionsOf(operation: Operation): { host: string; headers: Record<str
 
 export function AccessCheckView({ admin }: ViewProps) {
   const id = useId()
-  const open = useValidatedCandidates(admin)
+  const open = useValidatedCandidates(admin).items
   const [form, setFields] = useState<{ role: string; subject: string; endpoint: string; candidate: number | null }>({
     role: '',
     subject: '',

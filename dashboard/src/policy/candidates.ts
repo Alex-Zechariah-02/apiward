@@ -5,9 +5,12 @@ import { decodeCandidate, decodePage } from '../shared/decode'
 import { useResource } from '../shared/hooks'
 import { newKey, type Admin } from '../shared/http'
 
-export function useValidatedCandidates(admin: Admin): Candidate[] {
+// useValidatedCandidates lists the draft changes the gateway has validated;
+// refresh reads the list again.
+export function useValidatedCandidates(admin: Admin): { items: Candidate[]; refresh: () => void } {
   const drafts = useResource((signal) => admin.get('/admin/candidates', decodePage(decodeCandidate), signal), [])
-  return drafts.reply?.kind === 'ok' ? drafts.reply.body.items.filter((c) => c.status === 'validated') : []
+  const items = drafts.reply?.kind === 'ok' ? drafts.reply.body.items.filter((c) => c.status === 'validated') : []
+  return { items, refresh: drafts.refresh }
 }
 
 export function parseCandidateChoice(value: string, candidates: readonly Candidate[]): number | null {

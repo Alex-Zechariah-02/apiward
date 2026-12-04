@@ -30,7 +30,7 @@ import { AdviceView } from '../policy/advice'
 import { LimitsView } from '../policy/limits'
 import { SecurityLogView } from '../monitor/log'
 import type { DesignerDraft } from '../policy/designer/model'
-import { isView, viewTitles, type Handoff, type View } from './views'
+import { connectHandoff, isView, viewTitles, type Handoff, type View } from './views'
 import { readSidebar, Sidebar } from './sidebar'
 
 const Designer = lazy(() => import('../policy/designer/designer').then((module) => ({ default: module.Designer })))
@@ -100,6 +100,11 @@ export function Shell(props: {
     },
   }
   const memory = useRef(createMemory()).current
+  // A Connect an API request belongs to the visit it opened: leaving the
+  // Policy page before the flow starts drops it.
+  useEffect(() => {
+    if (view !== 'policy') memory.delete(connectHandoff)
+  }, [view, memory])
   const paused = usePaused(critical)
   const outcomes = useContext(Outcomes)
 

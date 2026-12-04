@@ -77,5 +77,6 @@ export function focusParam(name: string, hash = window.location.hash): string | 
 }
 
 // connectHandoff is the page memory's key another page sets to open the
-// Policy page with Connect an API open; the Policy page clears it on use.
+// Policy page with Connect an API open; the Policy page clears it on use,
+// and the shell when the view leaves the Policy page first.
 export const connectHandoff = memoryKey<boolean>('policy.connect')
