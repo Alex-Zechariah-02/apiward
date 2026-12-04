@@ -1,15 +1,17 @@
 // Files of the policy subcommands: bounded reads, and two outputs written
-// in a fixed order, both or neither, never over an existing file.
+// in a fixed order, both or neither; a foreign existing file is never replaced.
 
 package openapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 )
@@ -70,11 +72,11 @@ type newFile struct {
 // writeNew writes each file whole to a temporary in its directory, synced
 // and closed, then links it into place in the given order: a link never
 // replaces an existing file, and a failure removes the temporaries and the
-// names already linked, so no existing file is changed, a failure leaves no
-// partial output and the same command fails the same way every time. A run
-// killed while writing leaves at most a hidden temporary a retry ignores,
-// never a final name that makes it refuse. Each file's directory is synced,
-// so both names survive a power cut once the command succeeds.
+// names linked or adopted, so a failure leaves no partial output. When a kill
+// between two links left the first name beside its temporary, a retry whose
+// bytes match adopts it as its own unfinished output and writes the rest.
+// Each file's directory is synced, so both names survive a power cut once
+// the command succeeds.
 func writeNew(files []newFile) error {
 	var temps []string
 	var failure error
@@ -93,12 +95,20 @@ func writeNew(files []newFile) error {
 		}
 	}()
 	linked := 0
+	adopted := ""
 	for i, temporary := range temps {
 		if failure != nil {
 			break
 		}
 		err := os.Link(temporary, files[i].path)
 		if errors.Is(err, fs.ErrExist) {
+			if i == 0 && len(files) == 2 {
+				if orphan, ok := unfinished(files[i], files[1].path); ok {
+					adopted = orphan
+					linked++
+					continue
+				}
+			}
 			failure = fmt.Errorf("%s already exists; choose a new file", files[i].path)
 			break
 		}
@@ -107,6 +117,9 @@ func writeNew(files []newFile) error {
 			break
 		}
 		linked++
+	}
+	if adopted != "" {
+		temps = append(temps, adopted)
 	}
 	for i := range linked {
 		if failure == nil {
@@ -121,6 +134,38 @@ func writeNew(files []newFile) error {
 		}
 	}
 	return failure
+}
+
+// unfinished returns the temporary whose hard link is f.path when that file
+// holds exactly f's bytes and next is absent: the state a kill between two
+// links leaves. Without both proofs the file is foreign and stays untouched.
+func unfinished(f newFile, next string) (string, bool) {
+	if _, err := os.Lstat(next); !errors.Is(err, fs.ErrNotExist) {
+		return "", false
+	}
+	data, err := filecheck.Read(f.path, int64(len(f.data)), nil)
+	if err != nil || !bytes.Equal(data, f.data) {
+		return "", false
+	}
+	info, err := os.Stat(f.path)
+	if err != nil {
+		return "", false
+	}
+	entries, err := os.ReadDir(filepath.Dir(f.path))
+	if err != nil {
+		return "", false
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, ".out-") || !strings.HasSuffix(name, ".tmp") {
+			continue
+		}
+		candidate, err := entry.Info()
+		if err == nil && os.SameFile(info, candidate) {
+			return filepath.Join(filepath.Dir(f.path), name), true
+		}
+	}
+	return "", false
 }
 
 // stage writes f's content to a temporary file in f's directory, synced and

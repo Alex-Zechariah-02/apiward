@@ -192,7 +192,7 @@ func (m *mapper) body(object map[string]any, pointer string, c *candidate, s *sc
 	raw, present := object["requestBody"]
 	if !present {
 		if c.maxBytes > 0 {
-			return refuse(CodeExtension, "x-apiward-max-bytes", "x-apiward-max-bytes needs a request body.")
+			return refuse(CodeExtension, maxBytesExtension, maxBytesExtension+" needs a request body.")
 		}
 		return nil
 	}

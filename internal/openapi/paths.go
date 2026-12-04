@@ -159,7 +159,7 @@ func (m *mapper) operation(method, path string, item map[string]any, itemPointer
 		return nil, refused
 	}
 	if c.op.Auth != "required" && len(c.roles) > 0 {
-		return nil, refuse(CodeExtension, "x-apiward-roles", "x-apiward-roles names who may call a signed-in operation; this one is public.")
+		return nil, refuse(CodeExtension, rolesExtension, rolesExtension+" names who may call a signed-in operation; this one is public.")
 	}
 	c.entry.Auth = c.op.Auth
 	s := &schemas{root: m.root, operation: id}
@@ -250,7 +250,8 @@ func suggest(operationID, method, path string, prefix int) string {
 	var b strings.Builder
 	dash := false
 	for _, r := range source {
-		valid := r < 128 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-')
+		// The API prefix starts the identifier, so test each rune after a letter.
+		valid := policy.CheckID("a"+string(r), "id") == nil
 		if valid && r != '-' {
 			b.WriteRune(r)
 			dash = false

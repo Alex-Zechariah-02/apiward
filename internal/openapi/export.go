@@ -19,6 +19,9 @@ import (
 // scheme is the bearer security scheme every signed-in operation names.
 const scheme = "apiward"
 
+// restParameter is the path segment a widened target exports as.
+const restParameter = "rest"
+
 // ExportOptions are the administrator's choices for one export.
 type ExportOptions struct {
 	API          string        // the API to describe
@@ -145,7 +148,7 @@ func describe(op policy.Operation, roles []string, report *ExportReport) (string
 	}
 	if op.Target == "/*" {
 		report.Changed = append(report.Changed, Changed{Operation: op.ID, Field: "target",
-			Note: "Not exported: /* matches every path; as /{rest} it would not import back, since a path whose only segment is templated is refused."})
+			Note: "Not exported: /* matches every path; as /{" + restParameter + "} it would not import back, since a path whose only segment is templated is refused."})
 		return "", nil
 	}
 	operation := map[string]any{"operationId": op.ID, accessExtension: op.Access, "security": []any{}}
@@ -157,11 +160,11 @@ func describe(op policy.Operation, roles []string, report *ExportReport) (string
 	}
 	path, parameters := op.Target, []any{}
 	if prefix, cut := strings.CutSuffix(op.Target, "*"); cut {
-		path = prefix + "{rest}"
+		path = prefix + "{" + restParameter + "}"
 		operation[targetExtension] = op.Target
-		parameters = append(parameters, map[string]any{"name": "rest", "in": "path", "required": true, "schema": map[string]any{"type": "string"}})
+		parameters = append(parameters, map[string]any{"name": restParameter, "in": "path", "required": true, "schema": map[string]any{"type": "string"}})
 		report.Changed = append(report.Changed, Changed{Operation: op.ID, Field: "target",
-			Note: "In OpenAPI {rest} is one path segment; the gateway also matches deeper paths under " + prefix + "."})
+			Note: "In OpenAPI {" + restParameter + "} is one path segment; the gateway also matches deeper paths under " + prefix + "."})
 	}
 	if op.Auth == "required" { // the compiler permits only signed-in operations
 		sorted := slices.Clone(roles)
