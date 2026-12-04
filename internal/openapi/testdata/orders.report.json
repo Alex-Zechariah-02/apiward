@@ -24,7 +24,7 @@
     {"operation": "orders.updateOrder", "field": "body.schema.additionalProperties", "value": true, "note": "set false to refuse unknown fields"}
   ],
   "changed": [
-    {"operation": "orders.updateOrder", "field": "body", "note": "The description allows no body; the gateway refuses a request without one (415 without a JSON Content-Type, else 400 malformed_json)."},
+    {"operation": "orders.updateOrder", "field": "body", "note": "The description allows no body; the gateway refuses a request without one (415 without a JSON Content-Type, else 415 content_encoding unless Content-Encoding is absent or identity, else 400 malformed_json)."},
     {"operation": "orders.updateOrder", "field": "body.media_type", "note": "The gateway accepts only Content-Type application/json; a request sent as application/merge-patch+json is refused with 415."}
   ],
   "refused": [

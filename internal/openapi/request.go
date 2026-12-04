@@ -15,7 +15,7 @@ import (
 
 // emptyBodyNote states the gateway's behaviour (internal/pipeline/validation.go
 // readBody) for a request without a body to an operation with a body rule.
-const emptyBodyNote = "The description allows no body; the gateway refuses a request without one (415 without a JSON Content-Type, else 400 malformed_json)."
+const emptyBodyNote = "The description allows no body; the gateway refuses a request without one (415 without a JSON Content-Type, else 415 content_encoding unless Content-Encoding is absent or identity, else 400 malformed_json)."
 
 // security sets the operation's sign-in from the effective requirement.
 func (m *mapper) security(object map[string]any, c *candidate) *refusal {
