@@ -17,6 +17,13 @@ import (
 	josejson "github.com/go-jose/go-jose/v4/json"
 )
 
+const (
+	malformedBearer   = "malformed_credential" // #nosec G101 -- a refusal reason code, not a credential
+	unsupportedHeader = "unsupported_header"
+	invalidClaims     = "invalid_claims"
+	wrongAudience     = "wrong_audience"
+)
+
 // verifiedToken is constructed only after signature and claim checks succeed.
 // Its asserted roles still need filtering through the captured policy.
 type verifiedToken struct {
@@ -33,11 +40,11 @@ func bearerToken(fields []string) (string, string) {
 		return "", "missing_credential"
 	}
 	if len(fields) > 1 {
-		return "", "malformed_credential"
+		return "", malformedBearer
 	}
 	scheme, token, found := strings.Cut(fields[0], " ")
 	if !found || !strings.EqualFold(scheme, "Bearer") || !isCompactToken(token) {
-		return "", "malformed_credential"
+		return "", malformedBearer
 	}
 	return token, ""
 }
@@ -72,7 +79,7 @@ func isCompactToken(token string) bool {
 // that only to refuse it.
 func (v *Verifier) verify(token string, now time.Time) (verifiedToken, string) {
 	if !isCompactToken(token) {
-		return verifiedToken{}, "malformed_credential"
+		return verifiedToken{}, malformedBearer
 	}
 	header, rest, _ := strings.Cut(token, ".")
 	body, sealed, _ := strings.Cut(rest, ".")
@@ -86,11 +93,11 @@ func (v *Verifier) verify(token string, now time.Time) (verifiedToken, string) {
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(body)
 	if err != nil {
-		return verifiedToken{}, "malformed_credential"
+		return verifiedToken{}, malformedBearer
 	}
 	signature, err := base64.RawURLEncoding.DecodeString(sealed)
 	if err != nil {
-		return verifiedToken{}, "malformed_credential"
+		return verifiedToken{}, malformedBearer
 	}
 	// RS256 is RSASSA-PKCS1-v1_5 with SHA-256 over the encoded header, a dot
 	// and the encoded payload (RFC 7515 section 5.2, RFC 7518 section 3.3);
@@ -118,28 +125,28 @@ func (v *Verifier) verify(token string, now time.Time) (verifiedToken, string) {
 func checkHeader(segment string) (string, string) {
 	data, err := base64.RawURLEncoding.DecodeString(segment)
 	if err != nil {
-		return "", "malformed_credential"
+		return "", malformedBearer
 	}
 	var header map[string]any
 	if err := josejson.Unmarshal(data, &header); err != nil || header == nil {
-		return "", "malformed_credential"
+		return "", malformedBearer
 	}
 	if alg, _ := header["alg"].(string); alg != string(jose.RS256) {
-		return "", "unsupported_header"
+		return "", unsupportedHeader
 	}
 	kid, ok := header["kid"].(string)
 	if !ok || !isTrustValue(kid) {
-		return "", "unsupported_header"
+		return "", unsupportedHeader
 	}
 	for name, value := range header {
 		switch name {
 		case "alg", "kid":
 		case "typ":
 			if typ, ok := value.(string); !ok || !strings.EqualFold(typ, "JWT") {
-				return "", "unsupported_header"
+				return "", unsupportedHeader
 			}
 		default:
-			return "", "unsupported_header"
+			return "", unsupportedHeader
 		}
 	}
 	return kid, ""
@@ -151,27 +158,27 @@ func checkHeader(segment string) (string, string) {
 func (v *Verifier) checkClaims(payload []byte, now time.Time) (verifiedToken, string) {
 	var claims map[string]any
 	if err := josejson.Unmarshal(payload, &claims); err != nil || claims == nil {
-		return verifiedToken{}, "invalid_claims"
+		return verifiedToken{}, invalidClaims
 	}
 
 	subject, ok := claims["sub"].(string)
 	if !ok || !policy.IsSubjectID(subject) {
-		return verifiedToken{}, "invalid_claims"
+		return verifiedToken{}, invalidClaims
 	}
 	expires, ok := numericDate(claims["exp"])
 	if !ok {
-		return verifiedToken{}, "invalid_claims"
+		return verifiedToken{}, invalidClaims
 	}
 	var notBefore time.Time
 	if value, present := claims["nbf"]; present {
 		if notBefore, ok = numericDate(value); !ok {
-			return verifiedToken{}, "invalid_claims"
+			return verifiedToken{}, invalidClaims
 		}
 	}
 
 	issuer, ok := claims["iss"].(string)
 	if !ok {
-		return verifiedToken{}, "invalid_claims"
+		return verifiedToken{}, invalidClaims
 	}
 	if issuer != v.issuer {
 		return verifiedToken{}, "wrong_issuer"
@@ -183,12 +190,12 @@ func (v *Verifier) checkClaims(payload []byte, now time.Time) (verifiedToken, st
 	if value, present := claims["roles"]; present {
 		items, ok := value.([]any)
 		if !ok || len(items) > policy.MaxTokenRoles {
-			return verifiedToken{}, "invalid_claims"
+			return verifiedToken{}, invalidClaims
 		}
 		for _, item := range items {
 			role, ok := item.(string)
 			if !ok || policy.CheckID(role, "roles") != nil {
-				return verifiedToken{}, "invalid_claims"
+				return verifiedToken{}, invalidClaims
 			}
 			roles = append(roles, role)
 		}
@@ -214,7 +221,7 @@ func (v *Verifier) checkAudience(value any) string {
 	switch audience := value.(type) {
 	case string:
 		if audience != v.audience {
-			return "wrong_audience"
+			return wrongAudience
 		}
 		return ""
 	case []any:
@@ -222,16 +229,16 @@ func (v *Verifier) checkAudience(value any) string {
 		for _, item := range audience {
 			name, ok := item.(string)
 			if !ok {
-				return "invalid_claims"
+				return invalidClaims
 			}
 			named = named || name == v.audience
 		}
 		if !named {
-			return "wrong_audience"
+			return wrongAudience
 		}
 		return ""
 	default:
-		return "invalid_claims"
+		return invalidClaims
 	}
 }
 

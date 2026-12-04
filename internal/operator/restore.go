@@ -19,6 +19,8 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
+const restoreSuffix = ".restore"
+
 // runRestore performs a declared historical restore. The backup is copied
 // through SQLite into a staging file next to the live database, checked, and
 // marked recovery_required there, with all restored authority quarantined,
@@ -45,7 +47,7 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 		return 1, err
 	}
 
-	staging := live + ".restore"
+	staging := live + restoreSuffix
 	if err := removeStagedDatabase(o.ctx, staging, manifest.Installation); err != nil {
 		return 1, err
 	}

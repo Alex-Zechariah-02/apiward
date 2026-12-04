@@ -4,6 +4,7 @@ package pipeline
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -174,7 +175,7 @@ func New(d Deps) (*Handler, error) {
 		limits.IPv6RatePrefix = DefaultIPv6RatePrefix
 	}
 	if limits.IPv6RatePrefix < MinIPv6RatePrefix || limits.IPv6RatePrefix > MaxIPv6RatePrefix {
-		return nil, errors.New("the IPv6 rate prefix must be 48 to 128")
+		return nil, fmt.Errorf("the IPv6 rate prefix must be %d to %d", MinIPv6RatePrefix, MaxIPv6RatePrefix)
 	}
 	extensions := module.Extensions()
 	ingress, err := compileIngress(extensions)

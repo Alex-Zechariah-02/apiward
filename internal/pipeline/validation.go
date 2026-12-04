@@ -93,10 +93,10 @@ func readBody(r *http.Request, body []byte, rule *compile.BodyRule) (any, *rejec
 		return nil, &rejection{http.StatusRequestEntityTooLarge, codeTooLarge, reasonTooLarge}
 	}
 	if !IsJSONMediaType(r.Header.Values("Content-Type")) {
-		return nil, &rejection{http.StatusUnsupportedMediaType, "unsupported_media_type", "media_type"}
+		return nil, &rejection{http.StatusUnsupportedMediaType, unsupportedMediaType, "media_type"}
 	}
 	if !identityCoded(r.Header.Values("Content-Encoding")) {
-		return nil, &rejection{http.StatusUnsupportedMediaType, "unsupported_media_type", "content_encoding"}
+		return nil, &rejection{http.StatusUnsupportedMediaType, unsupportedMediaType, "content_encoding"}
 	}
 	document, reason := policy.DecodeBounded(body, policy.MaxJSONDepth, policy.BodyValues(rule.MaxBytes()))
 	if reason != "" {

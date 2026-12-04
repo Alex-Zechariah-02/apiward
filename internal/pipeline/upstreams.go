@@ -56,7 +56,7 @@ func (h *Handler) takeUpstream(q *request, upstream string) bool {
 		return true
 	}
 	RetrySoon(q.w)
-	q.event.Reason = "upstream_busy"
-	q.reject(audit.StageAudit, http.StatusServiceUnavailable, "upstream_busy")
+	q.event.Reason = upstreamBusy
+	q.reject(audit.StageAudit, http.StatusServiceUnavailable, upstreamBusy)
 	return false
 }

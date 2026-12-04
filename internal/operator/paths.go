@@ -76,14 +76,14 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 	var paths []string
 	switch command {
 	case "backup":
-		paths = []string{flags["output"], flags["output"] + ".partial", manifestPath(flags["output"])}
+		paths = []string{flags["output"], flags["output"] + partialSuffix, manifestPath(flags["output"])}
 	case "restore":
 		if alias, err := pathsAlias(flags["backup"], cfg.Database); err != nil {
 			return err
 		} else if alias {
 			return errors.New("the backup cannot be the live database")
 		}
-		paths = []string{flags["backup"], manifestPath(flags["backup"]), cfg.Database + ".restore", cfg.Database + ".restore-wal", cfg.Database + ".restore-shm", cfg.Database + ".restore-journal"}
+		paths = []string{flags["backup"], manifestPath(flags["backup"]), cfg.Database + restoreSuffix, cfg.Database + restoreSuffix + "-wal", cfg.Database + restoreSuffix + "-shm", cfg.Database + restoreSuffix + "-journal"}
 	}
 	for i, path := range paths {
 		if err := store.RegularPath(path); err != nil {

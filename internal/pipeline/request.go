@@ -18,11 +18,13 @@ import (
 
 // Codes and reasons the pipeline writes in more than one place.
 const (
-	codeInternal   = "internal_error"
-	codeTooLarge   = "payload_too_large"
-	reasonPeer     = "invalid_peer_address"
-	reasonTooLarge = "too_large"
-	reasonRead     = "read_failed"
+	codeInternal         = "internal_error"
+	codeTooLarge         = "payload_too_large"
+	unsupportedMediaType = "unsupported_media_type"
+	upstreamBusy         = "upstream_busy"
+	reasonPeer           = "invalid_peer_address"
+	reasonTooLarge       = "too_large"
+	reasonRead           = "read_failed"
 )
 
 // request tracks one request through the stages for its security event.

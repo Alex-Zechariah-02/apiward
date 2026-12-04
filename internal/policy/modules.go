@@ -29,7 +29,7 @@ func takeModules(document []byte, ids []string) ([]byte, []map[string]json.RawMe
 	}
 	var operations []map[string]json.RawMessage
 	// A malformed operations member is left for the strict decoding to refuse.
-	if json.Unmarshal(root["operations"], &operations) != nil {
+	if json.Unmarshal(root[operationsMember], &operations) != nil {
 		return document, nil, nil
 	}
 	taken := make([]map[string]json.RawMessage, len(operations))
@@ -48,7 +48,7 @@ func takeModules(document []byte, ids []string) ([]byte, []map[string]json.RawMe
 		}
 	}
 	var err error
-	if root["operations"], err = json.Marshal(operations); err != nil {
+	if root[operationsMember], err = json.Marshal(operations); err != nil {
 		return nil, nil, Invalid(CodeSchemaInvalid, "")
 	}
 	stripped, err := json.Marshal(root)

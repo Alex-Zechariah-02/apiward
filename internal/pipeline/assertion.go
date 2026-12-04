@@ -11,7 +11,6 @@ import (
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/ed25519"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -106,15 +105,17 @@ func LoadSigner(path string) (*Signer, error) {
 	if err != nil {
 		return nil, errors.New("the key is not valid PKCS #8")
 	}
+	if err := checkIdentityKey(parsed); err != nil {
+		return nil, err
+	}
 	switch key := parsed.(type) {
 	case ed25519.PrivateKey:
 		return newEdSigner(key)
 	case *ecdsa.PrivateKey:
-		if key.Curve == elliptic.P256() {
-			return newSigner(key)
-		}
+		return newSigner(key)
+	default:
+		return nil, errIdentityKey
 	}
-	return nil, errors.New("the key must be Ed25519 or ECDSA P-256")
 }
 
 // newEdSigner derives the key ID, the JOSE header and the published key set

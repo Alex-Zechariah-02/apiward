@@ -31,6 +31,8 @@ type backupManifest struct {
 // backupKind is the audit record of a written backup, also when a retry records it again.
 const backupKind = "operator.backup"
 
+const partialSuffix = ".partial"
+
 func manifestPath(backup string) string { return backup + ".manifest.json" }
 
 // runBackup writes a consistent snapshot with VACUUM INTO, which reads the
@@ -104,7 +106,7 @@ func runBackup(o *operatorContext, flags map[string]string) (code int, err error
 		fmt.Printf("backup %s written (revision %d, sha256 %s)\n", output, existingManifest.Revision, existingSum)
 		return 0, nil
 	}
-	partial := output + ".partial"
+	partial := output + partialSuffix
 	if manifestFound {
 		return 1, errors.New("the backup manifest already exists")
 	}

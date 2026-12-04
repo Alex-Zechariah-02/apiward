@@ -15,6 +15,8 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
+const enrolmentPrefix = "enrolment secret for "
+
 func runEnrol(o *operatorContext, flags map[string]string) (int, error) {
 	name := flags["admin"]
 	if !store.IsAdminName(name) {
@@ -50,7 +52,7 @@ func runEnrol(o *operatorContext, flags map[string]string) (int, error) {
 	if err := st.MarkAudited(o.ctx, t.ID, time.Now()); err != nil {
 		return 1, err
 	}
-	if _, err := fmt.Printf("enrolment secret for %s (%v), valid until %s: %s\n", name, permissions.Names(), e.ExpiresAt.UTC().Format(time.RFC3339), secret); err != nil {
+	if _, err := fmt.Printf(enrolmentPrefix+"%s (%v), valid until %s: %s\n", name, permissions.Names(), e.ExpiresAt.UTC().Format(time.RFC3339), secret); err != nil {
 		return 1, fmt.Errorf("the enrolment secret was not written (%w); enrol %s again for a new one", err, name)
 	}
 	return 0, nil

@@ -16,6 +16,15 @@ import (
 	"unicode/utf8"
 )
 
+// Member names whose position decides how the scan treats their values.
+const (
+	operationsMember = "operations"
+	schemaMember     = "schema"
+	headersMember    = "headers"
+	whenMember       = "when"
+	corsMember       = "cors"
+)
+
 // CheckMembers rejects JSON nested deeper than maxDepth, and objects with a
 // repeated member name or a name outside [a-z0-9_]. encoding/json keeps the
 // last of repeated names and matches names case-insensitively, so without
@@ -132,13 +141,14 @@ func (c *container) member(name string) error {
 // freeValue reports a schema value: a member named "schema", or "headers"
 // outside "when" and "cors" objects.
 func freeValue(parent *container) bool {
-	return parent.lastName == "schema" || parent.lastName == "headers" && parent.name != "when" && parent.name != "cors"
+	return parent.lastName == schemaMember ||
+		parent.lastName == headersMember && parent.name != whenMember && parent.name != corsMember
 }
 
 // moduleValue reports a module member of an operation: the top of stack is
 // an object in the root's "operations" array.
 func moduleValue(stack []container, modules []string) bool {
-	if len(modules) == 0 || len(stack) != 3 || stack[1].name != "operations" || stack[1].object {
+	if len(modules) == 0 || len(stack) != 3 || stack[1].name != operationsMember || stack[1].object {
 		return false
 	}
 	return slices.Contains(modules, stack[2].lastName)
