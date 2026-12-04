@@ -111,7 +111,10 @@ type Outcome struct {
 // administrator who asked; once the security log has closed, the record is
 // counted as lost.
 func (c *Controller) unavailableOutcome(id, actor string) (Outcome, int) {
-	c.audit.Record(audit.Event{Kind: audit.TransitionRejected, Transition: id, Actor: actor, Reason: reasonUnavailable})
+	// A mutation called before Open has no security log to record in.
+	if c.audit != nil {
+		c.audit.Record(audit.Event{Kind: audit.TransitionRejected, Transition: id, Actor: actor, Reason: reasonUnavailable})
+	}
 	return Outcome{Transition: id, Outcome: store.OutcomeRejected, Reason: reasonUnavailable}, http.StatusServiceUnavailable
 }
 

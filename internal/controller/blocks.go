@@ -213,6 +213,7 @@ func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord
 	}
 	next := maps.Clone(current.list)
 	maps.DeleteFunc(next, func(_ string, e store.BlockedAddress) bool { return !e.Active(now) })
+	entry = entry.Owned()
 	previous, found := next[entry.Range]
 	cmd := command{record: t}
 	if t.Kind == store.KindAddressBlock {

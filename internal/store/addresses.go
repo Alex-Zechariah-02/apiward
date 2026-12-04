@@ -38,6 +38,17 @@ func (b BlockedAddress) Active(now time.Time) bool {
 	return active(b.ExpiresAt, now)
 }
 
+// Owned is the entry as it is stored: keyed by its masked prefix, with its
+// own copy of the expiry, so the caller's later writes cannot change it.
+func (b BlockedAddress) Owned() BlockedAddress {
+	b.Prefix = b.Prefix.Masked()
+	b.Range = b.Prefix.String()
+	if b.ExpiresAt != nil {
+		b.ExpiresAt = new(*b.ExpiresAt)
+	}
+	return b
+}
+
 // active is the one expiry rule of a block: no expiry, or now before it.
 func active(expires *time.Time, now time.Time) bool {
 	return expires == nil || now.Before(*expires)
