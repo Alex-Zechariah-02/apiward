@@ -10,6 +10,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -143,6 +144,57 @@ func TestPackedRejectsZeroSizeFirstMember(t *testing.T) {
 			t.Errorf("close %s: %v", path, cerr)
 		}
 		t.Fatal("a zero-sized first member was accepted")
+	}
+}
+
+// Covers the len(p.blocks) > 0 arm of the empty-block check.
+func TestPackedRejectsZeroSizeLastMember(t *testing.T) {
+	var packed bytes.Buffer
+	if _, err := writeBlocks(&packed, bytes.NewReader([]byte{'A'}), gzip.Header{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeBlocks(&packed, bytes.NewReader(nil), gzip.Header{}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "audit.log"+packedSuffix)
+	if err := os.WriteFile(path, packed.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := OpenLog(path)
+	if err == nil {
+		if cerr := reader.Close(); cerr != nil {
+			t.Errorf("close %s: %v", path, cerr)
+		}
+		t.Fatal("a zero-sized last member was accepted")
+	}
+	if !strings.Contains(err.Error(), "is empty") {
+		t.Fatalf("error %q: want %q", err, "is empty")
+	}
+}
+
+// Covers the empty-block check with neither arm true.
+func TestPackedKeepsSingleEmptyMember(t *testing.T) {
+	var packed bytes.Buffer
+	if _, err := writeBlocks(&packed, bytes.NewReader(nil), gzip.Header{}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "audit.log"+packedSuffix)
+	if err := os.WriteFile(path, packed.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := OpenLog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if end, err := reader.End(); err != nil || end != 0 {
+		t.Errorf("end %d, want 0 (%v)", end, err)
+	}
+	n, err := reader.ReadAt(make([]byte, 1), 0)
+	if n != 0 || !errors.Is(err, io.EOF) {
+		t.Errorf("read %d bytes, want an empty read (%v)", n, err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Errorf("close %s: %v", path, err)
 	}
 }
 
