@@ -21,12 +21,9 @@ func PreviewDecision(g *compile.Generation, event Observed) (decision, code, ope
 	if g.Conditioned(event.routingPath, event.Method) {
 		return "", "", "", false
 	}
-	target, rule := g.Match(event.routingPath, event.Method, compile.Inbound{})
-	if target == nil {
-		return Refused, compile.CodeNotFound, "", true
-	}
-	if rule == nil {
-		return Refused, compile.CodeMethod, "", true
+	_, rule, code := g.Route(event.routingPath, event.Method, compile.Inbound{})
+	if code != "" {
+		return Refused, code, "", true
 	}
 	if !rule.AddressAllowed(event.ClientAddress) {
 		return Refused, compile.CodeAddress, rule.Operation(), true

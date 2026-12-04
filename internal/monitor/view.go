@@ -162,22 +162,22 @@ func decision(recorded string) string {
 
 func stage(recorded, code string) string {
 	switch recorded {
-	case "FORWARD", "BIND":
+	case audit.StageName(audit.StageForward), audit.StageName(audit.StageBind):
 		return "forward"
-	case "ACCESS":
+	case audit.StageName(audit.StageAccess):
 		return "access"
-	case "JWT":
+	case audit.StageName(audit.StageJWT):
 		return "token"
-	case "RBAC":
+	case audit.StageName(audit.StageRBAC):
 		if code == compile.CodeBlocked {
 			return "blocked"
 		}
 		return "permit"
-	case "RATE":
+	case audit.StageName(audit.StageRate):
 		return "rate"
-	case "BODY", "VALIDATION", "INGRESS", "CANONICAL":
+	case audit.StageName(audit.StageBody), audit.StageName(audit.StageValidation), audit.StageName(audit.StageIngress), audit.StageName(audit.StageCanonical):
 		return "validation"
-	case "AUDIT", "CAPTURE":
+	case audit.StageName(audit.StageAudit), audit.StageName(audit.StageCapture):
 		return "record"
 	default:
 		return "route"
