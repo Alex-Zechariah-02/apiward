@@ -141,20 +141,11 @@ func checkSchema(schema map[string]any, field string) error {
 	}
 	slices.Sort(keywords)
 	for _, keyword := range keywords {
-		applies := true
-		switch keyword {
-		case "type", "enum":
-		case "properties", "required", "additionalProperties":
-			applies = types["object"]
-		case "minLength", "maxLength":
-			applies = types["string"]
-		case "minimum", "maximum":
-			applies = types["integer"] || types["number"]
-		case "items", "minItems", "maxItems":
-			applies = types["array"]
-		default:
+		appliesTo, supported := keywordTypes[keyword]
+		if !supported {
 			return policy.Invalid(policy.CodeUnsupported, "%s.%s", field, keyword)
 		}
+		applies := slices.ContainsFunc(appliesTo, func(name string) bool { return types[name] })
 		if !applies {
 			return policy.Invalid(policy.CodeInvalidValue, "%s.%s", field, keyword)
 		}

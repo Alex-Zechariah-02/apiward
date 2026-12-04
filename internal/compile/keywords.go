@@ -11,6 +11,21 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
+// keywordTypes is the supported subset: each keyword with the types it applies to.
+var keywordTypes = map[string][]string{
+	"type": schemaTypes, "enum": schemaTypes,
+	"properties": {"object"}, "required": {"object"}, "additionalProperties": {"object"},
+	"minLength": {"string"}, "maxLength": {"string"},
+	"minimum": {"integer", "number"}, "maximum": {"integer", "number"},
+	"items": {"array"}, "minItems": {"array"}, "maxItems": {"array"},
+}
+
+// SchemaKeyword reports whether keyword belongs to the supported JSON Schema subset.
+func SchemaKeyword(keyword string) bool {
+	_, ok := keywordTypes[keyword]
+	return ok
+}
+
 func checkArrayKeywords(schema map[string]any, field string) error {
 	value, present := schema["items"]
 	if !present {

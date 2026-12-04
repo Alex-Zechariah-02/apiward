@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
@@ -20,12 +21,6 @@ type refusal struct {
 
 func refuse(code, field, format string, args ...any) *refusal {
 	return &refusal{code: code, field: field, message: fmt.Sprintf(format, args...)}
-}
-
-// copied are the keywords the gateway enforces whose values need no conversion.
-var copied = map[string]bool{
-	"type": true, "enum": true, "required": true, "minLength": true, "maxLength": true,
-	"minimum": true, "maximum": true, "minItems": true, "maxItems": true,
 }
 
 var annotations = map[string]bool{
@@ -71,8 +66,8 @@ func (s *schemas) convert(node any, pointer, field string, depth int, refs []str
 		case isAnnotation(keyword):
 			s.annotations = append(s.annotations, Removed{Operation: s.operation, Field: at})
 			continue
-		case copied[keyword]:
-			s.values += count(value)
+		case !compile.SchemaKeyword(keyword):
+			return nil, refuse(CodeKeyword, at, "The keyword %q is not supported; dropping it would accept more than the description allows.", policy.Clip(keyword))
 		case keyword == "properties":
 			value, refused = s.properties(value, at, field+".properties", depth, refs)
 		case keyword == "items":
@@ -82,7 +77,7 @@ func (s *schemas) convert(node any, pointer, field string, depth int, refs []str
 				return nil, refuse(CodeKeyword, at, "Only true or false is supported for additionalProperties.")
 			}
 		default:
-			return nil, refuse(CodeKeyword, at, "The keyword %q is not supported; dropping it would accept more than the description allows.", policy.Clip(keyword))
+			s.values += count(value)
 		}
 		if refused != nil {
 			return nil, refused

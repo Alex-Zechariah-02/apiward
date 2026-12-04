@@ -24,7 +24,7 @@ const (
 // 16 times policy.MaxPolicyBytes, the largest policy the import can write,
 // as a description also carries text, examples and response schemas the
 // policy drops.
-const MaxSpecBytes = 1 << 20
+const MaxSpecBytes = 16 * policy.MaxPolicyBytes
 
 // formatOf chooses the format from the file extension alone.
 func formatOf(path string) (Format, error) {
