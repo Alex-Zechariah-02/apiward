@@ -42,13 +42,11 @@ func ParseProxies(entries []string) ([]netip.Prefix, error) {
 		}
 		// Peers are compared unmapped, and an IPv4 address never matches an
 		// IPv6 prefix: an IPv4-mapped prefix becomes the IPv4 one it names.
-		if prefix.Addr().Is4In6() {
-			if prefix.Bits() < policy.MappedBits {
-				return nil, fmt.Errorf("%q covers more than IPv4-mapped addresses", entry)
-			}
-			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-policy.MappedBits)
+		unmapped, ok := policy.Unmapped(prefix)
+		if !ok {
+			return nil, fmt.Errorf("%q covers more than IPv4-mapped addresses", entry)
 		}
-		prefixes = append(prefixes, prefix)
+		prefixes = append(prefixes, unmapped)
 	}
 	if len(prefixes) == 0 {
 		return nil, nil

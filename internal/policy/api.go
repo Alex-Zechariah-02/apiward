@@ -88,11 +88,18 @@ func ParseRange(text string) (netip.Prefix, bool) {
 	if err != nil || prefix.Masked() != prefix {
 		return netip.Prefix{}, false
 	}
-	if addr := prefix.Addr(); addr.Is4In6() {
-		if prefix.Bits() < MappedBits {
-			return netip.Prefix{}, false
-		}
-		prefix = netip.PrefixFrom(addr.Unmap(), prefix.Bits()-MappedBits)
+	return Unmapped(prefix)
+}
+
+// Unmapped returns an IPv4-mapped IPv6 prefix as the IPv4 prefix it covers
+// and any other prefix unchanged; false for a mapped prefix shorter than
+// MappedBits, which also covers addresses that are not IPv4-mapped.
+func Unmapped(prefix netip.Prefix) (netip.Prefix, bool) {
+	if !prefix.Addr().Is4In6() {
+		return prefix, true
 	}
-	return prefix, true
+	if prefix.Bits() < MappedBits {
+		return netip.Prefix{}, false
+	}
+	return netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-MappedBits), true
 }
