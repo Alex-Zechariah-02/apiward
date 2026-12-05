@@ -98,7 +98,7 @@ func (b *exposition) histogram(name, api string, bounds []float64, h histogram) 
 }
 
 func serveMetrics(w http.ResponseWriter, r *http.Request, o *Observations, gauges func() []Gauge) {
-	if r.Method != "GET" || r.RequestURI != "/metrics" {
+	if r.Method != http.MethodGet || r.RequestURI != "/metrics" {
 		http.NotFound(w, r)
 		return
 	}

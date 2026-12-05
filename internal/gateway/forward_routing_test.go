@@ -182,7 +182,7 @@ func TestNativeForwardingRoutingTable(t *testing.T) {
 			continue
 		}
 		got := r.to.Receipts()
-		if total != 1 || len(got) != 1 || got[0].Target != r.target || got[0].Path != r.path || got[0].Method != "GET" {
+		if total != 1 || len(got) != 1 || got[0].Target != r.target || got[0].Path != r.path || got[0].Method != http.MethodGet {
 			t.Errorf("%s: receipts %+v (total %d), want one at %s with target %q path %q", r.request, got, total, r.to.Name, r.target, r.path)
 		}
 	}
