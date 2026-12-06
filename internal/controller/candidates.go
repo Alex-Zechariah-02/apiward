@@ -5,6 +5,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -54,7 +55,10 @@ func (c *Controller) StageCandidate(ctx context.Context, t store.TransitionRecor
 	if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: t.Actor}); err != nil {
 		return auditUnavailable(t.ID)
 	}
-	canonical, _ := json.Marshal(policy)
+	canonical, err := json.Marshal(policy)
+	if err != nil {
+		return c.commitFailure(ctx, t.ID, fmt.Errorf("encoding policy: %w", err))
+	}
 	record := store.CandidateRecord{Parent: parent, Document: canonical, Checksum: store.DocumentChecksum(canonical), DenyAll: compile.DenyAll(policy), Actor: t.Actor}
 	id, err := c.store.CommitCandidate(ctx, t, record, now)
 	if err != nil {

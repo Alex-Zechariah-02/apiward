@@ -4,6 +4,7 @@ package admin
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -91,7 +92,10 @@ func (s *Server) handleImpact(w http.ResponseWriter, r *http.Request, who caller
 			operation = oldOperation
 		}
 		value := flip{Operation: operation, Subject: event.Subject, Roles: event.ClaimedRoles(), Before: old, After: current, AfterCode: monitor.OptionalString(code)}
-		key, _ := json.Marshal(value)
+		key, err := json.Marshal(value)
+		if err != nil {
+			panic(fmt.Errorf("encoding an impact group: %w", err))
+		}
 		if groups[string(key)] == nil {
 			groups[string(key)] = &value
 		}

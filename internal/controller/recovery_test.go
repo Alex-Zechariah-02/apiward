@@ -269,7 +269,10 @@ func eventsIn(t *testing.T, path, id, kind string) []audit.Event {
 	lines.Buffer(nil, audit.MaxRecordBytes)
 	for lines.Scan() {
 		var event audit.Event
-		if json.Unmarshal(lines.Bytes(), &event) == nil && event.Transition == id && event.Kind == kind {
+		if err := json.Unmarshal(lines.Bytes(), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Transition == id && event.Kind == kind {
 			events = append(events, event)
 		}
 	}

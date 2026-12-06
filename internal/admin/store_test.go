@@ -108,8 +108,8 @@ func handlesDatabase(signature ast.Node) bool {
 	ast.Inspect(signature, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.SelectorExpr:
-			pkg, _ := n.X.(*ast.Ident)
-			found = found || pkg != nil && (pkg.Name == "sql" && slices.Contains([]string{"DB", "Tx", "Conn", "Rows", "Stmt"}, n.Sel.Name) || pkg.Name == "os" && n.Sel.Name == "File")
+			pkg, ok := n.X.(*ast.Ident)
+			found = found || ok && (pkg.Name == "sql" && slices.Contains([]string{"DB", "Tx", "Conn", "Rows", "Stmt"}, n.Sel.Name) || pkg.Name == "os" && n.Sel.Name == "File")
 			return false
 		case *ast.Ident:
 			found = found || n.Name == "DB"
@@ -124,8 +124,8 @@ func opensFile(body ast.Node) bool {
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
 		if sel, ok := n.(*ast.SelectorExpr); ok {
-			pkg, _ := sel.X.(*ast.Ident)
-			found = found || pkg != nil && (pkg.Name == "os" && slices.Contains([]string{"OpenFile", "Create", "WriteFile"}, sel.Sel.Name) || pkg.Name == "sql" && sel.Sel.Name == "Open")
+			pkg, ok := sel.X.(*ast.Ident)
+			found = found || ok && (pkg.Name == "os" && slices.Contains([]string{"OpenFile", "Create", "WriteFile"}, sel.Sel.Name) || pkg.Name == "sql" && sel.Sel.Name == "Open")
 		}
 		return !found
 	})

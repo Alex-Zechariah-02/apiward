@@ -76,7 +76,13 @@ func TestSettleSeveralExpired(t *testing.T) {
 			Provisional    int64
 			RollbackTarget int64 `json:"rollback_target"`
 		}
-		if json.Unmarshal([]byte(line), &r) == nil && r.Kind == "tpo.expired" && (r.Provisional != 0 || r.RollbackTarget != 0) {
+		if line == "" {
+			continue
+		}
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("audit line: %v", err)
+		}
+		if r.Kind == "tpo.expired" && (r.Provisional != 0 || r.RollbackTarget != 0) {
 			t.Fatalf("expiry record names provisional %d and rollback target %d with no base pending", r.Provisional, r.RollbackTarget)
 		}
 	}

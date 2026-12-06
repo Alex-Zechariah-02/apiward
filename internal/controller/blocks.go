@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"strings"
@@ -22,7 +23,10 @@ import (
 )
 
 func controlError(code string) json.RawMessage {
-	body, _ := json.Marshal(map[string]string{"error": code})
+	body, err := json.Marshal(map[string]string{"error": code})
+	if err != nil {
+		panic(fmt.Errorf("encoding a control error: %w", err))
+	}
 	return body
 }
 

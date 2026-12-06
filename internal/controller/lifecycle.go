@@ -277,6 +277,13 @@ func (c *Controller) State() string { return c.mode() }
 
 // mode reads the deployment mode; "" before the first is set.
 func (c *Controller) mode() string {
-	state, _ := c.state.Load().(string)
+	value := c.state.Load()
+	if value == nil {
+		return ""
+	}
+	state, ok := value.(string)
+	if !ok {
+		return AdmissionUnavailable
+	}
 	return state
 }

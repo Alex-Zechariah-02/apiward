@@ -6,6 +6,7 @@ package monitor
 
 import (
 	"cmp"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -18,7 +19,10 @@ import (
 // published gauges, which published reads from the controller.
 func Metrics(o *Observations, gauges func() []Gauge) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		serveMetrics(w, r, o, gauges)
+		if err := serveMetrics(w, r, o, gauges); err != nil {
+			// A partial exposition must not end as a complete answer.
+			panic(http.ErrAbortHandler)
+		}
 	})
 }
 
@@ -97,10 +101,10 @@ func (b *exposition) histogram(name, api string, bounds []float64, h histogram) 
 	b.sample(name+"_count", count(h.count), "api", api)
 }
 
-func serveMetrics(w http.ResponseWriter, r *http.Request, o *Observations, gauges func() []Gauge) {
+func serveMetrics(w http.ResponseWriter, r *http.Request, o *Observations, gauges func() []Gauge) error {
 	if r.Method != http.MethodGet || r.RequestURI != "/metrics" {
 		http.NotFound(w, r)
-		return
+		return nil
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	// Copy under the metrics' own lock; sort and format after releasing it.
@@ -175,7 +179,10 @@ func serveMetrics(w http.ResponseWriter, r *http.Request, o *Observations, gauge
 	}
 	b.family("gateway_key_reload_failures_total", "counter")
 	b.sample("gateway_key_reload_failures_total", count(o.keyReloads.Load()))
-	_, _ = w.Write([]byte(b.text.String()))
+	if _, err := w.Write([]byte(b.text.String())); err != nil {
+		return fmt.Errorf("write metrics: %w", err)
+	}
+	return nil
 }
 
 // window writes the state of the window of recent requests and the live

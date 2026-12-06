@@ -1,11 +1,13 @@
-// Benchmarks of the monitor's request-path and control-plane costs: recording
-// a request, reading the window, scraping metrics and scanning the security
-// log. Each compares one workload before and after a change; none is a test.
+// Benchmarks of the monitor's request-path and control-plane costs and the
+// metrics answer's write-failure test. The benchmarks record a request, read
+// the window, scrape metrics and scan the security log; each compares one
+// workload before and after a change.
 
 package monitor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -71,8 +73,37 @@ func BenchmarkScrape(b *testing.B) {
 	handler := Metrics(o, func() []Gauge { return nil })
 	b.ReportAllocs()
 	for b.Loop() {
-		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/metrics", nil))
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		if recorder.Code != http.StatusOK {
+			b.Fatalf("status %d, want %d", recorder.Code, http.StatusOK)
+		}
 	}
+}
+
+type brokenWriter struct {
+	header http.Header
+}
+
+func (b *brokenWriter) Header() http.Header { return b.header }
+
+func (b *brokenWriter) Write([]byte) (int, error) {
+	return 0, errors.New("connection reset")
+}
+
+func (b *brokenWriter) WriteHeader(int) {}
+
+func TestMetricsWriteFailure(t *testing.T) {
+	defer func() {
+		recovered := recover()
+		err, ok := recovered.(error)
+		if !ok || !errors.Is(err, http.ErrAbortHandler) {
+			t.Fatalf("recovered %v, want http.ErrAbortHandler", recovered)
+		}
+	}()
+	writer := &brokenWriter{header: http.Header{}}
+	handler := Metrics(New(policy.DefaultWindow, policy.DefaultAPIs), func() []Gauge { return nil })
+	handler.ServeHTTP(writer, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 }
 
 // benchLog writes an audit file of about size bytes of request records.

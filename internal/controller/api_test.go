@@ -39,7 +39,10 @@ var exported = []string{
 // A new exported name is a new way into the authority, so it is listed here
 // on purpose or not at all.
 func TestControllerAPI(t *testing.T) {
-	files, _ := filepath.Glob("*.go")
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var got []string
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
@@ -50,7 +53,7 @@ func TestControllerAPI(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, decl := range file.Decls {
-			got = append(got, exportedNames(decl)...)
+			got = append(got, exportedNames(t, decl)...)
 		}
 	}
 	slices.Sort(got)
@@ -59,7 +62,8 @@ func TestControllerAPI(t *testing.T) {
 	}
 }
 
-func exportedNames(decl ast.Decl) []string {
+func exportedNames(t testing.TB, decl ast.Decl) []string {
+	t.Helper()
 	var names []string
 	switch d := decl.(type) {
 	case *ast.FuncDecl:
@@ -69,7 +73,11 @@ func exportedNames(decl ast.Decl) []string {
 			if star, ok := receiver.(*ast.StarExpr); ok {
 				receiver = star.X
 			}
-			name = receiver.(*ast.Ident).Name + "." + name
+			ident, ok := receiver.(*ast.Ident)
+			if !ok {
+				t.Fatalf("receiver type %T, want *ast.Ident", receiver)
+			}
+			name = ident.Name + "." + name
 		}
 		if ast.IsExported(d.Name.Name) {
 			names = append(names, name)

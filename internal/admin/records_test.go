@@ -5,6 +5,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -93,8 +94,26 @@ func TestWritesDeadline(t *testing.T) {
 	}))
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
-	detached.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(gone, http.MethodPost, "/admin/candidates", nil))
+	recorder := httptest.NewRecorder()
+	detached.ServeHTTP(recorder, httptest.NewRequestWithContext(gone, http.MethodPost, "/admin/candidates", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("detached write status: %d", recorder.Code)
+	}
 	if !live || deadline.IsZero() || time.Until(deadline) > controller.AdminWriteTimeout {
 		t.Fatalf("detached write: live %v, deadline %v", live, deadline)
 	}
+}
+
+// A key set whose write breaks off aborts the connection instead of ending
+// like a complete answer.
+func TestJWKSAbortsOnWriteFailure(t *testing.T) {
+	defer func() {
+		recovered := recover()
+		err, ok := recovered.(error)
+		if !ok || !errors.Is(err, http.ErrAbortHandler) {
+			t.Fatalf("recovered %v, want http.ErrAbortHandler", recovered)
+		}
+	}()
+	s := &Server{jwks: func() []byte { return []byte(`{"keys":[]}`) }}
+	s.handleJWKS(&brokenWriter{header: http.Header{}}, httptest.NewRequest(http.MethodGet, "/jwks", nil))
 }
