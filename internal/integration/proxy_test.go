@@ -29,7 +29,10 @@ func TestForwardedRequestAndResponseRoundTrip(t *testing.T) {
 		w.Header().Set("X-Upstream", "kept")
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		io.WriteString(w, `{"ok":true}`)
+		if _, err := io.WriteString(w, `{"ok":true}`); err != nil {
+			t.Errorf("writing the upstream response: %v", err)
+			return true
+		}
 		return true
 	}
 	e.Start(gatewaytest.Binaries.Plain)
@@ -76,7 +79,10 @@ func TestForwardedRequestMetadata(t *testing.T) {
 	e.A.Handle = func(w http.ResponseWriter, r *http.Request) bool {
 		w.Header().Set("Server", "upstream-server")
 		w.Header().Set("Keep-Alive", "timeout=99")
-		io.WriteString(w, "A ok")
+		if _, err := io.WriteString(w, "A ok"); err != nil {
+			t.Errorf("writing the upstream response: %v", err)
+			return true
+		}
 		return true
 	}
 	e.Start(gatewaytest.Binaries.Plain)
@@ -228,7 +234,9 @@ func TestUpstreamFailuresAreContained(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer conn.Close()
-		conn.SetDeadline(time.Now().Add(10 * time.Second))
+		if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
 		fmt.Fprint(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\n\r\n")
 		// The response is aborted: a head the gateway had not yet sent never
 		// arrives, and a started body ends early.

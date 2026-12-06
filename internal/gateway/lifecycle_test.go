@@ -195,7 +195,10 @@ func TestControllerOwnedByApplication(t *testing.T) {
 func TestControllerRefusesInvalidConfiguration(t *testing.T) {
 	// Serial: counts gateway goroutines across the whole test process.
 	privateKey := filepath.Join(t.TempDir(), "private.pem")
-	der, _ := x509.MarshalPKCS8PrivateKey(issuertest.New(2048).Key())
+	der, err := x509.MarshalPKCS8PrivateKey(issuertest.New(2048).Key())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(privateKey, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
 		t.Fatal(err)
 	}

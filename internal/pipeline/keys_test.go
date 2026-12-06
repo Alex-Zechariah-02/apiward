@@ -31,10 +31,22 @@ func TestTrustMaterialValidation(t *testing.T) {
 		return path
 	}
 	small, _ := rsa.GenerateKey(rand.Reader, 1024)
-	smallDER, _ := x509.MarshalPKIXPublicKey(&small.PublicKey)
-	ecKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	ecDER, _ := x509.MarshalPKIXPublicKey(&ecKey.PublicKey)
-	privateDER, _ := x509.MarshalPKCS8PrivateKey(issuer.Key())
+	smallDER, err := x509.MarshalPKIXPublicKey(&small.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecDER, err := x509.MarshalPKIXPublicKey(&ecKey.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateDER, err := x509.MarshalPKCS8PrivateKey(issuer.Key())
+	if err != nil {
+		t.Fatal(err)
+	}
 	pkcs1DER := x509.MarshalPKCS1PrivateKey(issuer.Key())
 	public := issuer.PublicPEM()
 

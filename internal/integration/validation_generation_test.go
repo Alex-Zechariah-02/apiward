@@ -144,8 +144,8 @@ func TestSchemaFollowsCapturedGeneration(t *testing.T) {
 				return gatewaytest.FindEvent(ev, "request.rejected", d.requestID) != nil
 			}), "request.rejected", d.requestID)
 		}
-		generation, _ := ev["generation"].(string)
-		if ev == nil || ev["stage"] != "VALIDATION" || accepts[generation] == kindOf(d.body) {
+		generation, ok := ev["generation"].(string)
+		if !ok || ev["stage"] != "VALIDATION" || accepts[generation] == kindOf(d.body) {
 			t.Fatalf("rejection of %s: event %v, generation schema %s", d.body, ev, accepts[generation])
 		}
 	}

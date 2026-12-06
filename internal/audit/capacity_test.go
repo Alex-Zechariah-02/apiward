@@ -77,7 +77,11 @@ func TestEvictionRecordsBeforeDeleting(t *testing.T) {
 	a := OpenAudit(path, Settings{MaxBytes: 4 << 10, MaxFiles: 64, WhenFull: FullEvict, Storage: Storage{Archive: archive}})
 	var files []RotatedFile
 	commitUntil(t, a, func() bool {
-		files, _ = RotatedFiles(path, archive)
+		var err error
+		files, err = RotatedFiles(path, archive)
+		if err != nil {
+			t.Fatal(err)
+		}
 		return len(files) > 1 && files[0].Dir == archive && files[1].Dir == archive
 	})
 	oldest, err := os.ReadFile(files[0].Path())

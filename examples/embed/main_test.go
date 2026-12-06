@@ -34,7 +34,10 @@ func TestMain(m *testing.M) {
 
 func TestEmbedServes(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, "items from "+r.URL.Path)
+		if _, err := io.WriteString(w, "items from "+r.URL.Path); err != nil {
+			t.Errorf("write upstream response: %v", err)
+			return
+		}
 	}))
 	defer upstream.Close()
 	dir := t.TempDir()

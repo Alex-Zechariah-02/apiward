@@ -55,8 +55,15 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 	t.Run("stall after the header", func(t *testing.T) {
 		cancelled := make(chan time.Time, 1)
 		set(func(w http.ResponseWriter, r *http.Request) {
-			io.WriteString(w, "partial ")
-			w.(http.Flusher).Flush()
+			if _, err := io.WriteString(w, "partial "); err != nil {
+				t.Errorf("writing the partial response: %v", err)
+				return
+			} else if flusher, ok := w.(http.Flusher); !ok {
+				t.Error("the response writer cannot flush")
+				return
+			} else {
+				flusher.Flush()
+			}
 			select {
 			case <-r.Context().Done():
 				cancelled <- time.Now()
@@ -94,7 +101,12 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 		set(func(w http.ResponseWriter, r *http.Request) {
 			for i := range 12 {
 				fmt.Fprint(w, i%10)
-				w.(http.Flusher).Flush()
+				flusher, ok := w.(http.Flusher)
+				if !ok {
+					t.Error("the response writer cannot flush")
+					return
+				}
+				flusher.Flush()
 				time.Sleep(idle * 2 / 5)
 			}
 		})
@@ -112,7 +124,10 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 	t.Run("pause before the header", func(t *testing.T) {
 		set(func(w http.ResponseWriter, r *http.Request) {
 			time.Sleep(3 * idle)
-			io.WriteString(w, "late")
+			if _, err := io.WriteString(w, "late"); err != nil {
+				t.Errorf("writing the late response: %v", err)
+				return
+			}
 		})
 		if code, body := e.Get("/a/x"); code != http.StatusOK || body != "late" {
 			t.Fatalf("pause before the header: %d %q", code, body)
@@ -139,8 +154,12 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			conn.SetDeadline(time.Now().Add(10 * time.Second))
-			io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\n\r\n")
+			if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\n\r\n"); err != nil {
+				t.Fatal(err)
+			}
 			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 			if (err == nil) != tc.response {
 				t.Fatalf("%d of %d bytes sent: response %v, want %v (%v)", sent, 2*sent, err == nil, tc.response, err)
@@ -162,8 +181,15 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 	t.Run("client leaves during the response", func(t *testing.T) {
 		cancelled := make(chan struct{})
 		set(func(w http.ResponseWriter, r *http.Request) {
-			io.WriteString(w, "first")
-			w.(http.Flusher).Flush()
+			if _, err := io.WriteString(w, "first"); err != nil {
+				t.Errorf("writing the first part: %v", err)
+				return
+			} else if flusher, ok := w.(http.Flusher); !ok {
+				t.Error("the response writer cannot flush")
+				return
+			} else {
+				flusher.Flush()
+			}
 			select {
 			case <-r.Context().Done():
 				close(cancelled)
@@ -200,8 +226,15 @@ func TestNativeForwardingReleasesStalledExchanges(t *testing.T) {
 	before := goroutines(transportGoroutine)
 	var cancelled atomic.Int64
 	e.A.Handle = func(w http.ResponseWriter, r *http.Request) bool {
-		io.WriteString(w, "partial")
-		w.(http.Flusher).Flush()
+		if _, err := io.WriteString(w, "partial"); err != nil {
+			t.Errorf("writing the partial response: %v", err)
+			return true
+		} else if flusher, ok := w.(http.Flusher); !ok {
+			t.Error("the response writer cannot flush")
+			return true
+		} else {
+			flusher.Flush()
+		}
 		select {
 		case <-r.Context().Done():
 			cancelled.Add(1)
@@ -220,8 +253,14 @@ func TestNativeForwardingReleasesStalledExchanges(t *testing.T) {
 				return
 			}
 			defer conn.Close()
-			conn.SetDeadline(time.Now().Add(20 * time.Second))
-			io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\n\r\n")
+			if err := conn.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
+				t.Error(err)
+				return
+			}
+			if _, err := io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\n\r\n"); err != nil {
+				t.Error(err)
+				return
+			}
 			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 			if err != nil {
 				t.Error(err)

@@ -44,8 +44,14 @@ func TestFetchRolesOnlyFromVerifiedToken(t *testing.T) {
 	e.AssertReceipts(2, 0, 0)
 	droppedUnknown := func(events []map[string]any) bool {
 		for _, event := range events {
-			roles, _ := event["ignored_roles"].([]any)
-			if event["subject"] == "outside-policy-membership" && slices.Contains(roles, any("UNKNOWN")) {
+			if event["subject"] != "outside-policy-membership" {
+				continue
+			}
+			roles, ok := event["ignored_roles"].([]any)
+			if !ok {
+				t.Fatalf("ignored_roles: %v", event)
+			}
+			if slices.Contains(roles, any("UNKNOWN")) {
 				return true
 			}
 		}

@@ -31,7 +31,10 @@ func TestFetchStreamSessionLifetime(t *testing.T) {
 			e.WriteNative(settings)
 			e.Start(gatewaytest.Binaries.Plain)
 			admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
-			request, _ := http.NewRequest("GET", "http://"+e.Admin+"/admin/events/stream", nil)
+			request, err := http.NewRequest(http.MethodGet, "http://"+e.Admin+"/admin/events/stream", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
 			header := admin.Headers(e)
 			for i := 0; i < len(header); i += 2 {
 				request.Header.Set(header[i], header[i+1])
@@ -108,12 +111,16 @@ func TestFetchEventsAndTraffic(t *testing.T) {
 		}
 	}
 	_, body, _ = e.As(admin, "GET", "/admin/events?limit=1", "")
-	json.Unmarshal([]byte(body), &page)
+	if err := json.Unmarshal([]byte(body), &page); err != nil {
+		t.Fatal(err)
+	}
 	if page.Next == "" {
 		t.Fatal("no continuation cursor")
 	}
 	code, body, _ = e.As(admin, "GET", "/admin/events?limit=100&after="+page.Next, "")
-	json.Unmarshal([]byte(body), &page)
+	if err := json.Unmarshal([]byte(body), &page); err != nil {
+		t.Fatal(err)
+	}
 	if code != http.StatusOK || len(page.Items) != 2 {
 		t.Errorf("continuation: %d %s", code, body)
 	}
@@ -207,7 +214,10 @@ func TestFetchEventStreams(t *testing.T) {
 		}
 	})
 	for i := range monitor.MaxStreams + 1 {
-		req, _ := http.NewRequest("GET", "http://"+e.Admin+"/admin/events/stream", nil)
+		req, err := http.NewRequest(http.MethodGet, "http://"+e.Admin+"/admin/events/stream", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for j := 0; j < len(admin.Headers(e)); j += 2 {
 			h := admin.Headers(e)
 			req.Header.Set(h[j], h[j+1])

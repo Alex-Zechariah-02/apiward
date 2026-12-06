@@ -95,7 +95,11 @@ func TestAuditRotationAndRetention(t *testing.T) {
 	seen := map[string]int{}
 	for _, r := range records {
 		if r["kind"] == "request.admitted" {
-			seen[r["request_id"].(string)]++
+			requestID, ok := r["request_id"].(string)
+			if !ok {
+				t.Fatalf("admission request_id %v is %T, want string", r["request_id"], r["request_id"])
+			}
+			seen[requestID]++
 		}
 	}
 	for _, r := range forwarded {
@@ -104,10 +108,15 @@ func TestAuditRotationAndRetention(t *testing.T) {
 		}
 	}
 	for i, file := range []string{rotated[1], e.AuditLog} {
-		data, _ := os.ReadFile(file)
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
 		first, _, _ := bytes.Cut(data, []byte("\n"))
 		var marker map[string]any
-		json.Unmarshal(first, &marker)
+		if err := json.Unmarshal(first, &marker); err != nil {
+			t.Fatal(err)
+		}
 		if marker["kind"] != "audit.rotated" || marker["file"] != filepath.Base(rotated[i]) {
 			t.Fatalf("%s starts with %s", file, first)
 		}
@@ -139,7 +148,10 @@ func TestCrashDuringRotation(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-after-rename")
 
 	for range 100 {
-		req, _ := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+"/a/x", http.NoBody)
+		req, err := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+"/a/x", http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
 		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 		if err != nil {
 			break
@@ -166,7 +178,11 @@ func TestCrashDuringRotation(t *testing.T) {
 	admitted := map[string]bool{}
 	for _, r := range records {
 		if r["kind"] == "request.admitted" {
-			admitted[r["request_id"].(string)] = true
+			requestID, ok := r["request_id"].(string)
+			if !ok {
+				t.Fatalf("admission request_id %v is %T, want string", r["request_id"], r["request_id"])
+			}
+			admitted[requestID] = true
 		}
 	}
 	for _, r := range forwarded {

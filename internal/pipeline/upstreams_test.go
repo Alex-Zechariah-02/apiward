@@ -63,9 +63,10 @@ func TestUpstreamSlotBeforeAssertion(t *testing.T) {
 		t.Fatal(err)
 	}
 	firstDone := make(chan struct{})
+	first := httptest.NewRecorder()
 	go func() {
 		defer close(firstDone)
-		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/a/held", nil))
+		h.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/a/held", nil))
 	}()
 	<-held
 	// A path that would fail assertion_too_large at BIND must be refused
@@ -74,6 +75,9 @@ func TestUpstreamSlotBeforeAssertion(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/a/"+strings.Repeat("x", MaxAssertionBytes), nil))
 	close(release)
 	<-firstDone
+	if first.Code != http.StatusOK {
+		t.Fatalf("held request: %d, want %d", first.Code, http.StatusOK)
+	}
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "upstream_busy") {
 		t.Fatalf("over-slot request with long path: %d %s; want 503 upstream_busy", rec.Code, rec.Body.String())
 	}

@@ -47,7 +47,10 @@ func TestHistoryPruning(t *testing.T) {
 		t.Fatalf("the migrated database: %v", err)
 	}
 	s := store.Adopt(db)
-	document, _ := json.Marshal(e.ProtectedPolicy())
+	document, err := json.Marshal(e.ProtectedPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
 	const keep = 3
 	tick := 0
 	now := func() time.Time {

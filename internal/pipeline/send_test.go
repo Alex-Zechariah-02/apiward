@@ -114,8 +114,9 @@ func exchange(t *testing.T, s setup, requests ...*http.Request) (*httptest.Respo
 // quick reports whether a record's duration is that of an immediate request;
 // a zero duration is left out of the record.
 func quick(e map[string]any) bool {
-	ms, _ := e["duration_ms"].(float64)
-	return ms >= 0 && ms < 10_000
+	value, present := e["duration_ms"]
+	ms, ok := value.(float64)
+	return !present || (ok && ms >= 0 && ms < 10_000)
 }
 
 // last is the final record, or an empty one.

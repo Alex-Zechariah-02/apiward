@@ -198,7 +198,10 @@ func TestEnforcementHandlerAdmits(t *testing.T) {
 		}
 		w.Header().Set("X-Upstream", "memory")
 		w.WriteHeader(http.StatusCreated)
-		io.WriteString(w, "created")
+		if _, err := io.WriteString(w, "created"); err != nil {
+			t.Errorf("writing the forwarded response: %v", err)
+			return err
+		}
 		return nil
 	})
 

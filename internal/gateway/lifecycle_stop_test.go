@@ -56,7 +56,9 @@ func TestStopIsBoundedByStuckAdminRequest(t *testing.T) {
 	if elapsed < controller.ShutdownWait || elapsed > controller.ShutdownWait+3*time.Second {
 		t.Fatalf("Stop took %s, want about %s", elapsed, controller.ShutdownWait)
 	}
-	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := io.ReadAll(conn); errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatal("the stuck connection is still open after Stop")
 	}
@@ -164,7 +166,10 @@ func TestBeginStopEndsAdmission(t *testing.T) {
 			close(held)
 			<-proceed
 		}
-		io.WriteString(w, "forwarded")
+		if _, err := io.WriteString(w, "forwarded"); err != nil {
+			t.Errorf("writing the forwarded response: %v", err)
+			return err
+		}
 		return nil
 	})
 	conn, err := net.Dial("tcp", e.DataAddr)
@@ -172,7 +177,9 @@ func TestBeginStopEndsAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	io.WriteString(conn, "GET /a/held HTTP/1.1\r\nHost: gw\r\n\r\n")
+	if _, err := io.WriteString(conn, "GET /a/held HTTP/1.1\r\nHost: gw\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
 	<-held
 
 	c.BeginStop()
@@ -197,17 +204,25 @@ func TestBeginStopEndsAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := io.ReadAll(first.Body)
+	data, err := io.ReadAll(first.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if first.StatusCode != http.StatusOK || string(data) != "forwarded" {
 		t.Fatalf("request admitted before BeginStop: %d %q", first.StatusCode, data)
 	}
 	heldID := f.handed()[0].header.Get("X-Request-Id")
-	io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n\r\n")
+	if _, err := io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
 	second, err := http.ReadResponse(reader, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ = io.ReadAll(second.Body)
+	data, err = io.ReadAll(second.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, later := gatewaytest.RequestID(second, string(data))
 	if second.StatusCode != http.StatusServiceUnavailable || len(f.handed()) != 1 {
 		t.Fatalf("request on the kept connection after BeginStop: %d %s", second.StatusCode, data)

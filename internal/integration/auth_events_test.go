@@ -84,10 +84,38 @@ func TestAuthenticationEvents(t *testing.T) {
 		}
 		for i, want := range tc.want {
 			ev := events[i]
-			reason, _ := ev["reason"].(string)
-			subject, _ := ev["subject"].(string)
-			errorCode, _ := ev["error"].(string)
-			status, _ := ev["status"].(float64)
+			reason := ""
+			if value, present := ev["reason"]; present {
+				text, ok := value.(string)
+				if !ok {
+					t.Fatalf("%s: reason %v is %T, want string", tc.name, value, value)
+				}
+				reason = text
+			}
+			subject := ""
+			if value, present := ev["subject"]; present {
+				text, ok := value.(string)
+				if !ok {
+					t.Fatalf("%s: subject %v is %T, want string", tc.name, value, value)
+				}
+				subject = text
+			}
+			errorCode := ""
+			if value, present := ev["error"]; present {
+				text, ok := value.(string)
+				if !ok {
+					t.Fatalf("%s: error %v is %T, want string", tc.name, value, value)
+				}
+				errorCode = text
+			}
+			status := 0.0
+			if value, present := ev["status"]; present {
+				number, ok := value.(float64)
+				if !ok {
+					t.Fatalf("%s: status %v is %T, want float64", tc.name, value, value)
+				}
+				status = number
+			}
 			if ev["kind"] != want.kind || ev["stage"] != want.stage || reason != want.reason || subject != want.subject ||
 				errorCode != want.errorCode || int(status) != want.status || ev["generation"] != g || ev["schema"] != float64(audit.EventSchema) {
 				t.Errorf("%s: event %v, want %+v", tc.name, ev, want)

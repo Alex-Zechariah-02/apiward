@@ -89,7 +89,10 @@ func TestAuditVerify(t *testing.T) {
 		}
 	})
 	secretKeys := filepath.Join(dir, "private.json")
-	secretSet, _ := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: private, KeyID: "k1"}}})
+	secretSet, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: private, KeyID: "k1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(secretKeys, secretSet, 0o600); err != nil {
 		t.Fatal(err)
 	}

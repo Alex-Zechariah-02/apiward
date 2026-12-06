@@ -276,8 +276,8 @@ func TestUpstreamFailureUnderFiveControls(t *testing.T) {
 	failed := 0
 	for _, ev := range events {
 		if ev["kind"] == "request.forwarded" {
-			reason, _ := ev["reason"].(string)
-			if ev["decision"] != "upstream_failure" || ev["error"] != "upstream_unavailable" || ev["upstream"] != "Z" || ev["subject"] != "alice" ||
+			reason, ok := ev["reason"].(string)
+			if ev["decision"] != "upstream_failure" || ev["error"] != "upstream_unavailable" || ev["upstream"] != "Z" || ev["subject"] != "alice" || !ok ||
 				(reason != "not_sent" && reason != "upstream_ejected") {
 				t.Fatalf("outcome %v", ev)
 			}

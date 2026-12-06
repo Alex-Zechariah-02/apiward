@@ -140,8 +140,11 @@ func TestShutdownClosesDataBeforePolicy(t *testing.T) {
 			closed = true
 			break
 		}
-		body, _ := io.ReadAll(resp.Body)
+		body, err := io.ReadAll(resp.Body)
 		resp.Body.Close()
+		if err != nil {
+			t.Fatalf("reading data listener response: %v", err)
+		}
 		if resp.StatusCode == http.StatusServiceUnavailable {
 			t.Fatalf("data listener answered 503 while still open during shutdown: %s", body)
 		}

@@ -63,7 +63,10 @@ func TestAuthenticationThroughGateway(t *testing.T) {
 	}
 	valid := gatewaytest.Issuer.TokenFor(t, "staff-01")
 	segments := strings.Split(valid, ".")
-	signature, _ := base64.RawURLEncoding.DecodeString(segments[2])
+	signature, err := base64.RawURLEncoding.DecodeString(segments[2])
+	if err != nil {
+		t.Fatalf("decoding valid token signature: %v", err)
+	}
 	signature[0] ^= 0x80
 	tampered := segments[0] + "." + segments[1] + "." + base64.RawURLEncoding.EncodeToString(signature)
 	elevated := segments[0] + "." + issuertest.EncodeSegment(issuertest.ClaimsJSON(issuertest.ValidClaims("mgr-01"))) + "." + segments[2]

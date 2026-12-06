@@ -51,7 +51,10 @@ func TestAuditGateAndSecretSafety(t *testing.T) {
 		events := e.EventsWhen(func(events []map[string]any) bool {
 			return gatewaytest.CountKind(events, "request.rejected") >= 2 && gatewaytest.HasKinds(events, "request.admitted", "request.forwarded")
 		})
-		raw, _ := os.ReadFile(e.AuditLog)
+		raw, err := os.ReadFile(e.AuditLog)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for i, secret := range []string{"SECRET-TOKEN", "SECRET-QUERY-VALUE", "Bearer"} {
 			if strings.Contains(string(raw), secret) {
 				t.Fatalf("audit log contains secret %d", i)
@@ -65,8 +68,16 @@ func TestAuditGateAndSecretSafety(t *testing.T) {
 			if ev["kind"] == "request.forwarded" && ev["status"] != float64(http.StatusOK) {
 				t.Fatalf("forwarded event %v, want final status 200", ev)
 			}
-			if strings.HasPrefix(ev["kind"].(string), "request.") {
-				key := ev["kind"].(string) + "/" + ev["stage"].(string)
+			kind, ok := ev["kind"].(string)
+			if !ok {
+				t.Fatalf("audit event without a string kind: %v", ev)
+			}
+			if strings.HasPrefix(kind, "request.") {
+				stage, ok := ev["stage"].(string)
+				if !ok {
+					t.Fatalf("request event without a string stage: %v", ev)
+				}
+				key := kind + "/" + stage
 				seen[key] = true
 				if ev["stage"] != "CAPTURE" && ev["generation"] != g {
 					t.Fatalf("event %v lacks generation %s", ev, g)
@@ -89,13 +100,17 @@ func TestAuditGateAndSecretSafety(t *testing.T) {
 	}{
 		{"audit file cannot be opened", func(e *gatewaytest.Env) { os.Mkdir(e.AuditLog, 0o700) }},
 		{"audit file read-only", func(e *gatewaytest.Env) {
-			os.WriteFile(e.AuditLog, nil, 0o600)
+			if err := os.WriteFile(e.AuditLog, nil, 0o600); err != nil {
+				e.T.Fatal(err)
+			}
 			os.Chmod(e.AuditLog, 0o400)
 			e.T.Cleanup(func() { os.Chmod(e.AuditLog, 0o600) })
 		}},
 		{"audit path is a symbolic link", func(e *gatewaytest.Env) {
 			target := filepath.Join(e.Dir, "elsewhere.log")
-			os.WriteFile(target, nil, 0o600)
+			if err := os.WriteFile(target, nil, 0o600); err != nil {
+				e.T.Fatal(err)
+			}
 			if err := os.Symlink(target, e.AuditLog); err != nil {
 				e.T.Fatalf("creating the symbolic link: %v", err)
 			}

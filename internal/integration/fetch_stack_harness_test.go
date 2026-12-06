@@ -147,7 +147,10 @@ func (s *fetchStack) login(email string) string {
 // control reads path from the control listener of the service at index.
 func (s *fetchStack) control(index int, path string) []byte {
 	s.t.Helper()
-	request, _ := http.NewRequest("GET", "http://"+gatewaytest.DemoTestAddress(s.t, fmt.Sprintf("127.0.0.1:%d", 9601+index))+path, nil)
+	request, err := http.NewRequest(http.MethodGet, "http://"+gatewaytest.DemoTestAddress(s.t, fmt.Sprintf("127.0.0.1:%d", 9601+index))+path, nil)
+	if err != nil {
+		s.t.Fatal(err)
+	}
 	request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(s.secret)))
 	response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request)
 	if err != nil {

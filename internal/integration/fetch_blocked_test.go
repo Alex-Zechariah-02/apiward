@@ -39,7 +39,10 @@ func TestFetchBlockedAccountBoundaries(t *testing.T) {
 		}
 	}
 	for i, reason := range []string{"x", strings.Repeat("é", store.MaxReason), "\x00"} {
-		body, _ := json.Marshal(map[string]string{"reason": reason})
+		body, err := json.Marshal(map[string]string{"reason": reason})
+		if err != nil {
+			t.Fatalf("encoding block body: %v", err)
+		}
 		if code, output, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", string(body), "Idempotency-Key", fmt.Sprintf("block-valid-input-%02d", i)); code != http.StatusOK {
 			t.Errorf("valid reason %q: %d %s; gateway: %s", reason, code, output, e.Output.String())
 		}

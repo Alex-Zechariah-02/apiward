@@ -137,7 +137,11 @@ func TestLifecycleUnderLoad(t *testing.T) {
 					return
 				default:
 				}
-				req, _ := http.NewRequest(r.method, "http://"+e.DataAddr+r.path, strings.NewReader(r.body))
+				req, err := http.NewRequest(r.method, "http://"+e.DataAddr+r.path, strings.NewReader(r.body))
+				if err != nil {
+					t.Errorf("building a load request: %v", err)
+					return
+				}
 				req.Header.Set("Authorization", r.token)
 				if r.body != "" {
 					req.Header.Set("Content-Type", "application/json")
@@ -148,7 +152,9 @@ func TestLifecycleUnderLoad(t *testing.T) {
 					continue
 				}
 				// A drained body lets the client reuse its connection.
-				io.Copy(io.Discard, resp.Body)
+				if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+					t.Errorf("draining a load response: %v", err)
+				}
 				resp.Body.Close()
 				switch resp.StatusCode {
 				case http.StatusOK:

@@ -53,7 +53,10 @@ func TestNativeForwardingResponses(t *testing.T) {
 			w.Header().Set("X-Upstream", "kept")
 			w.Header().Set("Content-Length", fmt.Sprint(len(binary)))
 			w.WriteHeader(http.StatusAccepted)
-			w.Write(binary)
+			if _, err := w.Write(binary); err != nil {
+				t.Errorf("writing the binary response: %v", err)
+				return
+			}
 		})
 		resp, body := e.Exchange(http.MethodGet, "/a/x", "", "")
 		if resp.StatusCode != http.StatusAccepted || body != string(binary) || resp.ContentLength != int64(len(binary)) || resp.Header.Get("X-Upstream") != "kept" {
@@ -66,7 +69,10 @@ func TestNativeForwardingResponses(t *testing.T) {
 			w.Header().Set("Link", "</style.css>; rel=preload")
 			w.WriteHeader(http.StatusEarlyHints)
 			w.WriteHeader(http.StatusOK)
-			io.WriteString(w, "final")
+			if _, err := io.WriteString(w, "final"); err != nil {
+				t.Errorf("writing the final response: %v", err)
+				return
+			}
 		})
 		// One reader for both: a 1xx response has no body, so bytes of the
 		// final response read with it would be lost to a second reader.
@@ -75,8 +81,12 @@ func TestNativeForwardingResponses(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer conn.Close()
-		conn.SetDeadline(time.Now().Add(30 * time.Second))
-		io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n\r\n")
+		if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
 		reader := bufio.NewReader(conn)
 		resp, err := http.ReadResponse(reader, nil)
 		if err != nil || resp.StatusCode != http.StatusEarlyHints || resp.Header.Get("Link") == "" {
@@ -109,7 +119,10 @@ func TestNativeForwardingResponses(t *testing.T) {
 	t.Run("trailers", func(t *testing.T) {
 		set(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Trailer", "X-Checksum")
-			io.WriteString(w, "body")
+			if _, err := io.WriteString(w, "body"); err != nil {
+				t.Errorf("writing the body: %v", err)
+				return
+			}
 			w.Header().Set("X-Checksum", "c0ffee")
 		})
 		resp, body := e.Exchange(http.MethodGet, "/a/x", "", "")
@@ -122,14 +135,25 @@ func TestNativeForwardingResponses(t *testing.T) {
 		next := make(chan struct{})
 		late := make(chan struct{})
 		set(func(w http.ResponseWriter, r *http.Request) {
-			io.WriteString(w, "first\n")
-			w.(http.Flusher).Flush()
+			if _, err := io.WriteString(w, "first\n"); err != nil {
+				t.Errorf("writing the first part: %v", err)
+				return
+			}
+			flusher, ok := w.(http.Flusher)
+			if !ok {
+				t.Error("the response writer cannot flush")
+				return
+			}
+			flusher.Flush()
 			select {
 			case <-next:
 			case <-time.After(10 * time.Second):
 				close(late)
 			}
-			io.WriteString(w, "second\n")
+			if _, err := io.WriteString(w, "second\n"); err != nil {
+				t.Errorf("writing the second part: %v", err)
+				return
+			}
 		})
 		resp, _ := e.OpenResponse("GET /a/x HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n\r\n")
 		reader := bufio.NewReader(resp.Body)
@@ -150,7 +174,9 @@ func TestNativeForwardingResponses(t *testing.T) {
 	t.Run("encoded body not decoded", func(t *testing.T) {
 		var compressed bytes.Buffer
 		zw := gzip.NewWriter(&compressed)
-		io.WriteString(zw, strings.Repeat("payload ", 64))
+		if _, err := io.WriteString(zw, strings.Repeat("payload ", 64)); err != nil {
+			t.Fatal(err)
+		}
 		zw.Close()
 		set(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Accept-Encoding") != "gzip" {
@@ -159,7 +185,10 @@ func TestNativeForwardingResponses(t *testing.T) {
 			}
 			w.Header().Set("Content-Encoding", "gzip")
 			w.Header().Set("Content-Length", fmt.Sprint(compressed.Len()))
-			w.Write(compressed.Bytes())
+			if _, err := w.Write(compressed.Bytes()); err != nil {
+				t.Errorf("writing the compressed response: %v", err)
+				return
+			}
 		})
 		resp, body := e.RawResponse("GET /a/x HTTP/1.1\r\nHost: gw\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n")
 		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Encoding") != "gzip" || body != compressed.String() ||
@@ -175,7 +204,10 @@ func TestNativeForwardingResponses(t *testing.T) {
 			defer conn.Close()
 			buffered.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
 			buffered.Flush()
-			conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+				t.Errorf("setting the read deadline: %v", err)
+				return
+			}
 			if _, err := buffered.ReadByte(); errors.Is(err, io.EOF) {
 				close(closed)
 			}

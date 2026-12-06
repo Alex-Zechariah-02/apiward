@@ -35,7 +35,10 @@ func TestNativeForwardingRequestIntact(t *testing.T) {
 		w.Header().Add("Set-Cookie", "a=1")
 		w.Header().Add("Set-Cookie", "b=2")
 		w.WriteHeader(http.StatusCreated)
-		io.WriteString(w, `{"ok":true}`)
+		if _, err := io.WriteString(w, `{"ok":true}`); err != nil {
+			t.Errorf("writing the upstream response: %v", err)
+			return true
+		}
 		return true
 	}
 	body := "{ \"n\" : 1,\t\"s\":\"é\\u00e9\" }"

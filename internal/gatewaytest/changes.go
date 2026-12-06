@@ -98,7 +98,9 @@ func (e *Env) CreateOverride(s AdminSession, request any, ifMatch, key string) (
 	}
 	code, data, _ := e.As(s, http.MethodPost, "/admin/overrides", body, "If-Match", ifMatch, "Idempotency-Key", key)
 	var outcome controller.Outcome
-	json.Unmarshal([]byte(data), &outcome)
+	if err := json.Unmarshal([]byte(data), &outcome); err != nil && code == http.StatusCreated {
+		e.T.Fatalf("override creation 201 body: %v: %s", err, data)
+	}
 	return code, outcome, data
 }
 

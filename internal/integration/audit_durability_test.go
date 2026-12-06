@@ -50,7 +50,10 @@ func TestAdmissionWaitsForDurableAudit(t *testing.T) {
 		gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
 		e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-crash-before-sync")
 
-		req, _ := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+"/a/x", http.NoBody)
+		req, err := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+"/a/x", http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req); err == nil {
 			resp.Body.Close()
 			t.Fatalf("request answered %d by a process that should have stopped", resp.StatusCode)
@@ -108,7 +111,9 @@ func TestOutcomeFailureStopsLaterAdmissions(t *testing.T) {
 	if orders.State().SHA256 == seedState || len(orders.Receipts()) != 1 {
 		t.Fatal("the forwarded order did not take effect")
 	}
-	os.Remove(armed)
+	if err := os.Remove(armed); err != nil {
+		t.Fatal(err)
+	}
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "admission again", func() bool {
 		code, _ := e.Request(http.MethodGet, "/inventory/health", "", "", gatewaytest.Bearer(t, "staff-01")...)
 		return code == http.StatusOK

@@ -34,7 +34,11 @@ func TestConcurrentRequestsThroughGateway(t *testing.T) {
 			token := gatewaytest.Issuer.Token(t, issuertest.Changed(issuertest.ValidClaims(subject), map[string]any{"roles": []string{"READER"}}))
 			for range perSubject {
 				wg.Go(func() {
-					req, _ := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+"/a/x", http.NoBody)
+					req, err := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+"/a/x", http.NoBody)
+					if err != nil {
+						t.Errorf("building a load request: %v", err)
+						return
+					}
 					req.Header.Set("Authorization", "Bearer "+token)
 					resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 					if err != nil {

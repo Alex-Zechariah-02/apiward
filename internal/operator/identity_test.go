@@ -33,7 +33,11 @@ func TestInstallIdentityKey(t *testing.T) {
 	if created, err := createIdentityKey(path); created || err != nil {
 		t.Fatalf("second install: %v %v", created, err)
 	}
-	if again, _ := os.ReadFile(path); !bytes.Equal(again, data) {
+	again, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(again, data) {
 		t.Fatal("an existing key was replaced")
 	}
 	// The key is written beside its place and linked in; nothing else stays.

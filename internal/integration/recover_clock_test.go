@@ -110,7 +110,14 @@ func TestRecoverClockEndsTimedAuthority(t *testing.T) {
 
 	var intents, resets int
 	for _, ev := range auditRecords(e) {
-		tr, _ := ev["transition"].(string)
+		value, present := ev["transition"]
+		if !present {
+			continue
+		}
+		tr, ok := value.(string)
+		if !ok {
+			t.Fatalf("transition is %T, want string", value)
+		}
 		if !strings.HasPrefix(tr, "operator-clock-reset:") {
 			continue
 		}
@@ -133,7 +140,10 @@ func TestRecoverClockEndsTimedAuthority(t *testing.T) {
 			if stored := int64(gatewaytest.QueryInt(t, e.Database, `SELECT high_water FROM deployment WHERE id = 1`)); newMark.UnixMilli() != stored {
 				t.Fatalf("new_high_water = %v, want reset high_water %d", newMark, stored)
 			}
-			ended, _ := ev["ended_transitions"].([]any)
+			ended, ok := ev["ended_transitions"].([]any)
+			if !ok {
+				t.Fatalf("ended_transitions is %T, want []any", ev["ended_transitions"])
+			}
 			got := make([]string, 0, len(ended))
 			for _, id := range ended {
 				got = append(got, fmt.Sprint(id))

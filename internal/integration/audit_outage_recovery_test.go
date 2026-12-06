@@ -5,6 +5,7 @@
 package integration
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -21,7 +22,9 @@ func TestOutcomeAuditFailureRecoversWithoutRestart(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
 	armed := filepath.Join(e.Dir, "fault-armed")
-	os.Remove(armed)
+	if err := os.Remove(armed); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-fail-published", "GATEWAY_FAULT_ARMED="+armed)
 	e.Status()
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)

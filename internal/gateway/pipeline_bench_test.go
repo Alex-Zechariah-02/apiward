@@ -105,16 +105,26 @@ func startBench(b *testing.B, upstream string) *httptest.Server {
 	host.Config = gw.Server(nil)
 	host.Start()
 	b.Cleanup(host.Close)
-	host.Client().Transport.(*http.Transport).MaxIdleConnsPerHost = 256
+	transport, ok := host.Client().Transport.(*http.Transport)
+	if !ok {
+		b.Fatalf("httptest client transport is %T, want *http.Transport", host.Client().Transport)
+	}
+	transport.MaxIdleConnsPerHost = 256
 	return host
 }
 
 func BenchmarkPipeline(b *testing.B) {
 	reply := []byte(`{"data":"` + strings.Repeat("x", 500) + `"}`)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			b.Errorf("reading the request body: %v", err)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Write(reply)
+		if _, err := w.Write(reply); err != nil {
+			b.Errorf("writing the upstream response: %v", err)
+			return
+		}
 	}))
 	b.Cleanup(upstream.Close)
 	host := startBench(b, upstream.Listener.Addr().String())

@@ -202,7 +202,15 @@ func TestEnforcementGenerationsUnderConcurrency(t *testing.T) {
 	outcomes := map[string]string{} // request ID -> generation of its outcome event
 	for _, ev := range e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "request.forwarded") == 400 }) {
 		if ev["kind"] == "request.forwarded" {
-			outcomes[ev["request_id"].(string)], _ = ev["generation"].(string)
+			requestID, ok := ev["request_id"].(string)
+			if !ok {
+				t.Fatalf("request_id is %T, want string", ev["request_id"])
+			}
+			generation, ok := ev["generation"].(string)
+			if !ok {
+				t.Fatalf("generation is %T, want string", ev["generation"])
+			}
+			outcomes[requestID] = generation
 		}
 	}
 	seen := map[string]bool{}

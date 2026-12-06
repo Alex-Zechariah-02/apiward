@@ -133,7 +133,10 @@ func TestValidPolicyCompilesDeterministically(t *testing.T) {
 
 func TestMalformedPolicyDocumentsAreRejected(t *testing.T) {
 	t.Parallel()
-	valid, _ := json.Marshal(threeAPIPolicy())
+	valid, err := json.Marshal(threeAPIPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
 	head := `{"schema_version":4,"profile":"core"`
 	cases := []struct {
 		name     string

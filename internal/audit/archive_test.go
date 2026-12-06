@@ -198,7 +198,9 @@ func TestArchiveFinishesAfterCrash(t *testing.T) {
 			}
 			switch step {
 			case "temporary":
-				os.WriteFile(filepath.Join(archive, name+".gz.tmp"), []byte("partial"), 0o600)
+				if err := os.WriteFile(filepath.Join(archive, name+".gz.tmp"), []byte("partial"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			case "renamed":
 				if _, err := pack(original, archive, unboundedArchive); err != nil {
 					t.Fatal(err)

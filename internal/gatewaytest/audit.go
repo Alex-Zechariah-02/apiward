@@ -271,3 +271,27 @@ func (e *Env) RequestEvents(requestID string, want int) []map[string]any {
 	}
 	return mine
 }
+
+// UnavailableReason returns the state code and detail of the last
+// controller.unavailable event ("code: detail", or the code alone), for
+// states in which no administrator can log in to read the status.
+func (e *Env) UnavailableReason() string {
+	e.T.Helper()
+	events := e.EventsWhen(func(events []map[string]any) bool { return CountKind(events, "controller.unavailable") > 0 })
+	reason := ""
+	for _, ev := range events {
+		if ev["kind"] == "controller.unavailable" {
+			code, ok := ev["reason"].(string)
+			if !ok {
+				e.T.Fatalf("controller.unavailable reason has type %T, want string", ev["reason"])
+			}
+			raw, present := ev["error"]
+			detail, ok := raw.(string)
+			if present && !ok {
+				e.T.Fatalf("controller.unavailable error has type %T, want string", raw)
+			}
+			reason = strings.TrimSuffix(code+": "+detail, ": ")
+		}
+	}
+	return reason
+}

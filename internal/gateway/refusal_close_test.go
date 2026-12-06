@@ -30,7 +30,10 @@ func TestRefusalReachesClientStillSendingBody(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		conn.SetDeadline(time.Now().Add(10 * time.Second))
+		if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			conn.Close()
+			t.Fatalf("attempt %d: deadline: %v", attempt, err)
+		}
 		request := fmt.Sprintf("POST /a/item HTTP/1.1\r\nHost: gw\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", size, gatewaytest.SizedBody("", size))
 		if _, err := io.WriteString(conn, request); err != nil {
 			conn.Close()
@@ -47,7 +50,10 @@ func TestRefusalReachesClientStillSendingBody(t *testing.T) {
 		if resp.StatusCode != http.StatusRequestEntityTooLarge || !resp.Close {
 			t.Errorf("attempt %d: %d, connection closed %v; want 413 with the connection closed", attempt, resp.StatusCode, resp.Close)
 		}
-		conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			conn.Close()
+			t.Fatalf("attempt %d: read deadline: %v", attempt, err)
+		}
 		if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
 			t.Errorf("attempt %d: connection after the 413: %v, want EOF", attempt, err)
 		}

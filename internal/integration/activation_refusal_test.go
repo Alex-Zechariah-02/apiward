@@ -84,7 +84,11 @@ func TestActivationRefusals(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ids[reason], _ = result.LastInsertId()
+		id, err := result.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[reason] = id
 	}
 	// A candidate whose stored document no longer matches its checksum: the
 	// checksum is the good candidate's, the document another policy.
@@ -93,7 +97,10 @@ func TestActivationRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	corruptID, _ := result.LastInsertId()
+	corruptID, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
 	db.Close()
 	e.Start(gatewaytest.Binaries.Plain)
 	harness = e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
@@ -176,7 +183,10 @@ func TestActivationRefusals(t *testing.T) {
 	got := map[string]int{}
 	for _, ev := range events {
 		if ev["kind"] == "cpa.rejected" {
-			reason, _ := ev["reason"].(string)
+			reason, ok := ev["reason"].(string)
+			if !ok {
+				t.Fatalf("cpa.rejected event without a string reason: %v", ev)
+			}
 			got[reason]++
 		}
 	}

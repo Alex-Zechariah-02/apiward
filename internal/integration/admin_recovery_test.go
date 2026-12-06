@@ -52,8 +52,14 @@ func TestInterruptedBootstrap(t *testing.T) {
 				}
 				// The outcome event lost in the crash is recorded at startup.
 				enrolment := func(ev map[string]any) bool {
-					id, _ := ev["transition"].(string)
-					return ev["kind"] == "transition.committed" && ev["reason"] == "reconciled" && strings.HasPrefix(id, "enrol:")
+					if ev["kind"] != "transition.committed" || ev["reason"] != "reconciled" {
+						return false
+					}
+					id, ok := ev["transition"].(string)
+					if !ok {
+						t.Fatalf("transition.committed event without a string transition: %v", ev)
+					}
+					return strings.HasPrefix(id, "enrol:")
 				}
 				events := e.EventsWhen(func(events []map[string]any) bool { return slices.ContainsFunc(events, enrolment) })
 				if !slices.ContainsFunc(events, enrolment) {

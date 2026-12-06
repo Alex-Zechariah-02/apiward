@@ -132,7 +132,10 @@ func TestEventEnvelopeReflectsStagesReached(t *testing.T) {
 		}
 		for i, want := range tc.want {
 			ev := got[i]
-			id, _ := ev["event_id"].(string)
+			id, ok := ev["event_id"].(string)
+			if !ok {
+				t.Fatalf("%s: event_id %v is %T, want string", tc.name, ev["event_id"], ev["event_id"])
+			}
 			if ev["schema"] != float64(audit.EventSchema) || id == "" || seenIDs[id] {
 				t.Errorf("%s: envelope schema %v event_id %q (repeated %v)", tc.name, ev["schema"], id, seenIDs[id])
 			}

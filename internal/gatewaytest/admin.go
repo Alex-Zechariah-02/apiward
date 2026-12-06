@@ -6,6 +6,7 @@ package gatewaytest
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -146,7 +147,9 @@ func (e *Env) Publish(change controller.Change) (controller.Outcome, int) {
 	e.T.Helper()
 	code, body, _ := e.HarnessCall(http.MethodPost, "/test/publish", string(MustJSON(change)))
 	var outcome controller.Outcome
-	json.Unmarshal([]byte(body), &outcome)
+	if err := json.Unmarshal([]byte(body), &outcome); err != nil && code == http.StatusOK {
+		e.T.Fatalf("publish 200 body: %v: %s", err, body)
+	}
 	return outcome, code
 }
 
@@ -202,23 +205,6 @@ func (e *Env) Health() string {
 	return h.State
 }
 
-// UnavailableReason returns the state code and detail of the last
-// controller.unavailable event ("code: detail", or the code alone), for
-// states in which no administrator can log in to read the status.
-func (e *Env) UnavailableReason() string {
-	e.T.Helper()
-	events := e.EventsWhen(func(events []map[string]any) bool { return CountKind(events, "controller.unavailable") > 0 })
-	reason := ""
-	for _, ev := range events {
-		if ev["kind"] == "controller.unavailable" {
-			code, _ := ev["reason"].(string)
-			detail, _ := ev["error"].(string)
-			reason = strings.TrimSuffix(code+": "+detail, ": ")
-		}
-	}
-	return reason
-}
-
 // RunOperator runs a local operator command of the gateway binary against this
 // environment's configuration. It returns the combined output, which holds
 // any enrolment secret and any refusal message, and the exit code.
@@ -261,7 +247,9 @@ func EnrolmentSecret(t *testing.T, output string) string {
 func (e *Env) StartFailingAudit(fault string) AdminSession {
 	e.T.Helper()
 	armed := filepath.Join(e.Dir, "fault-armed")
-	os.Remove(armed)
+	if err := os.Remove(armed); err != nil && !errors.Is(err, os.ErrNotExist) {
+		e.T.Fatal(err)
+	}
 	e.Start(Binaries.Fault, "GATEWAY_FAULT="+fault, "GATEWAY_FAULT_ARMED="+armed)
 	e.Status()
 	session := e.MustLogin(HarnessAdmin, HarnessPassword)

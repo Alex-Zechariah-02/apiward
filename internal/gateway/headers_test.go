@@ -105,7 +105,10 @@ func TestValidatedHeadersWithAuthentication(t *testing.T) {
 		status, body := write(tc.subject, tc.lines)
 		_, id := gatewaytest.RequestID(&http.Response{StatusCode: status}, body)
 		ev := eventOf(e, id, 1)
-		reason, _ := ev["reason"].(string)
+		reason, ok := ev["reason"].(string)
+		if !ok {
+			t.Fatalf("event reason %v is not a string: %v", ev["reason"], ev)
+		}
 		if status != tc.status || ev["stage"] != tc.stage || reason != tc.reason {
 			t.Errorf("%s: %d %s, event %v, want %d at %s (%s)", tc.name, status, body, ev, tc.status, tc.stage, tc.reason)
 		}
@@ -126,7 +129,9 @@ func TestValidatedHeadersOnKeptConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	reader := bufio.NewReader(conn)
 	requests := []struct {
 		request string

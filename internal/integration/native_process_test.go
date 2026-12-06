@@ -52,8 +52,8 @@ func TestNativeFixtureWriteThenDisconnect(t *testing.T) {
 			}
 			events := e.RequestEvents(receipts[0].RequestID, 2)
 			outcome := gatewaytest.FindEvent(events, "request.forwarded", receipts[0].RequestID)
-			reason, _ := outcome["reason"].(string)
-			if outcome == nil || outcome["decision"] != tc.decision || reason != tc.reason {
+			reason, ok := outcome["reason"].(string)
+			if outcome == nil || (!ok && outcome["reason"] != nil) || outcome["decision"] != tc.decision || reason != tc.reason {
 				t.Fatalf("forwarded outcome %v, want decision %s reason %q: %v", outcome, tc.decision, tc.reason, events)
 			}
 			t.Logf("client status %d; exactly one orders receipt, status 201, effect %s; independent state changed; other fixtures untouched", code, receipts[0].Effect)

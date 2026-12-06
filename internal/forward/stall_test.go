@@ -73,10 +73,21 @@ func TestSlowResponseStreams(t *testing.T) {
 	release := make(chan struct{})
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", "2")
-		w.Write([]byte("a"))
-		w.(http.Flusher).Flush()
+		if _, err := w.Write([]byte("a")); err != nil {
+			t.Errorf("writing the first byte: %v", err)
+			return
+		}
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			t.Error("the upstream response writer cannot flush")
+			return
+		}
+		flusher.Flush()
 		<-release
-		w.Write([]byte("b"))
+		if _, err := w.Write([]byte("b")); err != nil {
+			t.Errorf("writing the second byte: %v", err)
+			return
+		}
 	}))
 	t.Cleanup(upstream.Close)
 	d := destination(t, policy.Upstream{ID: "u", Dial: upstream.Listener.Addr().String()}, http.MethodGet)

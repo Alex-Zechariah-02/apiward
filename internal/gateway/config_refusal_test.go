@@ -48,7 +48,12 @@ func TestNativeConfigRefusals(t *testing.T) {
 		{"unknown top-level member", string(configDocument(t, dir, func(s map[string]any) { s["admin"] = map[string]any{} })), `unknown field "admin"`, ""},
 		{"unknown setting", string(configDocument(t, dir, set("data", "listen_tls", true))), `unknown field "listen_tls"`, ""},
 		{"unknown trust setting", string(configDocument(t, dir, func(s map[string]any) {
-			gatewaytest.Section(s, "gateway")["jwt"].(map[string]any)["algorithms"] = []string{"none"}
+			raw := gatewaytest.Section(s, "gateway")["jwt"]
+			jwt, ok := raw.(map[string]any)
+			if !ok {
+				t.Fatalf("gateway.jwt is %T, want map[string]any", raw)
+			}
+			jwt["algorithms"] = []string{"none"}
 		})), `unknown field "algorithms"`, ""},
 		{"wrong type", string(configDocument(t, dir, set("data", "max_body_bytes", "1024"))), "data.max_body_bytes: a JSON string is not a valid value", "data.max_body_bytes"},
 		{"limit written as zero", string(configDocument(t, dir, set("limits", "operations", 0))), "limits.operations must be 1 to 4096", "limits.operations"},

@@ -19,10 +19,15 @@ import (
 // containment. Version 4 has no membership routes or policy-owned accounts.
 func blockAccount(e *gatewaytest.Env, s gatewaytest.AdminSession, id, reason, key string) (int, store.BlockedAccount, string) {
 	e.T.Helper()
-	payload, _ := json.Marshal(map[string]string{"reason": reason})
+	payload, err := json.Marshal(map[string]string{"reason": reason})
+	if err != nil {
+		e.T.Fatalf("encoding block body: %v", err)
+	}
 	code, body, _ := e.As(s, "PUT", "/admin/blocked-accounts/"+id, string(payload), "Idempotency-Key", key)
 	var entry store.BlockedAccount
-	json.Unmarshal([]byte(body), &entry)
+	if err := json.Unmarshal([]byte(body), &entry); err != nil {
+		e.T.Fatalf("decoding block body: %v: %s", err, body)
+	}
 	return code, entry, body
 }
 

@@ -196,7 +196,10 @@ func TestRejectedMutationsAreRecorded(t *testing.T) {
 	if s := e.Status(); s.Revision != 1 {
 		t.Fatalf("refusals changed the revision to %d", s.Revision)
 	}
-	encoded, _ := json.Marshal(history)
+	encoded, err := json.Marshal(history)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if strings.Contains(string(encoded), "rejected-unauthorised") {
 		t.Fatal("an unauthorised request reached the controller's history")
 	}

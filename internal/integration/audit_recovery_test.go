@@ -94,7 +94,10 @@ func TestTornWriteRecovered(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-torn-crash")
-	req, _ := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+"/a/x", http.NoBody)
+	req, err := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+"/a/x", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req); err == nil {
 		resp.Body.Close()
 		t.Fatalf("request answered %d by a process that should have stopped", resp.StatusCode)

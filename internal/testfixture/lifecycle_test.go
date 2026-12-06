@@ -78,7 +78,9 @@ func TestRunClosesActiveRequestAfterShutdownDeadline(t *testing.T) {
 	case <-time.After(7 * time.Second):
 		t.Fatal("Run did not return after its shutdown deadline")
 	}
-	connection.SetReadDeadline(time.Now().Add(time.Second))
+	if err := connection.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	_, err = connection.Read(make([]byte, 1))
 	if err == nil {
 		t.Fatal("request produced a response instead of closing at the shutdown deadline")

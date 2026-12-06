@@ -240,7 +240,11 @@ func TestStatusCarriesAuditCheckpoint(t *testing.T) {
 	head, backed := "", false
 	for _, r := range auditRecords(e) {
 		if r["kind"] == "audit.chain" {
-			head, _ = r["sha256"].(string)
+			digest, ok := r["sha256"].(string)
+			if !ok {
+				t.Fatalf("audit.chain event without a string sha256: %v", r)
+			}
+			head = digest
 		}
 		if r["kind"] == "audit.checkpoint" && r["signature"] == cp.Signature {
 			backed = backed || r["sha256"] == cp.SHA256 && r["target"] == cp.Kid && head == cp.SHA256

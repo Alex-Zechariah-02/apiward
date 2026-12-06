@@ -119,7 +119,12 @@ func TestNativeConfigSettings(t *testing.T) {
 	// ${NAME} takes an environment variable; $${ writes a literal ${.
 	t.Setenv("APIWARD_TEST_DASHBOARD", site)
 	cfg, err = parseConfig(configDocument(t, dir, func(s map[string]any) {
-		s["gateway"].(map[string]any)["database"] = filepath.Join(dir, "$${state}.db")
+		raw := s["gateway"]
+		section, ok := raw.(map[string]any)
+		if !ok {
+			t.Fatalf("gateway is %T, want map[string]any", raw)
+		}
+		section["database"] = filepath.Join(dir, "$${state}.db")
 		maps.Copy(s["gateway"].(map[string]any), map[string]any{
 			"admin_idle_timeout": "10m", "admin_session_lifetime": "1h", "admin_sessions": 3, "audit_timeout": "1s",
 			"audit_max_bytes": 1 << 20, "audit_max_files": 4, "admin_ui": "${APIWARD_TEST_DASHBOARD}",

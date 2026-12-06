@@ -44,7 +44,12 @@ func TestRoleSwapsUnderLoad(t *testing.T) {
 		wg.Go(func() {
 			client := &http.Client{Transport: transport, Timeout: 10 * time.Second}
 			for range requests {
-				req, _ := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+"/a/x", nil)
+				req, err := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+"/a/x", nil)
+				if err != nil {
+					t.Errorf("building a load request: %v", err)
+					completed <- struct{}{}
+					continue
+				}
 				req.Header.Set("Authorization", "Bearer "+bobToken)
 				resp, err := client.Do(req)
 				if err != nil {

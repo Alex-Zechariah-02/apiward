@@ -6,7 +6,6 @@ package gatewaytest
 
 import (
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -112,14 +111,21 @@ func Main(m *testing.M, first, last int) {
 		cmd.Dir = build.dir
 		if out, err := cmd.CombinedOutput(); err != nil {
 			fmt.Fprintf(os.Stderr, "building %s: %v\n%s", build.pkg, err, out)
-			os.RemoveAll(dir)
-			os.Exit(1)
+			os.Exit(finish(1, dir))
 		}
 	}
-	code := m.Run()
-	os.RemoveAll(dir)
+	code := finish(m.Run(), dir)
 	portLock.Close()
 	os.Exit(code)
+}
+
+// finish removes the build folder; a folder it cannot remove fails the run.
+func finish(code int, dir string) int {
+	if err := os.RemoveAll(dir); err != nil {
+		fmt.Fprintf(os.Stderr, "removing %s: %v\n", dir, err)
+		return max(code, 1)
+	}
+	return code
 }
 
 // repositoryRoot is the folder of the gateway module that holds the running
@@ -280,15 +286,4 @@ func (e *Env) waitReady() {
 		time.Sleep(50 * time.Millisecond)
 	}
 	e.T.Fatalf("gateway not ready\n%s", e.Output)
-}
-
-// Dialable reports whether a TCP connection to addr succeeds.
-func Dialable(addr string) bool {
-	// A loopback connect answers at once; 200 ms keeps each probe short.
-	conn, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
-	if err != nil {
-		return false
-	}
-	conn.Close()
-	return true
 }

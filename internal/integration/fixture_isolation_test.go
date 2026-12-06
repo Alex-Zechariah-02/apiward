@@ -156,7 +156,10 @@ func TestFixturesListenOnlyOnLoopback(t *testing.T) {
 	}
 	probed := 0
 	for _, a := range addrs {
-		ip, _, _ := net.ParseCIDR(a.String())
+		ip, _, err := net.ParseCIDR(a.String())
+		if err != nil {
+			t.Fatalf("interface address %q: %v", a.String(), err)
+		}
 		if ip == nil || ip.IsLoopback() || ip.To4() == nil {
 			continue
 		}

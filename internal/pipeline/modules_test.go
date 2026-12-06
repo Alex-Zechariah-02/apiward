@@ -99,7 +99,11 @@ func serve(t *testing.T, members map[string]string, limits Limits) (int, bool, m
 	ranMu.Unlock()
 	op := policy.Operation{ID: "x", API: "a", Method: "GET", Target: "/a/x", Access: "allow", Auth: "none", Modules: map[string]json.RawMessage{}}
 	for id, action := range members {
-		op.Modules[id], _ = json.Marshal(action)
+		encoded, err := json.Marshal(action)
+		if err != nil {
+			t.Fatal(err)
+		}
+		op.Modules[id] = encoded
 	}
 	g, err := compile.Compile(policy.Policy{
 		SchemaVersion: policy.SchemaVersion, Profile: policy.ProfileCore,
@@ -158,7 +162,10 @@ func TestModuleOrder(t *testing.T) {
 	if code != http.StatusOK || !forwarded || !slices.Equal(ran, want) {
 		t.Fatalf("answer %d, forwarded %v, ran %v, want %v", code, forwarded, ran, want)
 	}
-	modules, _ := record["modules"].(map[string]any)
+	modules, ok := record["modules"].(map[string]any)
+	if !ok {
+		t.Fatalf("modules type %T, want map[string]any", record["modules"])
+	}
 	if record["schema"] != float64(audit.EventSchema) || modules["authorise_a"] != "NA" || modules["traffic_b"] != "NA" || modules["identity_b"] != "PASS" || modules["ingress_a"] != "PASS" || len(modules) != 10 {
 		t.Fatalf("record: %v", record)
 	}
@@ -178,7 +185,10 @@ func TestModuleFailures(t *testing.T) {
 		{"zero", "RBAC", "FAIL", "module authorise_a: no result", http.StatusServiceUnavailable},
 	} {
 		code, forwarded, record := serve(t, map[string]string{"authorise_a": tc.action, "authorise_b": "pass", "traffic_a": "pass"}, Limits{})
-		stages, _ := record["stages"].(map[string]any)
+		stages, ok := record["stages"].(map[string]any)
+		if !ok {
+			t.Fatalf("stages type %T, want map[string]any", record["stages"])
+		}
 		modules, _ := record["modules"].(map[string]any)
 		if code != tc.status || forwarded || record["stage"] != tc.stage || stages[tc.stage] != tc.result || record["error"] != tc.errorText ||
 			modules["authorise_a"] != tc.result || modules["authorise_b"] != "NE" || modules["traffic_a"] != "NE" {

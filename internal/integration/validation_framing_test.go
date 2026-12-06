@@ -140,14 +140,20 @@ func TestRequestTrailersAndExpectContinue(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(10 * time.Second))
-	io.WriteString(conn, "POST /a/item HTTP/1.1\r\nHost: gw\r\nConnection: close\r\nContent-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: 7\r\n\r\n")
+	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(conn, "POST /a/item HTTP/1.1\r\nHost: gw\r\nConnection: close\r\nContent-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: 7\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
 	reader := bufio.NewReader(conn)
 	interim, err := http.ReadResponse(reader, nil)
 	if err != nil || interim.StatusCode != http.StatusContinue {
 		t.Fatalf("interim response %v: %v", interim, err)
 	}
-	io.WriteString(conn, body)
+	if _, err := io.WriteString(conn, body); err != nil {
+		t.Fatal(err)
+	}
 	interims := 1
 	final, err := http.ReadResponse(reader, nil)
 	for err == nil && final.StatusCode == http.StatusContinue {
@@ -179,7 +185,9 @@ func TestInterruptedBodiesAreNeverForwarded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	io.WriteString(conn, head+`{"a":"`+strings.Repeat("x", 50))
+	if _, err := io.WriteString(conn, head+`{"a":"`+strings.Repeat("x", 50)); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(200 * time.Millisecond)
 	conn.Close()
 	// Stop sending, keep the connection open, and let the server's read
@@ -189,7 +197,9 @@ func TestInterruptedBodiesAreNeverForwarded(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stalled.Close()
-	io.WriteString(stalled, head+`{"a":`)
+	if _, err := io.WriteString(stalled, head+`{"a":`); err != nil {
+		t.Fatal(err)
+	}
 	// A chunked body that ends without its final chunk.
 	status, _ := e.RawExchange("POST /a/item HTTP/1.1\r\nHost: gw\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n{\"a\":\r\n", true)
 	if status != http.StatusBadRequest {
@@ -197,7 +207,9 @@ func TestInterruptedBodiesAreNeverForwarded(t *testing.T) {
 	}
 
 	// The stalled request ends at the server's 10 s read timeout.
-	stalled.SetReadDeadline(time.Now().Add(20 * time.Second))
+	if err := stalled.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	if resp, err := http.ReadResponse(bufio.NewReader(stalled), nil); err != nil || resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("stalled body: %v %v, want 400 at the read timeout", resp, err)
 	}

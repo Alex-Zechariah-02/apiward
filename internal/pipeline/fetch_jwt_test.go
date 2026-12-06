@@ -43,7 +43,10 @@ func TestFetchNamedKeySet(t *testing.T) {
 	}{
 		{"test-a", issuer, true}, {"test-b", other, true}, {"test-a", other, false}, {"test-b", issuer, false}, {"unknown", issuer, false},
 	} {
-		header, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": tc.kid})
+		header, err := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": tc.kid})
+		if err != nil {
+			t.Fatal(err)
+		}
 		_, reason := v.verify(tc.signer.SignRaw(string(header), issuertest.ClaimsJSON(claimsAt(nil))), fixedNow)
 		if got := reason == ""; got != tc.ok {
 			t.Errorf("kid %s selected the wrong trust key: accepted=%t (%s)", tc.kid, got, reason)

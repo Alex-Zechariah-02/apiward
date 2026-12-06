@@ -108,10 +108,14 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(30 * time.Second))
+	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	started := time.Now()
-	io.WriteString(conn, "POST /a/large HTTP/1.1\r\nHost: gw\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"+
-		fmt.Sprintf("%x\r\n", 20000)+gatewaytest.SizedBody("", 20000)[:global+1])
+	if _, err := io.WriteString(conn, "POST /a/large HTTP/1.1\r\nHost: gw\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"+
+		fmt.Sprintf("%x\r\n", 20000)+gatewaytest.SizedBody("", 20000)[:global+1]); err != nil {
+		t.Fatal(err)
+	}
 	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {
 		t.Fatalf("stalled chunked body: %v", err)
@@ -130,7 +134,9 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 	if elapsed := time.Since(started); resp.StatusCode != http.StatusRequestEntityTooLarge || !resp.Close || elapsed > 5*time.Second {
 		t.Errorf("stalled chunked body: %d after %v, connection closed %v; want 413 at once with the connection closed", resp.StatusCode, elapsed, resp.Close)
 	}
-	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
 		t.Errorf("stalled chunked body: the gateway kept the connection open after its 413 (%v)", err)
 	}

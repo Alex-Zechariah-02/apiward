@@ -149,7 +149,14 @@ func TestRestoreSurvivesCrash(t *testing.T) {
 			if tc.point == "restore-after-promote" {
 				// The lost outcome event is recorded from the database.
 				restore := func(ev map[string]any) bool {
-					id, _ := ev["transition"].(string)
+					value, present := ev["transition"]
+					if !present {
+						return false
+					}
+					id, ok := value.(string)
+					if !ok {
+						t.Fatalf("transition is %T, want string", value)
+					}
 					return ev["kind"] == "transition.committed" && ev["reason"] == "reconciled" && strings.HasPrefix(id, "operator:restore:")
 				}
 				events := e.EventsWhen(func(events []map[string]any) bool {

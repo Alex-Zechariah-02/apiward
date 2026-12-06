@@ -96,11 +96,15 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 		query string
 		args  []any
 	}
+	baseArgs, err := revisionArgs(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
 	statements := []statement{
 		{`INSERT INTO deployment (id, installation, mode, recovery_episode, high_water) VALUES (1, ?, ?, ?, ?)`,
 			// Sixteen bytes fill the 32 characters the installation and episode columns require.
 			[]any{randomID(16), opts.Mode, episode, opts.HighWater.UnixMilli()}},
-		{`INSERT INTO revision VALUES (1, NULL, 'genesis', ?, ?, 'seed', ?)`, revisionArgs(policy)},
+		{`INSERT INTO revision VALUES (1, NULL, 'genesis', ?, ?, 'seed', ?)`, baseArgs},
 		{`INSERT INTO base VALUES (1, 1, NULL, NULL)`, nil},
 		{`INSERT INTO administrator VALUES (?, ?, ?, 'active', 1, ?)`, []any{HarnessAdmin, store.PermAll, HarnessHash(), time.Now().UnixMilli()}},
 	}
@@ -114,9 +118,17 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 			// An expired activation was necessarily activated before its deadline.
 			activated = deadline - 1
 		}
+		candidateArgs, err := revisionArgs(*opts.Provisional)
+		if err != nil {
+			t.Fatal(err)
+		}
+		provisionalArgs, err := revisionArgs(*opts.Provisional)
+		if err != nil {
+			t.Fatal(err)
+		}
 		statements = append(statements,
-			statement{`INSERT INTO candidate VALUES (1, 1, ?, ?, 0, 'established', 'seed', ?)`, revisionArgs(*opts.Provisional)},
-			statement{`INSERT INTO revision VALUES (2, 1, 'publish', ?, ?, 'seed', ?)`, revisionArgs(*opts.Provisional)},
+			statement{`INSERT INTO candidate VALUES (1, 1, ?, ?, 0, 'established', 'seed', ?)`, candidateArgs},
+			statement{`INSERT INTO revision VALUES (2, 1, 'publish', ?, ?, 'seed', ?)`, provisionalArgs},
 		)
 		if opts.Version > 1 {
 			statements = append(statements, statement{
@@ -136,9 +148,12 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 	seeded = true
 }
 
-func revisionArgs(p policy.Policy) []any {
-	document, _ := json.Marshal(p)
-	return []any{document, store.DocumentChecksum(document), time.Now().UnixMilli()}
+func revisionArgs(p policy.Policy) ([]any, error) {
+	document, err := json.Marshal(p)
+	if err != nil {
+		return nil, err
+	}
+	return []any{document, store.DocumentChecksum(document), time.Now().UnixMilli()}, nil
 }
 
 // Inspect opens a stopped gateway's database for assertions.

@@ -155,7 +155,10 @@ func assertBudgeted(t *testing.T, rejected []map[string]any, summary map[string]
 	if summary == nil {
 		t.Fatal("expected audit.ingress_summary record")
 	}
-	counts, _ := summary["counts"].(map[string]any)
+	counts, ok := summary["counts"].(map[string]any)
+	if !ok {
+		t.Fatalf("summary counts type %T, want map[string]any", summary["counts"])
+	}
 	if counts[summaryKey] != float64(overBudget) {
 		t.Fatalf("summary counts[%q] = %v, want %d (all=%v)", summaryKey, counts[summaryKey], overBudget, counts)
 	}

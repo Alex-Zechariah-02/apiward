@@ -4,9 +4,9 @@
 package gatewaytest
 
 import (
-	"bytes"
 	"encoding/json"
 	"maps"
+	"reflect"
 	"testing"
 
 	fixture "github.com/Alex-Zechariah-02/apiward/internal/testfixture"
@@ -92,7 +92,14 @@ func RunScenarios(t *testing.T, e *Env, fixtures map[string]*FixtureProcess, c f
 			return FindEvent(events, "request.forwarded", receipt.RequestID) != nil
 		})
 		forwarded := FindEvent(events, "request.forwarded", receipt.RequestID)
-		subject, _ := forwarded["subject"].(string)
+		subject := ""
+		if raw, present := forwarded["subject"]; present {
+			var ok bool
+			subject, ok = raw.(string)
+			if !ok {
+				t.Fatalf("%s: gateway event subject has type %T, want string", sc.Name, raw)
+			}
+		}
 		if forwarded == nil || forwarded["operation"] != receipt.Operation || forwarded["api"] != apiOf[sc.Operation] ||
 			forwarded["generation"] != generation || subject != receipt.Subject {
 			t.Errorf("%s: gateway event %v does not match fixture receipt %+v", sc.Name, forwarded, receipt)
@@ -137,7 +144,9 @@ func checkGatewayRefusal(t *testing.T, e *Env, sc fixture.Scenario, status int, 
 	var reply struct {
 		RequestID string `json:"request_id"`
 	}
-	json.Unmarshal([]byte(body), &reply)
+	if err := json.Unmarshal([]byte(body), &reply); err != nil {
+		t.Fatalf("%s: rejection body: %v", sc.Name, err)
+	}
 	events := e.EventsWhen(func(events []map[string]any) bool {
 		return FindEvent(events, "request.rejected", reply.RequestID) != nil
 	})
@@ -162,7 +171,5 @@ func sameJSON(got string, want []byte) bool {
 	if json.Unmarshal([]byte(got), &a) != nil || json.Unmarshal(want, &b) != nil {
 		return false
 	}
-	x, _ := json.Marshal(a)
-	y, _ := json.Marshal(b)
-	return bytes.Equal(x, y)
+	return reflect.DeepEqual(a, b)
 }

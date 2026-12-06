@@ -17,7 +17,10 @@ func TestAdmissionRecordsAuditPass(t *testing.T) {
 	if len(records) != 2 || records[0]["kind"] != "request.admitted" {
 		t.Fatalf("records %v", records)
 	}
-	stages, _ := records[0]["stages"].(map[string]any)
+	stages, ok := records[0]["stages"].(map[string]any)
+	if !ok {
+		t.Fatalf("stages type %T, want map[string]any", records[0]["stages"])
+	}
 	if stages["AUDIT"] != audit.StagePass {
 		t.Fatalf("admission AUDIT %v, want PASS", stages["AUDIT"])
 	}

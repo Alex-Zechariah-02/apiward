@@ -43,7 +43,10 @@ func TestMembershipRemovalDuringRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := io.ReadAll(response.Body)
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
 	response.Body.Close()
 	if response.StatusCode != http.StatusForbidden || !strings.Contains(string(data), "account_blocked") {
 		t.Fatalf("held request bypassed containment: %d %s", response.StatusCode, data)
@@ -86,14 +89,20 @@ func TestMembershipChangesUnderLoad(t *testing.T) {
 					return
 				default:
 				}
-				req, _ := http.NewRequest("GET", "http://"+e.DataAddr+"/a/x", nil)
+				req, err := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+"/a/x", nil)
+				if err != nil {
+					t.Errorf("building a load request: %v", err)
+					return
+				}
 				req.Header.Set("Authorization", "Bearer "+token)
 				response, err := client.Do(req)
 				if err != nil {
 					unexpected.Add(1)
 					continue
 				}
-				io.Copy(io.Discard, response.Body)
+				if _, err := io.Copy(io.Discard, response.Body); err != nil {
+					t.Errorf("draining a load response: %v", err)
+				}
 				response.Body.Close()
 				if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusForbidden {
 					unexpected.Add(1)

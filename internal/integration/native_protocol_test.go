@@ -135,16 +135,22 @@ func TestNativeDataPlaneProtocol(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		io.WriteString(conn, start)
+		if _, err := io.WriteString(conn, start); err != nil {
+			t.Fatalf("%s: writing the request: %v", name, err)
+		}
 		begun := time.Now()
-		conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+		if err := conn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatalf("%s: setting the read deadline: %v", name, err)
+		}
 		reader := bufio.NewReader(conn)
 		if name == "idle connection" {
 			resp, err := http.ReadResponse(reader, nil)
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
-			io.Copy(io.Discard, resp.Body)
+			if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+				t.Fatalf("%s: draining the response: %v", name, err)
+			}
 			resp.Body.Close()
 			begun = time.Now()
 		}
@@ -195,7 +201,10 @@ func TestNativeResponseStallAndCancellation(t *testing.T) {
 	// A streamed response, which the proxy passes on as it arrives.
 	e.A.Handle = func(w http.ResponseWriter, r *http.Request) bool {
 		w.WriteHeader(http.StatusOK)
-		io.WriteString(w, "0123456789")
+		if _, err := io.WriteString(w, "0123456789"); err != nil {
+			t.Errorf("writing the stalled response: %v", err)
+			return true
+		}
 		http.NewResponseController(w).Flush()
 		<-r.Context().Done()
 		cancelled <- "A"
@@ -235,7 +244,9 @@ func TestNativeResponseStallAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	io.WriteString(conn, "GET /b/waits HTTP/1.1\r\nHost: gw\r\n\r\n")
+	if _, err := io.WriteString(conn, "GET /b/waits HTTP/1.1\r\nHost: gw\r\n\r\n"); err != nil {
+		t.Fatalf("writing the cancellation request: %v", err)
+	}
 	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "the upstream receipt", func() bool { return e.B.Count() == 1 })
 	conn.Close()
 	select {

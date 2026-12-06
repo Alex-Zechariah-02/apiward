@@ -32,7 +32,10 @@ func TestInFlightCapRefuses(t *testing.T) {
 			close(held)
 			<-proceed
 		}
-		io.WriteString(w, "forwarded")
+		if _, err := io.WriteString(w, "forwarded"); err != nil {
+			t.Errorf("writing the forwarded response: %v", err)
+			return err
+		}
 		return nil
 	})
 	conn, err := net.Dial("tcp", e.DataAddr)
@@ -61,13 +64,18 @@ func TestInFlightCapRefuses(t *testing.T) {
 	reader := bufio.NewReader(conn)
 	for _, step := range []string{"the held request", "the request after it"} {
 		if step != "the held request" {
-			io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\n\r\n")
+			if _, err := io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\n\r\n"); err != nil {
+				t.Fatalf("%s: %v", step, err)
+			}
 		}
 		resp, err := http.ReadResponse(reader, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", step, err)
 		}
-		body, _ := io.ReadAll(resp.Body)
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("%s: reading the response body: %v", step, err)
+		}
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s: %d %s", step, resp.StatusCode, body)
@@ -117,7 +125,9 @@ func TestConnectionCapClosesExtra(t *testing.T) {
 	first := <-accepted
 	extra := dial()
 	<-refused
-	extra.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if err := extra.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	if n, err := extra.Read(make([]byte, 1)); n != 0 || err != io.EOF {
 		t.Fatalf("connection past the cap: read %d, %v; want closed", n, err)
 	}
@@ -137,18 +147,25 @@ func TestSlowBodyTakesNoPlace(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	_, h, _ := serveEnforcement(e, e.Policy(e.A, true), pipeline.Limits{MaxInFlight: 1})
 	read := make(chan struct{})
-	upload := io.MultiReader(strings.NewReader("{"), &blockedReader{read: read, end: t.Context().Done()})
+	upload := io.MultiReader(strings.NewReader("{"), &blockedReader{read: read, end: t.Context().Done()},
+		strings.NewReader(`"a":"bc"}`))
 	req := httptest.NewRequest(http.MethodPost, "/a/item", upload)
 	req.ContentLength = 10
 	req.Host = "gw"
 	req.Header.Set("Content-Type", "application/json")
 	served := make(chan struct{})
+	recorder := httptest.NewRecorder()
 	go func() {
 		defer close(served)
-		h.ServeHTTP(httptest.NewRecorder(), req)
+		h.ServeHTTP(recorder, req)
 	}()
 	// The test's context ends before cleanups run, which ends the upload.
-	t.Cleanup(func() { <-served })
+	t.Cleanup(func() {
+		<-served
+		if recorder.Code != http.StatusOK {
+			t.Errorf("slow upload: %d, want %d", recorder.Code, http.StatusOK)
+		}
+	})
 	select {
 	case <-read:
 	case <-time.After(30 * time.Second):

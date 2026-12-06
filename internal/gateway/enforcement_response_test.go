@@ -35,7 +35,10 @@ func TestEnforcementResponses(t *testing.T) {
 			w.Header().Set("Link", "</style.css>; rel=preload")
 			w.WriteHeader(http.StatusEarlyHints)
 			w.WriteHeader(http.StatusAccepted)
-			io.WriteString(w, "accepted")
+			if _, err := io.WriteString(w, "accepted"); err != nil {
+				t.Errorf("writing the accepted response: %v", err)
+				return err
+			}
 			return nil
 		})
 		var early []string
@@ -95,7 +98,10 @@ func TestEnforcementResponses(t *testing.T) {
 		f.setRespond(func(w http.ResponseWriter, r *http.Request) error {
 			w.Header().Set("Content-Length", "100")
 			w.WriteHeader(http.StatusOK)
-			io.WriteString(w, "partial")
+			if _, err := io.WriteString(w, "partial"); err != nil {
+				t.Errorf("writing the partial response: %v", err)
+				return err
+			}
 			http.NewResponseController(w).Flush()
 			panic(http.ErrAbortHandler)
 		})
@@ -104,7 +110,9 @@ func TestEnforcementResponses(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer conn.Close()
-		io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\n\r\n")
+		if _, err := io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
 		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 		if err != nil {
 			t.Fatal(err)

@@ -1,5 +1,6 @@
 // Loopback addresses for test listeners: free ports below the ephemeral
-// ranges, and addresses for checks on other interfaces.
+// ranges, addresses for checks on other interfaces, and a probe whether an
+// address accepts a connection.
 
 package gatewaytest
 
@@ -9,6 +10,7 @@ import (
 	"net"
 	"sync"
 	"testing"
+	"time"
 )
 
 // issuedPorts are the ports FreeAddr has returned to tests of this process
@@ -101,4 +103,14 @@ func Port(addr string) string {
 func WSLDataAddress(t *testing.T, host string) string {
 	t.Helper()
 	return net.JoinHostPort(host, Port(DemoTestAddress(t, "127.0.0.1:18443")))
+}
+
+// Dialable reports whether a TCP connection to addr succeeds.
+func Dialable(addr string) bool {
+	// A loopback connect answers at once; 200 ms keeps each probe short.
+	conn, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	return conn.Close() == nil
 }

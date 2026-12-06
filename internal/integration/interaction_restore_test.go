@@ -146,7 +146,11 @@ func TestHistoricalRestoreQuarantinesSeveralOverrides(t *testing.T) {
 			if gatewaytest.FileSHA256(t, e.Database) != live {
 				t.Fatal("the interrupted restore changed the live database")
 			}
-			if retired, _ := filepath.Glob(e.Database + ".replaced-*"); len(retired) != 0 {
+			retired, err := filepath.Glob(e.Database + ".replaced-*")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(retired) != 0 {
 				t.Fatalf("the interrupted restore retired the live database: %v", retired)
 			}
 			if mode := gatewaytest.QueryString(t, e.Database+".restore", `SELECT mode FROM deployment`); mode != store.ModeRecovery {
@@ -171,7 +175,11 @@ func TestHistoricalRestoreQuarantinesSeveralOverrides(t *testing.T) {
 			if out, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, "restore", "--backup", backup); code != 0 || !strings.Contains(out, store.ModeRecovery) {
 				t.Fatalf("restore exited %d: %s", code, out)
 			}
-			if retired, _ := filepath.Glob(e.Database + ".replaced-*"); len(retired) != 1 || gatewaytest.FileSHA256(t, retired[0]) != live {
+			retired, err = filepath.Glob(e.Database + ".replaced-*")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(retired) != 1 || gatewaytest.FileSHA256(t, retired[0]) != live {
 				t.Fatalf("the replaced live database is not kept unchanged: %v", retired)
 			}
 
@@ -264,8 +272,14 @@ func TestHistoricalRestoreQuarantinesSeveralOverrides(t *testing.T) {
 			}
 			restores := 0
 			for _, ev := range e.AuditEvents() {
-				id, _ := ev["transition"].(string)
-				if ev["kind"] == "transition.committed" && strings.HasPrefix(id, "operator:restore:") {
+				if ev["kind"] != "transition.committed" {
+					continue
+				}
+				id, ok := ev["transition"].(string)
+				if !ok {
+					t.Fatalf("committed transition event without a transition id: %v", ev)
+				}
+				if strings.HasPrefix(id, "operator:restore:") {
 					restores++
 				}
 			}

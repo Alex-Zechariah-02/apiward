@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -115,7 +116,10 @@ func (e *Env) rawReply(request string) (*http.Response, net.Conn) {
 		e.T.Fatal(err)
 	}
 	// A gateway that stalls mid-request cannot hold the test past 30 s.
-	conn.SetDeadline(time.Now().Add(30 * time.Second))
+	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		err = errors.Join(err, conn.Close())
+		e.T.Fatal(err)
+	}
 	if _, err := io.WriteString(conn, request); err != nil {
 		conn.Close()
 		e.T.Fatal(err)
@@ -170,7 +174,9 @@ func (e *Env) OpenResponse(request string) (*http.Response, net.Conn) {
 	}
 	e.T.Cleanup(func() { conn.Close() })
 	// A gateway that stalls mid-request cannot hold the test past 30 s.
-	conn.SetDeadline(time.Now().Add(30 * time.Second))
+	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		e.T.Fatal(err)
+	}
 	if _, err := io.WriteString(conn, request); err != nil {
 		e.T.Fatal(err)
 	}
@@ -247,7 +253,9 @@ func (e *Env) RawExchange(request string, halfClose bool) (int, string) {
 	}
 	defer conn.Close()
 	// A gateway that stalls mid-request cannot hold the test past 30 s.
-	conn.SetDeadline(time.Now().Add(30 * time.Second))
+	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		e.T.Fatal(err)
+	}
 	if _, err := io.WriteString(conn, request); err != nil {
 		e.T.Fatal(err)
 	}

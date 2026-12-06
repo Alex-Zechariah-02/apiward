@@ -280,7 +280,7 @@ func TestVerifyFindsChangedAndMissingArchives(t *testing.T) {
 	for _, f := range files[3:] {
 		paths = append(paths, f.Path())
 	}
-	all, _ := RotatedFiles(path, archive)
+	all := stored(t, path, archive, filepath.Dir(path))
 	for _, f := range all {
 		if f.Dir != archive {
 			paths = append(paths, f.Path())

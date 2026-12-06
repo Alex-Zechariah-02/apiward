@@ -22,7 +22,12 @@ func establish(e *gatewaytest.Env, s gatewaytest.AdminSession, path string, cand
 	body := string(gatewaytest.MustJSON(map[string]any{"candidate": candidate, "checksum": checksum}))
 	code, data, _ := e.As(s, http.MethodPost, path, body)
 	var outcome controller.Outcome
-	json.Unmarshal([]byte(data), &outcome)
+	if code == 0 {
+		return code, outcome
+	}
+	if err := json.Unmarshal([]byte(data), &outcome); err != nil {
+		e.T.Fatalf("decoding the outcome of %s: %v: %s", path, err, data)
+	}
 	return code, outcome
 }
 

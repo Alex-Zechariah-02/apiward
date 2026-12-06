@@ -36,7 +36,10 @@ func legacyCaddyFile(e *gatewaytest.Env) []byte {
 func TestNativeStartupRefusesConfiguration(t *testing.T) {
 	t.Parallel()
 	privateKey := filepath.Join(t.TempDir(), "private.pem")
-	der, _ := x509.MarshalPKCS8PrivateKey(issuertest.New(2048).Key())
+	der, err := x509.MarshalPKCS8PrivateKey(issuertest.New(2048).Key())
+	if err != nil {
+		t.Fatalf("encoding private key: %v", err)
+	}
 	if err := os.WriteFile(privateKey, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -47,11 +50,17 @@ func TestNativeStartupRefusesConfiguration(t *testing.T) {
 	}{
 		{"malformed JSON", func(e *gatewaytest.Env) { e.WriteNativeFile([]byte(`{"version":1,"gateway":{`)) }, "not valid JSON"},
 		{"repeated member", func(e *gatewaytest.Env) {
-			document, _ := json.Marshal(e.NativeSettings())
+			document, err := json.Marshal(e.NativeSettings())
+			if err != nil {
+				e.T.Fatalf("encoding native settings: %v", err)
+			}
 			e.WriteNativeFile([]byte(strings.Replace(string(document), `"version":1`, `"version":1,"version":1`, 1)))
 		}, "is repeated"},
 		{"trailing content", func(e *gatewaytest.Env) {
-			document, _ := json.Marshal(e.NativeSettings())
+			document, err := json.Marshal(e.NativeSettings())
+			if err != nil {
+				e.T.Fatalf("encoding native settings: %v", err)
+			}
 			e.WriteNativeFile(append(document, []byte(`{"version":1}`)...))
 		}, "data after the JSON value"},
 		{"unknown setting", func(e *gatewaytest.Env) {

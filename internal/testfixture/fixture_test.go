@@ -152,57 +152,17 @@ func TestOrderOwnership(t *testing.T) {
 	}
 }
 
-func TestEveryArrivalIsRecorded(t *testing.T) {
-	s := service(t, "orders")
-	requests := []*http.Request{
-		httptest.NewRequest(http.MethodGet, "/unknown", nil),
-		httptest.NewRequest(http.MethodDelete, "/orders", nil),
-		httptest.NewRequest(http.MethodGet, "/orders/ORD-1001/extra", nil),
-		httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(strings.Repeat("x", maxBodyBytes+1))),
-	}
-	for _, req := range requests {
-		req.Header.Set("Authorization", "Bearer must-not-be-recorded")
-		s.ServeHTTP(httptest.NewRecorder(), req)
-	}
-	if len(s.receipts) != len(requests) {
-		t.Fatalf("%d receipts for %d requests", len(s.receipts), len(requests))
-	}
-	for i, r := range s.receipts[:3] {
-		if r.Operation != "" || r.Status != http.StatusNotFound {
-			t.Errorf("receipt %d: %+v, want an unmatched 404", i, r)
-		}
-	}
-	if s.receipts[3].Status != http.StatusRequestEntityTooLarge {
-		t.Errorf("oversized body: %+v", s.receipts[3])
-	}
-	recorded, _ := json.Marshal(s.receipts)
-	if bytes.Contains(recorded, []byte("must-not-be-recorded")) || !s.receipts[0].Authorization {
-		t.Errorf("receipts must note only the presence of a credential: %s", recorded)
-	}
-}
-
-func TestFullReceiptLogRefusesRequests(t *testing.T) {
-	s := service(t, "inventory")
-	for range maxReceipts {
-		s.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/inventory/items", nil))
-	}
-	rec := httptest.NewRecorder()
-	s.ServeHTTP(rec, httptest.NewRequest(http.MethodPatch, "/inventory/items/ITM-001", strings.NewReader(`{"delta":1}`)))
-	if rec.Code != http.StatusServiceUnavailable || len(s.receipts) != maxReceipts {
-		t.Fatalf("status %d with %d receipts", rec.Code, len(s.receipts))
-	}
-	if s.data.(*inventory).items[0].Stock != 40 {
-		t.Fatal("state changed although the request was refused")
-	}
-}
-
 func TestControlRequiresSecret(t *testing.T) {
 	secret := []byte(strings.Repeat("s", minSecretBytes))
 	s := service(t, "orders")
 	control := httptest.NewServer(s.Control(secret))
 	defer control.Close()
 
-	s.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/orders", nil))
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/orders", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("orders request: status %d", rec.Code)
+	}
 	client := &http.Client{Timeout: 10 * time.Second}
 	for i, token := range []string{"", "wrong", string(secret) + "x"} {
 		req, err := http.NewRequest(http.MethodPost, control.URL+"/reset", nil)

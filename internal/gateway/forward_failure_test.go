@@ -141,7 +141,10 @@ func TestNativeForwardingFailuresBeforeResponse(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\n\r\n")
+		defer conn.Close()
+		if _, err := io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
 		<-received
 		conn.Close()
 		select {

@@ -6,6 +6,7 @@ package gatewaytest
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 // usePorts sets the port block of this process for one test and restores
@@ -157,7 +160,9 @@ func TestPortBlockChild(t *testing.T) {
 		defer l.Close()
 	}
 	fmt.Println("holding")
-	io.Copy(io.Discard, os.Stdin)
+	if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestClaimPortsRejectsANarrowBlock: a block under twice the shares cannot
@@ -170,6 +175,19 @@ func TestClaimPortsRejectsANarrowBlock(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "20") {
 		t.Fatalf("claimPorts error does not name the minimum: %v", err)
+	}
+}
+
+// TestRevisionArgsRejectsBadJSON: an invalid schema must not become a nil
+// revision document.
+func TestRevisionArgsRejectsBadJSON(t *testing.T) {
+	p := policy.Policy{
+		Operations: []policy.Operation{
+			{Headers: json.RawMessage(`{`)},
+		},
+	}
+	if _, err := revisionArgs(p); err == nil {
+		t.Fatal("revisionArgs accepted invalid JSON")
 	}
 }
 

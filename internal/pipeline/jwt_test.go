@@ -103,7 +103,10 @@ func TestSignatureAndAlgorithm(t *testing.T) {
 
 	// Flip one bit of the signature, and swap in a payload signed for
 	// nobody, keeping the original signature.
-	signature, _ := base64.RawURLEncoding.DecodeString(segments[2])
+	signature, err := base64.RawURLEncoding.DecodeString(segments[2])
+	if err != nil {
+		t.Fatal(err)
+	}
 	signature[10] ^= 0x01
 	badSignature := segments[0] + "." + segments[1] + "." + base64.RawURLEncoding.EncodeToString(signature)
 	elevated := issuertest.ClaimsJSON(claimsAt(map[string]any{"sub": "mgr-01"}))

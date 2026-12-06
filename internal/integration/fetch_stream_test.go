@@ -13,7 +13,10 @@ import (
 
 func openEventStream(t *testing.T, e *gatewaytest.Env, admin gatewaytest.AdminSession, client *http.Client) *http.Response {
 	t.Helper()
-	request, _ := http.NewRequest("GET", "http://"+e.Admin+"/admin/events/stream", nil)
+	request, err := http.NewRequest(http.MethodGet, "http://"+e.Admin+"/admin/events/stream", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	header := admin.Headers(e)
 	for i := 0; i < len(header); i += 2 {
 		request.Header.Set(header[i], header[i+1])

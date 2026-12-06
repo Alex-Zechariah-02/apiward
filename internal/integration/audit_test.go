@@ -141,8 +141,22 @@ func TestEventsCoverEveryDecisionClass(t *testing.T) {
 			t.Fatalf("%s: %d events", tc.name, len(events))
 		}
 		ev := events[0]
-		subject, _ := ev["subject"].(string)
-		reason, _ := ev["reason"].(string)
+		subject := ""
+		if value, present := ev["subject"]; present {
+			text, ok := value.(string)
+			if !ok {
+				t.Fatalf("%s: subject %v is %T, want string", tc.name, value, value)
+			}
+			subject = text
+		}
+		reason := ""
+		if value, present := ev["reason"]; present {
+			text, ok := value.(string)
+			if !ok {
+				t.Fatalf("%s: reason %v is %T, want string", tc.name, value, value)
+			}
+			reason = text
+		}
 		if ev["kind"] != "request.rejected" || ev["stage"] != tc.stage || reason != tc.reason || subject != tc.subject {
 			t.Errorf("%s: event %v", tc.name, ev)
 		}
@@ -176,7 +190,11 @@ func TestEventsCoverEveryDecisionClass(t *testing.T) {
 	kinds := map[string]bool{}
 	var ids []string
 	for _, ev := range events {
-		kinds[ev["kind"].(string)] = true
+		kind, ok := ev["kind"].(string)
+		if !ok {
+			t.Fatalf("event kind %v is %T, want string", ev["kind"], ev["kind"])
+		}
+		kinds[kind] = true
 		ids = append(ids, ev["event_id"].(string))
 	}
 	if len(slices.Compact(slices.Sorted(slices.Values(ids)))) != len(ids) {

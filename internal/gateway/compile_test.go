@@ -259,7 +259,10 @@ func TestRoleEvaluation(t *testing.T) {
 // FuzzDecodeAndCompile checks that no input makes the parser or compiler
 // panic, and that every accepted input compiles to a stable identity.
 func FuzzDecodeAndCompile(f *testing.F) {
-	valid, _ := json.Marshal(threeAPIPolicy())
+	valid, err := json.Marshal(threeAPIPolicy())
+	if err != nil {
+		f.Fatal(err)
+	}
 	f.Add(valid)
 	f.Add([]byte(`{"schema_version":4,"profile":"core"}`))
 	f.Add([]byte(`{"schema_version":4,"profile":"core","profile":"x"}`))

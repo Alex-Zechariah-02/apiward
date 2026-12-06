@@ -90,7 +90,10 @@ func TestValidatedHeadersReachUpstream(t *testing.T) {
 		status, body := e.RawExchange(tc.request, false)
 		_, id := gatewaytest.RequestID(&http.Response{StatusCode: status}, body)
 		ev := eventOf(e, id, 1)
-		reason, _ := ev["reason"].(string)
+		reason, ok := ev["reason"].(string)
+		if !ok {
+			t.Fatalf("event reason %v is not a string: %v", ev["reason"], ev)
+		}
 		if status != tc.status || ev["stage"] != tc.stage || reason != tc.reason {
 			t.Errorf("%s: %d %s, event %v, want %d at %s (%s)", tc.name, status, body, ev, tc.status, tc.stage, tc.reason)
 		}
