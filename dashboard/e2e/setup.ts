@@ -11,6 +11,7 @@ import { expect, type Browser, type BrowserContext, type Locator, type Page } fr
 import { adminURL, applicationDist, deployment, raw, siteURL, type Demo, type Receipt } from './env'
 import { activate, dialogButton, enrol, resolve, revisions, signIn, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
+import * as json from '../../../fetch/e2e/json'
 
 export const password = 'correct horse battery staple 42'
 // The content policy the gateway must send with the Dashboard: nothing inline, nothing external, no framing, no form post.
@@ -59,7 +60,7 @@ export async function newContext(browser: Browser): Promise<BrowserContext> {
 // dashboard context's session, as an independent check of what it shows.
 export async function adminCall(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
   const session = await adminContext.request.get(adminURL + '/admin/session')
-  const csrf = session.ok() ? ((await session.json()) as { csrf_token: string }).csrf_token : ''
+  const csrf = session.ok() ? json.text(await session.json(), 'csrf_token') : ''
   const response = await adminContext.request.fetch(adminURL + path, {
     method,
     headers: method === 'GET' ? headers : { Origin: adminURL, 'X-CSRF-Token': csrf, ...headers },

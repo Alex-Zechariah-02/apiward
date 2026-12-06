@@ -3,6 +3,7 @@
 
 import { expect, test } from '@playwright/test'
 import { historyPageSize } from '../src/shared/api'
+import { list, text } from '../../../fetch/e2e/json'
 import { adminURL, raw } from './env'
 import { createOverride, enrol, go, moreDetail, nav, record, revisions, revokeOverride, shot, signIn } from './pages'
 import { admin, adminCall, adminContext, auditEvents, demo, finish, handedOut, listAll, newContext, open, password, ready, sales, sessionCookie, signedInPage, status, strip } from './setup'
@@ -236,11 +237,11 @@ test.describe.serial('dashboard', () => {
     await go(viewer, 'Team')
     await expect(viewer.getByRole('button', { name: 'Reload Keys from Settings' })).toHaveCount(0)
     // The build is shown read-only, exactly as the status reply gives it.
-    const { build } = (await (await viewerContext.request.get(adminURL + '/admin/status')).json()) as { build: { version: string; go: string; modules: { id: string }[] } }
+    const reply: unknown = await (await viewerContext.request.get(adminURL + '/admin/status')).json()
     const shown = viewer.getByRole('region', { name: 'Gateway Build' })
-    await expect(shown.getByText(build.version, { exact: true }).first()).toBeVisible()
-    await expect(shown.getByText(build.go, { exact: true })).toBeVisible()
-    await expect(shown.getByRole('row')).toHaveCount(build.modules.length + 1)
+    await expect(shown.getByText(text(reply, 'build', 'version'), { exact: true }).first()).toBeVisible()
+    await expect(shown.getByText(text(reply, 'build', 'go'), { exact: true })).toBeVisible()
+    await expect(shown.getByRole('row')).toHaveCount(list(reply, 'build', 'modules').length + 1)
     for (const [id, runsAt] of [['jwt', 'Identity'], ['rbac', 'Permissions'], ['rate', 'Traffic'], ['body', 'Validation'], ['validation', 'Validation']]) {
       await expect(shown.getByRole('row', { name: new RegExp(`^${id} ${runsAt} `) })).toBeVisible()
     }
@@ -252,16 +253,16 @@ test.describe.serial('dashboard', () => {
     await shot(viewer, '31-viewer-overrides')
 
     // Hiding the buttons is only a convenience: the server refuses the change.
-    const session = (await (await viewerContext.request.get(adminURL + '/admin/session')).json()) as { csrf_token: string }
+    const csrf = text(await (await viewerContext.request.get(adminURL + '/admin/session')).json(), 'csrf_token')
     expect((await viewerContext.request.get(adminURL + '/admin/blocked-accounts')).status()).toBe(200)
     const attempt = await viewerContext.request.put(adminURL + '/admin/blocked-accounts/cust-002', {
-      headers: { Origin: adminURL, 'X-CSRF-Token': session.csrf_token, 'Idempotency-Key': crypto.randomUUID() },
+      headers: { Origin: adminURL, 'X-CSRF-Token': csrf, 'Idempotency-Key': crypto.randomUUID() },
       data: { reason: 'Read-only attempt' },
       failOnStatusCode: false,
     })
     expect(attempt.status()).toBe(403)
     const reload = await viewerContext.request.post(adminURL + '/admin/keys/reload', {
-      headers: { Origin: adminURL, 'X-CSRF-Token': session.csrf_token, 'Idempotency-Key': crypto.randomUUID() },
+      headers: { Origin: adminURL, 'X-CSRF-Token': csrf, 'Idempotency-Key': crypto.randomUUID() },
       failOnStatusCode: false,
     })
     expect(reload.status()).toBe(403)

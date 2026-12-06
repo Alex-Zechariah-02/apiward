@@ -2,6 +2,7 @@
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
+import { list, object } from '../../../fetch/e2e/json'
 import { go, record, revisions, shot, versionsPart } from './pages'
 import { admin, adminCall, adminRequests, finish, open, ready, status, strip, summary } from './setup'
 
@@ -248,9 +249,9 @@ test.describe.serial('dashboard', () => {
     await go(admin, 'Changes')
     await admin.route((url) => url.pathname === '/admin/history', async (route) => {
       const response = await route.fetch()
-      const page = (await response.json()) as { items: { kind: string }[] }
-      page.items.forEach((item, index) => {
-        if (index < 2) item.kind = index === 0 ? 'policy.future' : 'constructor'
+      const page: unknown = await response.json()
+      list(page, 'items').forEach((item, index) => {
+        if (index < 2) Reflect.set(object(item), 'kind', index === 0 ? 'policy.future' : 'constructor')
       })
       await route.fulfill({ response, json: page })
     })
@@ -271,11 +272,9 @@ test.describe.serial('dashboard', () => {
     // and given the form the gateway sends when that read fails.
     await admin.route('**/admin/status', async (route) => {
       const response = await route.fetch()
-      const body = (await response.json()) as Record<string, unknown>
-      delete body.confirmed
-      delete body.provisional
-      delete body.deadline
-      body.stored_authority = 'unreadable'
+      const body = object(await response.json())
+      for (const key of ['confirmed', 'provisional', 'deadline']) Reflect.deleteProperty(body, key)
+      Reflect.set(body, 'stored_authority', 'unreadable')
       await route.fulfill({ response, json: body })
     })
     try {

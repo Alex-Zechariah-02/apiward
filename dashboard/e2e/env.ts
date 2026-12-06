@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 // The shared helpers come from the Fetch repository checked out beside this one.
 import { buildApplication, fetchRoot, prepared, temporaryDir, httpOrigin, offsetPort } from '../../../fetch/e2e/backend'
 import { Demo as SharedDemo, enrolmentSecret } from '../../../fetch/e2e/demo'
+import { field, text } from '../../../fetch/e2e/json'
 export type { Receipt } from '../../../fetch/e2e/demo'
 export { adminURL, controls, gatewayIdentity, prepared, siteURL } from '../../../fetch/e2e/backend'
 
@@ -81,7 +82,7 @@ export class ShortSessions {
   // install writes the configuration, creates the database and returns the
   // first administrator's enrolment secret.
   install(): string {
-    const demoConfig = JSON.parse(this.demo.file('gateway.json')) as { gateway: { admin_ui: string; jwt: unknown } }
+    const demoConfig: unknown = JSON.parse(this.demo.file('gateway.json'))
     mkdirSync(this.dir, { recursive: true })
     const config = {
       version: 1,
@@ -91,10 +92,10 @@ export class ShortSessions {
         admin_listen: `127.0.0.1:${offsetPort(9441)}`,
         // Beside the demonstration's own metrics listener (9450).
         metrics_listen: `127.0.0.1:${offsetPort(9451)}`,
-        admin_ui: demoConfig.gateway.admin_ui,
+        admin_ui: text(demoConfig, 'gateway', 'admin_ui'),
         admin_idle_timeout: `${this.idleSeconds}s`,
         admin_session_lifetime: `${this.lifetimeSeconds}s`,
-        jwt: demoConfig.gateway.jwt,
+        jwt: field(demoConfig, 'gateway', 'jwt'),
       },
       data: {
         listen: `127.0.0.2:${offsetPort(9481)}`,
