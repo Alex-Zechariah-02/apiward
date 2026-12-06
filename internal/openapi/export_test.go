@@ -47,9 +47,17 @@ func at(t *testing.T, value any, path ...any) any {
 	for _, step := range path {
 		switch key := step.(type) {
 		case string:
-			value = value.(map[string]any)[key]
+			object, ok := value.(map[string]any)
+			if !ok {
+				t.Fatalf("path step %q reached %T, not an object", key, value)
+			}
+			value = object[key]
 		case int:
-			value = value.([]any)[key]
+			list, ok := value.([]any)
+			if !ok {
+				t.Fatalf("path step %d reached %T, not a list", key, value)
+			}
+			value = list[key]
 		}
 	}
 	return value
@@ -79,7 +87,9 @@ func TestExportOpenAPI(t *testing.T) {
 			expect(map[string]any{"algorithm": "sliding-window", "count": 60, "window_seconds": 60, "key": "subject"}, "paths", "/items/{rest}", "get", "x-apiward-rate")
 			expect(map[string]any{"name": "rest", "in": "path", "required": true, "schema": map[string]any{"type": "string"}}, "paths", "/items/{rest}", "get", "parameters", 0)
 			expect("allow", "paths", "/items/{rest}", "get", "x-apiward-access")
-			if _, present := item.(map[string]any)["requestBody"]; present {
+			if object, ok := item.(map[string]any); !ok {
+				t.Fatalf("operation is not an object")
+			} else if _, present := object["requestBody"]; present {
 				t.Error("an operation without a body rule has a requestBody")
 			}
 			expect([]any{}, "paths", "/items", "get", "security")
@@ -124,7 +134,9 @@ func TestExportOpenAPI(t *testing.T) {
 		if _, present := doc["components"]; present {
 			t.Fatal("security scheme written for a public API")
 		}
-		if _, present := at(t, doc, "paths", "/search", "get").(map[string]any)["x-apiward-roles"]; present {
+		if object, ok := at(t, doc, "paths", "/search", "get").(map[string]any); !ok {
+			t.Fatalf("operation is not an object")
+		} else if _, present := object["x-apiward-roles"]; present {
 			t.Fatal("roles written for a public operation")
 		}
 		if report.Exit() != ExitPartial || len(report.Changed) != 1 {
@@ -144,7 +156,9 @@ func TestExportOpenAPI(t *testing.T) {
 		if at(t, doc, "paths", "/", "put", "operationId") != "home2" || at(t, doc, "paths", "/", "get", "operationId") != "home" {
 			t.Fatal("operation without the API prefix not exported")
 		}
-		if _, present := doc["paths"].(map[string]any)["/x/{id}"]; present {
+		if object, ok := doc["paths"].(map[string]any); !ok {
+			t.Fatalf("paths is not an object")
+		} else if _, present := object["/x/{id}"]; present {
 			t.Fatal("a target with braces was exported as a template")
 		}
 		var fields []string
@@ -275,10 +289,12 @@ func TestExportWrittenSize(t *testing.T) {
 // cannot reach another operation's or export's.
 func TestRefusalSchemaPerCall(t *testing.T) {
 	op := policy.Operation{ID: "orders.a", API: "orders", Method: "GET", Target: "/a", Access: "allow", Auth: "required"}
-	first := responses(op)
-	at(t, first, "400", "content", "application/json", "schema").(map[string]any)["type"] = "corrupted"
-	second := responses(op)
-	if got := at(t, second, "400", "content", "application/json", "schema", "type"); got != "object" {
+	schema, ok := at(t, responses(op), "400", "content", "application/json", "schema").(map[string]any)
+	if !ok {
+		t.Fatalf("refusal schema is not an object")
+	}
+	schema["type"] = "corrupted"
+	if got := at(t, responses(op), "400", "content", "application/json", "schema", "type"); got != "object" {
 		t.Fatalf("a later responses() reuses the first call's schema: %v", got)
 	}
 }

@@ -46,9 +46,9 @@ func (m *mapper) extensions(object map[string]any, c *candidate) *refusal {
 		}
 	}
 	if value, present := object[accessExtension]; present {
-		text, _ := value.(string)
+		text, isText := value.(string)
 		access := policy.Access(text)
-		if access != policy.AccessAllow && access != policy.AccessDeny {
+		if !isText || access != policy.AccessAllow && access != policy.AccessDeny {
 			return refuse(CodeExtension, accessExtension, accessExtension+" must be allow or deny.")
 		}
 		c.op.Access = access
@@ -61,9 +61,9 @@ func (m *mapper) extensions(object map[string]any, c *candidate) *refusal {
 		c.op.Rate = rate
 	}
 	if value, present := object[maxBytesExtension]; present {
-		number, _ := value.(json.Number)
+		number, isNumber := value.(json.Number)
 		size, err := number.Int64()
-		if err != nil || size < 1 || size > policy.MaxBodyLimit {
+		if !isNumber || err != nil || size < 1 || size > policy.MaxBodyLimit {
 			return refuse(CodeExtension, maxBytesExtension, maxBytesExtension+" must be an integer from 1 to %d.", policy.MaxBodyLimit)
 		}
 		c.maxBytes = size
@@ -187,8 +187,8 @@ func rolesOf(value any, c *candidate) *refusal {
 	}
 	c.roles = []string{}
 	for _, item := range list {
-		role, _ := item.(string)
-		if policy.CheckID(role, "role") != nil || slices.Contains(c.roles, role) {
+		role, isText := item.(string)
+		if !isText || policy.CheckID(role, "role") != nil || slices.Contains(c.roles, role) {
 			return refuse(CodeExtension, rolesExtension, rolesExtension+" must list distinct valid role identifiers.")
 		}
 		c.roles = append(c.roles, role)

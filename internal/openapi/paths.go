@@ -51,9 +51,8 @@ var (
 
 // operations returns the candidates in path and method order; refusals go
 // straight into the report.
-func (m *mapper) operations() []*candidate {
+func (m *mapper) operations(paths map[string]any) []*candidate {
 	m.notice(m.root, "servers", "webhooks", "tags")
-	paths, _ := m.root["paths"].(map[string]any)
 	var found []*candidate
 	for _, path := range sortedKeys(paths) {
 		pointer := "#/paths/" + escape(path)
@@ -134,11 +133,21 @@ func (m *mapper) operation(method, path string, item map[string]any, itemPointer
 	}
 	m.notice(object, "servers", "responses", "callbacks", "tags")
 	m.unknown(object, operationMembers)
-	m.noticeLinks(object)
+	if raw, present := object["responses"]; present {
+		responses, isObject := raw.(map[string]any)
+		if !isObject {
+			return nil, refuse(CodeRefInvalid, pointer+"/responses", "The responses member is not an object.")
+		}
+		for _, response := range responses {
+			if r, ok := response.(map[string]any); ok {
+				m.notice(r, "links")
+			}
+		}
+	}
 
-	operationID, _ := object["operationId"].(string)
+	operationID, ok := object["operationId"].(string)
 	id := m.options.API + "." + operationID
-	if operationID == "" || policy.CheckID(id, "id") != nil {
+	if !ok || operationID == "" || policy.CheckID(id, "id") != nil {
 		refused := refuse(CodeOperationID, "", "The operationId is missing or is not a valid identifier (letters, digits, '.', '_', '-'; at most 64 characters with the API name).")
 		refused.suggestion = suggest(operationID, upper, path, len(m.options.API)+1)
 		return nil, refused
@@ -267,15 +276,6 @@ func suggest(operationID, method, path string, prefix int) string {
 		text = strings.TrimRight(text[:max(limit, 0)], "-")
 	}
 	return text
-}
-
-func (m *mapper) noticeLinks(object map[string]any) {
-	responses, _ := object["responses"].(map[string]any)
-	for _, response := range responses {
-		if r, ok := response.(map[string]any); ok {
-			m.notice(r, "links")
-		}
-	}
 }
 
 // follow resolves a chain of internal references of a non-schema object.

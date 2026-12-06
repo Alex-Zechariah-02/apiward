@@ -57,7 +57,10 @@ func TestImportSizeAsWritten(t *testing.T) {
 	options.Base.Operations, options.Base.Permits = nil, nil
 	long := strings.Repeat("x", 200)
 	for i := 0; ; i++ {
-		compact, _ := json.Marshal(options.Base)
+		compact, err := json.Marshal(options.Base)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if len(compact) > policy.DefaultPolicyBytes-3000 {
 			break
 		}

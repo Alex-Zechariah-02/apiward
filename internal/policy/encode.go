@@ -146,16 +146,18 @@ func canonicalSchema(raw json.RawMessage) (json.RawMessage, error) {
 	if reason != "" {
 		return nil, errors.New("schema not encodable: " + reason)
 	}
-	sortRequired(value)
+	if err := sortRequired(value); err != nil {
+		return nil, err
+	}
 	return json.Marshal(value)
 }
 
 // sortRequired walks schema positions only (properties and items), so a
 // "required" member inside an enum value, which is data, keeps its order.
-func sortRequired(value any) {
+func sortRequired(value any) error {
 	schema, ok := value.(map[string]any)
 	if !ok {
-		return
+		return nil
 	}
 	if list, ok := schema["required"].([]any); ok {
 		if names, ok := stringItems(list); ok {
@@ -165,11 +167,18 @@ func sortRequired(value any) {
 			}
 		}
 	}
-	properties, _ := schema["properties"].(map[string]any)
-	for _, property := range properties {
-		sortRequired(property)
+	if raw, present := schema["properties"]; present {
+		properties, ok := raw.(map[string]any)
+		if !ok {
+			return errors.New("schema properties not an object")
+		}
+		for _, property := range properties {
+			if err := sortRequired(property); err != nil {
+				return err
+			}
+		}
 	}
-	sortRequired(schema["items"])
+	return sortRequired(schema["items"])
 }
 
 func stringItems(list []any) ([]string, bool) {

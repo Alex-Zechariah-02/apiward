@@ -67,7 +67,10 @@ func TestImportOpenAPI(t *testing.T) {
 		}
 		want := generic(t, json.RawMessage(fixture(t, "orders.report.json")))
 		if got := generic(t, report); !reflect.DeepEqual(got, want) {
-			gotJSON, _ := json.MarshalIndent(got, "", "  ")
+			gotJSON, err := json.MarshalIndent(got, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
 			t.Fatalf("report differs; got:\n%s", gotJSON)
 		}
 		if report.Exit() != ExitPartial {
@@ -90,7 +93,10 @@ func TestImportOpenAPI(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got, want := generic(t, report), generic(t, dial); !reflect.DeepEqual(got, want) {
-			gotJSON, _ := json.MarshalIndent(got, "", "  ")
+			gotJSON, err := json.MarshalIndent(got, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
 			t.Fatalf("report differs from the dial base's:\n%s", gotJSON)
 		}
 	})
@@ -232,6 +238,7 @@ func TestImportOpenAPI(t *testing.T) {
 			{"not an object", `[1]`, nil, "object"},
 			{"malformed", `{"openapi":`, nil, "malformed_json"},
 			{"duplicate member", `{"openapi":"3.1.0","openapi":"3.1.0"}`, nil, "duplicate_member"},
+			{"info not object", `{"openapi":"3.1.0","info":[],"paths":{}}`, nil, "info"},
 			{"too deep", `{"openapi":"3.1.0","x":` + strings.Repeat(`[`, policy.MaxJSONDepth) + strings.Repeat(`]`, policy.MaxJSONDepth) + `}`, nil, "limit_exceeded"},
 			{"unknown upstream", valid, func(o *Options) { o.Upstream = "nowhere" }, "upstream"},
 			{"invalid api", valid, func(o *Options) { o.API = "bad api" }, "api"},

@@ -76,14 +76,17 @@ func Import(spec []byte, format Format, options Options) (policy.Policy, *Report
 // assemble maps every operation onto the base without the API being
 // replaced and returns the result before the whole-policy checks.
 func assemble(root map[string]any, format Format, options Options) (policy.Policy, *Report, error) {
-	version, _ := root["openapi"].(string)
-	if !supportedVersion.MatchString(version) {
+	version, versionOK := root["openapi"].(string)
+	if !versionOK || !supportedVersion.MatchString(version) {
 		return policy.Policy{}, nil, fmt.Errorf("unsupported openapi version %q: 3.0.x or 3.1.x is required", policy.Clip(version))
 	}
 	// OpenAPI 3.1 lets paths be absent; present, it is an object. Read as
 	// empty, a malformed one would replace the API's operations with none.
-	if paths, present := root["paths"]; present {
-		if _, ok := paths.(map[string]any); !ok {
+	var paths map[string]any
+	if value, present := root["paths"]; present {
+		var isObject bool
+		paths, isObject = value.(map[string]any)
+		if !isObject {
 			return policy.Policy{}, nil, errors.New("the paths member is not an object")
 		}
 	}
@@ -95,10 +98,17 @@ func assemble(root map[string]any, format Format, options Options) (policy.Polic
 	report.Limits = limitsOf(options.Limits)
 	report.AppliedSettings = settingNames(settings)
 	report.SpecVersion = version
-	info, _ := root["info"].(map[string]any)
+	var info map[string]any
+	if value, present := root["info"]; present {
+		var isObject bool
+		info, isObject = value.(map[string]any)
+		if !isObject {
+			return policy.Policy{}, nil, errors.New("the info member is not an object")
+		}
+	}
 	report.DescriptionVersion = policy.Clip(descriptionVersion(info["version"]))
 	m := &mapper{root: root, options: options, settings: settings, report: report, ignored: map[string]bool{}}
-	found := m.operations()
+	found := m.operations(paths)
 
 	result := replaceAPI(options, settings, report)
 	for _, c := range m.crossCheck(found, result.Operations) {

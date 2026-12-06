@@ -168,7 +168,11 @@ func TestWriteOrder(t *testing.T) {
 			t.Fatalf("error %v, want one naming %s", err, out)
 		}
 	}
-	if kept, _ := os.ReadFile(report); !bytes.Equal(kept, []byte("keep")) {
+	kept, err := os.ReadFile(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(kept, []byte("keep")) {
 		t.Fatal("an existing file changed")
 	}
 }
@@ -198,4 +202,15 @@ func TestPathsMustBeAnObject(t *testing.T) {
 		}
 	}
 	imported(t, `{"openapi":"3.1.0","info":{"title":"t","version":"1"}}`, testOptions())
+}
+
+// A responses member that is not an object cannot be scanned for links;
+// refusing it keeps a malformed description from being read as none.
+func TestImportRefusesMistypedResponses(t *testing.T) {
+	spec := `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{"/x":{"get":{"operationId":"x","responses":[]}}}}`
+	report := imported(t, spec, testOptions())
+	field := "#/paths/~1x/get/responses"
+	if len(report.Refused) != 1 || report.Refused[0].Code != CodeRefInvalid || report.Refused[0].Field != field {
+		t.Fatalf("refused %+v, want one %s at %s", report.Refused, CodeRefInvalid, field)
+	}
 }

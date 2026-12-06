@@ -93,8 +93,8 @@ func Export(p policy.Policy, options ExportOptions) (map[string]any, *ExportRepo
 		if operation == nil {
 			continue
 		}
-		item, _ := paths[path].(map[string]any)
-		if item == nil {
+		item, ok := paths[path].(map[string]any)
+		if !ok || item == nil {
 			item = map[string]any{}
 			paths[path] = item
 		}

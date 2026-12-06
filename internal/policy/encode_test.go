@@ -26,12 +26,19 @@ func TestCanonicalOrder(t *testing.T) {
 		Roles:   []Role{{ID: "B"}, {ID: "A"}},
 		Permits: []Permit{{Role: "B", Operation: "y.get"}, {Role: "A", Operation: "y.get"}, {Role: "A", Operation: "x.get"}},
 	}
-	original, _ := json.Marshal(shuffled)
+	original, err := json.Marshal(shuffled)
+	if err != nil {
+		t.Fatal(err)
+	}
 	got, err := Encode(shuffled)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after, _ := json.Marshal(shuffled); string(after) != string(original) {
+	after, err := json.Marshal(shuffled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(original) {
 		t.Fatal("Encode changed its input")
 	}
 	var decoded Policy
@@ -52,7 +59,11 @@ func TestCanonicalOrder(t *testing.T) {
 	if permits[0] != (Permit{"A", "x.get"}) || permits[1] != (Permit{"A", "y.get"}) || permits[2] != (Permit{"B", "y.get"}) {
 		t.Fatalf("permits %v", permits)
 	}
-	if when, _ := json.Marshal(decoded.Operations[2].When); string(when) != `{"hosts":["a.test","b.test"],"headers":[{"name":"X-A","value":"2"},{"name":"X-Z","value":"1"}]}` {
+	when, err := json.Marshal(decoded.Operations[2].When)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(when) != `{"hosts":["a.test","b.test"],"headers":[{"name":"X-A","value":"2"},{"name":"X-Z","value":"1"}]}` {
 		t.Fatalf("conditions %s", when)
 	}
 	wantSchema := `{"additionalProperties":false,"properties":{"a":{"maximum":1e3,"type":"integer"},"b":{"type":"string"}},"required":["a","b"],"type":"object"}`
@@ -104,13 +115,23 @@ func TestCanonicalRejectsBadSchema(t *testing.T) {
 	}
 }
 
+func TestCanonicalRejectsNonObjectProperties(t *testing.T) {
+	bad := Policy{Operations: []Operation{{ID: "a", Headers: json.RawMessage(`{"type":"object","properties":1}`)}}}
+	if _, err := Encode(bad); err == nil {
+		t.Fatal("a schema whose properties member is not an object was encoded")
+	}
+}
+
 func compactJSON(t *testing.T, raw json.RawMessage) string {
 	t.Helper()
 	value, reason := DecodeJSON(raw)
 	if reason != "" {
 		t.Fatal(reason)
 	}
-	out, _ := json.Marshal(value)
+	out, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return string(out)
 }
 

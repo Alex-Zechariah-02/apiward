@@ -1,7 +1,7 @@
 // Import report members: permits added, settings replaced, operations that
 // need permissions, roles on public operations, the default limits named in
 // a refusal, a numeric description version and a null body schema; the
-// export's own answers.
+// export's own answers; malformed request shapes refused as themselves.
 
 package openapi
 
@@ -80,12 +80,21 @@ func TestImportVersionAndNullSchema(t *testing.T) {
 // is stated in words as well as in x-apiward-max-bytes.
 func TestExportResponses(t *testing.T) {
 	doc, _, _ := exported(t, policyFixture(t, "policy-shop.json"), ExportOptions{API: "shop"}, JSON)
-	paths, _ := doc["paths"].(map[string]any)
+	paths, ok := doc["paths"].(map[string]any)
+	if !ok {
+		t.Fatalf("paths is %T, not an object", doc["paths"])
+	}
 	bodies := 0
 	for path, item := range paths {
 		for method, raw := range item.(map[string]any) {
-			op, _ := raw.(map[string]any)
-			responses, _ := op["responses"].(map[string]any)
+			op, ok := raw.(map[string]any)
+			if !ok {
+				t.Fatalf("%s %s operation is %T, not an object", method, path, raw)
+			}
+			responses, ok := op["responses"].(map[string]any)
+			if !ok {
+				t.Fatalf("%s %s responses are %T, not an object", method, path, op["responses"])
+			}
 			want := []string{"default", "400", "403", "429", "502", "503", "504"}
 			if security, _ := op["security"].([]any); len(security) > 0 {
 				want = append(want, "401")
@@ -109,5 +118,32 @@ func TestExportResponses(t *testing.T) {
 	}
 	if bodies == 0 {
 		t.Fatal("the fixture exports no request body")
+	}
+}
+
+// Mistyped security and parameter members are refused as malformed, never
+// read as absent or empty shapes.
+func TestImportRefusesMistypedRequestShapes(t *testing.T) {
+	spec := func(components, security string) string {
+		return fmt.Sprintf(`{"openapi":"3.1.0","info":{"title":"t","version":"1"},"components":%s,"paths":{"/x":{"get":{"operationId":"x","security":%s}}}}`, components, security)
+	}
+	schemes := `{"securitySchemes":{"b":{"type":"http","scheme":"bearer"}}}`
+	for _, c := range []struct {
+		name, document, code, want string
+	}{
+		{"components", spec(`[]`, `[{"b":[]}]`), CodeSecurity, "components member is not an object"},
+		{"security schemes", spec(`{"securitySchemes":[]}`, `[{"b":[]}]`), CodeSecurity, "securitySchemes member is not an object"},
+		{"requirement", spec(schemes, `[null]`), CodeSecurity, "security requirement must be an object"},
+		{"scheme", spec(`{"securitySchemes":{"b":[]}}`, `[{"b":[]}]`), CodeSecurity, `security scheme "b" is not an object`},
+		{"type", spec(`{"securitySchemes":{"b":{"type":1,"scheme":"bearer"}}}`, `[{"b":[]}]`), CodeSecurity, "needs a string type"},
+		{"scheme value", spec(`{"securitySchemes":{"b":{"type":"http","scheme":1}}}`, `[{"b":[]}]`), CodeSecurity, "needs a string scheme"},
+		{"parameter", `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{"/x":{"get":{"operationId":"x","parameters":[null]}}}}`, CodeKeyword, "parameter must be an object"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			report := imported(t, c.document, testOptions())
+			if len(report.Refused) != 1 || report.Refused[0].Code != c.code || !strings.Contains(report.Refused[0].Message, c.want) {
+				t.Fatalf("refused %+v, want one %s naming %q", report.Refused, c.code, c.want)
+			}
+		})
 	}
 }

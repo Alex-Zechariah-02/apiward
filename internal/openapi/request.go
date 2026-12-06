@@ -37,10 +37,19 @@ func (m *mapper) security(object map[string]any, c *candidate) *refusal {
 		c.entry.addNote("public: consider a rate limit by client address")
 		return nil
 	}
-	components, _ := m.root["components"].(map[string]any)
-	defined, _ := components["securitySchemes"].(map[string]any)
+	components, isObject := m.root["components"].(map[string]any)
+	if _, present := m.root["components"]; present && !isObject {
+		return refuse(CodeSecurity, "", "The components member is not an object.")
+	}
+	defined, isObject := components["securitySchemes"].(map[string]any)
+	if _, present := components["securitySchemes"]; present && !isObject {
+		return refuse(CodeSecurity, "", "The securitySchemes member is not an object.")
+	}
 	for _, item := range list {
-		requirement, _ := item.(map[string]any)
+		requirement, isObject := item.(map[string]any)
+		if !isObject {
+			return refuse(CodeSecurity, "", "A security requirement must be an object.")
+		}
 		if len(requirement) == 0 {
 			return refuse(CodeSecurity, "", "Optional sign-in ({}) cannot be expressed; make it required or public.")
 		}
@@ -79,9 +88,22 @@ func (m *mapper) scheme(defined map[string]any, name string) *refusal {
 	if refused != nil {
 		return refused
 	}
-	scheme, _ := node.(map[string]any)
-	kind, _ := scheme["type"].(string)
-	httpScheme, _ := scheme["scheme"].(string)
+	scheme, isObject := node.(map[string]any)
+	if !isObject {
+		return refuse(CodeSecurity, "", "The security scheme %q is not an object.", policy.Clip(name))
+	}
+	kind, kindOK := scheme["type"].(string)
+	if !kindOK {
+		return refuse(CodeSecurity, "", "The security scheme %q needs a string type.", policy.Clip(name))
+	}
+	var httpScheme string
+	if kind == "http" {
+		var schemeOK bool
+		httpScheme, schemeOK = scheme["scheme"].(string)
+		if !schemeOK {
+			return refuse(CodeSecurity, "", "The security scheme %q needs a string scheme.", policy.Clip(name))
+		}
+	}
 	bearer := kind == "http" && strings.EqualFold(httpScheme, "bearer")
 	if bearer || kind == "oauth2" || kind == "openIdConnect" {
 		return nil
@@ -114,7 +136,10 @@ func (m *mapper) parameters(item, object map[string]any, itemPointer, pointer st
 			if refused != nil {
 				return refused
 			}
-			value, _ := node.(map[string]any)
+			value, isObject := node.(map[string]any)
+			if !isObject {
+				return refuse(CodeKeyword, at, "A parameter must be an object.")
+			}
 			name, nameOK := value["name"].(string)
 			in, inOK := value["in"].(string)
 			// A mistyped member would otherwise change what is enforced
@@ -262,9 +287,10 @@ func (m *mapper) body(object map[string]any, pointer string, c *candidate, s *sc
 
 // located is where an object is defined: its reference target, or pointer.
 func located(raw any, pointer string) string {
-	object, _ := raw.(map[string]any)
-	if ref, ok := object["$ref"].(string); ok {
-		return ref
+	if object, ok := raw.(map[string]any); ok {
+		if ref, ok := object["$ref"].(string); ok {
+			return ref
+		}
 	}
 	return pointer
 }

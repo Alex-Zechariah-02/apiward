@@ -73,14 +73,14 @@ func TestImportCommand(t *testing.T) {
 		if code := Command(run.args(), &stderr, testLimits); code != ExitPartial {
 			t.Fatalf("exit %d: %s", code, stderr.String())
 		}
-		document, _ := os.ReadFile(run.out)
-		if _, err := policy.DecodePolicy(document, policy.Limits{}); err != nil || !bytes.HasSuffix(document, []byte("}\n")) {
-			t.Fatalf("policy file: %v", err)
+		document, readErr := os.ReadFile(run.out)
+		if _, err := policy.DecodePolicy(document, policy.Limits{}); readErr != nil || err != nil || !bytes.HasSuffix(document, []byte("}\n")) {
+			t.Fatalf("policy file: read %v, decode %v", readErr, err)
 		}
-		raw, _ := os.ReadFile(run.report)
+		raw, readErr := os.ReadFile(run.report)
 		var report Report
-		if err := json.Unmarshal(raw, &report); err != nil || report.SourceFormat != "yaml" || len(report.Refused) != 2 {
-			t.Fatalf("report: %v %+v", err, report)
+		if err := json.Unmarshal(raw, &report); readErr != nil || err != nil || report.SourceFormat != "yaml" || len(report.Refused) != 2 {
+			t.Fatalf("report: read %v, unmarshal %v %+v", readErr, err, report)
 		}
 		if !strings.Contains(stderr.String(), "6 of 8 operations") {
 			t.Fatalf("summary: %q", stderr.String())
@@ -162,8 +162,8 @@ func TestImportCommand(t *testing.T) {
 			if code := Command(run.args(), &stderr, testLimits); code != ExitFailed || !strings.Contains(stderr.String(), "already exists") {
 				t.Fatalf("%s: exit %d, %q", target, code, stderr.String())
 			}
-			if kept, _ := os.ReadFile(existing); string(kept) != "keep" || exists(other) {
-				t.Fatalf("%s: existing file changed or the other file was written", target)
+			if kept, err := os.ReadFile(existing); err != nil || string(kept) != "keep" || exists(other) {
+				t.Fatalf("%s: read %v, existing file changed or the other file was written", target, err)
 			}
 		}
 	})
@@ -176,11 +176,11 @@ func TestImportCommand(t *testing.T) {
 			full.Operations = append(full.Operations, policy.Operation{ID: fmt.Sprintf("inventory.op%d", i),
 				API: "inventory", Method: "GET", Target: fmt.Sprintf("/inventory/%d", i), Access: "allow", Auth: "required"})
 		}
-		base, _ := json.Marshal(full)
-		os.WriteFile(run.base, base, 0o600)
+		base, marshalErr := json.Marshal(full)
+		writeErr := os.WriteFile(run.base, base, 0o600)
 		var stderr bytes.Buffer
-		if code := Command(run.args(), &stderr, testLimits); code != ExitFailed || !strings.Contains(stderr.String(), "LIMIT_EXCEEDED") {
-			t.Fatalf("exit %d, %q", code, stderr.String())
+		if code := Command(run.args(), &stderr, testLimits); marshalErr != nil || writeErr != nil || code != ExitFailed || !strings.Contains(stderr.String(), "LIMIT_EXCEEDED") {
+			t.Fatalf("marshal %v, write %v, exit %d, %q", marshalErr, writeErr, code, stderr.String())
 		}
 		if exists(run.out) || exists(run.report) {
 			t.Fatal("a file was written")
@@ -246,17 +246,17 @@ func TestExportCommand(t *testing.T) {
 	t.Run("everything exact exits 0", func(t *testing.T) {
 		exact := policyFixture(t, "policy-public.json")
 		exact.Operations = slices.DeleteFunc(exact.Operations, func(op policy.Operation) bool { return op.ID == "site.pages" })
-		data, _ := json.Marshal(exact)
+		data, marshalErr := json.Marshal(exact)
 		path := filepath.Join(dir, "exact.json")
-		os.WriteFile(path, data, 0o600)
+		writeErr := os.WriteFile(path, data, 0o600)
 		code := Command([]string{"export-openapi", "--policy", path, "--api", "site", "--out", filepath.Join(dir, "site.json"),
 			"--report", filepath.Join(dir, "site.report.json"), "--with-upstream"}, new(bytes.Buffer), testLimits)
-		if code != ExitComplete {
-			t.Fatalf("exit %d", code)
+		if marshalErr != nil || writeErr != nil || code != ExitComplete {
+			t.Fatalf("marshal %v, write %v, exit %d", marshalErr, writeErr, code)
 		}
 	})
 	t.Run("nothing written", func(t *testing.T) {
-		os.WriteFile(filepath.Join(dir, "taken.json"), []byte("keep"), 0o600)
+		writeErr := os.WriteFile(filepath.Join(dir, "taken.json"), []byte("keep"), 0o600)
 		cases := []struct {
 			name string
 			args []string
@@ -291,8 +291,8 @@ func TestExportCommand(t *testing.T) {
 				t.Errorf("%s: a file was written", c.name)
 			}
 		}
-		if kept, _ := os.ReadFile(filepath.Join(dir, "taken.json")); string(kept) != "keep" {
-			t.Fatal("existing file changed")
+		if kept, err := os.ReadFile(filepath.Join(dir, "taken.json")); writeErr != nil || err != nil || string(kept) != "keep" {
+			t.Fatalf("write %v, read %v, existing file changed", writeErr, err)
 		}
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/Alex-Zechariah-02/apiward/module"
@@ -94,7 +95,10 @@ func (o Operation) MarshalJSON() ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		name, _ := json.Marshal(id)
+		name, err := json.Marshal(id)
+		if err != nil {
+			return nil, fmt.Errorf("module member name: %w", err)
+		}
 		out.WriteByte(',')
 		out.Write(name)
 		out.WriteByte(':')

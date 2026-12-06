@@ -148,7 +148,10 @@ func checkSizes(schema map[string]any, field, least, most string, limit int64) e
 		if !present {
 			continue
 		}
-		number, _ := value.(json.Number)
+		number, ok := value.(json.Number)
+		if !ok {
+			return policy.Invalid(policy.CodeInvalidValue, "%s.%s", field, keyword)
+		}
 		n, err := strconv.ParseInt(string(number), 10, 64)
 		if err != nil || n < 0 || n > limit {
 			return policy.Invalid(policy.CodeInvalidValue, "%s.%s", field, keyword)
