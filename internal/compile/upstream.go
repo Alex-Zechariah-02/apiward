@@ -52,11 +52,13 @@ type Network interface {
 
 // metadata are cloud metadata and platform addresses outside the link-local
 // ranges, refused whatever the operator allows (sources in upstream_test.go).
-var metadata = []netip.Addr{
-	netip.MustParseAddr("fd00:ec2::254"),   // AWS instance metadata over IPv6
-	netip.MustParseAddr("fd20:ce::254"),    // Google Cloud metadata server over IPv6
-	netip.MustParseAddr("100.100.100.200"), // Alibaba Cloud instance metadata
-	netip.MustParseAddr("168.63.129.16"),   // Azure platform endpoint (WireServer)
+func metadata() [4]netip.Addr {
+	return [4]netip.Addr{
+		netip.MustParseAddr("fd00:ec2::254"),   // AWS instance metadata over IPv6
+		netip.MustParseAddr("fd20:ce::254"),    // Google Cloud metadata server over IPv6
+		netip.MustParseAddr("100.100.100.200"), // Alibaba Cloud instance metadata
+		netip.MustParseAddr("168.63.129.16"),   // Azure platform endpoint (WireServer)
+	}
 }
 
 // shared is the shared address space of carrier-grade NAT (RFC 6598).
@@ -66,10 +68,12 @@ var shared = netip.MustParsePrefix("100.64.0.0/10")
 // operator allows (IANA IPv4 Special-Purpose Address Registry): IETF
 // protocol assignments (RFC 6890), benchmarking (RFC 2544) and the reserved
 // former class E (RFC 1112).
-var special = []netip.Prefix{
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("240.0.0.0/4"),
+func special() [3]netip.Prefix {
+	return [3]netip.Prefix{
+		netip.MustParsePrefix("192.0.0.0/24"),
+		netip.MustParsePrefix("198.18.0.0/15"),
+		netip.MustParsePrefix("240.0.0.0/4"),
+	}
 }
 
 // Refused reports an address no setting can allow: unspecified, link-local
@@ -84,12 +88,12 @@ func Refused(a netip.Addr) bool {
 		a == netip.AddrFrom4([4]byte{255, 255, 255, 255}):
 		return true
 	}
-	for _, m := range metadata {
+	for _, m := range metadata() {
 		if a == m {
 			return true
 		}
 	}
-	for _, p := range special {
+	for _, p := range special() {
 		if p.Contains(a) {
 			return true
 		}

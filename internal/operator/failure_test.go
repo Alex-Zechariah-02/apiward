@@ -59,7 +59,7 @@ func TestOperatorAuditsFailedMutation(t *testing.T) {
 			case "recover-clock":
 				code, err = runRecoverClock(o)
 			}
-			if code != 1 || err == nil || !strings.Contains(err.Error(), context.Canceled.Error()) {
+			if code != 1 || err == nil || !errors.Is(err, context.Canceled) {
 				t.Fatalf("got exit %d and error %v, want a canceled mutation", code, err)
 			}
 			assertFailed(t, o, test.prefix, test.target)

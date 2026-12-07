@@ -33,7 +33,9 @@ const (
 // blockField is the extra subfield naming a member's compressed length:
 // ID "AW", 4 data bytes, little-endian. Go's writer puts its ID and length
 // at bytes fieldAt to lengthAt of a member and the length after them.
-var blockField = []byte{'A', 'W', 4, 0, 0, 0, 0, 0}
+const blockField = "AW\x04\x00\x00\x00\x00\x00"
+
+var errEmptyBlock = errors.New("a compressed block in a multi-member file is empty")
 
 const (
 	fieldAt  = 12
@@ -54,7 +56,7 @@ func writeBlocks(out io.Writer, in io.Reader, header gzip.Header) (int64, error)
 		}
 		member.Reset()
 		zw.Reset(&member)
-		zw.Extra = bytes.Clone(blockField)
+		zw.Extra = []byte(blockField)
 		if first {
 			zw.Name, zw.Comment, zw.ModTime = header.Name, header.Comment, header.ModTime
 		}
@@ -125,7 +127,7 @@ func (p *packedLog) index() error {
 		if _, err := p.file.ReadAt(head, at); err != nil {
 			return err
 		}
-		if head[0] != 0x1f || head[1] != 0x8b || head[3]&4 == 0 || !bytes.Equal(head[fieldAt:lengthAt], blockField[:4]) {
+		if head[0] != 0x1f || head[1] != 0x8b || head[3]&4 == 0 || !bytes.Equal(head[fieldAt:lengthAt], []byte(blockField[:4])) {
 			return errors.New("not a block-compressed audit file")
 		}
 		length := int64(binary.LittleEndian.Uint32(head[lengthAt : lengthAt+4]))
@@ -140,7 +142,7 @@ func (p *packedLog) index() error {
 			return errors.New("a compressed block holds more than one block's content")
 		}
 		if size == 0 && (len(p.blocks) > 0 || at+length < info.Size()) {
-			return errors.New("a compressed block in a multi-member file is empty")
+			return errEmptyBlock
 		}
 		p.blocks = append(p.blocks, block{at: at, length: length, start: p.size, size: size})
 		p.size += size

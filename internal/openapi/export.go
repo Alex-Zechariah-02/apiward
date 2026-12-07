@@ -284,7 +284,7 @@ func fits(written []byte, format Format) error {
 // are present.
 func apiSettings(api policy.API) map[string]any {
 	members := map[string]any{}
-	for _, s := range apiFields {
+	for _, s := range apiFields() {
 		if v := fieldValue(&api, s.field); !v.IsNil() {
 			members[s.extension] = v.Interface()
 		}

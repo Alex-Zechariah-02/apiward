@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
@@ -25,17 +24,20 @@ func DatabaseURI(path string) string {
 	return "file:" + location.EscapedPath()
 }
 
-// journalModes are the journal modes the gateway uses: WAL for the live
-// database, DELETE for a single-file copy (backup, restore).
-var journalModes = []string{"WAL", "DELETE"}
+// journalWAL and journalDelete are the journal modes the gateway uses: WAL
+// for the live database, DELETE for a single-file copy (backup, restore).
+const (
+	journalWAL    string = "WAL"
+	journalDelete string = "DELETE"
+)
 
 // Connect opens the database with the settings every connection must have
 // and takes the exclusive lock at once, so a second process fails here rather
 // than at its first mutation.
 func Connect(path, journal string) (*sql.DB, error) {
 	// Only a mode name reaches the DSN, so no caller can add other options.
-	if !slices.Contains(journalModes, journal) {
-		return nil, fmt.Errorf("journal mode %q is not one of %v", journal, journalModes)
+	if journal != journalWAL && journal != journalDelete {
+		return nil, fmt.Errorf("journal mode %q is not one of [%s %s]", journal, journalWAL, journalDelete)
 	}
 	dsn := DatabaseURI(path) +
 		"?_pragma=locking_mode(EXCLUSIVE)" +
@@ -90,7 +92,7 @@ func OpenStore(path string) (*DB, error) {
 func Verify(db *sql.DB) error {
 	var foreignKeys int
 	if err := db.QueryRow("PRAGMA foreign_keys").Scan(&foreignKeys); err != nil || foreignKeys != 1 {
-		return fmt.Errorf("%w: foreign key enforcement is not active (%v)", ErrUnavailable, err)
+		return fmt.Errorf("%w (%v)", ErrForeignKeys, err)
 	}
 	var check string
 	if err := db.QueryRow("PRAGMA quick_check").Scan(&check); err != nil || check != "ok" {

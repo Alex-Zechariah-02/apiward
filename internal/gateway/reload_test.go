@@ -35,7 +35,7 @@ func TestReloadableSettingsAreNativeTags(t *testing.T) {
 		}
 		return nil, false
 	}
-	for _, setting := range reloadable {
+	for _, setting := range reloadableSettings() {
 		typ := reflect.TypeOf(nativeFile{})
 		found := true
 		for _, part := range strings.Split(setting, ".") {

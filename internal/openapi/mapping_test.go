@@ -8,6 +8,7 @@ package openapi
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -164,7 +165,7 @@ func TestWriteOrder(t *testing.T) {
 	}
 	for range 20 {
 		err := write(out, map[string]any{}, report, map[string]any{})
-		if err == nil || !strings.Contains(err.Error(), out) {
+		if exists, ok := errors.AsType[existsError](err); !ok || exists.path != out {
 			t.Fatalf("error %v, want one naming %s", err, out)
 		}
 	}
@@ -197,7 +198,7 @@ func TestOperationIDWithoutRoom(t *testing.T) {
 func TestPathsMustBeAnObject(t *testing.T) {
 	for _, paths := range []string{`[]`, `"x"`, `null`} {
 		spec := `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":` + paths + `}`
-		if _, _, err := Import([]byte(spec), JSON, testOptions()); err == nil || !strings.Contains(err.Error(), "paths") {
+		if _, _, err := Import([]byte(spec), JSON, testOptions()); !errors.Is(err, errPaths) {
 			t.Fatalf("paths %s: %v, want a refusal naming paths", paths, err)
 		}
 	}

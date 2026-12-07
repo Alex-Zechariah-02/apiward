@@ -11,18 +11,26 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
-// keywordTypes is the supported subset: each keyword with the types it applies to.
-var keywordTypes = map[string][]string{
-	"type": schemaTypes, "enum": schemaTypes,
-	"properties": {"object"}, "required": {"object"}, "additionalProperties": {"object"},
-	"minLength": {"string"}, "maxLength": {"string"},
-	"minimum": {"integer", "number"}, "maximum": {"integer", "number"},
-	"items": {"array"}, "minItems": {"array"}, "maxItems": {"array"},
+// keywordTypes returns the types keyword applies to in the supported subset.
+func keywordTypes(keyword string) ([]string, bool) {
+	switch keyword {
+	case "type", "enum":
+		return []string{typeObject, typeArray, typeString, typeInteger, typeNumber, typeBoolean, typeNull}, true
+	case "properties", "required", "additionalProperties":
+		return []string{typeObject}, true
+	case "minLength", "maxLength":
+		return []string{typeString}, true
+	case "minimum", "maximum":
+		return []string{typeInteger, typeNumber}, true
+	case "items", "minItems", "maxItems":
+		return []string{typeArray}, true
+	}
+	return nil, false
 }
 
 // SchemaKeyword reports whether keyword belongs to the supported JSON Schema subset.
 func SchemaKeyword(keyword string) bool {
-	_, ok := keywordTypes[keyword]
+	_, ok := keywordTypes(keyword)
 	return ok
 }
 
@@ -62,7 +70,7 @@ func checkTypes(value any, field string) (map[string]bool, error) {
 		if !ok || types[name] {
 			return nil, policy.Invalid(policy.CodeInvalidValue, "%s", field)
 		}
-		if !slices.Contains(schemaTypes, name) {
+		if !validSchemaType(name) {
 			return nil, policy.Invalid(policy.CodeUnsupported, "%s", field)
 		}
 		types[name] = true

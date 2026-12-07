@@ -42,19 +42,33 @@ func checkSchema(ctx context.Context, q querier, version int) error {
 	slices.Sort(names)
 	for _, name := range names {
 		if actual[name] != expected[name] {
-			return fmt.Errorf("%w: database schema differs from version %d at %s", ErrUnavailable, version, name)
+			return &schemaDifference{version: version, object: name}
 		}
 	}
 	return nil
 }
 
+type schemaDifference struct {
+	version int
+	object  string
+}
+
+func (e *schemaDifference) Error() string {
+	return fmt.Sprintf("%s: database schema differs from version %d at %s", ErrUnavailable, e.version, e.object)
+}
+
+func (e *schemaDifference) Unwrap() error {
+	return ErrUnavailable
+}
+
 // ApplyMigrations applies the migrations after schema version from up to
 // version to, and records the new version.
 func ApplyMigrations(ctx context.Context, tx *sql.Tx, from, to int) error {
-	if from < 0 || from > to || to > len(migrations) {
+	list := migrations()
+	if from < 0 || from > to || to > len(list) {
 		return fmt.Errorf("no migrations from schema version %d to %d", from, to)
 	}
-	for _, migration := range migrations[from:to] {
+	for _, migration := range list[from:to] {
 		if _, err := tx.ExecContext(ctx, migration); err != nil {
 			return err
 		}
@@ -66,15 +80,20 @@ func ApplyMigrations(ctx context.Context, tx *sql.Tx, from, to int) error {
 // structure lists, per kind of schema object, the pragma rows that describe
 // it beyond its definition text: columns, foreign keys and indexes of a
 // table, columns of an index.
-var structure = map[string][]string{
-	"table": {
-		"SELECT cid, name, type, \"notnull\", coalesce(dflt_value, ''), pk, hidden FROM pragma_table_xinfo(?) ORDER BY cid",
-		"SELECT id, seq, \"table\", \"from\", coalesce(\"to\", ''), on_update, on_delete, \"match\" FROM pragma_foreign_key_list(?) ORDER BY id, seq",
-		"SELECT name, \"unique\", origin, partial FROM pragma_index_list(?) ORDER BY name",
-	},
-	"index": {
-		"SELECT seqno, cid, coalesce(name, ''), \"desc\", coll, key FROM pragma_index_xinfo(?) ORDER BY seqno",
-	},
+func structure(kind string) []string {
+	switch kind {
+	case "table":
+		return []string{
+			"SELECT cid, name, type, \"notnull\", coalesce(dflt_value, ''), pk, hidden FROM pragma_table_xinfo(?) ORDER BY cid",
+			"SELECT id, seq, \"table\", \"from\", coalesce(\"to\", ''), on_update, on_delete, \"match\" FROM pragma_foreign_key_list(?) ORDER BY id, seq",
+			"SELECT name, \"unique\", origin, partial FROM pragma_index_list(?) ORDER BY name",
+		}
+	case "index":
+		return []string{
+			"SELECT seqno, cid, coalesce(name, ''), \"desc\", coll, key FROM pragma_index_xinfo(?) ORDER BY seqno",
+		}
+	}
+	return nil
 }
 
 // schemaObjects describes every table, index and trigger, keyed by kind and
@@ -100,7 +119,7 @@ func schemaObjects(ctx context.Context, q querier) (map[string]string, error) {
 	for _, o := range list {
 		var text strings.Builder
 		fmt.Fprintf(&text, "%s %s\n", o.table, normalise(o.definition))
-		for _, query := range structure[o.kind] {
+		for _, query := range structure(o.kind) {
 			if err := describe(ctx, q, query, o.name, &text); err != nil {
 				return nil, err
 			}

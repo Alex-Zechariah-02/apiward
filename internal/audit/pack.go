@@ -152,6 +152,18 @@ type Packed struct {
 	Bytes       int64  // uncompressed size
 }
 
+var (
+	errFirstTime  = errors.New("invalid first time in its gzip header")
+	errLastTime   = errors.New("invalid last time in its gzip header")
+	errPackedSize = fmt.Errorf("the size in its gzip header is not 0 to %d bytes", MaxAuditBytes)
+)
+
+type headerError struct{ name, field string }
+
+func (e *headerError) Error() string {
+	return e.name + ": missing " + e.field + " in its gzip header"
+}
+
 // ReadPacked reads the description in the header of the compressed file path.
 func ReadPacked(path string) (Packed, error) {
 	file, err := OpenShared(path)
@@ -177,14 +189,14 @@ func readPackedHeader(name string, zr *gzip.Reader) (Packed, error) {
 			hasFirst = true
 			at, err := time.Parse(time.RFC3339Nano, value)
 			if err != nil {
-				return Packed{}, fmt.Errorf("%s: invalid first time in its gzip header", name)
+				return Packed{}, fmt.Errorf("%s: %w", name, errFirstTime)
 			}
 			p.First = at
 		case "last":
 			hasLast = true
 			at, err := time.Parse(time.RFC3339Nano, value)
 			if err != nil {
-				return Packed{}, fmt.Errorf("%s: invalid last time in its gzip header", name)
+				return Packed{}, fmt.Errorf("%s: %w", name, errLastTime)
 			}
 			p.Last = at
 		case "sha256":
@@ -193,22 +205,22 @@ func readPackedHeader(name string, zr *gzip.Reader) (Packed, error) {
 			hasBytes = true
 			size, err := strconv.ParseInt(value, 10, 64)
 			if err != nil || size < 0 || size > MaxAuditBytes {
-				return Packed{}, fmt.Errorf("%s: the size in its gzip header is not 0 to %d bytes", name, MaxAuditBytes)
+				return Packed{}, fmt.Errorf("%s: %w", name, errPackedSize)
 			}
 			p.Bytes = size
 		}
 	}
 	if !hasFirst {
-		return Packed{}, fmt.Errorf("%s: missing first in its gzip header", name)
+		return Packed{}, &headerError{name: name, field: "first"}
 	}
 	if !hasLast {
-		return Packed{}, fmt.Errorf("%s: missing last in its gzip header", name)
+		return Packed{}, &headerError{name: name, field: "last"}
 	}
 	if p.Digest == "" {
-		return Packed{}, fmt.Errorf("%s: missing sha256 in its gzip header", name)
+		return Packed{}, &headerError{name: name, field: "sha256"}
 	}
 	if !hasBytes {
-		return Packed{}, fmt.Errorf("%s: missing bytes in its gzip header", name)
+		return Packed{}, &headerError{name: name, field: "bytes"}
 	}
 	return p, nil
 }

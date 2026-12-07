@@ -111,7 +111,7 @@ func TestHealthListenLoopback(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		if err != nil && !strings.Contains(err.Error(), "gateway.health_listen") {
+		if err != nil && refused(err) != "gateway.health_listen" {
 			t.Errorf("%s: %v does not name the setting", name, err)
 		}
 		if err == nil && !strings.Contains(fmtWeakenings(cfg), "gateway.health_listen_any") {

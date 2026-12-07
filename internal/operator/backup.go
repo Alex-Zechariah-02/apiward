@@ -33,6 +33,8 @@ const backupKind = "operator.backup"
 
 const partialSuffix = ".partial"
 
+var errBackupExists = errors.New("a backup never replaces a file")
+
 func manifestPath(backup string) string { return backup + ".manifest.json" }
 
 // runBackup writes a consistent snapshot with VACUUM INTO, which reads the
@@ -58,7 +60,7 @@ func runBackup(o *operatorContext, flags map[string]string) (code int, err error
 	var existingSum string
 	var existingInfo os.FileInfo
 	if outputFound && manifestFound {
-		exists := fmt.Errorf("%s already exists; a backup never replaces a file", output)
+		exists := fmt.Errorf("%s already exists; %w", output, errBackupExists)
 		manifest, err := backupChecks(output)
 		if err != nil {
 			return 1, exists

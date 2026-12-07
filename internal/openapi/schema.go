@@ -23,13 +23,13 @@ func refuse(code, field, format string, args ...any) *refusal {
 	return &refusal{code: code, field: field, message: fmt.Sprintf(format, args...)}
 }
 
-var annotations = map[string]bool{
-	"title": true, "description": true, "example": true, "examples": true, "default": true,
-	"deprecated": true, "readOnly": true, "writeOnly": true, "externalDocs": true, "xml": true,
-}
-
 func isAnnotation(keyword string) bool {
-	return annotations[keyword] || strings.HasPrefix(keyword, "x-")
+	switch keyword {
+	case "title", "description", "example", "examples", "default", "deprecated", "readOnly", "writeOnly", "externalDocs", "xml":
+		return true
+	default:
+		return strings.HasPrefix(keyword, "x-")
+	}
 }
 
 // schemas converts the schemas of one operation; it collects what it

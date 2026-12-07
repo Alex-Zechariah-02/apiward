@@ -79,7 +79,7 @@ func TestNativeListenersAndAdministration(t *testing.T) {
 		!strings.Contains(" "+strings.Join(ports, " ")+" ", " "+gatewaytest.Port(e.Admin)+" ") || !strings.Contains(" "+strings.Join(ports, " ")+" ", " "+gatewaytest.Port(e.Metrics)+" ") {
 		t.Fatalf("listening ports %v, want exactly data %s, admin %s and metrics %s", ports, gatewaytest.Port(e.DataAddr), gatewaytest.Port(e.Admin), gatewaytest.Port(e.Metrics))
 	}
-	for _, path := range nativeAdminPaths {
+	for _, path := range nativeAdminPaths() {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
 			if code, _ := e.Request(method, path, "application/json", `{}`); code != http.StatusNotFound {
 				t.Errorf("%s %s on the data plane: %d", method, path, code)

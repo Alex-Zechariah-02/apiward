@@ -155,12 +155,16 @@ func LoadVerifier(c TrustConfig) (*Verifier, error) {
 	return v, nil
 }
 
-// rsaSizes are the allowed smallest RSA key sizes; the first is the default.
-var rsaSizes = []int{2048, 3072, 4096}
+// The RSA sizes are the allowed smallest RSA key sizes; the base is the default.
+const (
+	baseRSABits   int = 2048
+	mediumRSABits int = 3072
+	highRSABits   int = 4096
+)
 
 // bounds resolves the clock skew and the smallest RSA key size.
 func (c TrustConfig) bounds() (time.Duration, int, error) {
-	skew, minBits := DefaultClockSkew, rsaSizes[0]
+	skew, minBits := DefaultClockSkew, baseRSABits
 	if c.ClockSkew != nil {
 		parsed, err := time.ParseDuration(*c.ClockSkew)
 		if err != nil || parsed < 0 || parsed > MaxClockSkew {
@@ -169,8 +173,10 @@ func (c TrustConfig) bounds() (time.Duration, int, error) {
 		skew = parsed
 	}
 	if c.MinRSABits != nil {
-		if !slices.Contains(rsaSizes, *c.MinRSABits) {
-			return 0, 0, fmt.Errorf("min_rsa_bits must be %d, %d or %d", rsaSizes[0], rsaSizes[1], rsaSizes[2])
+		switch *c.MinRSABits {
+		case baseRSABits, mediumRSABits, highRSABits:
+		default:
+			return 0, 0, fmt.Errorf("min_rsa_bits must be %d, %d or %d", baseRSABits, mediumRSABits, highRSABits)
 		}
 		minBits = *c.MinRSABits
 	}

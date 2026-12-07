@@ -8,6 +8,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,7 +34,7 @@ func TestReadPackedRefusesBadSize(t *testing.T) {
 		if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if packed, err := ReadPacked(path); err == nil || !strings.Contains(err.Error(), "the size in its gzip header is not 0 to") {
+		if packed, err := ReadPacked(path); !errors.Is(err, errPackedSize) {
 			t.Errorf("bytes=%s: ReadPacked gave %v, size %d", size, err, packed.Bytes)
 		}
 		report, err := VerifyChain([]string{path}, nil)
@@ -51,9 +52,12 @@ func TestReadPackedRefusesBadTimes(t *testing.T) {
 	dir := t.TempDir()
 	empty := sha256.Sum256(nil)
 	digest := hex.EncodeToString(empty[:])
-	cases := []struct{ name, comment, cause string }{
-		{"bad-first", "first=not-a-time last=2026-11-25T00:00:01Z sha256=", "invalid first time in its gzip header"},
-		{"bad-last", "first=2026-11-25T00:00:00Z last=not-a-time sha256=", "invalid last time in its gzip header"},
+	cases := []struct {
+		name, comment, cause string
+		want                 error
+	}{
+		{"bad-first", "first=not-a-time last=2026-11-25T00:00:01Z sha256=", "invalid first time in its gzip header", errFirstTime},
+		{"bad-last", "first=2026-11-25T00:00:00Z last=not-a-time sha256=", "invalid last time in its gzip header", errLastTime},
 	}
 	for _, tc := range cases {
 		path := filepath.Join(dir, "audit-"+tc.name+".log.gz")
@@ -66,7 +70,7 @@ func TestReadPackedRefusesBadTimes(t *testing.T) {
 		if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if packed, err := ReadPacked(path); err == nil || !strings.Contains(err.Error(), tc.cause) {
+		if packed, err := ReadPacked(path); !errors.Is(err, tc.want) {
 			t.Errorf("%s: ReadPacked gave %v: %+v", tc.name, err, packed)
 		}
 		report, err := VerifyChain([]string{path}, nil)

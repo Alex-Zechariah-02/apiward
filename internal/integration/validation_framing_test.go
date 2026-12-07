@@ -55,7 +55,7 @@ func TestBodyCeilingAtFixtures(t *testing.T) {
 		ceiling := min(c.global, c.operation)
 		var ingressIDs []string
 
-		for _, framing := range bodyFramings {
+		for _, framing := range bodyFramings() {
 			for _, size := range []int{ceiling, ceiling + 1} {
 				name := fmt.Sprintf("%s (global %d, operation %d), %s, %d bytes", c.name, c.global, c.operation, framing, size)
 				body := order + strings.Repeat(" ", size-len(order))
@@ -105,7 +105,7 @@ func TestBodyCeilingAtFixtures(t *testing.T) {
 			t.Errorf("%s: ingress refusal recorded on its own: %v", c.name, ev)
 		}
 	}
-	accepted := len(configs) * len(bodyFramings)
+	accepted := len(configs) * len(bodyFramings())
 	if counts := gatewaytest.ReceiptCounts(fixtures); counts["orders"] != accepted || counts["inventory"] != 0 || counts["reports"] != 0 {
 		t.Fatalf("receipts %v, want the %d accepted orders only", counts, accepted)
 	}

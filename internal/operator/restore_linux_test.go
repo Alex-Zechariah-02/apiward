@@ -4,9 +4,9 @@ package operator
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -18,7 +18,7 @@ func TestRestoreRefusesUnreadableLivePath(t *testing.T) {
 	if err := os.Symlink(live, live); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkLive(context.Background(), live, "installation"); err == nil || !strings.Contains(err.Error(), "cannot be inspected") {
+	if err := checkLive(context.Background(), live, "installation"); err == nil || !errors.Is(err, errLiveInspect) {
 		t.Fatalf("a live path whose state cannot be read was accepted as absent: %v", err)
 	}
 }

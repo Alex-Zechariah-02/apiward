@@ -5,9 +5,10 @@ package gateway
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
@@ -26,8 +27,8 @@ func TestSettingsFileRead(t *testing.T) {
 	}
 	link := filepath.Join(t.TempDir(), "link.json")
 	if err := os.Symlink(path, link); err != nil {
-		// Windows reports a missing link privilege as ERROR_PRIVILEGE_NOT_HELD, which IsPermission does not match.
-		if os.IsPermission(err) || strings.Contains(err.Error(), "privilege") {
+		// Windows reports a missing link privilege as ERROR_PRIVILEGE_NOT_HELD (1314), which fs.ErrPermission does not match.
+		if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.Errno(1314)) {
 			t.Skipf("this host cannot create links: %v", err)
 		}
 		t.Fatalf("os.Symlink: %v", err)

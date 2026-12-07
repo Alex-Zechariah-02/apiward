@@ -263,7 +263,7 @@ func TestLibraryErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := OpenEmbedded(hosted, logger); !slices.Equal(kinds(err), []error{ErrConfig}) || !strings.Contains(err.Error(), "data.max_connections") {
+	if _, err := OpenEmbedded(hosted, logger); !slices.Equal(kinds(err), []error{ErrConfig}) || refused(err) != "data.max_connections" {
 		t.Fatalf("connection limit for a host's server: %v", err)
 	}
 	if _, err := OpenEmbedded(settings, logger); !slices.Equal(kinds(err), []error{ErrLocked}) {

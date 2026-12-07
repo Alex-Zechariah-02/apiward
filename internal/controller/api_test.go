@@ -16,24 +16,26 @@ import (
 	"testing"
 )
 
-// exported is every exported identifier of the package: changes, reads,
+// exported returns every exported identifier of the package: changes, reads,
 // lifecycle and settings. Each change goes through the lock and the durable
 // transition path; nothing here publishes a generation or commits a
 // transition on its own, except Publish (see TestPublishOnlyInTests).
-var exported = []string{
-	"AdminWriteTimeout", "AdmissionAuditFailed", "AdmissionExpired", "AdmissionReady", "AdmissionUnavailable", "BaseKind",
-	"CandidateGeneration", "Change", "Config", "Config.Check", "Controller",
-	"Controller.Activate", "Controller.AddressIndex", "Controller.Addresses", "Controller.Admission", "Controller.Audit",
-	"Controller.BeginStop", "Controller.Block", "Controller.BlockAddress", "Controller.Blocked",
-	"Controller.Capture", "Controller.ChangePassword", "Controller.CreateOverride", "Controller.Current",
-	"Controller.Enrol", "Controller.EstablishBase", "Controller.Expired", "Controller.Gauges", "Controller.Keys", "Controller.Network",
-	"Controller.Observations", "Controller.Open", "Controller.Publish", "Controller.Reads",
-	"Controller.ReloadKeys", "Controller.Resolve", "Controller.RevokeOverride", "Controller.Sessions",
-	"Controller.Settings", "Controller.Signer", "Controller.StageCandidate", "Controller.Start", "Controller.State",
-	"Controller.Stop", "Controller.StopWithin", "Controller.Unblock", "Controller.UnblockAddress",
-	"Controller.ValidateOverride", "Controller.Verifier", "Controller.WithdrawCandidate",
-	"DefaultAuditWait", "DefaultHistory", "DefaultIdle", "DefaultIgnoredReads", "DefaultLifetime", "GenesisBase", "MaxAuditFiles",
-	"MaxAuditWait", "MaxConfirmSeconds", "MaxHistory", "MaxSession", "MinAuditBytes", "MinAuditFiles", "MinAuditWait", "MinHistory", "MinSession", "Outcome", "OverrideRequest", "Prepare", "RecoveryBase", "ShutdownWait",
+func exported() []string {
+	return []string{
+		"AdminWriteTimeout", "AdmissionAuditFailed", "AdmissionExpired", "AdmissionReady", "AdmissionUnavailable", "BaseKind",
+		"CandidateGeneration", "Change", "Config", "Config.Check", "Controller",
+		"Controller.Activate", "Controller.AddressIndex", "Controller.Addresses", "Controller.Admission", "Controller.Audit",
+		"Controller.BeginStop", "Controller.Block", "Controller.BlockAddress", "Controller.Blocked",
+		"Controller.Capture", "Controller.ChangePassword", "Controller.CreateOverride", "Controller.Current",
+		"Controller.Enrol", "Controller.EstablishBase", "Controller.Expired", "Controller.Gauges", "Controller.Keys", "Controller.Network",
+		"Controller.Observations", "Controller.Open", "Controller.Publish", "Controller.Reads",
+		"Controller.ReloadKeys", "Controller.Resolve", "Controller.RevokeOverride", "Controller.Sessions",
+		"Controller.Settings", "Controller.Signer", "Controller.StageCandidate", "Controller.Start", "Controller.State",
+		"Controller.Stop", "Controller.StopWithin", "Controller.Unblock", "Controller.UnblockAddress",
+		"Controller.ValidateOverride", "Controller.Verifier", "Controller.WithdrawCandidate",
+		"DefaultAuditWait", "DefaultHistory", "DefaultIdle", "DefaultIgnoredReads", "DefaultLifetime", "GenesisBase", "MaxAuditFiles",
+		"MaxAuditWait", "MaxConfirmSeconds", "MaxHistory", "MaxSession", "MinAuditBytes", "MinAuditFiles", "MinAuditWait", "MinHistory", "MinSession", "Outcome", "OverrideRequest", "Prepare", "RecoveryBase", "ShutdownWait",
+	}
 }
 
 // A new exported name is a new way into the authority, so it is listed here
@@ -57,7 +59,7 @@ func TestControllerAPI(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	if want := slices.Sorted(slices.Values(exported)); !slices.Equal(got, want) {
+	if want := slices.Sorted(slices.Values(exported())); !slices.Equal(got, want) {
 		t.Fatalf("exported identifiers\n got %v\nwant %v", got, want)
 	}
 }

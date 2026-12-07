@@ -46,7 +46,7 @@ func TestAuditCloseDrainsAcceptedEvents(t *testing.T) {
 			go func() { closed <- a.Close(context.Background()) }()
 			waitFor(t, time.Now().Add(5*time.Second), "the close to begin", func() bool { return isClosing(a) })
 			a.Record(Event{Kind: "request.rejected", RequestID: "late"})
-			if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "late-commit"}); !errors.Is(err, errAuditFailed) || !strings.Contains(err.Error(), "closed") {
+			if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "late-commit"}); !errors.Is(err, errAuditFailed) || !errors.Is(err, errAuditClosed) {
 				t.Fatalf("Commit after the close began: %v", err)
 			}
 			if a.lost.Load() != 1 || a.accepted.Load() != uint64(n) {
@@ -124,7 +124,7 @@ func TestAuditCloseAcceptanceBoundary(t *testing.T) {
 					switch err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: id}); {
 					case err == nil:
 						acknowledged[p] = append(acknowledged[p], id)
-					case strings.Contains(err.Error(), "closed"), strings.Contains(err.Error(), "queue full"):
+					case errors.Is(err, errAuditClosed), errors.Is(err, errQueueFull):
 						refused[p] = append(refused[p], id)
 					default:
 						t.Errorf("Commit %s: %v", id, err)
@@ -135,9 +135,11 @@ func TestAuditCloseAcceptanceBoundary(t *testing.T) {
 		waitFor(t, time.Now().Add(10*time.Second), "traffic", func() bool { return a.accepted.Load() >= 500 })
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		err := a.Close(ctx)
+		var timeout *drainTimeout
+		var incomplete *incompleteError
 		// The stacks show where the writer was while the close timed out.
 		var stacks string
-		if err != nil && !strings.Contains(err.Error(), ": 0 accepted events") {
+		if err != nil && !(errors.As(err, &timeout) && timeout.accepted == 0) && !(errors.As(err, &incomplete) && incomplete.accepted == 0) {
 			buf := make([]byte, 1<<20)
 			stacks = string(buf[:runtime.Stack(buf, true)])
 		}
@@ -161,7 +163,7 @@ func TestAuditCloseAcceptanceBoundary(t *testing.T) {
 			t.Fatalf("round %d: the writer did not end", round)
 		}
 		// Only events refused after the writer ended may be unwritten.
-		if err != nil && !strings.Contains(err.Error(), ": 0 accepted events") {
+		if err != nil && !(errors.As(err, &timeout) && timeout.accepted == 0) && !(errors.As(err, &incomplete) && incomplete.accepted == 0) {
 			t.Fatalf("round %d: close: %v\n%s", round, err, stacks)
 		}
 

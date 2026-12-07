@@ -12,6 +12,9 @@ import (
 // ErrShared refuses a private file the group or others can read.
 var ErrShared = errors.New("the file must not be accessible to the group or others (chmod 600)")
 
+// ErrWritable refuses a trust anchor the group or others can rewrite.
+var ErrWritable = errors.New("the file must not be writable by the group or others (chmod go-w)")
+
 // Secret refuses a file whose mode lets the group or others read it, on
 // systems where the mode means that: a private key or the database.
 func Secret(info os.FileInfo) error {
@@ -31,7 +34,7 @@ func Trusted(info os.FileInfo) error {
 		return nil
 	}
 	if info.Mode().Perm()&0o022 != 0 {
-		return errors.New("the file must not be writable by the group or others (chmod go-w)")
+		return ErrWritable
 	}
 	return owner(info)
 }

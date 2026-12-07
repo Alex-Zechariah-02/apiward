@@ -2,9 +2,9 @@
 
 package store
 
-// migrations holds the database schema, one entry per schema version. Install
-// applies all of them; startup accepts only a database at the latest version
-// whose schema is exactly what they create.
+// migrations returns the database schema, one entry per schema version.
+// Install applies all of them; startup accepts only a database at the latest
+// version whose schema is exactly what they create.
 //
 // The reasons for the fixed bounds are stated here, not in the SQL: a
 // comment inside a statement would change the stored schema text and with it
@@ -31,7 +31,8 @@ package store
 //   - A blocked subject is 1 to 128 characters and a reason 1 to 800 bytes;
 //     a blocked range is 9 to 43 characters, the shortest IPv4 range to the
 //     longest IPv6 one.
-var migrations = []string{`
+func migrations() []string {
+	return []string{`
 CREATE TABLE deployment (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	installation TEXT NOT NULL CHECK (length(installation) = 32),
@@ -164,16 +165,16 @@ BEGIN SELECT RAISE(ABORT, 'an override has exactly one final disposition'); END;
 CREATE TRIGGER override_kept BEFORE DELETE ON override
 BEGIN SELECT RAISE(ABORT, 'override history is kept'); END;
 `,
-	// A historical restore quarantines every active override under its one
-	// restore transition, which a UNIQUE resolution column refuses as soon as
-	// two were active. SQLite cannot drop a column constraint, so the table is
-	// rebuilt in the documented order (create, copy, drop, rename) with its
-	// other definitions unchanged. Foreign key enforcement stays on: no table
-	// references override, so dropping it affects no other row, and every row
-	// is checked again as it is copied. Ordinary revocations and expiries stay
-	// one transition per override; a resolution is otherwise shared only by
-	// overrides quarantined together.
-	`
+		// A historical restore quarantines every active override under its one
+		// restore transition, which a UNIQUE resolution column refuses as soon as
+		// two were active. SQLite cannot drop a column constraint, so the table is
+		// rebuilt in the documented order (create, copy, drop, rename) with its
+		// other definitions unchanged. Foreign key enforcement stays on: no table
+		// references override, so dropping it affects no other row, and every row
+		// is checked again as it is copied. Ordinary revocations and expiries stay
+		// one transition per override; a resolution is otherwise shared only by
+		// overrides quarantined together.
+		`
 CREATE TABLE new_override (
 	id INTEGER PRIMARY KEY,
 	type TEXT NOT NULL CHECK (type IN ('exception', 'containment')),
@@ -234,10 +235,10 @@ CREATE TABLE blocked_address (
 	expires_at INTEGER CHECK (expires_at IS NULL OR expires_at > blocked_at)
 ) STRICT;
 `,
-	// History is pruned when a revision is committed (prune.go), so deletes
-	// are no longer refused outright: only a row still in use is kept. What
-	// such a row references is kept by the foreign keys.
-	`
+		// History is pruned when a revision is committed (prune.go), so deletes
+		// are no longer refused outright: only a row still in use is kept. What
+		// such a row references is kept by the foreign keys.
+		`
 DROP TRIGGER activation_kept;
 DROP TRIGGER override_kept;
 CREATE TRIGGER activation_kept BEFORE DELETE ON activation WHEN OLD.disposition IS NULL
@@ -252,15 +253,15 @@ BEGIN SELECT RAISE(ABORT, 'a revision in use is kept'); END;
 CREATE TRIGGER transition_kept BEFORE DELETE ON transition WHEN OLD.outcome = 'committed' AND OLD.audited_at IS NULL
 BEGIN SELECT RAISE(ABORT, 'a transition without its audit record is kept'); END;
 `,
-	// Control changes prune the oldest control transitions (prune.go), which
-	// they find by commit time.
-	`
+		// Control changes prune the oldest control transitions (prune.go), which
+		// they find by commit time.
+		`
 CREATE INDEX transition_committed ON transition (committed_at);
 `,
-	// Incremental auto-vacuum is enabled by Migrate before this transaction;
-	// bumping the schema version ensures every existing deployment migrates once.
-	`SELECT 1;`,
-	`
+		// Incremental auto-vacuum is enabled by Migrate before this transaction;
+		// bumping the schema version ensures every existing deployment migrates once.
+		`SELECT 1;`,
+		`
 CREATE TABLE permit_use (
 	role TEXT NOT NULL,
 	operation TEXT NOT NULL,
@@ -273,11 +274,12 @@ CREATE TABLE permit_use_window (
 	requests INTEGER NOT NULL
 ) STRICT;
 `,
-	// A refusal keeps the field it named, so a retry with its key answers
-	// the same field.
-	`
+		// A refusal keeps the field it named, so a retry with its key answers
+		// the same field.
+		`
 ALTER TABLE transition ADD COLUMN field TEXT CHECK (field IS NULL OR (outcome = 'rejected' AND length(field) BETWEEN 1 AND 65536));
 `}
+}
 
 // DatabaseVersion is the schema version this build reads and writes: the
 // number of migrations, which a test checks.

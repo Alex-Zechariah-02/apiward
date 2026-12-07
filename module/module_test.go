@@ -31,7 +31,7 @@ func TestRegisteredIdentityStays(t *testing.T) {
 		Register(shifting{calls: new(atomic.Int32)})
 		want := Info{ID: "shifting", Phase: Traffic}
 		for range 2 {
-			if got := Registered(); len(got) != len(builtins)+1 || !slices.Contains(got, want) {
+			if got := Registered(); len(got) != len(builtins())+1 || !slices.Contains(got, want) {
 				t.Fatalf("registered: %v, want the built-ins and %v", got, want)
 			}
 			if got := Extensions(); len(got) != 1 || got[0].Info() != want {

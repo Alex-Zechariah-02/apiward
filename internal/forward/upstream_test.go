@@ -13,6 +13,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"log/slog"
 	"math/big"
 	"net"
@@ -21,12 +22,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
@@ -273,7 +274,7 @@ func TestProfileSnapshotsOwnExpiry(t *testing.T) {
 func TestCAFileChecks(t *testing.T) {
 	dir := t.TempDir()
 	path := newIssuer(t).file(t, dir)
-	if _, err := LoadNetwork(false, []ProfileSettings{{ID: "p", CAFile: dir}}, 0); err == nil || !strings.Contains(err.Error(), "regular file") {
+	if _, err := LoadNetwork(false, []ProfileSettings{{ID: "p", CAFile: dir}}, 0); !errors.Is(err, filecheck.ErrNotRegular) {
 		t.Fatalf("a directory as CA file: %v", err)
 	}
 	if _, err := LoadNetwork(false, []ProfileSettings{{ID: "p", CAFile: path}}, 0); err != nil {
@@ -285,7 +286,7 @@ func TestCAFileChecks(t *testing.T) {
 	if err := os.Chmod(path, 0o620); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadNetwork(false, []ProfileSettings{{ID: "p", CAFile: path}}, 0); err == nil || !strings.Contains(err.Error(), "writable") {
+	if _, err := LoadNetwork(false, []ProfileSettings{{ID: "p", CAFile: path}}, 0); !errors.Is(err, filecheck.ErrWritable) {
 		t.Fatalf("a group-writable CA file: %v", err)
 	}
 }

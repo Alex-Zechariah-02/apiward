@@ -17,7 +17,9 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
-var nativeAdminPaths = []string{"/config/", "/load", "/stop", "/id/x", "/debug/pprof/", "/reverse_proxy/upstreams", "/adapt", "/pki/ca/local", "/metrics"}
+func nativeAdminPaths() []string {
+	return []string{"/config/", "/load", "/stop", "/id/x", "/debug/pprof/", "/reverse_proxy/upstreams", "/adapt", "/pki/ca/local", "/metrics"}
+}
 
 func TestNativeAdministrationIsAbsent(t *testing.T) {
 	t.Parallel()
@@ -46,7 +48,7 @@ func TestNativeAdministrationIsAbsent(t *testing.T) {
 
 	// The admin listener serves only the project Admin API: Caddy's native
 	// paths do not exist there, with or without an administrator session.
-	for _, path := range nativeAdminPaths {
+	for _, path := range nativeAdminPaths() {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
 			if code, _ := e.Request(method, path, "application/json", `{}`); code != http.StatusNotFound {
 				t.Fatalf("%s %s on the data plane: %d, want 404", method, path, code)

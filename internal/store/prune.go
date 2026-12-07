@@ -50,29 +50,33 @@ const spareTransition = `
 	(result_revision < ?1 OR result_revision IS NULL AND committed_at < ?2)
 	AND ` + removableTransition
 
+type pruneStep struct {
+	query  string
+	byTime bool
+}
+
 // pruning runs oldest reference first, so no delete meets a row that still
 // points at what it removes. The newest override and candidate always stay:
 // their tables number new rows from the highest ID present, and an ID is
 // never given out twice. byTime marks the steps that also take ?2.
 // Audit recovery and replay need the lifecycle records until both receipts exist.
-var pruning = []struct {
-	query  string
-	byTime bool
-}{
-	{`DELETE FROM activation WHERE disposition IS NOT NULL AND revision < ?1
+func pruning() []pruneStep {
+	return []pruneStep{
+		{`DELETE FROM activation WHERE disposition IS NOT NULL AND revision < ?1
 		AND NOT EXISTS (SELECT 1 FROM transition AS t WHERE t.audited_at IS NULL
 			AND (t.result_revision = activation.revision OR t.id = activation.resolution))`, false},
-	{`DELETE FROM override WHERE status <> 'active' AND base < ?1 AND id < (SELECT max(id) FROM override)
+		{`DELETE FROM override WHERE status <> 'active' AND base < ?1 AND id < (SELECT max(id) FROM override)
 		AND NOT EXISTS (SELECT 1 FROM transition AS t WHERE t.audited_at IS NULL
 			AND t.id IN (override.creation, override.resolution))`, false},
-	{`DELETE FROM control_result WHERE transition IN (SELECT id FROM transition WHERE` + spareTransition + `)`, true},
-	{`DELETE FROM transition WHERE` + spareTransition, true},
-	{`DELETE FROM candidate WHERE parent < ?1 AND id < (SELECT max(id) FROM candidate)
+		{`DELETE FROM control_result WHERE transition IN (SELECT id FROM transition WHERE` + spareTransition + `)`, true},
+		{`DELETE FROM transition WHERE` + spareTransition, true},
+		{`DELETE FROM candidate WHERE parent < ?1 AND id < (SELECT max(id) FROM candidate)
 		AND NOT EXISTS (SELECT 1 FROM activation AS a WHERE a.candidate = candidate.id)
 		AND NOT EXISTS (SELECT 1 FROM transition AS t WHERE t.result_candidate = candidate.id)`, false},
-	{`UPDATE candidate SET parent = NULL WHERE parent IN (SELECT r.id FROM revision AS r WHERE r.id < ?1 AND` + spareRevision + `)`, false},
-	{`UPDATE revision SET parent = NULL WHERE parent IN (SELECT r.id FROM revision AS r WHERE r.id < ?1 AND` + spareRevision + `)`, false},
-	{`DELETE FROM revision AS r WHERE r.id < ?1 AND` + spareRevision, false},
+		{`UPDATE candidate SET parent = NULL WHERE parent IN (SELECT r.id FROM revision AS r WHERE r.id < ?1 AND` + spareRevision + `)`, false},
+		{`UPDATE revision SET parent = NULL WHERE parent IN (SELECT r.id FROM revision AS r WHERE r.id < ?1 AND` + spareRevision + `)`, false},
+		{`DELETE FROM revision AS r WHERE r.id < ?1 AND` + spareRevision, false},
+	}
 }
 
 // prune keeps the newest keep revisions and deletes what only older ones
@@ -92,7 +96,7 @@ func prune(ctx context.Context, tx *sql.Tx, keep int) (bool, error) {
 		return false, fmt.Errorf("pruning history: %w", err)
 	}
 	deleted := false
-	for _, step := range pruning {
+	for _, step := range pruning() {
 		args := []any{oldest}
 		if step.byTime {
 			args = append(args, created)
@@ -175,13 +179,15 @@ const unusedCandidate = `c.status IN ('validated', 'withdrawn')
 
 // trimming deletes the oldest unused candidates past ?1 to keep, with the
 // transitions that produced them, child rows first.
-var trimming = []string{
-	`DELETE FROM control_result WHERE transition IN (SELECT id FROM transition WHERE result_candidate IN
+func trimming() []string {
+	return []string{
+		`DELETE FROM control_result WHERE transition IN (SELECT id FROM transition WHERE result_candidate IN
 		(SELECT c.id FROM candidate AS c WHERE ` + unusedCandidate + ` ORDER BY c.id LIMIT ?1))`,
-	`DELETE FROM transition WHERE result_candidate IN
+		`DELETE FROM transition WHERE result_candidate IN
 		(SELECT c.id FROM candidate AS c WHERE ` + unusedCandidate + ` ORDER BY c.id LIMIT ?1)`,
-	`DELETE FROM candidate WHERE id IN
+		`DELETE FROM candidate WHERE id IN
 		(SELECT c.id FROM candidate AS c WHERE ` + unusedCandidate + ` ORDER BY c.id LIMIT ?1)`,
+	}
 }
 
 // trimCandidates makes room for one more candidate: when MaxUnused unused
@@ -195,7 +201,7 @@ func trimCandidates(ctx context.Context, tx *sql.Tx) error {
 	if excess <= 0 {
 		return nil
 	}
-	for _, query := range trimming {
+	for _, query := range trimming() {
 		if _, err := tx.ExecContext(ctx, query, excess); err != nil {
 			return fmt.Errorf("trimming candidates: %w", err)
 		}

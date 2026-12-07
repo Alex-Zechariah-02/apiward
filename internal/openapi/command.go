@@ -39,11 +39,13 @@ type command struct {
 // path, as the gateway resolves them.
 type LimitsReader func(path string) (policy.Limits, error)
 
-var commands = map[string]command{
-	"import-openapi": {ImportUsage, []string{"spec", "api", "upstream", "base", "out", "report"},
-		map[string]string{"max-body-bytes": strconv.Itoa(DefaultBodyBytes), "config": ""}, []string{"with-permits"}, runImport},
-	"validate":       {ValidateUsage, []string{"policy"}, map[string]string{"config": ""}, nil, runValidate},
-	"export-openapi": {ExportUsage, []string{"policy", "api", "out", "report"}, map[string]string{"config": ""}, []string{"with-upstream"}, runExport},
+func commands() map[string]command {
+	return map[string]command{
+		"import-openapi": {ImportUsage, []string{"spec", "api", "upstream", "base", "out", "report"},
+			map[string]string{"max-body-bytes": strconv.Itoa(DefaultBodyBytes), "config": ""}, []string{"with-permits"}, runImport},
+		"validate":       {ValidateUsage, []string{"policy"}, map[string]string{"config": ""}, nil, runValidate},
+		"export-openapi": {ExportUsage, []string{"policy", "api", "out", "report"}, map[string]string{"config": ""}, []string{"with-upstream"}, runExport},
+	}
 }
 
 // Command runs "policy <subcommand>" and returns the exit status. It reads
@@ -54,7 +56,7 @@ func Command(args []string, stderr io.Writer, read LimitsReader) int {
 	var c command
 	known := len(args) > 0
 	if known {
-		c, known = commands[args[0]]
+		c, known = commands()[args[0]]
 	}
 	if !known {
 		usage := "usage: " + ImportUsage + "\n       " + ExportUsage + "\n       " + ValidateUsage

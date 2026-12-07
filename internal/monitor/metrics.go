@@ -12,13 +12,17 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
-// requestBuckets are the Prometheus client libraries' default buckets with
+// requestBuckets returns the Prometheus client libraries' default buckets with
 // a finer low end, as most gateway decisions take well under a millisecond.
-var requestBuckets = []float64{.0001, .00025, .0005, .001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10}
+func requestBuckets() [16]float64 {
+	return [16]float64{.0001, .00025, .0005, .001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10}
+}
 
-// splitBuckets resolve the gateway's own time and the upstream's from 0.1 ms
-// to 10 s.
-var splitBuckets = []float64{.0001, .00025, .0005, .001, .0025, .005, .01, .025, .1, 1, 10}
+// splitBuckets returns the bounds that resolve the gateway's own time and the
+// upstream's from 0.1 ms to 10 s.
+func splitBuckets() [11]float64 {
+	return [11]float64{.0001, .00025, .0005, .001, .0025, .005, .01, .025, .1, 1, 10}
+}
 
 // maxSeries bounds the request counter series: only compiler-defined
 // identifiers and gateway outcome codes reach labels, and the cap also
@@ -116,11 +120,13 @@ func (m *requestMetrics) Record(event audit.Event) {
 		m.times = append(m.times, apiTimes{api: api})
 	}
 	times := &m.times[t]
-	times.request.observe(requestBuckets, event.DurationMS/1000)
+	requestBounds := requestBuckets()
+	times.request.observe(requestBounds[:], event.DurationMS/1000)
 	if event.UpstreamMS > 0 {
-		times.upstream.observe(splitBuckets, event.UpstreamMS/1000)
+		splitBounds := splitBuckets()
+		times.upstream.observe(splitBounds[:], event.UpstreamMS/1000)
 		// The upstream time is measured inside the request's (forward RoundTrip), so this is never negative.
-		times.overhead.observe(splitBuckets, (event.DurationMS-event.UpstreamMS)/1000)
+		times.overhead.observe(splitBounds[:], (event.DurationMS-event.UpstreamMS)/1000)
 	}
 }
 
@@ -185,10 +191,12 @@ const (
 	auxiliaryListeners
 )
 
-var auxiliaryNames = [auxiliaryListeners]string{"admin", "metrics", "health", "redirect"}
+func auxiliaryNames() [auxiliaryListeners]string {
+	return [auxiliaryListeners]string{"admin", "metrics", "health", "redirect"}
+}
 
 // String is the listener's metric label value.
-func (l AuxiliaryListener) String() string { return auxiliaryNames[l] }
+func (l AuxiliaryListener) String() string { return auxiliaryNames()[l] }
 
 // Redirected counts one redirect of the HTTP-to-HTTPS redirect listener.
 func (o *Observations) Redirected() { o.redirects.Add(1) }
@@ -220,10 +228,12 @@ const (
 	adminFailures
 )
 
-var adminFailureNames = [adminFailures]string{"store", "audit", "busy", "log", "streams"}
+func adminFailureNames() [adminFailures]string {
+	return [adminFailures]string{"store", "audit", "busy", "log", "streams"}
+}
 
 // String is the failure's label value and refusal reason.
-func (f AdminFailure) String() string { return adminFailureNames[f] }
+func (f AdminFailure) String() string { return adminFailureNames()[f] }
 
 // AdminFailed counts one Admin API failure.
 func (o *Observations) AdminFailed(f AdminFailure) { o.admin[f].Add(1) }

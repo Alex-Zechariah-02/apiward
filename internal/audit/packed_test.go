@@ -167,7 +167,7 @@ func TestPackedRejectsZeroSizeLastMember(t *testing.T) {
 		}
 		t.Fatal("a zero-sized last member was accepted")
 	}
-	if !strings.Contains(err.Error(), "is empty") {
+	if !errors.Is(err, errEmptyBlock) {
 		t.Fatalf("error %q: want %q", err, "is empty")
 	}
 }

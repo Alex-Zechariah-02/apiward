@@ -11,7 +11,7 @@ import (
 // TestSwitchValues reads a switch as Go's flag package reads a boolean flag
 // and refuses a value that is not one.
 func TestSwitchValues(t *testing.T) {
-	c := commands["export-openapi"]
+	c := commands()["export-openapi"]
 	base := []string{"--policy", "p", "--api", "a", "--out", "o", "--report", "r"}
 	for _, tc := range []struct{ arg, want string }{
 		{"--with-upstream", "true"},

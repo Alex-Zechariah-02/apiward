@@ -20,7 +20,9 @@ import (
 // tests do not each write 64 MiB, and a 10 s sync wait so parallel fsync
 // bursts on loaded CI runners do not time out healthy writes. Tests of those
 // settings set their own.
-var testStorage = map[string]any{"audit_min_free_percent": 1, "audit_reserve_bytes": 1 << 20, "audit_timeout": "10s"}
+func testStorage() map[string]any {
+	return map[string]any{"audit_min_free_percent": 1, "audit_reserve_bytes": 1 << 20, "audit_timeout": "10s"}
+}
 
 // WriteConfig writes the gateway configuration file of NativeSettings with
 // opts applied.
@@ -52,7 +54,7 @@ func (e *Env) NativeSettings() map[string]any {
 		"metrics_listen": e.Metrics,
 		"jwt":            TestTrust(issuertest.Name, issuertest.Audience, e.PublicKey),
 	}
-	maps.Copy(gateway, testStorage)
+	maps.Copy(gateway, testStorage())
 	return map[string]any{
 		"version": ConfigVersion,
 		"gateway": gateway,

@@ -198,16 +198,19 @@ func Invalid(code, field string, args ...any) *PolicyError {
 
 // methods: the methods an operation may bind; the gateway routes and
 // forwards exactly these. Unexported, so no package can change routing.
-var methods = [...]string{
-	http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
-	http.MethodPatch, http.MethodDelete, http.MethodOptions,
+func methods() [MethodCount]string {
+	return [...]string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
+		http.MethodPatch, http.MethodDelete, http.MethodOptions}
 }
 
 // MethodCount is how many methods an operation may bind.
-const MethodCount = len(methods)
+const MethodCount = 7
 
 // IsMethod reports whether an operation may bind method.
-func IsMethod(method string) bool { return slices.Contains(methods[:], method) }
+func IsMethod(method string) bool {
+	list := methods()
+	return slices.Contains(list[:], method)
+}
 
 // DecodePolicy parses a policy document. It rejects input larger than
 // limits.PolicyBytes (zero: the default) or deeply nested, repeated or

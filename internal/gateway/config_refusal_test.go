@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
@@ -128,7 +129,7 @@ func TestNativeConfigRefusals(t *testing.T) {
 	// opt-out; operator commands, which create the key, still read it.
 	t.Run("identity key missing", func(t *testing.T) {
 		missing, err := parseConfig(configDocument(t, dir, nil))
-		if err != nil || missing.requireIdentity() == nil || !strings.Contains(missing.requireIdentity().Error(), "apiward install") {
+		if err != nil || !errors.Is(missing.requireIdentity(), errIdentityMissing) {
 			t.Fatalf("without a key: %v, %v", err, missing.requireIdentity())
 		}
 		unsigned, err := parseConfig(configDocument(t, dir, set("upstream", "unsigned_identity", true)))
@@ -154,7 +155,7 @@ func TestNativeConfigRefusals(t *testing.T) {
 		if err := os.WriteFile(path, []byte(padded), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := loadNativeConfig(path); err == nil || !strings.Contains(err.Error(), "larger than") {
+		if _, err := loadNativeConfig(path); !errors.Is(err, filecheck.ErrTooLarge) {
 			t.Fatalf("got %v", err)
 		}
 	})

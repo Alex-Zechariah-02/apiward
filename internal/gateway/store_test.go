@@ -29,7 +29,7 @@ func TestConnectionAndConstraints(t *testing.T) {
 		t.Fatal(err)
 	}
 	plain.SetMaxOpenConns(1)
-	if err := store.Verify(plain); err == nil || !strings.Contains(err.Error(), "foreign key enforcement is not active") {
+	if err := store.Verify(plain); !errors.Is(err, store.ErrUnavailable) || !errors.Is(err, store.ErrForeignKeys) {
 		t.Fatalf("verify without foreign keys: %v", err)
 	}
 	plain.Close()

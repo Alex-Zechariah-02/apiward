@@ -119,14 +119,16 @@ func serveMetrics(w http.ResponseWriter, r *http.Request, o *Observations, gauge
 		b.sample("gateway_requests_total", count(s.count), "api", s.labels.api, "operation", s.labels.operation, "decision", s.labels.decision, "code", s.labels.code, "module", s.labels.module)
 	}
 	slices.SortFunc(times, func(x, y apiTimes) int { return strings.Compare(x.api, y.api) })
+	requestBounds := requestBuckets()
+	splitBounds := splitBuckets()
 	for _, family := range []struct {
 		name   string
 		bounds []float64
 		pick   func(apiTimes) histogram
 	}{
-		{"gateway_request_duration_seconds", requestBuckets, func(t apiTimes) histogram { return t.request }},
-		{"apiward_gateway_overhead_seconds", splitBuckets, func(t apiTimes) histogram { return t.overhead }},
-		{"apiward_upstream_seconds", splitBuckets, func(t apiTimes) histogram { return t.upstream }},
+		{"gateway_request_duration_seconds", requestBounds[:], func(t apiTimes) histogram { return t.request }},
+		{"apiward_gateway_overhead_seconds", splitBounds[:], func(t apiTimes) histogram { return t.overhead }},
+		{"apiward_upstream_seconds", splitBounds[:], func(t apiTimes) histogram { return t.upstream }},
 	} {
 		b.family(family.name, "histogram")
 		for _, t := range times {

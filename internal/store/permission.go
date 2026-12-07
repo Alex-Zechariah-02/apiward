@@ -23,19 +23,23 @@ const (
 	PermAll = PermRead | PermReadHistory | PermManageSubjects | PermManagePolicy
 )
 
-var permissionNames = []struct {
+type permissionName struct {
 	bit  Permission
 	name string
-}{
-	{PermRead, "read"},
-	{PermReadHistory, "read_history"},
-	{PermManageSubjects, "manage_subjects"},
-	{PermManagePolicy, "manage_policy"},
+}
+
+func permissionNames() [4]permissionName {
+	return [4]permissionName{
+		{PermRead, "read"},
+		{PermReadHistory, "read_history"},
+		{PermManageSubjects, "manage_subjects"},
+		{PermManagePolicy, "manage_policy"},
+	}
 }
 
 func (p Permission) Names() []string {
 	names := []string{}
-	for _, entry := range permissionNames {
+	for _, entry := range permissionNames() {
 		if p&entry.bit != 0 {
 			names = append(names, entry.name)
 		}
@@ -48,7 +52,7 @@ func ParsePermissions(list string) (Permission, error) {
 	var p Permission
 	for name := range strings.SplitSeq(list, ",") {
 		found := false
-		for _, entry := range permissionNames {
+		for _, entry := range permissionNames() {
 			if strings.TrimSpace(name) == entry.name {
 				p |= entry.bit
 				found = true

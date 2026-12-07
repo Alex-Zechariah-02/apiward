@@ -5,6 +5,7 @@ package openapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -24,15 +25,21 @@ const (
 	maxBytesExtension = "x-apiward-max-bytes"
 )
 
-// extensionNames are the operation members the import reads; any other
-// x-apiward-* member is refused rather than ignored.
-var extensionNames = []string{targetExtension, accessExtension, rolesExtension, rateExtension, maxBytesExtension, policy.WhenExtension}
+// knownExtension reports whether name is an operation member the import reads;
+// any other x-apiward-* member is refused rather than ignored.
+func knownExtension(name string) bool {
+	switch name {
+	case targetExtension, accessExtension, rolesExtension, rateExtension, maxBytesExtension, policy.WhenExtension:
+		return true
+	}
+	return false
+}
 
 // extensions applies the operation's x-apiward-* members to the candidate,
 // whose target and widened flag targetOf has already set.
 func (m *mapper) extensions(object map[string]any, c *candidate) *refusal {
 	for _, name := range sortedKeys(object) {
-		if strings.HasPrefix(name, "x-apiward-") && !slices.Contains(extensionNames, name) {
+		if strings.HasPrefix(name, "x-apiward-") && !knownExtension(name) {
 			return refuse(CodeExtension, name, "The member %s is not known.", policy.Clip(name))
 		}
 	}
@@ -85,19 +92,23 @@ func (m *mapper) extensions(object map[string]any, c *candidate) *refusal {
 	return nil
 }
 
-// apiFields are the API settings a description's root members carry: the
+// apiField is one API setting a description's root members carry: the
 // extension name, the name a report calls it, whether the value is an
 // object, and access to the API's field.
-var apiFields = []struct {
+type apiField struct {
 	extension string
 	name      string
 	object    bool
 	field     func(*policy.API) any
-}{
-	{policy.ForwardExtension, "forward", true, func(api *policy.API) any { return &api.Forward }},
-	{policy.CORSExtension, "cors", true, func(api *policy.API) any { return &api.CORS }},
-	{policy.ResponseHeadersExtension, "response_headers", true, func(api *policy.API) any { return &api.ResponseHeaders }},
-	{policy.AddressesExtension, "allow_addresses", false, func(api *policy.API) any { return &api.AllowAddresses }},
+}
+
+func apiFields() []apiField {
+	return []apiField{
+		{policy.ForwardExtension, "forward", true, func(api *policy.API) any { return &api.Forward }},
+		{policy.CORSExtension, "cors", true, func(api *policy.API) any { return &api.CORS }},
+		{policy.ResponseHeadersExtension, "response_headers", true, func(api *policy.API) any { return &api.ResponseHeaders }},
+		{policy.AddressesExtension, "allow_addresses", false, func(api *policy.API) any { return &api.AllowAddresses }},
+	}
 }
 
 // fieldValue is the API member a row's accessor points at, for reading.
@@ -105,14 +116,16 @@ func fieldValue(api *policy.API, accessor func(*policy.API) any) reflect.Value {
 	return reflect.ValueOf(accessor(api)).Elem()
 }
 
+var errSettingShape = errors.New("must have the form of the API's member in a policy")
+
 // settingsOf reads the root members that carry an API's settings
 // (x-apiward-forward, -cors, -response-headers, -addresses) into an API
 // without ID or upstream, each with exactly the policy's members; the
 // compiler checks the values.
 func settingsOf(root map[string]any) (policy.API, error) {
 	var api policy.API
-	known := make([]string, 0, len(apiFields))
-	for _, member := range apiFields {
+	known := make([]string, 0, len(apiFields()))
+	for _, member := range apiFields() {
 		known = append(known, member.extension)
 	}
 	// A misspelt member would otherwise drop its setting silently.
@@ -121,12 +134,12 @@ func settingsOf(root map[string]any) (policy.API, error) {
 			return policy.API{}, errors.New("the root member " + policy.Clip(name) + " is not known")
 		}
 	}
-	for _, member := range apiFields {
+	for _, member := range apiFields() {
 		value, present := root[member.extension]
 		if !present {
 			continue
 		}
-		refused := errors.New(member.extension + " must have the form of the API's member in a policy")
+		refused := fmt.Errorf("%s %w", member.extension, errSettingShape)
 		_, object := value.(map[string]any)
 		_, list := value.([]any)
 		if member.object && !object || !member.object && !list {

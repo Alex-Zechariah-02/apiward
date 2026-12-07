@@ -5,6 +5,7 @@ package openapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -74,7 +75,7 @@ func TestImportYAML(t *testing.T) {
 	t.Run("size limit", func(t *testing.T) {
 		big := "# " + strings.Repeat("x", MaxSpecBytes) + "\nopenapi: 3.1.0\n"
 		_, _, err := Import([]byte(big), YAML, testOptions())
-		if err == nil || !strings.Contains(err.Error(), "1 MiB") {
+		if !errors.Is(err, errSpecSize) {
 			t.Fatalf("error %v", err)
 		}
 	})

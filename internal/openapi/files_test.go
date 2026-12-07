@@ -4,6 +4,8 @@ package openapi
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,7 +74,7 @@ func TestWriteRefusesUnprovenOutput(t *testing.T) {
 	}
 
 	err = write(out, value, report, value)
-	if err == nil || !strings.Contains(err.Error(), "already exists") {
+	if err == nil || !errors.Is(err, fs.ErrExist) {
 		t.Fatalf("error %v, want the existing output refusal", err)
 	}
 	kept, err := os.ReadFile(out)

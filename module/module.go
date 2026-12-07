@@ -177,12 +177,11 @@ func ValidID(id string) bool { return idFormat.MatchString(id) }
 // builtins are the gateway's own controls, which the pipeline runs itself
 // as fixed stages. They are registered so every build lists them and no
 // other module can take their IDs; they compile to no check.
-var builtins = []Info{
-	{ID: "jwt", Phase: Identity},
-	{ID: "rbac", Phase: Authorise},
-	{ID: "rate", Phase: Traffic},
-	{ID: "body", Phase: Validate},
-	{ID: "validation", Phase: Validate},
+func builtins() []Info {
+	return []Info{
+		{ID: "jwt", Phase: Identity}, {ID: "rbac", Phase: Authorise}, {ID: "rate", Phase: Traffic},
+		{ID: "body", Phase: Validate}, {ID: "validation", Phase: Validate},
+	}
 }
 
 // builtin is one of builtins registered as a module.
@@ -197,7 +196,7 @@ func init() {
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
 		version = info.Main.Version
 	}
-	for _, b := range builtins {
+	for _, b := range builtins() {
 		b.Version = version
 		Register(builtin{b})
 	}
@@ -205,11 +204,19 @@ func init() {
 
 // isBuiltin reports whether id names one of builtins.
 func isBuiltin(id string) bool {
-	return slices.ContainsFunc(builtins, func(b Info) bool { return b.ID == id })
+	return slices.ContainsFunc(builtins(), func(b Info) bool { return b.ID == id })
 }
 
-// reserved are operation members that are not module settings.
-var reserved = []string{"id", "api", "method", "target", "access", "auth", "headers", "when"}
+const memberID, memberAPI, memberMethod, memberTarget string = "id", "api", "method", "target"
+const memberAccess, memberAuth, memberHeaders, memberWhen string = "access", "auth", "headers", "when"
+
+func reservedMember(id string) bool {
+	switch id {
+	case memberID, memberAPI, memberMethod, memberTarget, memberAccess, memberAuth, memberHeaders, memberWhen:
+		return true
+	}
+	return false
+}
 
 var (
 	mu       sync.RWMutex
@@ -226,7 +233,7 @@ func Register(c Control) {
 		panic(fmt.Sprintf("module: invalid ID %q", info.ID))
 	case info.Phase < Ingress || info.Phase > Validate:
 		panic(fmt.Sprintf("module %s: invalid phase %d", info.ID, info.Phase))
-	case slices.Contains(reserved, info.ID):
+	case reservedMember(info.ID):
 		panic(fmt.Sprintf("module %s: the ID names an operation member", info.ID))
 	}
 	mu.Lock()

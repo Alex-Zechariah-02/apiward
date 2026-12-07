@@ -5,9 +5,9 @@ package operator
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -41,7 +41,7 @@ func TestBackupRetryRecordsCompleteOutput(t *testing.T) {
 	if err := os.WriteFile(output, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, err := runBackup(o, flags); code != 1 || err == nil || !strings.Contains(err.Error(), "already exists") {
+	if code, err := runBackup(o, flags); code != 1 || err == nil || !errors.Is(err, errBackupExists) {
 		t.Fatalf("changed backup retry: exit %d, %v", code, err)
 	}
 }

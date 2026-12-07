@@ -18,6 +18,10 @@ import (
 // upstream.identity_key is absent; apiward install creates it.
 const identityFile = "identity.pem"
 
+// errIdentityMissing marks the missing signing key refusal independently of
+// its operator-facing text.
+var errIdentityMissing = errors.New("apiward install")
+
 // identity resolves the signing key of u. A present key file must load. A
 // missing one is left for requireIdentity, so the operator commands, among
 // them the install that creates it, still run.
@@ -57,7 +61,7 @@ func (cfg nativeConfig) requireIdentity() error {
 	if cfg.unsigned || cfg.signer != nil {
 		return nil
 	}
-	return fmt.Errorf("the identity key %s does not exist: apiward install creates it for a new deployment; an installed one needs its key file restored (upstreams trust its key ID), or set upstream.unsigned_identity to forward unsigned identity headers", cfg.identityKey)
+	return fmt.Errorf("the identity key %s does not exist: %w creates it for a new deployment; an installed one needs its key file restored (upstreams trust its key ID), or set upstream.unsigned_identity to forward unsigned identity headers", cfg.identityKey, errIdentityMissing)
 }
 
 // checkpointSigner signs an operator command's audit checkpoints with the

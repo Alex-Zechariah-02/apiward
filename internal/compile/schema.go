@@ -35,7 +35,23 @@ const (
 	SchemaHeaders
 )
 
-var schemaTypes = []string{"object", "array", "string", "integer", "number", "boolean", "null"}
+const (
+	typeObject  string = "object"
+	typeArray   string = "array"
+	typeString  string = "string"
+	typeInteger string = "integer"
+	typeNumber  string = "number"
+	typeBoolean string = "boolean"
+	typeNull    string = "null"
+)
+
+func validSchemaType(name string) bool {
+	switch name {
+	case typeObject, typeArray, typeString, typeInteger, typeNumber, typeBoolean, typeNull:
+		return true
+	}
+	return false
+}
 
 // CompileSchema accepts a JSON Schema 2020-12 document only if every keyword
 // in it belongs to the supported subset, then compiles it with the library.
@@ -141,7 +157,7 @@ func checkSchema(schema map[string]any, field string) error {
 	}
 	slices.Sort(keywords)
 	for _, keyword := range keywords {
-		appliesTo, supported := keywordTypes[keyword]
+		appliesTo, supported := keywordTypes(keyword)
 		if !supported {
 			return policy.Invalid(policy.CodeUnsupported, "%s.%s", field, keyword)
 		}
@@ -170,24 +186,24 @@ func checkSchema(schema map[string]any, field string) error {
 	return checkRange(schema, field)
 }
 
-// unforwardedHeaders are the request fields that an upstream would not
-// receive as the gateway validated them: the credential, which the gateway
-// consumes; the hop-by-hop fields, which the proxy removes (RFC 9110, section
-// 7.6.1); Host and Content-Length, which net/http keeps outside the header
-// map or writes from the body actually sent; the forwarding fields, which the
-// proxy removes, replaces or extends; and Expect, which the proxy removes once
-// the gateway has read the whole body.
-var unforwardedHeaders = map[string]bool{
-	"Authorization": true,
-
-	"Connection": true, "Proxy-Connection": true, "Keep-Alive": true, "Proxy-Authenticate": true,
-	"Proxy-Authorization": true, "Te": true, "Trailer": true, "Transfer-Encoding": true, "Upgrade": true,
-
-	"Host": true, "Content-Length": true,
-
-	"Forwarded": true, ForwardedForHeader: true, "X-Forwarded-Host": true, "X-Forwarded-Proto": true, "Via": true,
-
-	"Expect": true,
+// unforwardedHeader reports whether name is a request field that an upstream
+// would not receive as the gateway validated it: the credential, which the
+// gateway consumes; the hop-by-hop fields, which the proxy removes (RFC 9110,
+// section 7.6.1); Host and Content-Length, which net/http keeps outside the
+// header map or writes from the body actually sent; the forwarding fields,
+// which the proxy removes, replaces or extends; and Expect, which the proxy
+// removes once the gateway has read the whole body.
+func unforwardedHeader(name string) bool {
+	switch name {
+	case "Authorization",
+		"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate",
+		"Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade",
+		"Host", "Content-Length",
+		"Forwarded", ForwardedForHeader, "X-Forwarded-Host", "X-Forwarded-Proto", "Via",
+		"Expect":
+		return true
+	}
+	return false
 }
 
 // checkHeaderSchema requires every declared header to be a canonical header
@@ -224,5 +240,5 @@ func isHeaderName(name string) bool {
 
 // policyHeader reports whether name is a canonical header reaching the upstream as validated, the only kind a policy may name.
 func policyHeader(name string) bool {
-	return isHeaderName(name) && !IsGatewayHeader(name) && !unforwardedHeaders[name]
+	return isHeaderName(name) && !IsGatewayHeader(name) && !unforwardedHeader(name)
 }

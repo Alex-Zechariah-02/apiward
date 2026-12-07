@@ -15,10 +15,12 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
 
-// reloadable are the settings a keys reload applies; every other setting
-// takes effect only at a restart. The listener certificate is read again from
-// the files named at start.
-var reloadable = []string{"gateway.jwt", "upstream.allow_public_addresses", "upstream.tls_profiles", "upstream.tls_session_lifetime", "upstream.identity_key", "upstream.retiring_identity_key"}
+// reloadableSettings lists the settings a keys reload applies; every other
+// setting takes effect only at a restart. The listener certificate is read
+// again from the files named at start.
+func reloadableSettings() [6]string {
+	return [6]string{"gateway.jwt", "upstream.allow_public_addresses", "upstream.tls_profiles", "upstream.tls_session_lifetime", "upstream.identity_key", "upstream.retiring_identity_key"}
+}
 
 // reloadKeys reads the configuration file again, with the checks of a start,
 // and returns its trust, upstream network and identity key settings. Every
@@ -70,8 +72,9 @@ func restartOnly(running, reloaded nativeFile) ([]string, error) {
 		return nil, err
 	}
 	var changed []string
+	settings := reloadableSettings()
 	for name, value := range after {
-		if !slices.Contains(reloadable, name) && before[name] != value {
+		if !slices.Contains(settings[:], name) && before[name] != value {
 			changed = append(changed, name)
 		}
 	}

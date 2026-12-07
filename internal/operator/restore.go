@@ -21,6 +21,8 @@ import (
 
 const restoreSuffix = ".restore"
 
+var errUnverifiedStaging = errors.New("unverified staging file")
+
 // runRestore performs a declared historical restore. The backup is copied
 // through SQLite into a staging file next to the live database, checked, and
 // marked recovery_required there, with all restored authority quarantined,
@@ -215,7 +217,7 @@ func removeStagedDatabase(ctx context.Context, path, installation string) error 
 	}
 	err = errors.Join(err, db.Close())
 	if err != nil || identity != installation {
-		return fmt.Errorf("refusing to remove unverified staging file %s; move it aside explicitly: %w", path, errors.Join(err, errors.New("staging identity must match this installation")))
+		return fmt.Errorf("refusing to remove %w %s; move it aside explicitly: %w", errUnverifiedStaging, path, errors.Join(err, errors.New("staging identity must match this installation")))
 	}
 	return removeFiles(path, path+"-wal", path+"-shm", path+"-journal")
 }

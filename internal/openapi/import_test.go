@@ -5,6 +5,7 @@ package openapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -250,7 +251,7 @@ func TestImportOpenAPI(t *testing.T) {
 				c.change(&options)
 			}
 			_, _, err := Import([]byte(c.spec), JSON, options)
-			if err == nil || !strings.Contains(err.Error(), c.want) {
+			if refused, ok := errors.AsType[importError](err); !ok || refused.code != c.want {
 				t.Errorf("%s: error %v, want it to mention %q", c.name, err, c.want)
 			}
 		}

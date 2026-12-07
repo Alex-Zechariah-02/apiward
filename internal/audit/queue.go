@@ -40,6 +40,24 @@ var ErrIncomplete = errors.New("audit log incomplete")
 // is written; either way the caller records the refusal that supersedes it.
 var ErrTimedOut = fmt.Errorf("%w: acknowledgement timed out", errAuditFailed)
 
+type incompleteError struct {
+	accepted, refused uint64
+}
+
+func (e *incompleteError) Error() string {
+	return fmt.Sprintf("audit log incomplete: %d accepted events and the count of %d refused events not written", e.accepted, e.refused)
+}
+
+func (e *incompleteError) Unwrap() error { return ErrIncomplete }
+
+type drainTimeout struct {
+	accepted, refused uint64
+}
+
+func (e *drainTimeout) Error() string {
+	return fmt.Sprintf("audit log not drained within the stop bound: %d accepted events and the count of %d refused events not confirmed written", e.accepted, e.refused)
+}
+
 // Commit records an event and waits for durable acknowledgement. A failed or
 // closing log, a file system without space, or a full queue, refuses it at
 // once. When ctx ends first it withdraws the event if the writer has not
@@ -169,6 +187,9 @@ func (a *AuditLog) seal(e *Event) {
 	e.ID = a.boot + "-" + strconv.FormatUint(a.seq, 10)
 }
 
+// errStartFailed marks Close of a log whose startup failed.
+var errStartFailed = errors.New("audit log failed to start")
+
 // Close ends the log. From the moment it begins no event can be queued:
 // Record counts it as lost and Commit refuses it. It then waits, until ctx is
 // done, for the writer to write every event queued before, then the pending
@@ -193,14 +214,14 @@ func (a *AuditLog) Close(ctx context.Context) error {
 		case <-a.done:
 		default:
 			events, lost := a.Unconfirmed()
-			return fmt.Errorf("audit log not drained within the stop bound: %d accepted events and the count of %d refused events not confirmed written", events, lost)
+			return &drainTimeout{accepted: events, refused: lost}
 		}
 	}
 	if a.openErr != nil {
-		return fmt.Errorf("audit log failed to start: %w", a.openErr)
+		return fmt.Errorf("%w: %w", errStartFailed, a.openErr)
 	}
 	if events, lost := a.Unconfirmed(); events > 0 || lost > 0 {
-		return fmt.Errorf("%w: %d accepted events and the count of %d refused events not written", ErrIncomplete, events, lost)
+		return &incompleteError{accepted: events, refused: lost}
 	}
 	return a.fileErr
 }

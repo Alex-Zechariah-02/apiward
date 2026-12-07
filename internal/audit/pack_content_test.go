@@ -6,6 +6,7 @@ package audit
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -87,7 +88,8 @@ func TestReadPackedRefusesMissingFields(t *testing.T) {
 		if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ReadPacked(path); err == nil || !strings.Contains(err.Error(), missing) {
+		var fieldErr *headerError
+		if _, err := ReadPacked(path); !errors.As(err, &fieldErr) || fieldErr.field != missing {
 			t.Errorf("%s missing: ReadPacked gave %v", missing, err)
 		}
 	}

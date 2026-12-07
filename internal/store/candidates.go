@@ -65,10 +65,12 @@ const (
 	ByCandidate
 )
 
-// activationQueries holds the fixed query of each key.
-var activationQueries = [...]string{
-	ByRevision:  `SELECT ` + ActivationColumns + ` FROM activation WHERE revision = ?`,
-	ByCandidate: `SELECT ` + ActivationColumns + ` FROM activation WHERE candidate = ?`,
+// activationQueries returns the fixed query of each key.
+func activationQueries() [2]string {
+	return [2]string{
+		ByRevision:  `SELECT ` + ActivationColumns + ` FROM activation WHERE revision = ?`,
+		ByCandidate: `SELECT ` + ActivationColumns + ` FROM activation WHERE candidate = ?`,
+	}
 }
 
 // Activation reads the activation record whose key column holds id.
@@ -77,7 +79,7 @@ func (s *DB) Activation(ctx context.Context, key ActivationKey, id int64) (Activ
 }
 
 func activation(ctx context.Context, q querier, key ActivationKey, id int64) (ActivationRecord, bool, error) {
-	rows, err := q.QueryContext(ctx, activationQueries[key], id)
+	rows, err := q.QueryContext(ctx, activationQueries()[key], id)
 	if err != nil {
 		return ActivationRecord{}, false, err
 	}

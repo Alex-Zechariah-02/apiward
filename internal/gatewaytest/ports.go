@@ -70,12 +70,20 @@ const portShares = 10
 // after a crash, so no share stays claimed.
 var portLock net.Listener
 
+type narrowBlockError struct {
+	first, last, minimum int
+}
+
+func (e narrowBlockError) Error() string {
+	return fmt.Sprintf("test port block %d-%d is narrower than the minimum of %d ports", e.first, e.last, e.minimum)
+}
+
 // claimPorts gives this process the first share of first-last whose first
 // port no other process holds, and draws from the rest of that share.
 func claimPorts(first, last int) error {
 	// A share holds one port for the lock and needs at least one to draw.
 	if last-first+1 < 2*portShares {
-		return fmt.Errorf("test port block %d-%d is narrower than the minimum of %d ports", first, last, 2*portShares)
+		return narrowBlockError{first: first, last: last, minimum: 2 * portShares}
 	}
 	span := (last - first + 1) / portShares
 	for start := first; start+span-1 <= last; start += span {

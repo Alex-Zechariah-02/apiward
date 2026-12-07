@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -78,20 +77,17 @@ const (
 	filterTo        = "to"
 )
 
-// queryFilters are the filter names ParseQuery reads, in the order its
+// QueryFilters returns the filter names ParseQuery reads, in the order its
 // diagnostics name them.
-var queryFilters = []string{filterRef, filterSubject, filterOperation, filterDecision, filterFrom, filterTo}
-
-// QueryFilters returns the filter names ParseQuery reads.
 func QueryFilters() []string {
-	return slices.Clone(queryFilters)
+	return []string{filterRef, filterSubject, filterOperation, filterDecision, filterFrom, filterTo}
 }
 
 // ParseQuery reads the security-log filters from values. It returns the name
-// of the first filter, in queryFilters order, that is repeated or invalid, or
+// of the first filter, in QueryFilters order, that is repeated or invalid, or
 // "" when every filter is valid.
 func ParseQuery(values map[string][]string) (Query, string) {
-	for _, name := range queryFilters {
+	for _, name := range QueryFilters() {
 		if len(values[name]) > 1 {
 			return Query{}, name
 		}

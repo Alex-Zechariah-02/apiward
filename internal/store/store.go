@@ -67,6 +67,10 @@ const ResetTarget = "deployment.high_water"
 // corrupt or unrecognised authority.
 var ErrUnavailable = errors.New("authoritative state unavailable")
 
+// ErrForeignKeys marks a connection that does not enforce foreign keys: state
+// that must never be served, so it is also ErrUnavailable.
+var ErrForeignKeys = fmt.Errorf("%w: foreign key enforcement is not active", ErrUnavailable)
+
 // ErrHeld marks a database that another gateway process holds.
 var ErrHeld = errors.New("held by another gateway process")
 

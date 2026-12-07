@@ -3,6 +3,7 @@
 package openapi
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -83,7 +84,7 @@ func TestImportNullAddresses(t *testing.T) {
 	} {
 		t.Run(string(c.format), func(t *testing.T) {
 			_, report, err := Import([]byte(c.spec), c.format, testOptions())
-			if err == nil || report != nil || !strings.Contains(err.Error(), "x-apiward-addresses") {
+			if err == nil || report != nil || !errors.Is(err, errSettingShape) {
 				t.Fatalf("null address list must refuse the description: report returned=%t, error=%v", report != nil, err)
 			}
 		})

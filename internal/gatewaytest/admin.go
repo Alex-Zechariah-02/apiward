@@ -211,7 +211,7 @@ func (e *Env) Health() string {
 func (e *Env) RunOperator(binary string, extraEnv []string, command string, args ...string) (string, int) {
 	e.T.Helper()
 	cmd := exec.Command(binary, append([]string{command, "--config", e.Config}, args...)...)
-	cmd.Env = append(os.Environ(), faultEnv...)
+	cmd.Env = append(os.Environ(), faultEnv()...)
 	cmd.Env = append(cmd.Env, extraEnv...)
 	// Unbounded: the operator commands end by themselves, and the test's own
 	// timeout stops a hung one.

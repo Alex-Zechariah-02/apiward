@@ -12,7 +12,9 @@ import (
 )
 
 // methodOrder is the order the OpenAPI Specification lists methods in.
-var methodOrder = []string{"GET", "PUT", "POST", "DELETE", "OPTIONS", "HEAD", "PATCH"}
+func methodOrder() [7]string {
+	return [...]string{"GET", "PUT", "POST", "DELETE", "OPTIONS", "HEAD", "PATCH"}
+}
 
 // Encode returns the canonical form of p (Canonical) as 2-space JSON with
 // members in struct order and a trailing newline. The input is not changed.
@@ -130,10 +132,11 @@ func sorted[T any](list []T, order func(a, b T) int) []T {
 
 // methodRank places unknown methods last, so sorting never fails.
 func methodRank(method string) int {
-	if i := slices.Index(methodOrder, method); i >= 0 {
+	order := methodOrder()
+	if i := slices.Index(order[:], method); i >= 0 {
 		return i
 	}
-	return len(methodOrder)
+	return len(order)
 }
 
 // canonicalSchema re-encodes a schema with sorted members and sorted

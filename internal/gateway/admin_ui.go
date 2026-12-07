@@ -21,14 +21,20 @@ import (
 	"strings"
 )
 
-// assetTypes are the only asset types served, each with a fixed content type
-// rather than one guessed from the host's registry. The only page is the
-// index.
-var assetTypes = map[string]string{
-	".js":    "text/javascript; charset=utf-8",
-	".css":   "text/css; charset=utf-8",
-	".svg":   "image/svg+xml",
-	".woff2": "font/woff2",
+// assetType gives each served asset extension a fixed content type rather
+// than one guessed from the host's registry. The only page is the index.
+func assetType(ext string) string {
+	switch ext {
+	case ".js":
+		return "text/javascript; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".svg":
+		return "image/svg+xml"
+	case ".woff2":
+		return "font/woff2"
+	}
+	return ""
 }
 
 // uiPolicy lets the dashboard load only its own scripts, styles, images and
@@ -61,7 +67,7 @@ func dashboard(files fs.FS) http.Handler {
 		name, contentType := indexFile, "text/html; charset=utf-8"
 		file := r.PathValue("file")
 		if file != "" {
-			name, contentType = "assets/"+file, assetTypes[path.Ext(file)]
+			name, contentType = "assets/"+file, assetType(path.Ext(file))
 		}
 		if contentType == "" || !fs.ValidPath(name) {
 			http.NotFound(w, r)

@@ -12,10 +12,10 @@ import (
 )
 
 func TestDatabaseVersion(t *testing.T) {
-	if DatabaseVersion != len(migrations) {
-		t.Fatalf("DatabaseVersion %d, %d migrations", DatabaseVersion, len(migrations))
+	if DatabaseVersion != len(migrations()) {
+		t.Fatalf("DatabaseVersion %d, %d migrations", DatabaseVersion, len(migrations()))
 	}
-	if err := ApplyMigrations(context.Background(), nil, 0, len(migrations)+1); err == nil {
+	if err := ApplyMigrations(context.Background(), nil, 0, len(migrations())+1); err == nil {
 		t.Fatal("migrations past the last one were not refused")
 	}
 }
@@ -30,7 +30,7 @@ func memory(t *testing.T, rewrite func(string) string) *sql.DB {
 	}
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
-	for _, migration := range migrations {
+	for _, migration := range migrations() {
 		if _, err := db.Exec(rewrite(migration)); err != nil {
 			t.Fatal(err)
 		}
@@ -52,7 +52,8 @@ func TestSchemaComparison(t *testing.T) {
 		return strings.Replace(s, "name TEXT PRIMARY KEY CHECK (length(name) BETWEEN 1 AND 64)", "name TEXT PRIMARY KEY CHECK (length(name) BETWEEN 1 AND 65)", 1)
 	})
 	err := checkSchema(ctx, widened, DatabaseVersion)
-	if !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "table administrator") {
+	var difference *schemaDifference
+	if !errors.Is(err, ErrUnavailable) || !errors.As(err, &difference) || difference.object != "table administrator" {
 		t.Fatalf("a changed constraint: %v", err)
 	}
 }

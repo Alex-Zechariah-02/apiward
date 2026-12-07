@@ -14,49 +14,59 @@ import (
 	"testing"
 )
 
-// layers lists, for each internal package, the internal packages it may import.
-var layers = map[string][]string{
-	"disk":        nil,
-	"fault":       nil,
-	"filecheck":   nil,
-	"adminui":     nil,
-	"policy":      nil,
-	"compile":     {"fault", "policy"},
-	"forward":     {"filecheck", "policy", "compile"},
-	"store":       {"disk", "fault", "filecheck", "policy"},
-	"audit":       {"disk", "fault", "filecheck"},
-	"session":     nil,
-	"connections": nil,
-	"monitor":     {"policy", "compile", "audit"},
-	"issuertest":  nil,
-	"storetest":   {"policy", "store"},
-	"pipeline":    {"fault", "filecheck", "policy", "compile", "forward", "store", "audit", "monitor"},
-	"controller":  {"fault", "policy", "compile", "forward", "store", "audit", "session", "monitor", "pipeline", "connections"},
-	"admin":       {"policy", "compile", "store", "audit", "session", "monitor", "pipeline", "controller"},
-	"operator":    {"fault", "filecheck", "policy", "store", "audit", "session"},
-	"gatewaytest": {"policy", "store", "audit", "session", "pipeline", "controller", "issuertest", "demoports", "testfixture"},
-	"testfixture": nil,
-	"once":        nil,
-	"demoports":   nil,
-	"openapi":     {"filecheck", "policy", "compile", "once"},
-	"gateway":     {"fault", "filecheck", "policy", "compile", "forward", "store", "audit", "session", "monitor", "pipeline", "controller", "admin", "operator", "adminui", "connections", "once", "openapi"},
-	// integration tests reach the gateway only through its processes.
-	"integration": {"fault", "policy", "compile", "store", "audit", "session", "monitor", "pipeline", "controller"},
+// layerTable lists, for each internal package, the internal packages it may import.
+func layerTable() map[string][]string {
+	return map[string][]string{
+		"disk":        nil,
+		"fault":       nil,
+		"filecheck":   nil,
+		"adminui":     nil,
+		"policy":      nil,
+		"compile":     {"fault", "policy"},
+		"forward":     {"filecheck", "policy", "compile"},
+		"store":       {"disk", "fault", "filecheck", "policy"},
+		"audit":       {"disk", "fault", "filecheck"},
+		"session":     nil,
+		"connections": nil,
+		"monitor":     {"policy", "compile", "audit"},
+		"issuertest":  nil,
+		"storetest":   {"policy", "store"},
+		"pipeline":    {"fault", "filecheck", "policy", "compile", "forward", "store", "audit", "monitor"},
+		"controller":  {"fault", "policy", "compile", "forward", "store", "audit", "session", "monitor", "pipeline", "connections"},
+		"admin":       {"policy", "compile", "store", "audit", "session", "monitor", "pipeline", "controller"},
+		"operator":    {"fault", "filecheck", "policy", "store", "audit", "session"},
+		"gatewaytest": {"policy", "store", "audit", "session", "pipeline", "controller", "issuertest", "demoports", "testfixture"},
+		"testfixture": nil,
+		"once":        nil,
+		"demoports":   nil,
+		"openapi":     {"filecheck", "policy", "compile", "once"},
+		"gateway":     {"fault", "filecheck", "policy", "compile", "forward", "store", "audit", "session", "monitor", "pipeline", "controller", "admin", "operator", "adminui", "connections", "once", "openapi"},
+		// integration tests reach the gateway only through its processes.
+		"integration": {"fault", "policy", "compile", "store", "audit", "session", "monitor", "pipeline", "controller"},
+	}
 }
 
-// exposed lists, for each package outside internal/, the internal packages its
+// exposedTable lists, for each package outside internal/, the internal packages its
 // non-test code may import: a public package reaches the core only through
 // these, never the store, audit writer or forwarder directly.
-var exposed = map[string][]string{
-	".":              {"gateway"},
-	"policy":         {"policy", "compile"},
-	"examples/embed": nil,
-	"module":         nil,
+func exposedTable() map[string][]string {
+	return map[string][]string{
+		".":              {"gateway"},
+		"policy":         {"policy", "compile"},
+		"examples/embed": nil,
+		"module":         nil,
+	}
 }
 
 // support packages exist for tests: any package's tests may import them,
 // production code never.
-var support = []string{"issuertest", "storetest", "gatewaytest", "demoports", "testfixture"}
+func supportPackage(name string) bool {
+	switch name {
+	case "issuertest", "storetest", "gatewaytest", "demoports", "testfixture":
+		return true
+	}
+	return false
+}
 
 func TestPackageLayers(t *testing.T) {
 	t.Parallel()
@@ -86,8 +96,9 @@ func TestPackageLayers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	table := layerTable()
 	for _, name := range found {
-		allowed, listed := layers[name]
+		allowed, listed := table[name]
 		if !listed {
 			t.Errorf("internal/%s is not in the layer table", name)
 			continue
@@ -108,7 +119,7 @@ func TestPackageLayers(t *testing.T) {
 			for _, imp := range slices.Concat(pkg.TestImports, pkg.XTestImports) {
 				dep, ok := strings.CutPrefix(imp, module+"/internal/")
 				// An external test package (package x_test) imports the package it tests.
-				if ok && dep != name && !slices.Contains(allowed, dep) && !slices.Contains(support, dep) {
+				if ok && dep != name && !slices.Contains(allowed, dep) && !supportPackage(dep) {
 					t.Errorf("internal/%s tests import internal/%s (tags %v)", name, dep, tags)
 				}
 			}
@@ -120,7 +131,7 @@ func TestPublicImports(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join("..", "..")
 	module := modulePath(t, root)
-	for name, allowed := range exposed {
+	for name, allowed := range exposedTable() {
 		pkg, err := build.Default.ImportDir(filepath.Join(root, filepath.FromSlash(name)), 0)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)

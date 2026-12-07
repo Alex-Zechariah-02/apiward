@@ -5,9 +5,9 @@ package audit
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -65,10 +65,10 @@ func TestCloseNamesStartupFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("close of a log whose startup failed reported success")
 	}
-	if strings.Contains(err.Error(), "never opened") {
+	if !errors.Is(err, errStartFailed) {
 		t.Errorf("close misstates a startup failure after the file opened: %v", err)
 	}
-	if !strings.Contains(err.Error(), openErr.Error()) {
+	if !errors.Is(err, openErr) {
 		t.Errorf("close %v does not carry startup failure %v", err, openErr)
 	}
 }

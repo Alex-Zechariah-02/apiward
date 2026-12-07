@@ -44,7 +44,7 @@ func TestAuditQueueKeepsRoomForAcknowledged(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	if err := a.Commit(ctx, Event{Kind: "request.admitted"}); err == nil || !strings.Contains(err.Error(), "timed out") {
+	if err := a.Commit(ctx, Event{Kind: "request.admitted"}); !errors.Is(err, ErrTimedOut) {
 		t.Fatalf("an admission behind a flood of records was not queued: %v", err)
 	}
 }

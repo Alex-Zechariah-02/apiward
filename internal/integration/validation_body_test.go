@@ -24,7 +24,9 @@ import (
 
 // bodyFramings are the request framings the data plane serves for a body:
 // HTTP/1.1 with a declared length or chunked.
-var bodyFramings = []string{"declared", "chunked"}
+func bodyFramings() []string {
+	return []string{"declared", "chunked"}
+}
 
 // The effective body ceiling is the smaller of the global ceiling (16384
 // bytes in the test configuration) and the operation's own, and it bounds the
@@ -58,7 +60,7 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 	}
 	forwarded := 0
 	for _, op := range operations {
-		for _, framing := range bodyFramings {
+		for _, framing := range bodyFramings() {
 			for _, size := range []int{op.ceiling, op.ceiling + 1} {
 				name := fmt.Sprintf("%s, %s, %d bytes", op.name, framing, size)
 				body := gatewaytest.SizedBody("", size)

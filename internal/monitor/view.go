@@ -47,20 +47,21 @@ type RequestView struct {
 // request whose upstream gave no complete answer; Unknown an admission
 // reconciled after an unclean stop.
 const (
-	Allowed        = "allowed"
-	Refused        = "refused"
-	Failed         = "failed"
-	UpstreamFailed = "upstream_failed"
-	Unknown        = "unknown"
+	Allowed        string = "allowed"
+	Refused        string = "refused"
+	Failed         string = "failed"
+	UpstreamFailed string = "upstream_failed"
+	Unknown        string = "unknown"
 )
-
-// decisions are the view decisions a request list may be filtered by.
-var decisions = []string{Allowed, Refused, Failed, UpstreamFailed, Unknown}
 
 // ValidDecision reports whether text is a view decision a request list may
 // be filtered by.
 func ValidDecision(text string) bool {
-	return slices.Contains(decisions, text)
+	switch text {
+	case Allowed, Refused, Failed, UpstreamFailed, Unknown:
+		return true
+	}
+	return false
 }
 
 // keptPath is the longest path prefix an entry keeps: the displayed path's

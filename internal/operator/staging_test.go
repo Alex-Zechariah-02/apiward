@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
@@ -73,7 +72,7 @@ func TestRestorePreservesUnverifiedStage(t *testing.T) {
 	if err := os.WriteFile(staging, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, err := runRestore(o, flags); code != 1 || err == nil || !strings.Contains(err.Error(), "unverified staging file") {
+	if code, err := runRestore(o, flags); code != 1 || err == nil || !errors.Is(err, errUnverifiedStaging) {
 		t.Fatalf("restore with an unverified stage: exit %d, %v", code, err)
 	}
 	assertFile(t, staging, content)

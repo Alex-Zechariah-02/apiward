@@ -5,11 +5,9 @@ package audit
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 )
@@ -144,7 +142,8 @@ func TestAuditCloseKeepsLossAfterFailedRotation(t *testing.T) {
 	err := a.Close(context.Background())
 	// The refused batch is counted with the refusals, as lost, and the log is
 	// full rather than failed: it writes again once a file is moved away.
-	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("0 accepted events and the count of %d refused events not written", room+3)) {
+	var incomplete *incompleteError
+	if !errors.As(err, &incomplete) || incomplete.accepted != 0 || incomplete.refused != uint64(room+3) {
 		t.Fatalf("close after the failed rotation: %v", err)
 	}
 	if a.currentHealth() != healthFull {
@@ -192,7 +191,8 @@ func TestAuditCloseTimeout(t *testing.T) {
 	if elapsed := time.Since(started); elapsed < 300*time.Millisecond || elapsed > 2*time.Second {
 		t.Fatalf("close returned after %s", elapsed)
 	}
-	if err == nil || !strings.Contains(err.Error(), "not drained within the stop bound: 50 accepted events") {
+	var timeout *drainTimeout
+	if !errors.As(err, &timeout) || timeout.accepted != 50 || timeout.refused != 0 {
 		t.Fatalf("close at the bound: %v", err)
 	}
 	select {

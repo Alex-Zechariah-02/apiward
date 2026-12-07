@@ -12,9 +12,13 @@ import (
 	"time"
 )
 
-// saveBounds are the histogram's upper bounds in seconds: the gateway
+const saveBoundCount = 13
+
+// saveBounds returns the histogram's upper bounds in seconds: the gateway
 // overhead buckets plus 0.5 s and 2 s, the default save wait.
-var saveBounds = [...]float64{0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.1, 0.5, 1, 2, 10}
+func saveBounds() [saveBoundCount]float64 {
+	return [saveBoundCount]float64{0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.1, 0.5, 1, 2, 10}
+}
 
 // SlowSave is the wait from which a save counts as slow: a hundred times a
 // typical synced write, a twentieth of the default save wait.
@@ -26,7 +30,7 @@ const slowReport = time.Minute
 // saves is the histogram; buckets count waits up to each bound, the last
 // place those above every bound.
 type saves struct {
-	buckets [len(saveBounds) + 1]atomic.Uint64
+	buckets [saveBoundCount + 1]atomic.Uint64
 	nanos   atomic.Uint64
 	slow    atomic.Int64
 	mu      sync.Mutex // guards the report below
@@ -37,8 +41,8 @@ type saves struct {
 
 // observe records one wait.
 func (s *saves) observe(wait time.Duration) {
-	at := len(saveBounds)
-	for i, bound := range saveBounds[:] {
+	at := saveBoundCount
+	for i, bound := range saveBounds() {
 		if wait.Seconds() <= bound {
 			at = i
 			break
@@ -75,7 +79,7 @@ func (s *saves) report(wait time.Duration) {
 // cumulative; the last entry counts waits above every bound), the number of
 // waits, their sum in seconds and the slow ones.
 type SaveTimes struct {
-	Bounds  [len(saveBounds)]float64
+	Bounds  [saveBoundCount]float64
 	Buckets []uint64
 	Count   uint64
 	Sum     float64
@@ -86,7 +90,7 @@ type SaveTimes struct {
 func (a *AuditLog) Saves() SaveTimes {
 	s := &a.saves
 	t := SaveTimes{
-		Bounds:  saveBounds,
+		Bounds:  saveBounds(),
 		Buckets: make([]uint64, len(s.buckets)),
 		Slow:    s.slow.Load(),
 	}

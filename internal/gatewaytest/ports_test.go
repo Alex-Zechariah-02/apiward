@@ -7,6 +7,7 @@ package gatewaytest
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -173,7 +174,8 @@ func TestClaimPortsRejectsANarrowBlock(t *testing.T) {
 	if err == nil {
 		t.Fatal("claimPorts accepted a block narrower than the minimum")
 	}
-	if !strings.Contains(err.Error(), "20") {
+	var narrow narrowBlockError
+	if !errors.As(err, &narrow) || narrow.minimum != 2*portShares {
 		t.Fatalf("claimPorts error does not name the minimum: %v", err)
 	}
 }

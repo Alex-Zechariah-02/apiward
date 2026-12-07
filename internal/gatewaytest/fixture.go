@@ -18,7 +18,9 @@ import (
 	fixture "github.com/Alex-Zechariah-02/apiward/internal/testfixture"
 )
 
-var fixtureNames = []string{"orders", "inventory", "reports"}
+func fixtureNames() []string {
+	return []string{"orders", "inventory", "reports"}
+}
 
 // FixtureProcess is one fixture API running as its own process.
 type FixtureProcess struct {
@@ -43,7 +45,7 @@ func StartFixtureSet(t *testing.T, binary string, extraEnv ...string) map[string
 	t.Helper()
 	dir := t.TempDir()
 	fixtures := map[string]*FixtureProcess{}
-	for _, name := range fixtureNames {
+	for _, name := range fixtureNames() {
 		// 32 random bytes meet the fixture's 256-bit minimum, so the control token cannot be guessed.
 		secret := make([]byte, 32)
 		rand.Read(secret)
@@ -61,7 +63,7 @@ func StartFixtureSet(t *testing.T, binary string, extraEnv ...string) map[string
 			t.Fatal(err)
 		}
 		cmd := exec.Command(binary, "-service", name, "-listen", f.Addr, "-control", f.Control, "-secret-file", secretFile)
-		cmd.Env = append(os.Environ(), faultEnv...)
+		cmd.Env = append(os.Environ(), faultEnv()...)
 		cmd.Env = append(cmd.Env, extraEnv...)
 		if Binaries.race {
 			cmd.Env = append(cmd.Env, "GORACE=halt_on_error=1")

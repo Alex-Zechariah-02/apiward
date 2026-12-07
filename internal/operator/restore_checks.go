@@ -19,6 +19,8 @@ import (
 // 1 KiB, so 64 KiB refuses only a file that is not one.
 const maxManifestBytes = 64 << 10
 
+var errLiveInspect = errors.New("the live database cannot be inspected")
+
 // checkBackup verifies the backup against its manifest and runs the database
 // checks on it without changing it. It returns the manifest and the identity
 // of the file it checked.
@@ -89,7 +91,7 @@ func checkLive(ctx context.Context, live, installation string) error {
 	_, err := os.Stat(live)
 	missing := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !missing {
-		return fmt.Errorf("the live database cannot be inspected (%w); move it aside before restoring", err)
+		return fmt.Errorf("%w (%w); move it aside before restoring", errLiveInspect, err)
 	}
 	if !missing {
 		// Opening and closing the store folds a write-ahead log a stopped

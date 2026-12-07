@@ -16,12 +16,14 @@ import (
 
 // phaseStage is the stage whose result a module refusal or failure of each
 // phase is recorded at.
-var phaseStage = [...]int{
-	module.Ingress:   audit.StageIngress,
-	module.Identity:  audit.StageJWT,
-	module.Authorise: audit.StageRBAC,
-	module.Traffic:   audit.StageRate,
-	module.Validate:  audit.StageValidation,
+func phaseStage(phase module.Phase) int {
+	return [...]int{
+		module.Ingress:   audit.StageIngress,
+		module.Identity:  audit.StageJWT,
+		module.Authorise: audit.StageRBAC,
+		module.Traffic:   audit.StageRate,
+		module.Validate:  audit.StageValidation,
+	}[phase]
 }
 
 // compileIngress compiles the checks of the Ingress modules, which take no
@@ -66,7 +68,7 @@ func (h *Handler) runModules(q *request, r *http.Request, phase module.Phase, v 
 			q.event.Modules[info.ID] = audit.StageNotApplicable
 		}
 	}
-	stage := phaseStage[phase]
+	stage := phaseStage(phase)
 	if none(checks) {
 		return true
 	}

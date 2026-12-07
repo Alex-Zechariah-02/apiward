@@ -21,28 +21,30 @@ type column struct {
 // The names and order are fixed, because a spreadsheet or script reads the
 // export by column; a new column is added last. Methods, paths, account IDs
 // and roles come from clients, so they pass through safeCell.
-var securityLogColumns = []column{
-	{"time", func(v monitor.RequestView) string { return v.Time.UTC().Format(time.RFC3339Nano) }},
-	{"request_id", func(v monitor.RequestView) string { return v.RequestID }},
-	{"decision", func(v monitor.RequestView) string { return v.Decision }},
-	{"status", func(v monitor.RequestView) string { return strconv.Itoa(v.Status) }},
-	{"code", func(v monitor.RequestView) string { return optional(v.Code) }},
-	{"stage", func(v monitor.RequestView) string { return v.Stage }},
-	{"method", func(v monitor.RequestView) string { return safeCell(v.Method) }},
-	{"path", func(v monitor.RequestView) string { return safeCell(v.Path) }},
-	{"operation", func(v monitor.RequestView) string { return optional(v.Operation) }},
-	{"api", func(v monitor.RequestView) string { return optional(v.API) }},
-	{"subject", func(v monitor.RequestView) string { return safeCell(optional(v.Subject)) }},
-	{"roles", func(v monitor.RequestView) string { return safeCell(strings.Join(v.Roles, " ")) }},
-	{"client_address", func(v monitor.RequestView) string { return v.ClientAddress }},
-	{"generation", func(v monitor.RequestView) string { return v.Generation }},
-	{"duration_ms", func(v monitor.RequestView) string { return strconv.FormatFloat(v.DurationMS, 'f', -1, 64) }},
-	{"path_truncated", func(v monitor.RequestView) string {
-		if v.Truncated {
-			return "true"
-		}
-		return ""
-	}},
+func securityLogColumns() [16]column {
+	return [16]column{
+		{"time", func(v monitor.RequestView) string { return v.Time.UTC().Format(time.RFC3339Nano) }},
+		{"request_id", func(v monitor.RequestView) string { return v.RequestID }},
+		{"decision", func(v monitor.RequestView) string { return v.Decision }},
+		{"status", func(v monitor.RequestView) string { return strconv.Itoa(v.Status) }},
+		{"code", func(v monitor.RequestView) string { return optional(v.Code) }},
+		{"stage", func(v monitor.RequestView) string { return v.Stage }},
+		{"method", func(v monitor.RequestView) string { return safeCell(v.Method) }},
+		{"path", func(v monitor.RequestView) string { return safeCell(v.Path) }},
+		{"operation", func(v monitor.RequestView) string { return optional(v.Operation) }},
+		{"api", func(v monitor.RequestView) string { return optional(v.API) }},
+		{"subject", func(v monitor.RequestView) string { return safeCell(optional(v.Subject)) }},
+		{"roles", func(v monitor.RequestView) string { return safeCell(strings.Join(v.Roles, " ")) }},
+		{"client_address", func(v monitor.RequestView) string { return v.ClientAddress }},
+		{"generation", func(v monitor.RequestView) string { return v.Generation }},
+		{"duration_ms", func(v monitor.RequestView) string { return strconv.FormatFloat(v.DurationMS, 'f', -1, 64) }},
+		{"path_truncated", func(v monitor.RequestView) string {
+			if v.Truncated {
+				return "true"
+			}
+			return ""
+		}},
+	}
 }
 
 // writeSecurityLogCSV writes the rows as CSV, with coverage in headers. A
@@ -69,13 +71,14 @@ func writeSecurityLogCSV(w http.ResponseWriter, result monitor.Result, next *str
 			panic(http.ErrAbortHandler)
 		}
 	}
-	row := make([]string, len(securityLogColumns))
-	for i, c := range securityLogColumns {
+	columns := securityLogColumns()
+	row := make([]string, len(columns))
+	for i, c := range columns {
 		row[i] = c.name
 	}
 	write(row)
 	for _, v := range result.Items {
-		for i, c := range securityLogColumns {
+		for i, c := range columns {
 			row[i] = c.cell(v)
 		}
 		write(row)

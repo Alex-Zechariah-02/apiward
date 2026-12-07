@@ -69,6 +69,17 @@ type newFile struct {
 	data []byte
 }
 
+type existsError struct {
+	path string
+	err  error
+}
+
+func (e existsError) Error() string {
+	return fmt.Sprintf("%s already exists; choose a new file", e.path)
+}
+
+func (e existsError) Unwrap() error { return e.err }
+
 // writeNew writes each file whole to a temporary in its directory, synced
 // and closed, then links it into place in the given order: a link never
 // replaces an existing file, and a failure removes the temporaries and the
@@ -109,7 +120,7 @@ func writeNew(files []newFile) error {
 					continue
 				}
 			}
-			failure = fmt.Errorf("%s already exists; choose a new file", files[i].path)
+			failure = existsError{path: files[i].path, err: err}
 			break
 		}
 		if err != nil {
