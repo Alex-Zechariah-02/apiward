@@ -25,15 +25,32 @@ func WaitFor(t *testing.T, limit time.Time, what string, cond func() bool) {
 // LogBuffer collects a controller's log output.
 // No limit: the whole output is kept so a failing test can print it.
 type LogBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
+	mu      sync.Mutex
+	buf     bytes.Buffer
+	changed chan struct{}
 }
 
 // Write appends p; the process writes its output here.
 func (b *LogBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.buf.Write(p)
+	n, err := b.buf.Write(p)
+	if b.changed == nil {
+		b.changed = make(chan struct{})
+	}
+	close(b.changed)
+	b.changed = make(chan struct{})
+	return n, err
+}
+
+// snapshot is the output so far and the channel the next write closes.
+func (b *LogBuffer) snapshot() (string, <-chan struct{}) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.changed == nil {
+		b.changed = make(chan struct{})
+	}
+	return b.buf.String(), b.changed
 }
 
 // String is everything written so far.

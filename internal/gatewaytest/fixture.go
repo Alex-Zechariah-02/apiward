@@ -92,14 +92,21 @@ func StartFixtureSet(t *testing.T, binary string, extraEnv ...string) map[string
 				t.Errorf("race detected in fixture %s:\n%s", name, f.output)
 			}
 		})
-		// A fixture that never listens fails the test after 10 s instead of hanging it.
-		deadline := time.Now().Add(10 * time.Second)
-		for !Dialable(f.Addr) || !Dialable(f.Control) {
-			if time.Now().After(deadline) {
+		deadline := time.NewTimer(10 * time.Second)
+		defer deadline.Stop()
+		for {
+			output, changed := f.output.snapshot()
+			if strings.Contains(output, fixture.ReadyLine) {
+				break
+			}
+			select {
+			case err := <-exited:
+				exited <- err
+				t.Fatalf("fixture %s exited during startup: %v\n%s", name, err, f.output)
+			case <-changed:
+			case <-deadline.C:
 				t.Fatalf("fixture %s not ready\n%s", name, f.output)
 			}
-			// Polling every 20 ms notices a new listener promptly without dialling in a tight loop.
-			time.Sleep(20 * time.Millisecond)
 		}
 		fixtures[name] = f
 	}

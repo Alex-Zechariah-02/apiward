@@ -264,7 +264,9 @@ func (e *Env) RawExchange(request string, halfClose bool) (int, string) {
 		if !ok {
 			e.T.Fatalf("half-close requires a TCP connection, got %T", conn)
 		}
-		tcpConn.CloseWrite()
+		if err := tcpConn.CloseWrite(); err != nil {
+			e.T.Fatalf("closing the request's sending side: %v", err)
+		}
 	}
 	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {

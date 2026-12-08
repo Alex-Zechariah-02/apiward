@@ -47,7 +47,9 @@ func FreeAddr(t testing.TB) string {
 		if err != nil {
 			continue // in use, or reserved by the host
 		}
-		l.Close()
+		if err := l.Close(); err != nil {
+			continue
+		}
 		issuedPorts.seen[port] = true
 		t.Cleanup(func() {
 			issuedPorts.Lock()

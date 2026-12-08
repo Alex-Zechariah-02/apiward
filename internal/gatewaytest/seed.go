@@ -77,7 +77,11 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("closing the seed database: %v", err)
+		}
+	}()
 	ctx := context.Background()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -261,5 +265,7 @@ func AssertDeploymentFree(t testing.TB, database string) {
 	if err != nil {
 		t.Fatalf("the database is still held: %v", err)
 	}
-	st.Close()
+	if err := st.Close(); err != nil {
+		t.Fatalf("closing the checked database: %v", err)
+	}
 }

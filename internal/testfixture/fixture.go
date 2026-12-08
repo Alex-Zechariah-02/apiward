@@ -31,6 +31,8 @@ const (
 	maxRecordedTarget = 512
 	// minSecretBytes: 256 bits, so the control secret cannot be guessed.
 	minSecretBytes = 32
+	// ReadyLine is the readiness notification written once both listeners are bound.
+	ReadyLine = "fixture ready"
 
 	subjectHeader = "X-Gateway-Subject"
 	rolesHeader   = "X-Gateway-Roles"
@@ -175,7 +177,7 @@ func (s *Service) Control(secret []byte) http.Handler {
 // Run serves the API and control listeners until ctx is cancelled. Both
 // addresses must be literal loopback addresses, so neither is reachable from
 // another host.
-func Run(ctx context.Context, s *Service, listen, control string, secret []byte) error {
+func Run(ctx context.Context, s *Service, listen, control string, secret []byte, ready func() error) error {
 	if len(secret) < minSecretBytes {
 		return fmt.Errorf("control secret must be at least %d bytes", minSecretBytes)
 	}
@@ -195,6 +197,9 @@ func Run(ctx context.Context, s *Service, listen, control string, secret []byte)
 			return err
 		}
 		listeners = append(listeners, listener)
+	}
+	if err := ready(); err != nil {
+		return err
 	}
 	return serve(ctx, s, listeners[0], listeners[1], secret)
 }

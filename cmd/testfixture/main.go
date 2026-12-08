@@ -41,5 +41,8 @@ func run(name, listen, control, secretFile string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return fixture.Run(ctx, service, listen, control, []byte(strings.TrimSpace(string(secret))))
+	return fixture.Run(ctx, service, listen, control, []byte(strings.TrimSpace(string(secret))), func() error {
+		_, err := fmt.Fprintln(os.Stdout, fixture.ReadyLine)
+		return err
+	})
 }

@@ -269,23 +269,23 @@ func (e *Env) Launch(binary string, args []string, extraEnv ...string) {
 
 func (e *Env) waitReady() {
 	e.T.Helper()
-	// A start takes about a second; 30 s only stops one that never ends.
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
+	timer := time.NewTimer(30 * time.Second)
+	defer timer.Stop()
+	for {
+		output, changed := e.Output.snapshot()
+		if strings.Contains(output, `"msg":"protected admission"`) {
+			if Dialable(e.DataAddr) && Dialable(e.Admin) {
+				return
+			}
+			e.T.Fatalf("gateway reported protected admission but its listeners refused a loopback connection\n%s", e.Output)
+		}
 		select {
 		case <-e.exited:
 			e.Process = nil
 			e.T.Fatalf("gateway exited during startup: %v\n%s", e.waitErr, e.Output)
-		default:
+		case <-changed:
+		case <-timer.C:
+			e.T.Fatalf("gateway not ready\n%s", e.Output)
 		}
-		// Listening is not readiness: the gateway reports its protected
-		// admission once it has started.
-		observed := strings.Contains(e.Output.String(), `"msg":"protected admission"`)
-		if observed && Dialable(e.DataAddr) && Dialable(e.Admin) {
-			return
-		}
-		// 50 ms adds little to a start and keeps the poll off the CPU.
-		time.Sleep(50 * time.Millisecond)
 	}
-	e.T.Fatalf("gateway not ready\n%s", e.Output)
 }
