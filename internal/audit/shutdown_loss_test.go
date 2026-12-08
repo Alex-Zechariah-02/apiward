@@ -159,14 +159,18 @@ func TestAuditCloseKeepsLossAfterFailedRotation(t *testing.T) {
 // record: a stop that succeeds hides no refusal.
 func TestAuditCloseWritesLossCountedWhileClosing(t *testing.T) {
 	a, release := heldAudit(t)
-	closed := make(chan error, 1)
-	go func() { closed <- a.Close(context.Background()) }()
-	waitFor(t, time.Now().Add(5*time.Second), "the close to begin", func() bool { return isClosing(a) })
+	closeCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := a.Close(closeCtx)
+	var timeout *drainTimeout
+	if !errors.As(err, &timeout) {
+		t.Fatalf("beginning the close: %v", err)
+	}
 	for range 3 {
 		a.Record(Event{Kind: "request.rejected"})
 	}
 	release()
-	if err := <-closed; err != nil {
+	if err := a.Close(context.Background()); err != nil {
 		t.Fatalf("close: %v", err)
 	}
 	if events := fileEvents(t, a.path); len(events) != 1 || events[0].Kind != "audit.loss" || events[0].Lost != 3 {

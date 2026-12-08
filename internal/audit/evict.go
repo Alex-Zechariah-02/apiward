@@ -115,15 +115,24 @@ func (r *archiver) underPressure(files []RotatedFile, seen uint64) eviction {
 	if r.reserve > 0 && r.held.Load() < r.reserve {
 		floor = 2 * r.reserve
 	}
-	for _, dir := range []string{r.live, r.dir} {
-		d, err := disk.Of(dir)
+	liveDisk, liveErr := disk.Of(r.live)
+	archiveDisk, archiveErr := disk.Of(r.dir)
+	shared := liveErr == nil && archiveErr == nil && liveDisk.ID == archiveDisk.ID
+	for _, root := range []struct {
+		dir   string
+		space disk.Space
+		err   error
+	}{
+		{r.live, liveDisk, liveErr},
+		{r.dir, archiveDisk, archiveErr},
+	} {
 		state := r.log.currentHealth()
-		full := dir == r.live && (state == healthNoSpace || state == healthDown) && fails != seen
-		if err != nil || !full && !d.Below(r.minFree, floor) {
+		full := root.dir == r.live && (state == healthNoSpace || state == healthDown) && fails != seen
+		if root.err != nil || !full && !root.space.Below(r.minFree, floor) {
 			continue
 		}
 		for i, f := range files {
-			if same, err := disk.Of(f.Dir); err == nil && same.ID == d.ID {
+			if shared || f.Dir == root.dir {
 				if full {
 					return eviction{at: i, seen: seen + 1}
 				}
