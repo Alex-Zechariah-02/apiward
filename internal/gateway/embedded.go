@@ -63,7 +63,7 @@ func OpenEmbedded(settings Settings, logger *slog.Logger) (*Embedded, error) {
 		return nil, err
 	}
 	d.enforcement.Hold(true)
-	return &Embedded{deployment: d, logger: logger, calls: calls{idle: make(chan struct{}, 1)}}, nil
+	return &Embedded{deployment: d, logger: logger, state: embedOpened, calls: calls{idle: make(chan struct{}, 1)}}, nil
 }
 
 // Start binds the metrics listener, starts the Admin API and then admits
@@ -74,10 +74,13 @@ func (e *Embedded) Start() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	switch e.state {
+	case embedOpened:
 	case embedStopped:
 		return classify(ErrStopped, errors.New("the gateway was stopped"))
 	case embedStarted:
 		return classify(ErrStarted, errors.New("the gateway was already started"))
+	default:
+		return classify(ErrStopped, errors.New("the gateway lifecycle state is unknown"))
 	}
 	metricsListener, healthListener, err := e.deployment.listen(admin.HostServes)
 	if err != nil {

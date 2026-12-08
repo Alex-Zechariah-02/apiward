@@ -75,14 +75,19 @@ func runNative(configPath string, logger *slog.Logger) int {
 			status, running = exitFailed, false
 		}
 	}
+	stopped := make(chan error, 1)
 	go func() {
-		<-signals
+		stopped <- g.stop()
+	}()
+	select {
+	case <-signals:
 		logger.Error("forced exit: a second signal arrived before the graceful stop completed")
 		os.Exit(exitForced)
-	}()
-	if err := g.stop(); err != nil {
-		logger.Error("stop incomplete", "error", err)
-		return exitIncomplete
+	case err := <-stopped:
+		if err != nil {
+			logger.Error("stop incomplete", "error", err)
+			return exitIncomplete
+		}
 	}
 	logger.Info("stopped")
 	return status

@@ -4,7 +4,6 @@ package gateway
 
 import (
 	"errors"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -127,32 +126,22 @@ func TestShutdownClosesDataBeforePolicy(t *testing.T) {
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "shutdown starts draining", g.draining.Load)
 
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: time.Second}
-	closed := false
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		resp, err := client.Get("http://" + e.DataAddr + "/a/x")
-		if err != nil {
-			// A dial failure means the listener closed; a timeout means it stayed open.
-			var opErr *net.OpError
-			refused := errors.Is(err, syscall.ECONNREFUSED) || (errors.As(err, &opErr) && opErr.Op == "dial")
-			if !refused {
-				t.Fatalf("data listener did not refuse the connection: %v", err)
-			}
-			closed = true
-			break
+	select {
+	case err := <-g.served:
+		if !errors.Is(err, http.ErrServerClosed) {
+			t.Fatalf("data listener serve: %v", err)
 		}
-		body, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if err != nil {
-			t.Fatalf("reading data listener response: %v", err)
-		}
-		if resp.StatusCode == http.StatusServiceUnavailable {
-			t.Fatalf("data listener answered 503 while still open during shutdown: %s", body)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !closed {
+	case <-time.After(5 * time.Second):
 		t.Fatal("data listener stayed open while metrics drained")
+	}
+	resp, err := client.Get("http://" + e.DataAddr + "/a/x")
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("data listener still answers after it closed")
+	}
+	var opErr *net.OpError
+	if refused := errors.Is(err, syscall.ECONNREFUSED) || (errors.As(err, &opErr) && opErr.Op == "dial"); !refused {
+		t.Fatalf("data listener did not refuse the connection: %v", err)
 	}
 	release()
 	if err := <-metricsDone; err != nil {
