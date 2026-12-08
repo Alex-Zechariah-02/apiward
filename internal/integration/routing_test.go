@@ -102,6 +102,11 @@ func holdRequest(t *testing.T, e *gatewaytest.Env, holdFile, token string) (net.
 	return conn, waitCapture(t, holdFile)
 }
 
+func capturedLine(data []byte, err error) (string, bool) {
+	line, _, ok := strings.Cut(string(data), "\n")
+	return line, err == nil && ok && line != ""
+}
+
 // waitCapture waits until the gateway has written a captured generation to
 // holdFile (fault.SignalCapture) and returns the first one.
 func waitCapture(t *testing.T, holdFile string) string {
@@ -110,8 +115,8 @@ func waitCapture(t *testing.T, holdFile string) string {
 	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "a captured generation in "+holdFile, func() bool {
 		data, err := os.ReadFile(holdFile)
 		var ok bool
-		line, _, ok = strings.Cut(string(data), "\n")
-		return err == nil && ok && line != ""
+		line, ok = capturedLine(data, err)
+		return ok
 	})
 	return line
 }
@@ -209,21 +214,21 @@ func TestFailedAttemptStaysOnCapturedDestination(t *testing.T) {
 
 func TestWaitCaptureWaitsForNewline(t *testing.T) {
 	t.Parallel()
-	holdFile := filepath.Join(t.TempDir(), "hold")
-	if err := os.WriteFile(holdFile, []byte("r1"), 0o600); err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		data string
+		err  error
+		line string
+		ok   bool
+	}{
+		{data: "r1", err: nil, ok: false},
+		{data: "r1+o2\n", err: nil, line: "r1+o2", ok: true},
+		{data: "\n", err: nil, ok: false},
+		{data: "r1\n", err: os.ErrNotExist, ok: false},
 	}
-	written := make(chan error, 1)
-	t.Cleanup(func() {
-		if err := <-written; err != nil {
-			t.Error(err)
+	for _, tc := range cases {
+		line, ok := capturedLine([]byte(tc.data), tc.err)
+		if ok != tc.ok || (ok && line != tc.line) {
+			t.Errorf("capturedLine(%q, %v) = %q, %v, want %q, %v", tc.data, tc.err, line, ok, tc.line, tc.ok)
 		}
-	})
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		written <- os.WriteFile(holdFile, []byte("r1+o2\n"), 0o600)
-	}()
-	if got := waitCapture(t, holdFile); got != "r1+o2" {
-		t.Fatalf("waitCapture returned %q before newline, want %q", got, "r1+o2")
 	}
 }

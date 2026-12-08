@@ -4,11 +4,21 @@
 
 package integration
 
-func lossOf(events []map[string]any) int {
+import (
+	"math"
+	"testing"
+)
+
+func lossOf(t testing.TB, events []map[string]any) int {
+	t.Helper()
 	n := 0
 	for _, ev := range events {
 		if ev["kind"] == "audit.loss" {
-			n += int(ev["lost"].(float64))
+			lost, ok := ev["lost"].(float64)
+			if !ok || lost < 0 || lost != math.Trunc(lost) {
+				t.Fatalf("audit.loss lost field %v is not a count", ev["lost"])
+			}
+			n += int(lost)
 		}
 	}
 	return n

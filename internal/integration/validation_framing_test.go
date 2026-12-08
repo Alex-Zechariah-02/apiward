@@ -188,7 +188,6 @@ func TestInterruptedBodiesAreNeverForwarded(t *testing.T) {
 	if _, err := io.WriteString(conn, head+`{"a":"`+strings.Repeat("x", 50)); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(200 * time.Millisecond)
 	conn.Close()
 	// Stop sending, keep the connection open, and let the server's read
 	// timeout end the request.

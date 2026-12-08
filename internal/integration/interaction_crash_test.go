@@ -5,6 +5,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -174,10 +175,11 @@ func TestRestartWithOverrides(t *testing.T) {
 
 	short := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 2), `"r1"`, "restart-short-00001")
 	e.Stop()
-	time.Sleep(time.Until(short.Expires.Add(500 * time.Millisecond)))
+	offset := filepath.Join(e.Dir, "wall-offset")
+	setOffset(t, offset, time.Until(short.Expires)+500*time.Millisecond)
 	// Without the deadline timer, only startup itself can have ended the
 	// override before the first request.
-	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=no-deadline-timer")
+	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=no-deadline-timer", "GATEWAY_WALL_OFFSET="+offset)
 	e.ResetReceivers()
 	if code := probe(e, "bob", http.MethodPost, "/a/item"); code != http.StatusForbidden {
 		t.Fatalf("first write after restarting past the expiry: %d", code)
@@ -194,14 +196,14 @@ func TestRestartWithOverrides(t *testing.T) {
 	expiring := e.MustOverride(harness, permitOverride(store.OverrideContainment, "WRITER", "read-a", 10), `"r1"`, "restart-expiring-01")
 	_, activated := e.ProvisionalFrom(harness, upstreamCandidate(e), 1, 60, "restart-provisional")
 	e.Stop()
-	e.Start(gatewaytest.Binaries.Plain)
+	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_WALL_OFFSET="+offset)
 	e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 	if s := e.Status(); s.Provisional != activated.Provisional || s.Generation != activated.Generation {
 		t.Fatalf("provisional status after restart %+v, activation %+v", s, activated)
 	}
 	// Crash after the rollback is committed, once the containment expired.
 	e.Stop()
-	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=rollback-after-commit")
+	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=rollback-after-commit", "GATEWAY_WALL_OFFSET="+offset)
 	harness = e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 	gatewaytest.WaitFor(t, expiring.Expires.Add(5*time.Second), "the expiry", func() bool { return len(e.Status().Overrides) == 1 })
 	if code, _, body := e.Resolve(harness, "rollback", activated.Provisional, `"r1"`, "restart-rollback-crash"); code != 0 {

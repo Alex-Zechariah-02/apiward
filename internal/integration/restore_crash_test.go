@@ -26,26 +26,21 @@ import (
 func TestHistoricalRestoreQuarantinesProvisional(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name    string
-		seconds int64
-		expired bool // restore after the deadline has passed
-	}{{"deadline not yet passed", 3600, false}, {"deadline passed", 2, true}} {
+		name   string
+		offset time.Duration
+	}{{"deadline not yet passed", time.Hour}, {"deadline passed", -2 * time.Second}} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
-			gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
-			e.Start(gatewaytest.Binaries.Plain)
-			harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
-			_, activated := e.ProvisionalFrom(harness, e.CpaCandidate(), 1, tc.seconds, "restore-provisional")
-			e.Stop()
+			provisional := e.CpaCandidate()
+			gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{
+				Provisional: &provisional,
+				Deadline:    time.Now().Add(tc.offset),
+			})
 			backup := filepath.Join(e.Dir, "provisional.db")
 			writeBackup(e, backup)
 			if n := gatewaytest.QueryInt(t, backup, `SELECT COUNT(*) FROM base WHERE provisional = 2`); n != 1 {
 				t.Fatal("the backup does not hold the provisional base")
 			}
-			if tc.expired {
-				time.Sleep(time.Until(activated.Deadline.Add(200 * time.Millisecond)))
-			}
-
 			if out, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, "restore", "--backup", backup); code != 0 {
 				t.Fatalf("restore exited %d: %s", code, out)
 			}

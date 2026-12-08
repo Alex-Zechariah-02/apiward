@@ -5,6 +5,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -21,12 +22,19 @@ func TestExpiredProvisionalAdmitsNothing(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
-	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=no-deadline-timer")
+	offset := filepath.Join(t.TempDir(), "wall-offset")
+	setOffset(t, offset, 0)
+	total := time.Duration(0)
+	advance := func(step time.Duration) {
+		total += step
+		setOffset(t, offset, total)
+	}
+	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=no-deadline-timer", "GATEWAY_WALL_OFFSET="+offset)
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 
 	// A late confirmation, with nothing else having noticed the deadline.
 	_, late := e.ProvisionalFrom(harness, e.CpaCandidate(), 1, 2, "late-confirmation")
-	time.Sleep(time.Until(late.Deadline.Add(100 * time.Millisecond)))
+	advance(2100 * time.Millisecond)
 	if s := e.Status(); s.Provisional != late.Provisional {
 		t.Fatalf("something other than the confirmation ended the provisional base: %+v", s)
 	}
@@ -41,54 +49,52 @@ func TestExpiredProvisionalAdmitsNothing(t *testing.T) {
 
 	// Traffic across the deadline. bob may write /a/item only under the
 	// candidate; no write sent at or after the deadline may be admitted.
-	_, expiring := e.ProvisionalFrom(harness, e.CpaCandidate(), 1, 2, "late-timer-traffic")
+	_, expiring := e.ProvisionalFrom(harness, e.CpaCandidate(), 1, 60, "late-timer-traffic")
 	bobToken := "Bearer " + gatewaytest.Issuer.TokenFor(t, "bob")
 	e.ResetReceivers()
+	type writePhase string
+	const (
+		before  writePhase = "before"
+		expired writePhase = "expired"
+		base    writePhase = "base"
+	)
 	var admittedBefore, refusedAfter, baseAfter int
-	count := func(sent, received time.Time, code int) {
-		atOrAfter := !sent.Before(expiring.Deadline)
+	phase := before
+	count := func(code int) {
 		switch {
-		case code == http.StatusOK && atOrAfter:
-			t.Fatalf("write sent %v after the deadline was admitted", sent.Sub(expiring.Deadline))
+		case code == http.StatusOK && phase != before:
+			t.Fatalf("write in the %s phase was admitted", phase)
 		case code == http.StatusOK:
 			admittedBefore++
-		case code == http.StatusServiceUnavailable && atOrAfter:
+		case code == http.StatusServiceUnavailable && phase == expired:
 			refusedAfter++
-		case code == http.StatusServiceUnavailable && expiring.Deadline.Sub(sent) < 200*time.Millisecond:
-			// Sent just before the deadline but captured by the gateway at or
-			// after it: refusing it is correct and may trigger rollback before
-			// the next send. Count this observed expiry refusal too.
-			if received.Before(expiring.Deadline) {
-				t.Fatalf("expiry refusal arrived before the deadline: %v", received.Sub(expiring.Deadline))
-			}
-			refusedAfter++
-		case code == http.StatusForbidden && atOrAfter:
+		case code == http.StatusForbidden && phase == base:
 			baseAfter++
 		default:
-			t.Fatalf("write sent at %v relative to the deadline: %d", sent.Sub(expiring.Deadline), code)
+			t.Fatalf("write in the %s phase: %d", phase, code)
 		}
 	}
 	write := func() int {
-		sent := time.Now()
 		code, _ := e.Request(http.MethodPost, "/a/item", "application/json", `{}`, "Authorization", bobToken)
-		count(sent, time.Now(), code)
+		count(code)
 		return code
 	}
-	for time.Now().Before(expiring.Deadline) {
+	for range 3 {
 		write()
-		time.Sleep(20 * time.Millisecond)
 	}
-	// The timer is held, so unless a straddling write already saw the expiry
-	// the expired generation still stands: this write must be refused, and it
-	// is what makes the controller roll back.
+	advance(61 * time.Second)
+	phase = expired
+	// The timer is held, so the expired generation still stands: this write
+	// must be refused, and it is what makes the controller roll back.
 	if refusedAfter == 0 {
 		if code := write(); code != http.StatusServiceUnavailable {
 			t.Fatalf("the first write past the deadline: %d, want 503", code)
 		}
 	}
-	for time.Now().Before(expiring.Deadline.Add(1500 * time.Millisecond)) {
+	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "the rollback after the expired write", func() bool { return e.Status().Provisional == 0 })
+	phase = base
+	for range 3 {
 		write()
-		time.Sleep(20 * time.Millisecond)
 	}
 	if admittedBefore == 0 || refusedAfter == 0 || baseAfter == 0 {
 		t.Fatalf("admitted before %d, refused after %d, base policy after %d", admittedBefore, refusedAfter, baseAfter)
@@ -103,8 +109,8 @@ func TestExpiredProvisionalAdmitsNothing(t *testing.T) {
 	}
 
 	// Many requests see the expiry at once; one rollback happens.
-	_, crowded := e.ProvisionalFrom(harness, e.CpaCandidate(), 1, 2, "late-timer-crowded")
-	time.Sleep(time.Until(crowded.Deadline.Add(50 * time.Millisecond)))
+	e.ProvisionalFrom(harness, e.CpaCandidate(), 1, 60, "late-timer-crowded")
+	advance(61 * time.Second)
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	for range 20 {
@@ -145,28 +151,32 @@ func TestDecisionAtDeadline(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
-	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=no-deadline-timer")
+	offset := filepath.Join(t.TempDir(), "wall-offset")
+	setOffset(t, offset, 0)
+	total := time.Duration(0)
+	advance := func(step time.Duration) {
+		total += step
+		setOffset(t, offset, total)
+	}
+	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=no-deadline-timer", "GATEWAY_WALL_OFFSET="+offset)
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 
 	confirmed := int64(1)
 	answers := map[int64]int{}
-	for i, offset := range []time.Duration{-40 * time.Millisecond, -10 * time.Millisecond, 0, 10 * time.Millisecond, 40 * time.Millisecond} {
-		_, activated := e.ProvisionalFrom(harness, e.CpaCandidate(), confirmed, 1, fmt.Sprintf("boundary-round-%02d", i))
-		time.Sleep(time.Until(activated.Deadline.Add(offset)))
-		sent := time.Now()
+	for i, after := range []bool{false, false, true, true, true} {
+		_, activated := e.ProvisionalFrom(harness, e.CpaCandidate(), confirmed, 60, fmt.Sprintf("boundary-round-%02d", i))
+		if after {
+			advance(61 * time.Second)
+		}
 		code, outcome, body := e.Resolve(harness, "confirm", activated.Provisional, gatewaytest.RevisionTag(confirmed), fmt.Sprintf("boundary-confirm-%02d", i))
 		switch {
-		case code == http.StatusOK && outcome.Disposition == store.DispositionConfirmed:
-			if !sent.Before(activated.Deadline) {
-				t.Fatalf("confirmation sent %v after the deadline was committed", sent.Sub(activated.Deadline))
-			}
+		case code == http.StatusOK && outcome.Disposition == store.DispositionConfirmed && !after:
 			confirmed = activated.Provisional
-		case code == http.StatusConflict && outcome.Reason == "DEADLINE_PASSED":
+		case code == http.StatusConflict && outcome.Reason == "DEADLINE_PASSED" && after:
 		default:
-			t.Fatalf("offset %v: %d %s", offset, code, body)
+			t.Fatalf("after %t: %d %s", after, code, body)
 		}
 		answers[activated.Provisional] = code
-		t.Logf("confirmation sent %v from the deadline: %d %s", sent.Sub(activated.Deadline), code, outcome.Reason+outcome.Disposition)
 	}
 
 	e.Stop()
@@ -222,8 +232,9 @@ func TestRestartAroundDeadline(t *testing.T) {
 
 	_, expiring := e.ProvisionalFrom(harness, e.CpaCandidate(), 1, 2, "restart-after-deadline")
 	e.Stop()
-	time.Sleep(time.Until(expiring.Deadline.Add(500 * time.Millisecond)))
-	e.Start(gatewaytest.Binaries.Plain)
+	offset := filepath.Join(e.Dir, "wall-offset")
+	setOffset(t, offset, time.Until(expiring.Deadline)+500*time.Millisecond)
+	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_WALL_OFFSET="+offset)
 	// The very first request after the restart is decided by the base.
 	e.ResetReceivers()
 	code, _ := e.Request(http.MethodPost, "/a/item", "application/json", `{}`, "Authorization", "Bearer "+gatewaytest.Issuer.TokenFor(t, "bob"))

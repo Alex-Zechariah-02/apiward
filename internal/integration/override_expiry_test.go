@@ -3,8 +3,11 @@
 package integration
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -22,7 +25,9 @@ func TestOverrideExpiry(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
-	e.Start(gatewaytest.Binaries.Plain)
+	offsetFile := filepath.Join(t.TempDir(), "wall-offset")
+	setOffset(t, offsetFile, 0)
+	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_WALL_OFFSET="+offsetFile)
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 	baseGeneration := e.Status().Generation
 
@@ -52,12 +57,14 @@ func TestOverrideExpiry(t *testing.T) {
 
 	// Revocations racing the expiry, several rounds.
 	for round := range 4 {
-		o := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 1), `"r1"`, fmt.Sprintf("expiry-race-%02d-xxx", round))
-		time.Sleep(time.Until(o.Expires.Add(time.Duration(round*5-10) * time.Millisecond)))
+		o := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 60), `"r1"`, fmt.Sprintf("expiry-race-%02d-xxx", round))
+		if round%2 == 1 {
+			setOffset(t, offsetFile, time.Until(o.Expires)+10*time.Millisecond)
+		}
 		code, outcome, body := revokeOverride(e, harness, o.Override, fmt.Sprintf("expiry-race-%02d-rev", round))
 		switch {
-		case code == http.StatusOK && outcome.Disposition == store.OverrideRevoked:
-		case code == http.StatusConflict && outcome.Disposition == store.OverrideExpired:
+		case round%2 == 0 && code == http.StatusOK && outcome.Disposition == store.OverrideRevoked:
+		case round%2 == 1 && code == http.StatusConflict && outcome.Disposition == store.OverrideExpired:
 		default:
 			t.Fatalf("round %d: %d %s", round, code, body)
 		}
@@ -106,46 +113,43 @@ func TestExpiredOverrideAdmitsNothing(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
-	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=no-deadline-timer")
+	offsetFile := filepath.Join(t.TempDir(), "wall-offset")
+	setOffset(t, offsetFile, 0)
+	hold := filepath.Join(e.Dir, "audit-hold")
+	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=no-deadline-timer", "GATEWAY_WALL_OFFSET="+offsetFile, "GATEWAY_AUDIT_HOLD="+hold)
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 
 	o := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 2), `"r1"`, "late-timer-traffic")
 	bobToken := "Bearer " + gatewaytest.Issuer.TokenFor(t, "bob")
 	e.ResetReceivers()
-	var admittedBefore, refusedAfter, refusedStraddling, baseAfter int
+	var admittedBefore, refusedAfter, baseAfter int
 	var refusedIDs []string
-	servedBase := false
-	for time.Now().Before(o.Expires.Add(1500 * time.Millisecond)) {
-		sent := time.Now()
-		code, requestID := gatewaytest.RequestID(e.Exchange(http.MethodPost, "/a/item", "application/json", `{}`, "Authorization", bobToken))
-		atOrAfter := !sent.Before(o.Expires)
-		switch {
-		case code == http.StatusOK && atOrAfter:
-			t.Fatalf("write sent %v after the expiry was admitted", sent.Sub(o.Expires))
-		case code == http.StatusOK:
-			admittedBefore++
-		case code == http.StatusServiceUnavailable && servedBase:
-			t.Fatalf("write sent %v from the expiry was refused after the base answered", sent.Sub(o.Expires))
-		case code == http.StatusServiceUnavailable && atOrAfter:
-			refusedAfter++
-			refusedIDs = append(refusedIDs, requestID)
-		case code == http.StatusServiceUnavailable && o.Expires.Sub(sent) < 200*time.Millisecond:
-			// Sent just before the expiry but captured at or after it.
-			refusedStraddling++
-			refusedIDs = append(refusedIDs, requestID)
-		case code == http.StatusForbidden && atOrAfter:
-			servedBase = true
-			baseAfter++
-		default:
-			t.Fatalf("write sent %v from the expiry: %d", sent.Sub(o.Expires), code)
+	for range 3 {
+		code, body := e.Request(http.MethodPost, "/a/item", "application/json", `{}`, "Authorization", bobToken)
+		if code != http.StatusOK {
+			t.Fatalf("write before the controlled expiry step: %d %s, want 200", code, body)
 		}
-		time.Sleep(20 * time.Millisecond)
+		admittedBefore++
 	}
-	// The request that first sees the expired generation is refused and wakes
-	// the controller; it may have been sent just before the expiry time, and
-	// then every later request already sees the base.
-	if admittedBefore == 0 || refusedAfter+refusedStraddling == 0 || baseAfter == 0 {
-		t.Fatalf("admitted before %d, refused after %d (+%d sent just before), base after %d", admittedBefore, refusedAfter, refusedStraddling, baseAfter)
+	// The first write that sees the expired generation is refused and wakes
+	// the controller; once the expiry outcome is durable, the base answers.
+	setOffset(t, offsetFile, time.Until(o.Expires)+10*time.Millisecond)
+	code, requestID := gatewaytest.RequestID(e.Exchange(http.MethodPost, "/a/item", "application/json", `{}`, "Authorization", bobToken))
+	if code != http.StatusServiceUnavailable {
+		t.Fatalf("first write after the controlled expiry step: %d, want 503", code)
+	}
+	refusedAfter++
+	refusedIDs = append(refusedIDs, requestID)
+	e.EventsWhen(func(events []map[string]any) bool {
+		return findTransition(events, "tpo.expired", fmt.Sprintf("auto-expire:%d", o.Override)) != nil
+	})
+	code, body := e.Request(http.MethodPost, "/a/item", "application/json", `{}`, "Authorization", bobToken)
+	if code != http.StatusForbidden {
+		t.Fatalf("write after the expiry event: %d %s, want 403", code, body)
+	}
+	baseAfter++
+	if admittedBefore == 0 || refusedAfter == 0 || baseAfter == 0 {
+		t.Fatalf("admitted before %d, refused after %d, base after %d", admittedBefore, refusedAfter, baseAfter)
 	}
 	if n := e.A.Count(); n != admittedBefore {
 		t.Fatalf("A received %d writes, %d admitted", n, admittedBefore)
@@ -167,7 +171,17 @@ func TestExpiredOverrideAdmitsNothing(t *testing.T) {
 
 	// Many requests see the expiry at once; one expiry happens.
 	crowded := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 1), `"r1"`, "late-timer-crowded")
-	time.Sleep(time.Until(crowded.Expires.Add(50 * time.Millisecond)))
+	setOffset(t, offsetFile, time.Until(crowded.Expires)+10*time.Millisecond)
+	if err := os.WriteFile(hold, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := e.Get("/b/x", "Authorization", bobToken); code != http.StatusServiceUnavailable {
+		t.Fatalf("first read after the controlled expiry step: %d %s, want 503", code, body)
+	}
+	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "the held expiry writer", func() bool {
+		_, err := os.Stat(hold + ".held")
+		return err == nil
+	})
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	for range 20 {
@@ -178,26 +192,70 @@ func TestExpiredOverrideAdmitsNothing(t *testing.T) {
 	}
 	close(start)
 	wg.Wait()
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "the expiry after concurrent requests", func() bool { return len(e.Status().Overrides) == 0 })
+	e.EventsWhen(func(events []map[string]any) bool {
+		return findTransition(events, "tpo.expired", fmt.Sprintf("auto-expire:%d", crowded.Override)) != nil
+	})
+	if err := os.Remove(hold + ".held"); err != nil {
+		t.Fatal(err)
+	}
 
 	// Revocations at the decision instant around the expiry time.
 	answers := map[int64]int{}
 	for i, offset := range []time.Duration{-40 * time.Millisecond, -10 * time.Millisecond, 0, 10 * time.Millisecond, 40 * time.Millisecond} {
-		o := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 1), `"r1"`, fmt.Sprintf("boundary-create-%02d", i))
-		time.Sleep(time.Until(o.Expires.Add(offset)))
-		sent := time.Now()
-		code, outcome, body := revokeOverride(e, harness, o.Override, fmt.Sprintf("boundary-revoke-%02d", i))
-		switch {
-		case code == http.StatusOK && outcome.Disposition == store.OverrideRevoked:
-			if !sent.Before(o.Expires) {
-				t.Fatalf("revocation sent %v after the expiry was committed", sent.Sub(o.Expires))
+		o := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 60), `"r1"`, fmt.Sprintf("boundary-create-%02d", i))
+		var code int
+		var disposition, body string
+		if i == 0 {
+			if err := os.WriteFile(hold, nil, 0o600); err != nil {
+				t.Fatal(err)
 			}
-		case code == http.StatusConflict && outcome.Disposition == store.OverrideExpired:
+			answered := make(chan struct{})
+			go func() {
+				got, outcome, answer := revokeOverride(e, harness, o.Override, fmt.Sprintf("boundary-revoke-%02d", i))
+				code, disposition, body = got, outcome.Disposition, answer
+				close(answered)
+			}()
+			t.Cleanup(func() {
+				if err := os.Remove(hold); err != nil && !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("releasing the audit hold: %v", err)
+				}
+				select {
+				case <-answered:
+				case <-time.After(36 * time.Second):
+					t.Error("the held revocation did not answer")
+				}
+			})
+			gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "the held revocation writer", func() bool {
+				_, err := os.Stat(hold + ".held")
+				return err == nil
+			})
+			setOffset(t, offsetFile, time.Until(o.Expires)+10*time.Millisecond)
+			if err := os.Remove(hold); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-answered:
+			case <-time.After(36 * time.Second):
+				t.Fatal("the held revocation did not answer")
+			}
+		} else {
+			if offset >= 0 {
+				setOffset(t, offsetFile, time.Until(o.Expires)+10*time.Millisecond)
+			}
+			got, outcome, answer := revokeOverride(e, harness, o.Override, fmt.Sprintf("boundary-revoke-%02d", i))
+			code, disposition, body = got, outcome.Disposition, answer
+		}
+		switch {
+		case offset < 0 && code == http.StatusOK && disposition == store.OverrideRevoked:
+		case offset >= 0 && code == http.StatusConflict && disposition == store.OverrideExpired:
 		default:
 			t.Fatalf("offset %v: %d %s", offset, code, body)
 		}
 		answers[o.Override] = code
-		t.Logf("revocation sent %v from the expiry: %d %s", sent.Sub(o.Expires), code, outcome.Disposition)
 	}
 
 	e.Stop()

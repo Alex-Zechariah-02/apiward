@@ -177,7 +177,7 @@ func TestNativeStopDrainsQueuedEvents(t *testing.T) {
 					t.Fatalf("request %d (%s) recorded %d times, want %d", i, id, recorded[id], want)
 				}
 			}
-			if loss := lossOf(events); loss != tc.lost {
+			if loss := lossOf(t, events); loss != tc.lost {
 				t.Fatalf("loss counted %d, want %d", loss, tc.lost)
 			}
 

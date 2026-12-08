@@ -86,7 +86,7 @@ func TestPermitUseTracksAdmittedPairs(t *testing.T) {
 	}
 	up, ok := raw["unused_permits"].(map[string]any)
 	if !ok {
-		t.Fatalf("unused_permits %v is %T, want map[string]any", raw["unused_permits"], raw["unused_permits"])
+		t.Fatalf("unused_permits is %T, want an object", raw["unused_permits"])
 	}
 	for _, removed := range []string{"complete", "files_searched", "files_missing"} {
 		if _, exists := up[removed]; exists {

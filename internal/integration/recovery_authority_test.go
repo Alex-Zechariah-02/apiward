@@ -5,6 +5,7 @@ package integration
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -41,24 +42,22 @@ func TestExpiredProvisionalNeverServes(t *testing.T) {
 	t.Run("deadline passes while running without timer", func(t *testing.T) {
 		e := gatewaytest.NewEnv(t)
 		gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
-		e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=no-deadline-timer")
+		offset := filepath.Join(t.TempDir(), "wall-offset")
+		setOffset(t, offset, 0)
+		e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=no-deadline-timer", "GATEWAY_WALL_OFFSET="+offset)
 		harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 		_, activated := e.ProvisionalFrom(harness, e.Policy(e.A, true), 1, 3, "expiry-without-timer")
 		deadline := activated.Deadline
 		if code, _ := e.Get("/b/x"); code != http.StatusOK {
 			t.Fatalf("before deadline: %d", code)
 		}
-		time.Sleep(time.Until(deadline))
+		setOffset(t, offset, time.Until(deadline)+10*time.Millisecond)
 		if code, _ := e.Get("/b/x"); code != http.StatusServiceUnavailable {
 			t.Fatalf("after deadline: %d, want 503", code)
 		}
-		limit := time.Now().Add(5 * time.Second)
-		for e.Status().Revision != 1 {
-			if time.Now().After(limit) {
-				t.Fatal("the refused request did not lead to the automatic rollback")
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
+		e.EventsWhen(func(events []map[string]any) bool {
+			return findTransition(events, "cpa.timed_out", "auto-rollback:2") != nil
+		})
 		if code, _ := e.Get("/b/x"); code != http.StatusNotFound {
 			t.Fatalf("after rollback: %d, want 404", code)
 		}
@@ -70,18 +69,15 @@ func TestExpiredProvisionalNeverServes(t *testing.T) {
 		gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
 		e.Start(gatewaytest.Binaries.Plain)
 		harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
-		_, activated := e.ProvisionalFrom(harness, e.Policy(e.A, true), 1, 2, "expiry-with-timer")
-		deadline := activated.Deadline
+		e.ProvisionalFrom(harness, e.Policy(e.A, true), 1, 2, "expiry-with-timer")
 		if s := e.Status(); s.Revision != 2 {
 			t.Fatalf("before deadline serving %d, want provisional 2", s.Revision)
 		}
-		time.Sleep(time.Until(deadline))
-		limit := time.Now().Add(5 * time.Second)
-		for e.Status().Revision != 1 {
-			if time.Now().After(limit) {
-				t.Fatal("automatic rollback did not happen")
-			}
-			time.Sleep(50 * time.Millisecond)
+		e.EventsWhen(func(events []map[string]any) bool {
+			return findTransition(events, "cpa.timed_out", "auto-rollback:2") != nil
+		})
+		if s := e.Status(); s.Revision != 1 {
+			t.Fatal("automatic rollback did not happen")
 		}
 		if code, _ := e.Get("/b/x"); code != http.StatusNotFound {
 			t.Fatalf("after rollback: %d", code)
