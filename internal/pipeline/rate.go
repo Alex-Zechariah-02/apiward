@@ -59,6 +59,8 @@ func (h *Handler) admitRate(q *request, stage int, key counterKey, rule *compile
 	}
 	decision, wait := h.limiter.admit(key, rule, windows, h.clock.now())
 	switch decision {
+	case rateAdmitted:
+		return true
 	case rateExceeded:
 		q.w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
 		q.event.Reason = "quota_exceeded"
@@ -68,6 +70,8 @@ func (h *Handler) admitRate(q *request, stage int, key counterKey, rule *compile
 		q.event.Reason = "rate_capacity"
 		q.reject(stage, http.StatusServiceUnavailable, compile.CodeUnavailable)
 		return false
+	default:
+		q.fail(stage, "limiter: unknown decision")
+		return false
 	}
-	return true
 }
