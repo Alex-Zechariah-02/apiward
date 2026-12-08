@@ -115,7 +115,7 @@ func (a *AuditLog) markFull(err error) {
 // Budget reports the bytes held in the active folder and its bound, as last
 // stored by the writer.
 func (a *AuditLog) Budget() (used, total int64) {
-	return a.usedBytes.Load(), a.budget()
+	return a.snapshot().used, a.budget()
 }
 
 // Evicts reports whether the oldest files are deleted, recorded first.

@@ -12,6 +12,12 @@ import (
 	"time"
 )
 
+// usageState records the active file's bytes in active, the active folder's
+// bytes in used, and the file count in files.
+type usageState struct {
+	active, used, files int64
+}
+
 // AuditLog writes events to a local file. Events that gate a decision wait
 // until the batch containing them has been synced to disk; other events are
 // queued without blocking and counted when they cannot be queued.
@@ -114,14 +120,10 @@ type AuditLog struct {
 	evictions  atomic.Uint64
 	recoveries atomic.Int64
 	accepted   atomic.Uint64 // events queued
-	// activeBytes and files copy size and rotated+1 for readers outside the
-	// writer (the limits read); only the writer stores them.
-	activeBytes atomic.Int64
-	files       atomic.Int64
-	usedBytes   atomic.Int64 // the active folder's bytes
-	summary     ingressSummary
-	saves       saves
-	written     atomic.Uint64 // queued events written and synced
+	usage      atomic.Pointer[usageState]
+	summary    ingressSummary
+	saves      saves
+	written    atomic.Uint64 // queued events written and synced
 	// mu orders queueing against closing: enqueue holds it shared while it
 	// checks closing and queues, and close holds it exclusively while it sets
 	// closing and closes the queue. Neither blocks while holding it.
@@ -143,7 +145,15 @@ func (a *AuditLog) Fail(err error) {
 // Usage reports the active file's size and the number of files, each with
 // its limit, as last stored by the writer.
 func (a *AuditLog) Usage() (activeBytes, activeLimit, files, filesLimit int64) {
-	return a.activeBytes.Load(), a.maxBytes, a.files.Load(), int64(a.maxFiles)
+	u := a.snapshot()
+	return u.active, a.maxBytes, u.files, int64(a.maxFiles)
+}
+
+func (a *AuditLog) snapshot() usageState {
+	if p := a.usage.Load(); p != nil {
+		return *p
+	}
+	return usageState{}
 }
 
 // Failed reports whether the log refuses new records: it has failed, its

@@ -217,9 +217,7 @@ func (a *AuditLog) finishBatch(buffer []byte, head [sha256.Size]byte) {
 
 // publishUsage copies the writer's sizes and file count for other readers.
 func (a *AuditLog) publishUsage() {
-	a.activeBytes.Store(a.size)
-	a.usedBytes.Store(a.size + a.rotatedBytes)
-	a.files.Store(int64(a.rotated) + 1)
+	a.usage.Store(&usageState{active: a.size, used: a.size + a.rotatedBytes, files: int64(a.rotated) + 1})
 }
 
 // unacknowledged counts the requests behind the events of batch nobody waits

@@ -107,7 +107,7 @@ func TestFirstBatchOverBoundStaysInEmptyFile(t *testing.T) {
 func TestLiveBoundCountsActiveFile(t *testing.T) {
 	dir := t.TempDir()
 	r := &archiver{live: dir, log: &AuditLog{maxBytes: 50, maxFiles: 2}}
-	r.log.activeBytes.Store(30)
+	r.log.usage.Store(&usageState{active: 30})
 	files := []RotatedFile{{Name: "a", Dir: dir, Bytes: 40}, {Name: "b", Dir: dir, Bytes: 40}}
 	if at := r.overLive(files, 0).at; at != 0 {
 		t.Fatalf("80 rotated bytes beside a 30-byte active file under a 100-byte bound: picked %d, want 0", at)

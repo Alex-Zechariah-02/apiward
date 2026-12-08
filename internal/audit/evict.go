@@ -80,7 +80,7 @@ func (r *archiver) overArchive(files []RotatedFile, seen uint64) eviction {
 // overLive picks the oldest rotated file in the active folder while the
 // folder, the active file included, exceeds its bound, or -1.
 func (r *archiver) overLive(files []RotatedFile, seen uint64) eviction {
-	return eviction{at: oldestOver(files, r.live, r.log.budget()-r.log.activeBytes.Load()), seen: seen}
+	return eviction{at: oldestOver(files, r.live, r.log.budget()-r.log.snapshot().active), seen: seen}
 }
 
 // oldestOver picks the oldest file in dir while the files there hold more

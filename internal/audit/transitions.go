@@ -71,7 +71,7 @@ func (a *AuditLog) scanActive(ctx context.Context, scan *transitionScan) (err er
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	end := min(info.Size(), a.activeBytes.Load())
+	end := min(info.Size(), a.snapshot().active)
 	current, err := filecheck.Regular(a.path)
 	if err != nil {
 		return err
