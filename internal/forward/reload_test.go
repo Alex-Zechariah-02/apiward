@@ -55,7 +55,7 @@ func TestPooledDialKeepsTLSProfileAcrossReload(t *testing.T) {
 	if err := send(); !errors.Is(err, errCertificate) {
 		t.Errorf("dial spanning the CA reload: got %v, want certificate refusal", err)
 		if err == nil {
-			waitIdle(t, p.pool, 1)
+			requireIdle(t, p.pool, 1)
 		}
 	}
 	current.Store(restored)
@@ -67,7 +67,7 @@ func TestPooledDialKeepsTLSProfileAcrossReload(t *testing.T) {
 	if err := send(); err != nil {
 		t.Fatalf("dial using the rotated CA: %v", err)
 	}
-	waitIdle(t, p.pool, 1)
+	requireIdle(t, p.pool, 1)
 	current.Store(restored)
 	if err := send(); !errors.Is(err, errCertificate) {
 		t.Errorf("exchange after retiring rotated CA: got %v, want certificate refusal", err)

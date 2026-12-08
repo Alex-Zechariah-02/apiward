@@ -21,7 +21,7 @@ func TestStaleIdleTimerKeepsConnection(t *testing.T) {
 	if reason := send(); reason != "" {
 		t.Fatalf("request: %q", reason)
 	}
-	waitIdle(t, proxy.pool, 1)
+	requireIdle(t, proxy.pool, 1)
 	var c *pooledConn
 	proxy.pool.mu.Lock()
 	for _, list := range proxy.pool.idle {

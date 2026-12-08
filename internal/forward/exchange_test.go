@@ -30,7 +30,7 @@ func TestProbeDialsWithIdleConnectionAvailable(t *testing.T) {
 	if reason := send(); reason != "" {
 		t.Fatalf("seeding an idle connection: %q", reason)
 	}
-	waitIdle(t, proxy.pool, 1)
+	requireIdle(t, proxy.pool, 1)
 	proxy.ejector.result(address, false, 0, time.Now().Add(-2*ejectFirst))
 	var attempts atomic.Int64
 	dial := proxy.transport.DialContext

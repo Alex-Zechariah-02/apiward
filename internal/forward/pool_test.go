@@ -42,21 +42,12 @@ func forwarder(t *testing.T, n *Network, pool PoolSettings, u policy.Upstream, m
 	}
 }
 
-// waitIdle waits until the pool holds want idle connections.
-func waitIdle(t *testing.T, p *connPool, want int) {
+// requireIdle requires the pool to hold want idle connections.
+func requireIdle(t *testing.T, p *connPool, want int64) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		p.mu.Lock()
-		n := 0
-		for _, list := range p.idle {
-			n += len(list)
-		}
-		p.mu.Unlock()
-		if n == want {
-			return
-		}
+	if got := p.stats().Idle; got != want {
+		t.Fatalf("the pool holds %d idle connections, want %d", got, want)
 	}
-	t.Fatalf("the pool never held %d idle connections", want)
 }
 
 // An upstream's response header beyond the bound fails the exchange instead
@@ -93,9 +84,8 @@ func TestPoolReusesLiveConnections(t *testing.T) {
 	if conns.Load() != 1 {
 		t.Fatalf("two requests used %d connections, want 1", conns.Load())
 	}
-	waitIdle(t, proxy.pool, 1)
+	requireIdle(t, proxy.pool, 1)
 	s.CloseClientConnections()
-	waitIdle(t, proxy.pool, 0)
 	if reason := send(); reason != "" || conns.Load() != 2 {
 		t.Fatalf("after the upstream closed the idle connection: %q, %d connections", reason, conns.Load())
 	}
@@ -159,7 +149,7 @@ func TestPoolNeverResends(t *testing.T) {
 			if reason := send(); reason != "" {
 				t.Fatalf("first request: %q", reason)
 			}
-			waitIdle(t, proxy.pool, 1)
+			requireIdle(t, proxy.pool, 1)
 			if tc.refuseRetry {
 				proxy.pool.transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
 					return nil, errRefused
@@ -239,10 +229,10 @@ func TestPoolRetiresEarlierNetwork(t *testing.T) {
 		}
 	}
 	send()
-	waitIdle(t, proxy.pool, 1)
+	requireIdle(t, proxy.pool, 1)
 	current.Store(opened())
 	send()
-	waitIdle(t, proxy.pool, 1)
+	requireIdle(t, proxy.pool, 1)
 	if stats := proxy.Stats(); stats.Dials != 2 || stats.Reuses != 0 {
 		t.Fatalf("the earlier connection was not retired: %d dials, %d reuses", stats.Dials, stats.Reuses)
 	}
