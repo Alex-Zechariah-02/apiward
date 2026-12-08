@@ -138,7 +138,15 @@ func TestAdminSessions(t *testing.T) {
 		}
 
 		idle := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
-		time.Sleep(2500 * time.Millisecond)
+		observer := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
+		gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "the idle session to be swept", func() bool {
+			code, body, _ := e.As(observer, http.MethodGet, "/admin/limits", "")
+			if code != http.StatusOK {
+				return false
+			}
+			limits := fromJSON[map[string]map[string]int64](t, body)
+			return limits["administrator_sessions"]["used"] == 1
+		})
 		if code, _, _ := e.As(idle, http.MethodGet, "/admin/session", ""); code != http.StatusUnauthorized {
 			t.Fatalf("session after the idle timeout: %d", code)
 		}
@@ -148,18 +156,18 @@ func TestAdminSessions(t *testing.T) {
 		sent := time.Now()
 		active := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 		started := time.Now()
-		for {
-			time.Sleep(400 * time.Millisecond)
+		gatewaytest.WaitFor(t, started.Add(5*time.Second), "the active session to expire", func() bool {
+			at := time.Now()
 			code, _, _ := e.As(active, http.MethodGet, "/admin/session", "")
 			elapsed := time.Since(started)
-			if code == http.StatusOK && elapsed < 4*time.Second {
-				continue
+			if code == http.StatusOK && at.Before(started.Add(4*time.Second)) {
+				return false
 			}
-			if code != http.StatusUnauthorized || time.Since(sent) < 3800*time.Millisecond {
+			if code != http.StatusUnauthorized || at.Before(sent.Add(3800*time.Millisecond)) {
 				t.Fatalf("after %s of activity (%s since the sign-in was sent): %d", elapsed, time.Since(sent), code)
 			}
-			break
-		}
+			return true
+		})
 	})
 
 	t.Run("restart ends sessions", func(t *testing.T) {

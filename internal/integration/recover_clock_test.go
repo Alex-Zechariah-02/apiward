@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,18 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
+
+// The rename makes the write atomic: fault.WallOffset reads a missing or partial file as 0.
+func setOffset(t testing.TB, path string, offset time.Duration) {
+	t.Helper()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(strconv.FormatInt(offset.Milliseconds(), 10)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func setHighWater(t *testing.T, dbPath string, when time.Time) {
 	t.Helper()

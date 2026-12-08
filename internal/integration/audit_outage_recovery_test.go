@@ -162,13 +162,14 @@ func TestExpiryOutcomeFailureAtStartRecovers(t *testing.T) {
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 	o := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 2), `"r1"`, "expiry-outcome-at-start")
 	e.Stop()
-	time.Sleep(time.Until(o.Expires) + time.Second)
+	offset := filepath.Join(e.Dir, "wall-offset")
+	setOffset(t, offset, time.Hour)
 
 	armed := filepath.Join(e.Dir, "fault-armed")
 	if err := os.WriteFile(armed, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-fail-published", "GATEWAY_FAULT_ARMED="+armed)
+	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-fail-published", "GATEWAY_FAULT_ARMED="+armed, "GATEWAY_WALL_OFFSET="+offset)
 	if s := e.Status(); s.State != "audit_reconcile_failed" {
 		t.Fatalf("status after the expiry outcome failed at start: %+v", s)
 	}

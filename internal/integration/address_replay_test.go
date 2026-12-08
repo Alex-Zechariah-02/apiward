@@ -6,6 +6,7 @@ package integration
 import (
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,7 +18,9 @@ func TestAddressBlockRetryReplaysAfterExpiryWindowMoves(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
-	e.Start(gatewaytest.Binaries.Plain)
+	offset := filepath.Join(t.TempDir(), "wall-offset")
+	setOffset(t, offset, 0)
+	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_WALL_OFFSET="+offset)
 	margin := 1500 * time.Millisecond
 	expires := time.Now().Add(store.MinAddressExpiry + margin).UTC().Format(time.RFC3339Nano)
 	body := `{"reason":"scan","expires_at":"` + expires + `"}`
@@ -29,7 +32,7 @@ func TestAddressBlockRetryReplaysAfterExpiryWindowMoves(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("first block: %d %s", code, first)
 	}
-	time.Sleep(margin + 500*time.Millisecond)
+	setOffset(t, offset, margin+500*time.Millisecond)
 	if code, again := block("address-replay-key-0001"); code != http.StatusOK || again != first {
 		t.Fatalf("retry after the window moved: %d %s, want 200 %s", code, again, first)
 	}
