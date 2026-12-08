@@ -244,6 +244,8 @@ func SignalCapture(path, generation string) {
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		if _, err := os.Stat(release); err == nil {
 			return
+		} else if !errors.Is(err, os.ErrNotExist) {
+			os.Exit(ExitCode)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
