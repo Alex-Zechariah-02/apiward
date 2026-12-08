@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -52,7 +51,7 @@ func TestStopIsBoundedByStuckAdminRequest(t *testing.T) {
 	started := time.Now()
 	err = c.Stop()
 	elapsed := time.Since(started)
-	if err == nil || !strings.Contains(err.Error(), "admin listener shutdown") {
+	if err == nil || !errors.Is(err, controller.ErrAdminShutdown) {
 		t.Fatalf("Stop with a stuck admin request: %v", err)
 	}
 	if elapsed < controller.ShutdownWait || elapsed > controller.ShutdownWait+3*time.Second {

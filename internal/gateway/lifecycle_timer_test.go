@@ -1,80 +1,54 @@
-// Controller stop against the deadline timer.
+// A deadline that passes while the gateway is stopped.
 
 package gateway
 
 import (
-	"sync"
+	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
-// Stop racing the deadline timer leaves the rollback either complete,
-// published and audited, or not started; never half done. The next owner
-// always ends with the rollback applied exactly once.
-func TestStopRacesDeadline(t *testing.T) {
+// A provisional base whose deadline passes while the gateway is stopped is
+// rolled back at the next start, before the gateway serves; the owner after
+// that does not repeat it.
+func TestRestartEndsDeadlinePassedWhileStopped(t *testing.T) {
 	t.Parallel()
-	outcomes := map[string]int{}
-	lead := 400 * time.Millisecond
-	for round := range 10 {
-		e := gatewaytest.NewEnv(t)
-		provisional := e.Policy(e.A, true)
-		deadline := time.UnixMilli(time.Now().Add(lead).UnixMilli())
-		gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{Provisional: &provisional, Deadline: deadline})
-		c, _ := own(e, controllerConfig(e))
-		// An owner that started too late for the earliest stop leaves only
-		// one outcome reachable; later rounds give it a longer lead.
-		if time.Until(deadline) < 150*time.Millisecond {
-			lead = min(2*lead, 5*time.Second)
-		}
-
-		// Stop lands from 100 ms before to 80 ms after the timer: a wider
-		// window than the scheduling delay of a loaded parallel test run, so
-		// both outcomes occur.
-		time.Sleep(time.Until(deadline.Add(time.Duration(round-5) * 20 * time.Millisecond)))
-		var wg sync.WaitGroup
-		errs := make([]error, 3)
-		for i := range errs {
-			wg.Go(func() { errs[i] = c.Stop() })
-		}
-		wg.Wait()
-		for _, err := range errs {
-			if err != nil {
-				t.Fatalf("round %d: Stop: %v", round, err)
-			}
-		}
-
-		rolledBack := gatewaytest.QueryInt(t, e.Database, `SELECT count(*) FROM transition WHERE id = 'auto-rollback:2' AND outcome = 'committed'`)
-		base := gatewaytest.QueryInt(t, e.Database, `SELECT coalesce(provisional, 0) FROM base`)
-		unaudited := gatewaytest.QueryInt(t, e.Database, `SELECT count(*) FROM transition WHERE outcome = 'committed' AND audited_at IS NULL`)
-		switch {
-		case rolledBack == 1 && base == 0 && unaudited == 0:
-			outcomes["rolled back before the stop"]++
-		case rolledBack == 0 && base == 2 && unaudited == 0:
-			outcomes["stopped before the rollback"]++
-		default:
-			t.Fatalf("round %d: rollback %d, provisional %d, unaudited %d", round, rolledBack, base, unaudited)
-		}
-
-		// The next owner starts after the deadline, so its recovery ends the
-		// provisional base however the stop raced.
-		time.Sleep(time.Until(deadline.Add(time.Millisecond)))
-		again, _ := own(e, controllerConfig(e))
-		if g := again.Current(); g == nil || g.Revision() != 1 {
-			t.Fatalf("round %d: after restart %+v", round, g)
-		}
-		if err := again.Stop(); err != nil {
-			t.Fatal(err)
-		}
-		if n := gatewaytest.QueryInt(t, e.Database, `SELECT count(*) FROM transition WHERE id = 'auto-rollback:2'`); n != 1 {
-			t.Fatalf("round %d: %d rollbacks", round, n)
-		}
+	e := gatewaytest.NewEnv(t)
+	e.Interruptible = true
+	provisional := e.Policy(e.A, true)
+	deadline := time.UnixMilli(time.Now().Add(time.Hour).UnixMilli())
+	gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{Provisional: &provisional, Deadline: deadline})
+	e.Start(gatewaytest.Binaries.Plain)
+	if s := e.Status(); s.Revision != 2 || s.Provisional != 2 {
+		t.Fatalf("before the stop %+v, want provisional revision 2", s)
 	}
-	t.Logf("outcomes: %v", outcomes)
-	for _, outcome := range []string{"rolled back before the stop", "stopped before the rollback"} {
-		if outcomes[outcome] == 0 {
-			t.Errorf("outcome %q never occurred: %v", outcome, outcomes)
+	e.Shutdown()
+	if n := gatewaytest.QueryInt(t, e.Database, `SELECT count(*) FROM transition WHERE id = 'auto-rollback:2' AND outcome = 'committed'`); n != 0 {
+		t.Fatalf("%d rollbacks before the deadline, want 0", n)
+	}
+	if n := gatewaytest.QueryInt(t, e.Database, `SELECT coalesce(provisional, 0) FROM base`); n != 2 {
+		t.Fatalf("provisional %d after the stop, want 2", n)
+	}
+
+	offset := filepath.Join(e.Dir, "wall-offset")
+	if err := os.WriteFile(offset, []byte(strconv.FormatInt((2*time.Hour).Milliseconds(), 10)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for restart := range 2 {
+		e.Start(gatewaytest.Binaries.Fault, "GATEWAY_WALL_OFFSET="+offset)
+		if s := e.Status(); s.Revision != 1 || s.Provisional != 0 || s.Confirmed != 1 {
+			t.Fatalf("restart %d: %+v, want confirmed revision 1", restart, s)
 		}
+		e.Shutdown()
+	}
+	if n := gatewaytest.QueryInt(t, e.Database, `SELECT count(*) FROM transition WHERE id = 'auto-rollback:2'`); n != 1 {
+		t.Fatalf("%d rollbacks, want 1", n)
+	}
+	if n := gatewaytest.QueryInt(t, e.Database, `SELECT count(*) FROM transition WHERE outcome = 'committed' AND audited_at IS NULL`); n != 0 {
+		t.Fatalf("%d committed transitions are unaudited", n)
 	}
 }

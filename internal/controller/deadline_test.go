@@ -1,6 +1,6 @@
 // Settling overrides whose expiry times have passed: several together, and
-// one while a provisional base is pending; and the authority a timeout
-// rollback leaves.
+// one while a provisional base is pending; the authority a timeout rollback
+// leaves; and the two orders of that rollback and Stop.
 
 package controller
 
@@ -162,6 +162,66 @@ func TestTimeoutReturnsStoredAuthority(t *testing.T) {
 	a, settled := settleAt(c, deadline.Add(time.Second), withProvisional)
 	if !settled || a.Provisional != 0 || a.Confirmed != 1 {
 		t.Fatalf("settled %v: provisional %d, confirmed %d; want no base pending and revision 1 confirmed", settled, a.Provisional, a.Confirmed)
+	}
+}
+
+// A rollback settled before Stop is complete, published and audited when the
+// stop begins.
+func TestRollbackBeforeStop(t *testing.T) {
+	e := newEnv(t)
+	provisional := storetest.Policy(true)
+	deadline := time.UnixMilli(time.Now().Add(time.Hour).UnixMilli())
+	storetest.Seed(t, e.database, storetest.Policy(false), storetest.Options{Provisional: &provisional, Deadline: deadline})
+	c := e.own(e.controllerConfig())
+	g := c.Current()
+	if g == nil || g.Revision() != 2 || !g.NotAfter().Equal(deadline) {
+		t.Fatalf("published %+v, want provisional revision 2 until %s", g, deadline)
+	}
+	a, settled := settleAt(c, deadline.Add(time.Second), withProvisional)
+	if !settled || a.Provisional != 0 || a.Confirmed != 1 {
+		t.Fatalf("settled %v: provisional %d, confirmed %d; want no base pending and revision 1 confirmed", settled, a.Provisional, a.Confirmed)
+	}
+	if err := c.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if n := storetest.Int(t, e.database, `SELECT count(*) FROM transition WHERE id = 'auto-rollback:2' AND outcome = 'committed'`); n != 1 {
+		t.Fatalf("%d committed rollbacks, want 1", n)
+	}
+	if n := storetest.Int(t, e.database, `SELECT coalesce(provisional, 0) FROM base`); n != 0 {
+		t.Fatalf("provisional %d after the rollback, want 0", n)
+	}
+	if n := storetest.Int(t, e.database, `SELECT count(*) FROM transition WHERE outcome = 'committed' AND audited_at IS NULL`); n != 0 {
+		t.Fatalf("%d committed transitions are unaudited", n)
+	}
+}
+
+// A deadline callback after Stop starts no rollback and changes no state;
+// the provisional base waits for the next owner.
+func TestStopBeforeRollback(t *testing.T) {
+	e := newEnv(t)
+	provisional := storetest.Policy(true)
+	deadline := time.UnixMilli(time.Now().Add(time.Hour).UnixMilli())
+	storetest.Seed(t, e.database, storetest.Policy(false), storetest.Options{Provisional: &provisional, Deadline: deadline})
+	c := e.own(e.controllerConfig())
+	g := c.Current()
+	if g == nil || g.Revision() != 2 || !g.NotAfter().Equal(deadline) {
+		t.Fatalf("published %+v, want provisional revision 2 until %s", g, deadline)
+	}
+	if err := c.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	c.expire(g)
+	if state := c.State(); state != stateStopped {
+		t.Fatalf("state after the expired callback %q, want %q", state, stateStopped)
+	}
+	if n := storetest.Int(t, e.database, `SELECT count(*) FROM transition WHERE id = 'auto-rollback:2' AND outcome = 'committed'`); n != 0 {
+		t.Fatalf("%d committed rollbacks, want 0", n)
+	}
+	if n := storetest.Int(t, e.database, `SELECT coalesce(provisional, 0) FROM base`); n != 2 {
+		t.Fatalf("provisional %d after the stop, want 2", n)
+	}
+	if n := storetest.Int(t, e.database, `SELECT count(*) FROM transition WHERE outcome = 'committed' AND audited_at IS NULL`); n != 0 {
+		t.Fatalf("%d committed transitions are unaudited", n)
 	}
 }
 
