@@ -21,7 +21,7 @@ import (
 func (c *Controller) StageCandidate(ctx context.Context, t store.TransitionRecord, document []byte) (Outcome, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := compile.TrustedNow()
+	now := c.clock.Now()
 	if !c.ready() {
 		return c.unavailableOutcome(t.ID, t.Actor)
 	}
@@ -74,7 +74,7 @@ func (c *Controller) StageCandidate(ctx context.Context, t store.TransitionRecor
 func (c *Controller) WithdrawCandidate(ctx context.Context, t store.TransitionRecord, id int64) (Outcome, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := compile.TrustedNow()
+	now := c.clock.Now()
 	if !c.ready() {
 		return c.unavailableOutcome(t.ID, t.Actor)
 	}

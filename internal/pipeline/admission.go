@@ -31,7 +31,7 @@ func (h *Handler) admitAddress(q *request) bool {
 		q.reject(audit.StageIngress, http.StatusBadRequest, compile.CodeBadRequest)
 		return false
 	}
-	if list.Blocks(q.addr, compile.TrustedNow()) {
+	if list.Blocks(q.addr, h.authority.Clock().Now()) {
 		q.event.Reason = "address_blocked"
 		q.reject(audit.StageIngress, http.StatusForbidden, "address_blocked")
 		return false

@@ -33,7 +33,7 @@ func (c *Controller) EstablishBase(ctx context.Context, base BaseKind, actor str
 	kind := string(base)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := compile.TrustedNow()
+	now := c.clock.Now()
 	if !c.ready() {
 		return c.unavailableOutcome(kind, actor)
 	}
@@ -94,7 +94,7 @@ func (c *Controller) EstablishBase(ctx context.Context, base BaseKind, actor str
 func (c *Controller) Activate(ctx context.Context, t store.TransitionRecord, candidate int64, checksum string, seconds int64) (Outcome, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now, keep := compile.DeadlineNow()
+	now, keep := c.clock.DeadlineNow()
 	if !c.ready() {
 		return c.unavailableOutcome(t.ID, t.Actor)
 	}
@@ -167,7 +167,7 @@ func (c *Controller) Activate(ctx context.Context, t store.TransitionRecord, can
 func (c *Controller) Resolve(ctx context.Context, t store.TransitionRecord, provisional int64, disposition string) (Outcome, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := compile.TrustedNow()
+	now := c.clock.Now()
 	if !c.ready() {
 		return c.unavailableOutcome(t.ID, t.Actor)
 	}

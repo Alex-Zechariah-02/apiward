@@ -38,7 +38,7 @@ func (s *Server) handleAdvice(w http.ResponseWriter, r *http.Request, who caller
 			return
 		}
 		candidate = &id
-	} else if g == nil || g.Lapsed() {
+	} else if g == nil || g.Lapsed(s.control.Clock()) {
 		adminError(w, http.StatusServiceUnavailable, "gateway_unavailable", "")
 		return
 	}

@@ -13,13 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 func TestRefusedDeadlineKeepsNoClockLead(t *testing.T) {
-	// Serial: it sets the process environment and reads the process-wide clock lead.
+	// Serial: it sets the process environment (GATEWAY_WALL_OFFSET).
 	e := newEnv(t)
 	storetest.Seed(t, e.database, storetest.Protected(), storetest.Options{})
 	c := e.own(e.controllerConfig())
@@ -32,7 +31,7 @@ func TestRefusedDeadlineKeepsNoClockLead(t *testing.T) {
 	}
 	step("0")
 	t.Setenv("GATEWAY_WALL_OFFSET", offset)
-	before := time.Until(compile.TrustedNow())
+	before := time.Until(c.clock.Now())
 	stale := func(id, kind string) store.TransitionRecord {
 		r := store.TransitionRecord{ID: id, Kind: kind, Actor: "admin", Target: "deadline", Digest: id}
 		r.Expected.Int64, r.Expected.Valid = 99, true
@@ -46,7 +45,7 @@ func TestRefusedDeadlineKeepsNoClockLead(t *testing.T) {
 		t.Fatalf("activation on a stale revision committed: %+v", result)
 	}
 	step("0")
-	if lead := time.Until(compile.TrustedNow()) - before; lead > time.Minute {
+	if lead := time.Until(c.clock.Now()) - before; lead > time.Minute {
 		t.Fatalf("refused deadline changes kept a %v clock lead", lead.Round(time.Second))
 	}
 }

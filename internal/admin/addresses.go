@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -21,7 +20,7 @@ func (s *Server) handleBlockedAddresses(w http.ResponseWriter, r *http.Request, 
 		adminError(w, http.StatusServiceUnavailable, "gateway_unavailable", "")
 		return
 	}
-	now := compile.TrustedNow()
+	now := s.control.Clock().Now()
 	items := []store.BlockedAddress{}
 	for _, entry := range *current {
 		if entry.Active(now) {

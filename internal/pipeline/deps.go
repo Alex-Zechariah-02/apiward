@@ -128,6 +128,8 @@ type Forward func(w http.ResponseWriter, r *http.Request) error
 type Authority interface {
 	// Current returns the one generation a request captures; nil serves nothing.
 	Current() *compile.Generation
+	// Clock returns the publisher's clock for deadlines and block expiry.
+	Clock() *compile.Clock
 	// Expired asks the publisher to end what expired in g.
 	Expired(g *compile.Generation)
 	// Keys returns the trust material a request captures once.

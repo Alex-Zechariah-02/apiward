@@ -26,7 +26,7 @@ func exported() []string {
 		"CandidateGeneration", "Change", "Config", "Config.Check", "Controller",
 		"Controller.Activate", "Controller.AddressIndex", "Controller.Addresses", "Controller.Admission", "Controller.Audit",
 		"Controller.BeginStop", "Controller.Block", "Controller.BlockAddress", "Controller.Blocked",
-		"Controller.Capture", "Controller.ChangePassword", "Controller.CreateOverride", "Controller.Current",
+		"Controller.Capture", "Controller.ChangePassword", "Controller.Clock", "Controller.CreateOverride", "Controller.Current",
 		"Controller.Enrol", "Controller.EstablishBase", "Controller.Expired", "Controller.Gauges", "Controller.Keys", "Controller.Network",
 		"Controller.Observations", "Controller.Open", "Controller.Publish", "Controller.Reads",
 		"Controller.ReloadKeys", "Controller.Resolve", "Controller.RevokeOverride", "Controller.Sessions",

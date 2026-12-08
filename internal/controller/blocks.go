@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
-	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
@@ -110,7 +109,7 @@ func (c *Controller) reloadKeys(ctx context.Context, t store.TransitionRecord) (
 	if body, status, done := c.replayControl(ctx, t); done {
 		return body, status
 	}
-	now := compile.TrustedNow()
+	now := c.clock.Now()
 	if c.config.ReloadCertificate != nil {
 		c.config.ReloadCertificate()
 	}
@@ -170,7 +169,7 @@ func (c *Controller) changeBlock(ctx context.Context, t store.TransitionRecord, 
 	if body, status, done := c.replayControl(ctx, t); done {
 		return body, status
 	}
-	now := compile.TrustedNow().UTC().Truncate(time.Millisecond)
+	now := c.clock.Now().UTC().Truncate(time.Millisecond)
 	current := c.blocked.Load()
 	if current == nil {
 		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
@@ -210,7 +209,7 @@ func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord
 	if body, status, done := c.replayControl(ctx, t); done {
 		return body, status
 	}
-	now := compile.TrustedNow().UTC().Truncate(time.Millisecond)
+	now := c.clock.Now().UTC().Truncate(time.Millisecond)
 	current := c.addresses.Load()
 	if current == nil {
 		return controlError("gateway_unavailable"), http.StatusServiceUnavailable

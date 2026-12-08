@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
-	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -145,7 +144,7 @@ func (c *Controller) reject(ctx context.Context, t store.TransitionRecord, reaso
 		result.Reason = reasonOutcomePending
 		return result, http.StatusServiceUnavailable
 	}
-	if err := c.store.MarkAudited(context.WithoutCancel(ctx), t.ID, compile.TrustedNow()); err != nil {
+	if err := c.store.MarkAudited(context.WithoutCancel(ctx), t.ID, c.clock.Now()); err != nil {
 		c.logger.Error("recording audit receipt", "error", err)
 	}
 	return result, rejectionStatus(reason)

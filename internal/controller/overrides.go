@@ -59,7 +59,7 @@ func proposeOverride(a store.Authority, expected int64, request OverrideRequest,
 func (c *Controller) ValidateOverride(ctx context.Context, actor string, expected int64, request OverrideRequest) (Outcome, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := compile.TrustedNow()
+	now := c.clock.Now()
 	if !c.ready() {
 		return c.unavailableOutcome("", actor)
 	}
@@ -103,7 +103,7 @@ func (c *Controller) acceptOverride(a store.Authority, others []store.Override, 
 func (c *Controller) CreateOverride(ctx context.Context, t store.TransitionRecord, request OverrideRequest) (Outcome, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now, keep := compile.DeadlineNow()
+	now, keep := c.clock.DeadlineNow()
 	if !c.ready() {
 		return c.unavailableOutcome(t.ID, t.Actor)
 	}
@@ -143,7 +143,7 @@ func (c *Controller) CreateOverride(ctx context.Context, t store.TransitionRecor
 func (c *Controller) RevokeOverride(ctx context.Context, t store.TransitionRecord, id int64) (Outcome, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := compile.TrustedNow()
+	now := c.clock.Now()
 	if !c.ready() {
 		return c.unavailableOutcome(t.ID, t.Actor)
 	}

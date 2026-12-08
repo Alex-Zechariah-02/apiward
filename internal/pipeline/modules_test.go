@@ -84,6 +84,7 @@ func init() {
 type fixedAuthority struct{ g *compile.Generation }
 
 func (f fixedAuthority) Current() *compile.Generation    { return f.g }
+func (fixedAuthority) Clock() *compile.Clock             { return compile.NewClock() }
 func (fixedAuthority) Expired(*compile.Generation)       {}
 func (fixedAuthority) Keys() KeySnapshot                 { return KeySnapshot{} }
 func (fixedAuthority) Blocked() *store.BlockedAccounts   { return &store.BlockedAccounts{} }

@@ -69,7 +69,7 @@ func (s *Server) handleAccessCheck(w http.ResponseWriter, r *http.Request, who c
 		if _, g, ok = s.candidateGeneration(w, r, who, *check.Candidate); !ok {
 			return
 		}
-	} else if g = s.control.Current(); g == nil || g.Lapsed() {
+	} else if g = s.control.Current(); g == nil || g.Lapsed(s.control.Clock()) {
 		adminError(w, http.StatusServiceUnavailable, "gateway_unavailable", "")
 		return
 	}

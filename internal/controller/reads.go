@@ -20,6 +20,9 @@ import (
 // Current returns the published generation, or nil when nothing may be served.
 func (c *Controller) Current() *compile.Generation { return c.current.Load() }
 
+// Clock returns the trusted clock shared by the publisher and its readers.
+func (c *Controller) Clock() *compile.Clock { return c.clock }
+
 // Keys returns the published verifier, upstream network and identity
 // assertion signer, which a key reload replaces together.
 func (c *Controller) Keys() pipeline.KeySnapshot { return *c.keys.Load() }
@@ -164,7 +167,7 @@ func (c *Controller) Gauges() []monitor.Gauge {
 // fails the check, and the pair is then read under the lock.
 func (c *Controller) Capture(ctx context.Context) (*compile.Generation, store.Authority, error) {
 	current := c.Current()
-	if current == nil || current.Lapsed() {
+	if current == nil || current.Lapsed(c.clock) {
 		return nil, store.Authority{}, nil
 	}
 	authority, err := c.store.Load(ctx)
@@ -174,7 +177,7 @@ func (c *Controller) Capture(ctx context.Context) (*compile.Generation, store.Au
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	current = c.Current()
-	if current == nil || current.Lapsed() {
+	if current == nil || current.Lapsed(c.clock) {
 		return nil, store.Authority{}, nil
 	}
 	authority, err = c.store.Load(ctx)

@@ -122,9 +122,10 @@ func BenchmarkAddressAllowed(b *testing.B) {
 
 func BenchmarkExpired(b *testing.B) {
 	g := benchGeneration(b)
+	clock := NewClock()
 	b.ReportAllocs()
 	for b.Loop() {
-		if g.Lapsed() {
+		if g.Lapsed(clock) {
 			b.Fatal("expired")
 		}
 	}

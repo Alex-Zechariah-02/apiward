@@ -123,6 +123,7 @@ type Config struct {
 // its lifecycle.
 type Controller struct {
 	config Config
+	clock  *compile.Clock
 
 	current atomic.Pointer[compile.Generation]
 
@@ -203,6 +204,7 @@ func Prepare(cfg Config, logger *slog.Logger) (*Controller, error) {
 	}
 	c := &Controller{
 		config:       cfg,
+		clock:        compile.NewClock(),
 		observations: monitor.New(cfg.Limits.Window, cfg.Limits.APIs),
 		sessions:     session.New(cfg.AdminIdleTimeout, cfg.AdminSessionLifetime, cfg.AdminSessions),
 		logger:       logger,
@@ -289,8 +291,8 @@ func (c *Controller) Open() error {
 		for _, r := range used.Used {
 			snap.Used[[2]string{r.Role, r.Operation}] = r.LastUsed
 		}
-		c.observations.LoadPermitUse(snap, compile.TrustedNow())
+		c.observations.LoadPermitUse(snap, c.clock.Now())
 	}
-	c.reconcile(compile.TrustedNow())
+	c.reconcile(c.clock.Now())
 	return nil
 }

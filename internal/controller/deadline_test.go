@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
@@ -47,7 +46,7 @@ func TestSettleSeveralExpired(t *testing.T) {
 	}
 	// Without the timer, which would end each at its own expiry time, all
 	// three are due at the one check below.
-	a, settled := settleAt(c, compile.TrustedNow().Add(2*overrideTTL*time.Second), overridesOnly)
+	a, settled := settleAt(c, c.clock.Now().Add(2*overrideTTL*time.Second), overridesOnly)
 	if !settled || len(a.Overrides) != 0 || a.Revision != 1 {
 		t.Fatalf("settled %v: revision %d overrides %+v", settled, a.Revision, a.Overrides)
 	}
@@ -122,7 +121,7 @@ func TestExpiryNamesPendingBase(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("activation: %d %+v", status, activated)
 	}
-	_, settled := settleAt(c, compile.TrustedNow().Add(2*overrideTTL*time.Second), overridesOnly)
+	_, settled := settleAt(c, c.clock.Now().Add(2*overrideTTL*time.Second), overridesOnly)
 	if !settled {
 		t.Fatal("the expiry was not settled")
 	}

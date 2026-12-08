@@ -140,7 +140,7 @@ func (h *Handler) capture(q *request, r *http.Request) (*compile.Generation, str
 	// override's) admits nothing, even if the controller's timer is late; the
 	// controller is asked to end what expired now.
 	// Lapsed reads the trusted clock only for a generation with a deadline.
-	if g.Lapsed() {
+	if g.Lapsed(h.authority.Clock()) {
 		h.authority.Expired(g)
 		q.reject(audit.StageCapture, http.StatusServiceUnavailable, compile.CodeUnavailable)
 		return nil, "", false

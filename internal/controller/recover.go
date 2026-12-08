@@ -9,8 +9,6 @@ package controller
 import (
 	"context"
 	"time"
-
-	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 )
 
 // The pause before the first retry, and the longest pause: a failure that
@@ -66,7 +64,7 @@ func (c *Controller) retryAuthority() {
 	}
 	c.blocked.Store(&blocked)
 	c.publishAddresses(addresses)
-	c.reconcile(compile.TrustedNow())
+	c.reconcile(c.clock.Now())
 	if !retryable(c.mode()) {
 		c.retryWait = 0
 	}

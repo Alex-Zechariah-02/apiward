@@ -151,7 +151,7 @@ func (c *Controller) finish(ctx context.Context, result Outcome, event audit.Eve
 		result.Reason = reasonOutcomePending
 		return result, http.StatusServiceUnavailable
 	}
-	if err := c.store.MarkAudited(context.WithoutCancel(ctx), result.Transition, compile.TrustedNow()); err != nil {
+	if err := c.store.MarkAudited(context.WithoutCancel(ctx), result.Transition, c.clock.Now()); err != nil {
 		c.logger.Error("recording audit receipt", "error", err)
 	}
 	fault.CrashPoint("after-outcome")
@@ -181,7 +181,7 @@ func (c *Controller) Publish(ctx context.Context, actor string, change Change) (
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := compile.TrustedNow()
+	now := c.clock.Now()
 	if c.store == nil || c.mode() != store.ModeNormal {
 		return c.unavailableOutcome(change.ID, actor)
 	}

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
-	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -117,7 +116,7 @@ func (c *Controller) savePermitUse(parent context.Context) error {
 	if st == nil {
 		return nil
 	}
-	now := compile.TrustedNow()
+	now := c.clock.Now()
 	snap := c.observations.PermitUseSnapshot(now)
 	state := store.PermitUseState{Since: snap.Since, Requests: snap.Requests, Used: make([]store.PermitUseRow, 0, len(snap.Used))}
 	for pair, at := range snap.Used {
@@ -246,7 +245,7 @@ func (c *Controller) Admission() string {
 	switch {
 	case g == nil:
 		return AdmissionUnavailable
-	case g.Lapsed():
+	case g.Lapsed(c.clock):
 		return AdmissionExpired
 	case c.audit.Failed():
 		return AdmissionAuditFailed

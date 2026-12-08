@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
-	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
@@ -42,7 +41,7 @@ func TestReceiptRecordedAfterDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := store.TransitionRecord{ID: "admin:root:receipt-after-deadline", Kind: store.KindAccountBlock, Actor: "root", Target: "cust-600", Digest: digest}
-	now := compile.TrustedNow().UTC().Truncate(time.Millisecond)
+	now := c.clock.Now().UTC().Truncate(time.Millisecond)
 	entry := store.BlockedAccount{Subject: record.Target, Reason: reason, BlockedBy: record.Actor, BlockedAt: now}
 	body, err := json.Marshal(entry)
 	if err != nil {

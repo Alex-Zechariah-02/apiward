@@ -26,7 +26,7 @@ func (c *Controller) scheduleDeadline(g *compile.Generation) {
 	if g.NotAfter().IsZero() || fault.TimerFault() {
 		return
 	}
-	c.timer = time.AfterFunc(g.NotAfter().Sub(compile.TrustedNow()), func() { c.expire(g) })
+	c.timer = time.AfterFunc(g.NotAfter().Sub(c.clock.Now()), func() { c.expire(g) })
 }
 
 // Expired is called by the request path when the generation it
@@ -50,7 +50,7 @@ func (c *Controller) Expired(g *compile.Generation) {
 func (c *Controller) expire(g *compile.Generation) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := compile.TrustedNow()
+	now := c.clock.Now()
 	// After BeginStop no generation is published, so this is never g.
 	if c.current.Load() != g {
 		return

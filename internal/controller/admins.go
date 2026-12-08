@@ -9,7 +9,6 @@ import (
 	"net/http"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
-	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -20,7 +19,7 @@ import (
 func (c *Controller) Enrol(ctx context.Context, e store.Enrolment, passwordHash string) (Outcome, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := compile.TrustedNow()
+	now := c.clock.Now()
 	// 32 hex characters (128 bits) of the secret's hash name the enrolment
 	// uniquely and fit the transition ID cap; a stored hash is 64, so a
 	// shorter one is a damaged row, refused rather than sliced.
@@ -55,7 +54,7 @@ func (c *Controller) Enrol(ctx context.Context, e store.Enrolment, passwordHash 
 func (c *Controller) ChangePassword(ctx context.Context, admin store.Administrator, passwordHash string) (Outcome, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := compile.TrustedNow()
+	now := c.clock.Now()
 	t := store.TransitionRecord{
 		ID:     fmt.Sprintf("password:%s:%d", admin.Name, admin.Credential),
 		Kind:   "admin.password",

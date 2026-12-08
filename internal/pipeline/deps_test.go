@@ -23,6 +23,7 @@ import (
 type noAuthority struct{}
 
 func (noAuthority) Current() *compile.Generation      { return nil }
+func (noAuthority) Clock() *compile.Clock             { return compile.NewClock() }
 func (noAuthority) Expired(*compile.Generation)       {}
 func (noAuthority) Keys() KeySnapshot                 { return KeySnapshot{} }
 func (noAuthority) Blocked() *store.BlockedAccounts   { return nil }
