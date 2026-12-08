@@ -47,12 +47,9 @@ func TestEjectionAfterConnectFailures(t *testing.T) {
 	// then one probe is sent, the endpoint answers, and it is no longer
 	// ejected.
 	open.Store(true)
-	deadline := time.Now().Add(ejectFirst + 5*time.Second)
-	for reason := send(); reason != ""; reason = send() {
-		if reason != "upstream_ejected" || time.Now().After(deadline) {
-			t.Fatalf("waiting for the probe: %q", reason)
-		}
-		time.Sleep(20 * time.Millisecond)
+	proxy.clock = shifted{proxy.clock, ejectFirst}
+	if reason := send(); reason != "" {
+		t.Fatalf("waiting for the probe: %q", reason)
 	}
 	for i := range 3 {
 		if reason := send(); reason != "" {

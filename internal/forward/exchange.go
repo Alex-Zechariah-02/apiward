@@ -29,14 +29,14 @@ func (p *upstreamProxy) pooled(req *http.Request, b *binding) (*http.Response, e
 	pool.retire(key.network)
 	if c := pool.take(key); c != nil {
 		pool.reuses.Add(1)
-		p.ejector.result(key.address, true, 0, time.Now())
+		p.ejector.result(key.address, true, 0, p.clock.Now())
 		return pool.reuse(req, c, key)
 	}
 	c, err := pool.dial(ctx, key)
 	if err != nil {
 		return nil, p.connectFailure(ctx, b, err)
 	}
-	p.ejector.result(key.address, true, 0, time.Now())
+	p.ejector.result(key.address, true, 0, p.clock.Now())
 	return pool.send(c, req)
 }
 

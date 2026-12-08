@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 )
@@ -64,7 +63,7 @@ func ExchangeFailure(err error, delivery Delivery) error {
 }
 
 func (p *upstreamProxy) connectFailure(ctx context.Context, b *binding, err error) error {
-	p.ejector.settle(b.destination.Endpoint().Address(), b.probe, clientLeft(ctx, err), time.Now())
+	p.ejector.settle(b.destination.Endpoint().Address(), b.probe, clientLeft(ctx, err), p.clock.Now())
 	return ExchangeFailure(err, DeliveryNone)
 }
 

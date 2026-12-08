@@ -60,6 +60,7 @@ type upstreamProxy struct {
 	errorLog  *log.Logger
 	buffers   copyBuffers
 	ejector   *ejector
+	clock     clock
 	proxy     *httputil.ReverseProxy // shared by every exchange
 }
 
@@ -108,6 +109,7 @@ func NewUpstreamProxy(timeouts UpstreamTimeouts, pool PoolSettings, network func
 		writeIdle: timeouts.ResponseHeader,
 		errorLog:  slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 		ejector:   newEjector(pool.EjectAfter),
+		clock:     wallClock{},
 	}
 	// Every connection, whatever the policy or DNS said, is checked on the
 	// address it is about to connect to.
@@ -173,7 +175,7 @@ func (p *upstreamProxy) exchange(req *http.Request, b *binding) (*http.Response,
 	address := b.destination.Endpoint().Address()
 	ctx := httptrace.WithClientTrace(withNetwork(req.Context(), b.network), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) {
 		b.connected.Store(true)
-		p.ejector.result(address, true, b.probe, time.Now())
+		p.ejector.result(address, true, b.probe, p.clock.Now())
 	}})
 	res, err := p.transport.RoundTrip(req.WithContext(ctx))
 	if err == nil {
@@ -198,7 +200,7 @@ func (p *upstreamProxy) Forward(w http.ResponseWriter, r *http.Request) error {
 		return fmt.Errorf("%w: %w", ErrNoUpstream, errNotSent)
 	}
 	address := b.destination.Endpoint().Address()
-	admitted, probe := p.ejector.admit(address, time.Now())
+	admitted, probe := p.ejector.admit(address, p.clock.Now())
 	if !admitted {
 		return fmt.Errorf("%w: %w", errEjected, errNotSent)
 	}
