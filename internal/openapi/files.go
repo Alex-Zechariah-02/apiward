@@ -114,7 +114,12 @@ func writeNew(files []newFile) error {
 		err := os.Link(temporary, files[i].path)
 		if errors.Is(err, fs.ErrExist) {
 			if i == 0 && len(files) == 2 {
-				if orphan, ok := unfinished(files[i], files[1].path); ok {
+				orphan, ok, statErr := unfinished(files[i], files[1].path)
+				if statErr != nil {
+					failure = statErr
+					break
+				}
+				if ok {
 					adopted = orphan
 					linked++
 					continue
@@ -150,10 +155,19 @@ func writeNew(files []newFile) error {
 // unfinished returns the temporary whose hard link is f.path when that file
 // holds exactly f's bytes and next is absent: the state a kill between two
 // links leaves. Without both proofs the file is foreign and stays untouched.
-func unfinished(f newFile, next string) (string, bool) {
-	if _, err := os.Lstat(next); !errors.Is(err, fs.ErrNotExist) {
-		return "", false
+func unfinished(f newFile, next string) (string, bool, error) {
+	if _, err := os.Lstat(next); err == nil {
+		return "", false, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", false, err
 	}
+	orphan, ok := linkedTemporary(f)
+	return orphan, ok, nil
+}
+
+// linkedTemporary returns the temporary whose hard link is f.path when that
+// file holds exactly f's bytes; without that proof the file is foreign.
+func linkedTemporary(f newFile) (string, bool) {
 	data, err := filecheck.Read(f.path, int64(len(f.data)), nil)
 	if err != nil || !bytes.Equal(data, f.data) {
 		return "", false
