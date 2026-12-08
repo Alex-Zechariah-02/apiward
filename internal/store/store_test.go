@@ -26,7 +26,7 @@ func open(t *testing.T) *store.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "gateway.db")
 	storetest.Seed(t, path, storetest.Policy(false), storetest.Options{})
-	st, err := store.OpenStore(path)
+	st, err := store.OpenStore(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestLoadConsistent(t *testing.T) {
 func TestRefusalKeepsItsField(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "gateway.db")
 	storetest.Seed(t, path, storetest.Policy(false), storetest.Options{})
-	st, err := store.OpenStore(path)
+	st, err := store.OpenStore(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestAdministratorNameCheckedOnRead(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.OpenStore(path)
+	st, err := store.OpenStore(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

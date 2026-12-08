@@ -150,7 +150,7 @@ func copyDatabase(ctx context.Context, source, target string) error {
 }
 
 func markRecovery(ctx context.Context, path string, t store.TransitionRecord, episode string, now time.Time) error {
-	db, err := store.Connect(path, "DELETE")
+	db, err := store.Connect(ctx, path, "DELETE")
 	if err != nil {
 		return err
 	}
@@ -161,7 +161,7 @@ func markRecovery(ctx context.Context, path string, t store.TransitionRecord, ep
 
 // markAudited saves the receipt of transition id in the database at path.
 func markAudited(ctx context.Context, path, id string) error {
-	st, err := store.OpenStore(path)
+	st, err := store.OpenStore(ctx, path)
 	if err != nil {
 		return err
 	}
@@ -210,7 +210,7 @@ func removeStagedDatabase(ctx context.Context, path, installation string) error 
 		return err
 	}
 	db.SetMaxOpenConns(1)
-	err = store.Verify(db)
+	err = store.Verify(ctx, db)
 	var identity string
 	if err == nil {
 		err = db.QueryRowContext(ctx, "SELECT installation FROM deployment WHERE id = 1").Scan(&identity)

@@ -26,7 +26,7 @@ func TestHistoryPruning(t *testing.T) {
 	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{Version: store.DatabaseVersion - 1})
 	ctx := t.Context()
 	start := time.Now()
-	old, from, err := store.OpenForMigration(e.Database)
+	old, from, err := store.OpenForMigration(t.Context(), e.Database)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,12 +38,12 @@ func TestHistoryPruning(t *testing.T) {
 	}
 	old.Close()
 
-	db, err := store.Connect(e.Database, "WAL")
+	db, err := store.Connect(t.Context(), e.Database, "WAL")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := store.Verify(db); err != nil {
+	if err := store.Verify(t.Context(), db); err != nil {
 		t.Fatalf("the migrated database: %v", err)
 	}
 	s := store.Adopt(db)

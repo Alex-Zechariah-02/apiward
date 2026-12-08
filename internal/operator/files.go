@@ -22,7 +22,7 @@ import (
 // checks, which include SQLite's quick check; full adds the integrity check,
 // which also compares every index with its table.
 func checkDatabaseFile(ctx context.Context, path string, full bool) error {
-	db, err := store.Connect(path, "DELETE")
+	db, err := store.Connect(ctx, path, "DELETE")
 	if err != nil {
 		return err
 	}
@@ -33,7 +33,7 @@ func checkDatabaseFile(ctx context.Context, path string, full bool) error {
 			return fmt.Errorf("integrity check failed: %w %s", err, check)
 		}
 	}
-	return store.Verify(db)
+	return store.Verify(ctx, db)
 }
 
 func sameFile(a, b string) bool {

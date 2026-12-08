@@ -19,16 +19,16 @@ import (
 // it with that version. A database whose schema is not exactly its version's,
 // or a version 1 database with a provisional base, which has no activation
 // record to migrate, is refused unchanged.
-func OpenForMigration(path string) (*DB, int, error) {
+func OpenForMigration(ctx context.Context, path string) (*DB, int, error) {
 	info, err := os.Stat(path)
 	if err != nil || info.Size() == 0 {
 		return nil, 0, fmt.Errorf("database %q missing or empty", path)
 	}
-	db, err := Connect(path, "WAL")
+	db, err := Connect(ctx, path, "WAL")
 	if err != nil {
 		return nil, 0, err
 	}
-	version, err := migratable(db)
+	version, err := migratable(ctx, db)
 	if err != nil {
 		return nil, version, errors.Join(err, db.Close())
 	}
@@ -118,22 +118,22 @@ func applyAndCheck(ctx context.Context, tx *sql.Tx, from int) error {
 	return nil
 }
 
-func migratable(db *sql.DB) (int, error) {
+func migratable(ctx context.Context, db *sql.DB) (int, error) {
 	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return 0, err
 	}
 	if version < 1 || version >= DatabaseVersion {
 		return version, fmt.Errorf("database schema version %d cannot be migrated to %d", version, DatabaseVersion)
 	}
-	if err := CheckDatabaseSchema(db, version); err != nil {
+	if err := CheckDatabaseSchema(ctx, db, version); err != nil {
 		return version, err
 	}
 	if version >= 2 {
 		return version, nil
 	}
 	var provisional sql.NullInt64
-	if err := db.QueryRow(`SELECT provisional FROM base WHERE id = 1`).Scan(&provisional); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT provisional FROM base WHERE id = 1`).Scan(&provisional); err != nil {
 		return version, err
 	}
 	if provisional.Valid {
@@ -167,5 +167,6 @@ func (s *DB) Migrate(ctx context.Context, from int, t TransitionRecord, now time
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	return Verify(s.db)
+	// The commit happened: a cancel now must not report it as failed.
+	return Verify(context.WithoutCancel(ctx), s.db)
 }

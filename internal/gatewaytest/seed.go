@@ -261,7 +261,7 @@ func AssertDeploymentFree(t testing.TB, database string) {
 		t.Fatalf("the deployment lock is still held: %v", err)
 	}
 	defer lock.Close()
-	st, err := store.OpenStore(database)
+	st, err := store.OpenStore(t.Context(), database)
 	if err != nil {
 		t.Fatalf("the database is still held: %v", err)
 	}

@@ -34,7 +34,7 @@ const (
 // Connect opens the database with the settings every connection must have
 // and takes the exclusive lock at once, so a second process fails here rather
 // than at its first mutation.
-func Connect(path, journal string) (*sql.DB, error) {
+func Connect(ctx context.Context, path, journal string) (*sql.DB, error) {
 	// Only a mode name reaches the DSN, so no caller can add other options.
 	if journal != journalWAL && journal != journalDelete {
 		return nil, fmt.Errorf("journal mode %q is not one of [%s %s]", journal, journalWAL, journalDelete)
@@ -52,7 +52,7 @@ func Connect(path, journal string) (*sql.DB, error) {
 	// One connection: the store is the single writer, so no second one competes for the database lock.
 	db.SetMaxOpenConns(1)
 
-	if _, err := db.Exec("BEGIN IMMEDIATE; COMMIT"); err != nil {
+	if _, err := db.ExecContext(ctx, "BEGIN IMMEDIATE; COMMIT"); err != nil {
 		if isBusy(err) {
 			return nil, errors.Join(fmt.Errorf("database %q is %w: %w", path, ErrHeld, err), db.Close())
 		}
@@ -68,7 +68,7 @@ func isBusy(err error) bool {
 
 // OpenStore opens an installed database. It never creates one: a missing or
 // empty file means no authority exists.
-func OpenStore(path string) (*DB, error) {
+func OpenStore(ctx context.Context, path string) (*DB, error) {
 	info, err := os.Stat(path)
 	if err != nil || info.Size() == 0 {
 		return nil, fmt.Errorf("%w: database %q missing or empty", ErrUnavailable, path)
@@ -76,11 +76,11 @@ func OpenStore(path string) (*DB, error) {
 	if err := CheckPrivate(path); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	db, err := Connect(path, "WAL")
+	db, err := Connect(ctx, path, "WAL")
 	if err != nil {
 		return nil, err
 	}
-	if err := Verify(db); err != nil {
+	if err := Verify(ctx, db); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	return &DB{db: db, path: path}, nil
@@ -89,20 +89,20 @@ func OpenStore(path string) (*DB, error) {
 // Verify refuses a database this build must not trust: foreign keys not
 // enforced on the connection, a failed integrity check, another schema
 // version, or a schema that differs from what the migrations create.
-func Verify(db *sql.DB) error {
+func Verify(ctx context.Context, db *sql.DB) error {
 	var foreignKeys int
-	if err := db.QueryRow("PRAGMA foreign_keys").Scan(&foreignKeys); err != nil || foreignKeys != 1 {
+	if err := db.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil || foreignKeys != 1 {
 		return fmt.Errorf("%w (%v)", ErrForeignKeys, err)
 	}
 	var check string
-	if err := db.QueryRow("PRAGMA quick_check").Scan(&check); err != nil {
+	if err := db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&check); err != nil {
 		return fmt.Errorf("%w: integrity check failed: %w %s", ErrUnavailable, err, check)
 	}
 	if check != "ok" {
 		return fmt.Errorf("%w: integrity check failed: %s", ErrUnavailable, check)
 	}
 	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return fmt.Errorf("%w: reading schema version: %w", ErrUnavailable, err)
 	}
 	if version < DatabaseVersion && version > 0 {
@@ -111,13 +111,13 @@ func Verify(db *sql.DB) error {
 	if version != DatabaseVersion {
 		return fmt.Errorf("%w: database schema version %d, this gateway needs %d", ErrUnavailable, version, DatabaseVersion)
 	}
-	if err := CheckDatabaseSchema(db, DatabaseVersion); err != nil {
+	if err := CheckDatabaseSchema(ctx, db, DatabaseVersion); err != nil {
 		return err
 	}
 	// quick_check and integrity_check do not check foreign-key consistency.
 	// Enabling enforcement protects new writes, not corrupt existing rows.
 	var violations int
-	if err := db.QueryRow("SELECT COUNT(*) FROM pragma_foreign_key_check").Scan(&violations); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_foreign_key_check").Scan(&violations); err != nil {
 		return fmt.Errorf("%w: foreign key check failed: %w", ErrUnavailable, err)
 	}
 	if violations != 0 {
@@ -136,7 +136,7 @@ func CreateStore(ctx context.Context, path, installation string, first Enrolment
 	if err := CreatePrivate(path); err != nil {
 		return nil, err
 	}
-	db, err := Connect(path, "WAL")
+	db, err := Connect(ctx, path, "WAL")
 	if err != nil {
 		return nil, removeDatabase(path, err)
 	}
@@ -173,7 +173,8 @@ func CreateStore(ctx context.Context, path, installation string, first Enrolment
 		err = tx.Commit()
 	}
 	if err == nil {
-		err = Verify(db)
+		// The commit happened: a cancel now must not report it as failed.
+		err = Verify(context.WithoutCancel(ctx), db)
 	}
 	if err != nil {
 		return nil, removeDatabase(path, errors.Join(err, db.Close()))

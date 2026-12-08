@@ -232,7 +232,7 @@ func TestPermitUseKeptThirtyDays(t *testing.T) {
 	storetest.Seed(t, e.database, storetest.Protected(), storetest.Options{})
 	ctx := context.Background()
 	now := time.Now()
-	st, err := store.OpenStore(e.database)
+	st, err := store.OpenStore(t.Context(), e.database)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestPermitUseKeptThirtyDays(t *testing.T) {
 	if err := c.Stop(); err != nil {
 		t.Fatal(err)
 	}
-	st, err = store.OpenStore(e.database)
+	st, err = store.OpenStore(t.Context(), e.database)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,7 @@ import (
 // store.ClockTolerance ahead of the wall clock, ending any active provisional
 // activation and overrides in the same transaction so no deadline is extended.
 func runRecoverClock(o *operatorContext) (int, error) {
-	st, err := store.OpenStore(o.config.Database)
+	st, err := store.OpenStore(o.ctx, o.config.Database)
 	if err != nil {
 		return 1, err
 	}

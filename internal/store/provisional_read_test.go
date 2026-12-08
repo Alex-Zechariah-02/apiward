@@ -29,7 +29,7 @@ func TestLoadProvisionalActivation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "gateway.db")
 	provisional := storetest.Policy(false)
 	storetest.Seed(t, path, storetest.Policy(false), storetest.Options{Provisional: &provisional, Deadline: time.Now().Add(time.Hour)})
-	st, err := store.OpenStore(path)
+	st, err := store.OpenStore(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

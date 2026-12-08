@@ -26,7 +26,7 @@ func runEnrol(o *operatorContext, flags map[string]string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	st, err := store.OpenStore(o.config.Database)
+	st, err := store.OpenStore(o.ctx, o.config.Database)
 	if err != nil {
 		return 1, err
 	}
@@ -63,7 +63,7 @@ func runDisable(o *operatorContext, flags map[string]string) (int, error) {
 	if !store.IsAdminName(name) {
 		return 1, fmt.Errorf("administrator name %q is not valid", name)
 	}
-	st, err := store.OpenStore(o.config.Database)
+	st, err := store.OpenStore(o.ctx, o.config.Database)
 	if err != nil {
 		return 1, err
 	}

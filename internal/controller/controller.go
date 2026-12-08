@@ -215,14 +215,14 @@ func Prepare(cfg Config, logger *slog.Logger) (*Controller, error) {
 	return c, nil
 }
 
-// Open takes the deployment lock, opens the database and the audit log and
-// publishes the effective policy; it opens no listener, Start does. Its
-// errors are store errors (store.ErrHeld when another process holds the
-// deployment); on one, nothing it opened is left open. A database without
-// usable authority is not an error: the controller serves no protected
-// request, and its health and audit log say why. Open after a stop has begun
-// is refused, so a stopped controller never publishes again.
+// Open locks the deployment, opens the database and audit log, and publishes the policy.
+// Start opens the listener. Open releases its resources on a store error, including
+// store.ErrHeld when another process holds the deployment. No usable authority is not
+// an error: the controller serves no protected request, and health and audit say why.
+// Open refuses to publish once a stop has begun.
 func (c *Controller) Open() error {
+	// Open is the root of the controller's startup checks: the native and embedded entries hold no context to give.
+	ctx := context.Background()
 	if err := c.beginOpen(); err != nil {
 		return err
 	}
@@ -234,7 +234,7 @@ func (c *Controller) Open() error {
 	if err != nil {
 		return c.abandonOpen(err)
 	}
-	st, err := store.OpenStore(cfg.Database)
+	st, err := store.OpenStore(ctx, cfg.Database)
 	if err != nil && !errors.Is(err, store.ErrUnavailable) {
 		return c.abandonOpen(errors.Join(err, ownership.Close()))
 	}
@@ -274,19 +274,19 @@ func (c *Controller) Open() error {
 		return nil
 	}
 	c.store = st
-	blocked, err := st.BlockedAccounts(context.Background())
+	blocked, err := st.BlockedAccounts(ctx)
 	if err != nil {
 		c.unavailable(stateStore, "reading blocked accounts: "+err.Error())
 		return nil
 	}
 	c.blocked.Store(&blocked)
-	addresses, err := st.BlockedAddresses(context.Background())
+	addresses, err := st.BlockedAddresses(ctx)
 	if err != nil {
 		c.unavailable(stateStore, "reading blocked addresses: "+err.Error())
 		return nil
 	}
 	c.publishAddresses(addresses)
-	if used, err := st.LoadPermitUse(context.Background()); err != nil {
+	if used, err := st.LoadPermitUse(ctx); err != nil {
 		c.logger.Error("loading persisted permission use", "error", err)
 	} else {
 		snap := monitor.PermitSnapshot{Since: used.Since, Requests: used.Requests, Used: make(map[[2]string]time.Time, len(used.Used))}

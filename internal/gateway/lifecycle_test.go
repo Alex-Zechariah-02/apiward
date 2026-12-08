@@ -107,7 +107,7 @@ func assertReleased(t *testing.T, c *controller.Controller, cfg controller.Confi
 		t.Fatal("the audit file is still open")
 	}
 	if _, err := os.Stat(cfg.Database); err == nil {
-		st, err := store.OpenStore(cfg.Database)
+		st, err := store.OpenStore(t.Context(), cfg.Database)
 		if err != nil && !errors.Is(err, store.ErrUnavailable) {
 			t.Fatalf("the database lock is still held: %v", err)
 		}
@@ -259,7 +259,7 @@ func TestControllerRefusesInvalidConfiguration(t *testing.T) {
 			if gatewaytest.Dialable(e.Admin) {
 				t.Fatal("a listener is open")
 			}
-			st, err := store.OpenStore(e.Database)
+			st, err := store.OpenStore(t.Context(), e.Database)
 			if err != nil {
 				t.Fatalf("the database is held: %v", err)
 			}

@@ -131,7 +131,7 @@ func TestMigrateFromVersionThree(t *testing.T) {
 	expectVersion3 := func(stage string) {
 		t.Helper()
 		db := gatewaytest.Inspect(t, e.Database)
-		if err := store.CheckDatabaseSchema(db, 3); err != nil || gatewaytest.Count(t, db, `PRAGMA user_version`) != 3 {
+		if err := store.CheckDatabaseSchema(t.Context(), db, 3); err != nil || gatewaytest.Count(t, db, `PRAGMA user_version`) != 3 {
 			t.Fatalf("%s: not the version 3 schema: %v", stage, err)
 		}
 		db.Close()
@@ -149,7 +149,7 @@ func TestMigrateFromVersionThree(t *testing.T) {
 	e.Stop()
 
 	// The database is held as a running gateway holds its own.
-	held, err := store.Connect(e.Database, "WAL")
+	held, err := store.Connect(t.Context(), e.Database, "WAL")
 	if err != nil {
 		t.Fatal(err)
 	}

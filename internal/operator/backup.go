@@ -74,7 +74,7 @@ func runBackup(o *operatorContext, flags map[string]string) (code int, err error
 		existingSum = sum
 		existingInfo = info
 	}
-	st, err := store.OpenStore(o.config.Database)
+	st, err := store.OpenStore(o.ctx, o.config.Database)
 	if err != nil {
 		return 1, err
 	}

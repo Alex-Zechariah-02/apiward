@@ -178,7 +178,7 @@ func runInstall(o *operatorContext, flags map[string]string) (int, error) {
 }
 
 func runMigrate(o *operatorContext) (int, error) {
-	st, from, err := store.OpenForMigration(o.config.Database)
+	st, from, err := store.OpenForMigration(o.ctx, o.config.Database)
 	if err != nil {
 		return 1, err
 	}

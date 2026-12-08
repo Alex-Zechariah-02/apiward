@@ -15,7 +15,7 @@ func TestMigrateAddsPermitUseTables(t *testing.T) {
 		t.Fatalf("DatabaseVersion = %d, want >= 10", DatabaseVersion)
 	}
 	path := filepath.Join(t.TempDir(), "v9.db")
-	db, err := Connect(path, "WAL")
+	db, err := Connect(t.Context(), path, "WAL")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestMigrateAddsPermitUseTables(t *testing.T) {
 	}
 	db.Close()
 
-	st, from, err := OpenForMigration(path)
+	st, from, err := OpenForMigration(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,7 +18,7 @@ func TestEnrolmentExpiryAtConsumption(t *testing.T) {
 		t.Run(delta.String(), func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
 			gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
-			st, err := store.OpenStore(e.Database)
+			st, err := store.OpenStore(t.Context(), e.Database)
 			if err != nil {
 				t.Fatal(err)
 			}

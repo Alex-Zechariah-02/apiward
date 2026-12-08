@@ -29,7 +29,7 @@ func TestNativeOperatorWindowsAccess(t *testing.T) {
 		t.Fatalf("backup exit %d: %s", code, out)
 	}
 	// An open store keeps the -wal and -shm sidecars present for inspection.
-	st, err := store.OpenStore(e.Database)
+	st, err := store.OpenStore(t.Context(), e.Database)
 	if err != nil {
 		t.Fatal(err)
 	}

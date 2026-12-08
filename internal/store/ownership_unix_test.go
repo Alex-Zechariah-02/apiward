@@ -23,7 +23,7 @@ func TestPrivateFiles(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "gateway.db")
 			storetest.Seed(t, path, storetest.Policy(false), storetest.Options{})
-			if st, err := store.OpenStore(path); err != nil {
+			if st, err := store.OpenStore(t.Context(), path); err != nil {
 				t.Fatalf("private files refused: %v", err)
 			} else {
 				st.Close()
@@ -37,7 +37,7 @@ func TestPrivateFiles(t *testing.T) {
 			if err := os.Chmod(target, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			_, err := store.OpenStore(path)
+			_, err := store.OpenStore(t.Context(), path)
 			if !errors.Is(err, store.ErrUnavailable) || !errors.Is(err, filecheck.ErrShared) {
 				t.Fatalf("%s readable by others: %v", tc.name, err)
 			}

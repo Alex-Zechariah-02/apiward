@@ -29,17 +29,17 @@ func TestConnectionAndConstraints(t *testing.T) {
 		t.Fatal(err)
 	}
 	plain.SetMaxOpenConns(1)
-	if err := store.Verify(plain); !errors.Is(err, store.ErrUnavailable) || !errors.Is(err, store.ErrForeignKeys) {
+	if err := store.Verify(t.Context(), plain); !errors.Is(err, store.ErrUnavailable) || !errors.Is(err, store.ErrForeignKeys) {
 		t.Fatalf("verify without foreign keys: %v", err)
 	}
 	plain.Close()
 
-	db, err := store.Connect(e.Database, "WAL")
+	db, err := store.Connect(t.Context(), e.Database, "WAL")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := store.Verify(db); err != nil {
+	if err := store.Verify(t.Context(), db); err != nil {
 		t.Fatalf("verify on a production connection: %v", err)
 	}
 	violations := []struct {
@@ -87,7 +87,7 @@ func TestOverrideResolutionConstraints(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
-	db, err := store.Connect(e.Database, "WAL")
+	db, err := store.Connect(t.Context(), e.Database, "WAL")
 	if err != nil {
 		t.Fatal(err)
 	}

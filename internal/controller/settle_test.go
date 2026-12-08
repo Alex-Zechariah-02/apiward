@@ -20,7 +20,7 @@ func TestRestartReusesSettlementIntents(t *testing.T) {
 	deadline := now.Add(-time.Minute)
 	base := storetest.Protected()
 	storetest.Seed(t, e.database, base, storetest.Options{Provisional: &base, Deadline: deadline})
-	db, err := store.OpenStore(e.database)
+	db, err := store.OpenStore(t.Context(), e.database)
 	if err != nil {
 		t.Fatal(err)
 	}

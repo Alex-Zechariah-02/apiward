@@ -56,7 +56,7 @@ func TestMigrateConvertsAutoVacuum(t *testing.T) {
 	if err := CreatePrivate(path); err != nil {
 		t.Fatal(err)
 	}
-	db, err := Connect(path, "WAL")
+	db, err := Connect(t.Context(), path, "WAL")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestMigrateConvertsAutoVacuum(t *testing.T) {
 	}
 	db.Close()
 
-	s, from, err := OpenForMigration(path)
+	s, from, err := OpenForMigration(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

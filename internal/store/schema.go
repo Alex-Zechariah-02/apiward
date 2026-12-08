@@ -18,8 +18,8 @@ import (
 
 // CheckDatabaseSchema compares the database schema with the one the
 // migrations up to version create.
-func CheckDatabaseSchema(db *sql.DB, version int) error {
-	return checkSchema(context.Background(), db, version)
+func CheckDatabaseSchema(ctx context.Context, db *sql.DB, version int) error {
+	return checkSchema(ctx, db, version)
 }
 
 // checkSchema compares the schema q sees, a connection or a transaction, with
@@ -29,7 +29,7 @@ func checkSchema(ctx context.Context, q querier, version int) error {
 	if err != nil {
 		return fmt.Errorf("%w: reading schema: %w", ErrUnavailable, err)
 	}
-	expected, err := referenceObjects(version)
+	expected, err := referenceObjects(ctx, version)
 	if err != nil {
 		return fmt.Errorf("building reference schema: %w", err)
 	}
@@ -191,7 +191,7 @@ func word(r rune) bool {
 
 // referenceObjects describes the schema of the migrations up to version
 // applied to an empty in-memory database.
-func referenceObjects(version int) (map[string]string, error) {
+func referenceObjects(ctx context.Context, version int) (map[string]string, error) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		return nil, err
@@ -200,7 +200,6 @@ func referenceObjects(version int) (map[string]string, error) {
 	// One connection: every further connection to :memory: would be another,
 	// empty database.
 	db.SetMaxOpenConns(1)
-	ctx := context.Background()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err

@@ -69,7 +69,7 @@ func checkBackupDatabase(ctx context.Context, backup string, manifest backupMani
 	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&check); err != nil || check != "ok" {
 		return fmt.Errorf("the backup fails the integrity check: %w %s", err, check)
 	}
-	if err := store.Verify(db); err != nil {
+	if err := store.Verify(ctx, db); err != nil {
 		return fmt.Errorf("the backup is not usable: %w", err)
 	}
 	var installation, mode string
@@ -97,7 +97,7 @@ func checkLive(ctx context.Context, live, installation string) error {
 		// Opening and closing the store folds a write-ahead log a stopped
 		// gateway left back into the database; unavailable authority is
 		// checked below.
-		st, err := store.OpenStore(live)
+		st, err := store.OpenStore(ctx, live)
 		if err == nil {
 			err = st.Close()
 		}
