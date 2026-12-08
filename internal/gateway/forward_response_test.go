@@ -200,9 +200,16 @@ func TestNativeForwardingResponses(t *testing.T) {
 	t.Run("protocol switch refused", func(t *testing.T) {
 		closed := make(chan struct{})
 		set(func(w http.ResponseWriter, r *http.Request) {
-			conn, buffered, _ := http.NewResponseController(w).Hijack()
+			conn, buffered, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Errorf("hijacking the upstream connection for a protocol switch: %v", err)
+				return
+			}
 			defer conn.Close()
-			buffered.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+			if _, err := buffered.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"); err != nil {
+				t.Errorf("writing the protocol switch response: %v", err)
+				return
+			}
 			buffered.Flush()
 			if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
 				t.Errorf("setting the read deadline: %v", err)

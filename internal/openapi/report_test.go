@@ -96,7 +96,11 @@ func TestExportResponses(t *testing.T) {
 				t.Fatalf("%s %s responses are %T, not an object", method, path, op["responses"])
 			}
 			want := []string{"default", "400", "403", "429", "502", "503", "504"}
-			if security, _ := op["security"].([]any); len(security) > 0 {
+			security, ok := op["security"].([]any)
+			if !ok {
+				t.Fatalf("%s %s security is %T, not a list", method, path, op["security"])
+			}
+			if len(security) > 0 {
 				want = append(want, "401")
 			}
 			if body, present := op["requestBody"].(map[string]any); present {

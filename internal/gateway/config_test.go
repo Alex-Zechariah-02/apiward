@@ -125,13 +125,18 @@ func TestNativeConfigSettings(t *testing.T) {
 			t.Fatalf("gateway is %T, want map[string]any", raw)
 		}
 		section["database"] = filepath.Join(dir, "$${state}.db")
-		maps.Copy(s["gateway"].(map[string]any), map[string]any{
+		maps.Copy(section, map[string]any{
 			"admin_idle_timeout": "10m", "admin_session_lifetime": "1h", "admin_sessions": 3, "audit_timeout": "1s",
 			"audit_max_bytes": 1 << 20, "audit_max_files": 4, "admin_ui": "${APIWARD_TEST_DASHBOARD}",
 			"audit_when_full": "evict_oldest", "shutdown_grace": "30s", "shutdown_delay": "2s", "audit_sync_window": "2ms",
 			"audit_prefill": false,
 		})
-		maps.Copy(s["data"].(map[string]any), map[string]any{
+		rawData := s["data"]
+		data, ok := rawData.(map[string]any)
+		if !ok {
+			t.Fatalf("data is %T, want map[string]any", rawData)
+		}
+		maps.Copy(data, map[string]any{
 			"max_body_bytes": 2048, "max_header_bytes": 32768, "read_header_timeout": "2s", "read_timeout": "3s",
 			"write_timeout": "4s", "idle_timeout": "1m", "max_in_flight": 512, "ipv6_rate_prefix": 56, "trusted_proxies": []string{"10.0.0.0/8", "192.0.2.7"}, "max_connections": 100, "http2": false,
 		})

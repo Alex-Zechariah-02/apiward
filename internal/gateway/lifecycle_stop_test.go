@@ -43,8 +43,10 @@ func TestStopIsBoundedByStuckAdminRequest(t *testing.T) {
 	defer conn.Close()
 	// The handler waits for a body that never arrives, up to the admin read
 	// timeout, twice the shutdown wait.
-	fmt.Fprintf(conn, "POST /admin/session HTTP/1.1\r\nHost: %s\r\nOrigin: %s\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{",
-		e.Admin, e.AdminOrigin())
+	if _, err := fmt.Fprintf(conn, "POST /admin/session HTTP/1.1\r\nHost: %s\r\nOrigin: %s\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{",
+		e.Admin, e.AdminOrigin()); err != nil {
+		t.Fatalf("writing the stuck admin request: %v", err)
+	}
 	<-entered
 
 	started := time.Now()

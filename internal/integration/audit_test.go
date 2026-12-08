@@ -163,8 +163,12 @@ func TestEventsCoverEveryDecisionClass(t *testing.T) {
 		if tc.stage != "ROUTE" && ev["generation"] != g {
 			t.Errorf("%s: generation %v, want %s", tc.name, ev["generation"], g)
 		}
-		stamp, err := time.Parse(time.RFC3339Nano, ev["time"].(string))
-		if err != nil || !strings.HasSuffix(ev["time"].(string), "Z") || stamp.Before(started.Add(-time.Second)) || stamp.After(time.Now().Add(time.Second)) {
+		timestamp, ok := ev["time"].(string)
+		if !ok {
+			t.Fatalf("%s: time %v is %T, want string", tc.name, ev["time"], ev["time"])
+		}
+		stamp, err := time.Parse(time.RFC3339Nano, timestamp)
+		if err != nil || !strings.HasSuffix(timestamp, "Z") || stamp.Before(started.Add(-time.Second)) || stamp.After(time.Now().Add(time.Second)) {
 			t.Errorf("%s: time %v is not a current server UTC time", tc.name, ev["time"])
 		}
 		// Stages after the terminal one were not evaluated.
@@ -195,7 +199,11 @@ func TestEventsCoverEveryDecisionClass(t *testing.T) {
 			t.Fatalf("event kind %v is %T, want string", ev["kind"], ev["kind"])
 		}
 		kinds[kind] = true
-		ids = append(ids, ev["event_id"].(string))
+		id, ok := ev["event_id"].(string)
+		if !ok {
+			t.Fatalf("event_id %v is %T, want string", ev["event_id"], ev["event_id"])
+		}
+		ids = append(ids, id)
 	}
 	if len(slices.Compact(slices.Sorted(slices.Values(ids)))) != len(ids) {
 		t.Fatal("event identities repeat")

@@ -41,7 +41,9 @@ func TestFetchStalledViewerCannotBlockEnforcement(t *testing.T) {
 	if err := connection.SetReadBuffer(1024); err != nil {
 		t.Fatal(err)
 	}
-	fmt.Fprintf(connection, "GET /admin/events/stream HTTP/1.1\r\nHost: %s\r\nAccept: text/event-stream\r\nCookie: %s=%s\r\n\r\n", e.Admin, gatewaytest.AdminCookie, admin.Cookie)
+	if _, err := fmt.Fprintf(connection, "GET /admin/events/stream HTTP/1.1\r\nHost: %s\r\nAccept: text/event-stream\r\nCookie: %s=%s\r\n\r\n", e.Admin, gatewaytest.AdminCookie, admin.Cookie); err != nil {
+		t.Fatal(err)
+	}
 	response, err := http.ReadResponse(bufio.NewReader(connection), nil)
 	if err != nil {
 		t.Fatal(err)

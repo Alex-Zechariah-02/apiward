@@ -133,7 +133,6 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 			t.Fatalf("pause before the header: %d %q", code, body)
 		}
 	})
-
 	t.Run("partial then closed", func(t *testing.T) {
 		// The upstream declares twice the bytes it sends. A response the
 		// gateway had only begun buffering never reaches the client; a longer
@@ -146,7 +145,9 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 			sent := tc.sent
 			set(func(w http.ResponseWriter, r *http.Request) {
 				conn, buffered, _ := http.NewResponseController(w).Hijack()
-				fmt.Fprintf(buffered, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s", 2*sent, strings.Repeat("x", sent))
+				if _, err := fmt.Fprintf(buffered, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s", 2*sent, strings.Repeat("x", sent)); err != nil {
+					t.Errorf("writing the declared-length response: %v", err)
+				}
 				buffered.Flush()
 				conn.Close()
 			})
@@ -177,7 +178,6 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 			}
 		}
 	})
-
 	t.Run("client leaves during the response", func(t *testing.T) {
 		cancelled := make(chan struct{})
 		set(func(w http.ResponseWriter, r *http.Request) {

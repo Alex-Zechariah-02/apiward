@@ -59,6 +59,7 @@ func TestLibraryLifecycle(t *testing.T) {
 	lib := openEmbedded(e)
 	host := httptest.NewServer(lib)
 	defer host.Close()
+	client := &http.Client{Timeout: requestTimeout}
 
 	early := httptest.NewRecorder()
 	lib.ServeHTTP(early, httptest.NewRequest(http.MethodGet, "/a/x", nil))
@@ -89,7 +90,7 @@ func TestLibraryLifecycle(t *testing.T) {
 	}
 	answer := make(chan *http.Response, 1)
 	go func() {
-		resp, err := http.Get(host.URL + "/a/held")
+		resp, err := client.Get(host.URL + "/a/held")
 		if err != nil {
 			t.Error(err)
 		}
@@ -104,7 +105,7 @@ func TestLibraryLifecycle(t *testing.T) {
 		stopped <- err
 	}()
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "refusals once Stop began", func() bool {
-		resp, err := http.Get(host.URL + "/a/x")
+		resp, err := client.Get(host.URL + "/a/x")
 		if err != nil {
 			return false
 		}
@@ -151,8 +152,9 @@ func TestPrefixMount(t *testing.T) {
 	mux.Handle("/api/", http.StripPrefix("/api", lib))
 	host := httptest.NewServer(mux)
 	defer host.Close()
+	client := &http.Client{Timeout: requestTimeout}
 
-	resp, err := http.Get(host.URL + "/api/a/%41")
+	resp, err := client.Get(host.URL + "/api/a/%41")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +166,7 @@ func TestPrefixMount(t *testing.T) {
 	if ev := auditRecord(e, resp.Header.Get("X-Request-Id"), "request.forwarded"); ev == nil || ev["path"] != "/a/A" {
 		t.Fatalf("prefixed request recorded as %v", ev)
 	}
-	resp, err = http.Get(host.URL + "/api/a%2Fx")
+	resp, err = client.Get(host.URL + "/api/a%2Fx")
 	if err != nil {
 		t.Fatal(err)
 	}

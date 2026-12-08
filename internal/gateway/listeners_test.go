@@ -87,7 +87,7 @@ func TestDataListenerTLSFiles(t *testing.T) {
 		for _, c := range []*x509.Certificate{first, g.certificate.current.Load().Leaf} {
 			roots.AddCert(c)
 		}
-		client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}, ForceAttemptHTTP2: true}}
+		client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}, ForceAttemptHTTP2: true}, Timeout: requestTimeout}
 		reply, err := client.Get("https://" + e.DataAddr + "/a/x")
 		if err != nil {
 			t.Fatal(err)

@@ -196,8 +196,12 @@ func TestLifecycleUnderLoad(t *testing.T) {
 	// The audit records of an unexpected answer say which stage gave it.
 	unexpected.Range(func(key, id any) bool {
 		var records []map[string]any
-		if id != "" {
-			records = e.RequestEvents(id.(string), 1)
+		requestID, ok := id.(string)
+		if !ok {
+			t.Fatalf("unexpected answer request id %v is %T, want string", id, id)
+		}
+		if requestID != "" {
+			records = e.RequestEvents(requestID, 1)
 		}
 		t.Errorf("unexpected answer: %v; audit: %v", key, records)
 		return true

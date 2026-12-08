@@ -98,12 +98,18 @@ func TestAuditGateAndSecretSafety(t *testing.T) {
 		name    string
 		prepare func(e *gatewaytest.Env)
 	}{
-		{"audit file cannot be opened", func(e *gatewaytest.Env) { os.Mkdir(e.AuditLog, 0o700) }},
+		{"audit file cannot be opened", func(e *gatewaytest.Env) {
+			if err := os.Mkdir(e.AuditLog, 0o700); err != nil {
+				e.T.Fatal(err)
+			}
+		}},
 		{"audit file read-only", func(e *gatewaytest.Env) {
 			if err := os.WriteFile(e.AuditLog, nil, 0o600); err != nil {
 				e.T.Fatal(err)
 			}
-			os.Chmod(e.AuditLog, 0o400)
+			if err := os.Chmod(e.AuditLog, 0o400); err != nil {
+				e.T.Fatal(err)
+			}
 			e.T.Cleanup(func() { os.Chmod(e.AuditLog, 0o600) })
 		}},
 		{"audit path is a symbolic link", func(e *gatewaytest.Env) {

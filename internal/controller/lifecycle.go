@@ -14,6 +14,9 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
+// errStopped refuses work on a controller that Stop has ended.
+var errStopped = errors.New("controller stopped")
+
 // ShutdownWait bounds how long Stop waits for admin requests in progress; the
 // native gateway waits that long for the requests of both its listeners
 // together.
@@ -44,7 +47,7 @@ func (c *Controller) beginOpen() error {
 	defer c.mu.Unlock()
 	switch {
 	case c.stopped():
-		return errors.New("controller stopped")
+		return errStopped
 	case c.phase != phasePrepared:
 		return errors.New("controller already opened")
 	}
@@ -72,7 +75,7 @@ func (c *Controller) Start(admin http.Handler) error {
 	defer c.mu.Unlock()
 	switch {
 	case c.stopped():
-		return errors.New("controller stopped")
+		return errStopped
 	case c.phase == phaseStarted:
 		return errors.New("controller already started")
 	case c.phase != phaseOpen:

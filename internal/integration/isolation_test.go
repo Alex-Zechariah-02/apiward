@@ -5,6 +5,7 @@ package integration
 
 import (
 	"bytes"
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -204,6 +205,11 @@ func wslHostAddress(t *testing.T) string {
 	return fields[2]
 }
 
+const (
+	connectFailed    = 7
+	operationTimeout = 28
+)
+
 // fromWSL requests addr+path with curl inside WSL, sending any given header
 // lines, and returns the HTTP status; "000" means no connection was made.
 func fromWSL(t *testing.T, addr, path string, headers ...string) string {
@@ -212,6 +218,14 @@ func fromWSL(t *testing.T, addr, path string, headers ...string) string {
 	for _, h := range headers {
 		args = append(args, "-H", h)
 	}
-	out, _ := exec.Command("wsl.exe", append(args, "http://"+addr+path)...).Output()
-	return strings.TrimSpace(string(out))
+	out, err := exec.Command("wsl.exe", append(args, "http://"+addr+path)...).Output()
+	status := strings.TrimSpace(string(out))
+	if err != nil {
+		var exit *exec.ExitError
+		blocked := errors.As(err, &exit) && (exit.ExitCode() == connectFailed || exit.ExitCode() == operationTimeout)
+		if !blocked || status != "000" {
+			t.Fatalf("curl in WSL: %v", err)
+		}
+	}
+	return status
 }

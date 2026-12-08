@@ -129,7 +129,11 @@ func TestOutcomeFailureStopsLaterAdmissions(t *testing.T) {
 	for _, ev := range events {
 		recovered = recovered || (ev["kind"] == "audit.recovered" && ev["reason"] == "sync_failed")
 		if ev["kind"] == "audit.loss" {
-			lost += ev["lost"].(float64)
+			loss, ok := ev["lost"].(float64)
+			if !ok {
+				t.Fatalf("lost field %v is %T, want float64", ev["lost"], ev["lost"])
+			}
+			lost += loss
 		}
 	}
 	if !recovered || lost < 1 {
@@ -139,7 +143,11 @@ func TestOutcomeFailureStopsLaterAdmissions(t *testing.T) {
 	e.Stop()
 	var admitted bool
 	for _, file := range gatewaytest.RotatedAudit(t, e.AuditLog) {
-		if found, _ := gatewaytest.ParseAudit(gatewaytest.ReadAudit(t, file), filepath.Base(file)); gatewaytest.FindEvent(found, "request.admitted", id) != nil {
+		found, err := gatewaytest.ParseAudit(gatewaytest.ReadAudit(t, file), filepath.Base(file))
+		if err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		if gatewaytest.FindEvent(found, "request.admitted", id) != nil {
 			admitted = gatewaytest.FindEvent(found, "request.forwarded", id) == nil
 		}
 	}

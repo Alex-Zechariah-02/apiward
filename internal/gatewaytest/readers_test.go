@@ -32,7 +32,9 @@ func cutServer(t *testing.T) string {
 				return
 			}
 			if _, err := http.ReadRequest(bufio.NewReader(conn)); err == nil {
-				conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 10\r\nContent-Type: application/json\r\n\r\n{\"a\""))
+				if _, err := conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 10\r\nContent-Type: application/json\r\n\r\n{\"a\"")); err != nil {
+					t.Errorf("write cut response: %v", err)
+				}
 			}
 			conn.Close()
 		}

@@ -22,9 +22,11 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
+const metricsClientTimeout = 10 * time.Second
+
 func scrapeMetrics(t *testing.T, addr string) string {
 	t.Helper()
-	resp, err := http.Get("http://" + addr + "/metrics")
+	resp, err := (&http.Client{Timeout: metricsClientTimeout}).Get("http://" + addr + "/metrics")
 	if err != nil {
 		t.Fatalf("scrape /metrics: %v", err)
 	}

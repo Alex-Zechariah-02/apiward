@@ -174,9 +174,13 @@ func TestStopDuringOpenReleasesDeployment(t *testing.T) {
 			t.Fatal(err)
 		}
 		var wg sync.WaitGroup
-		wg.Go(func() { c.Open() })
+		var openErr error
+		wg.Go(func() { openErr = c.Open() })
 		c.Stop()
 		wg.Wait()
+		if openErr != nil && !errors.Is(openErr, errStopped) {
+			t.Fatalf("Open during the stop race: %v", openErr)
+		}
 		lock, err := store.LockDeployment(e.database)
 		if err != nil {
 			t.Fatalf("the deployment stayed held after a stop during Open: %v", err)

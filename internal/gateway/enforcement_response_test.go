@@ -14,11 +14,14 @@ import (
 	"net/textproto"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/forward"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
+
+const requestTimeout = 5 * time.Second
 
 // The forwarder's response and failures reach the client and the outcome
 // event truthfully: a failure before any response is answered by the gateway
@@ -50,7 +53,8 @@ func TestEnforcementResponses(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp, err := http.DefaultClient.Do(req)
+		client := &http.Client{Timeout: requestTimeout}
+		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -141,7 +145,8 @@ func TestEnforcementResponses(t *testing.T) {
 		}
 		result := make(chan error, 1)
 		go func() {
-			resp, err := http.DefaultClient.Do(req)
+			client := &http.Client{Timeout: requestTimeout}
+			resp, err := client.Do(req)
 			if err == nil {
 				resp.Body.Close()
 			}

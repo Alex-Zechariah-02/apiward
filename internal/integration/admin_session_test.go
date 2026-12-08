@@ -45,8 +45,12 @@ func TestAdminSessions(t *testing.T) {
 			t.Fatalf("session token is not 32 random bytes: %d %v", len(raw), err)
 		}
 		view := fromJSON[map[string]any](t, body)
-		if view["name"] != gatewaytest.HarnessAdmin || view["csrf_token"] == cookie || len(view["csrf_token"].(string)) != 43 {
-			t.Fatalf("session view: name %v, CSRF token of %d characters, equal to the cookie %t", view["name"], len(view["csrf_token"].(string)), view["csrf_token"] == cookie)
+		csrf, ok := view["csrf_token"].(string)
+		if !ok {
+			t.Fatalf("session CSRF token %v is %T, want string", view["csrf_token"], view["csrf_token"])
+		}
+		if view["name"] != gatewaytest.HarnessAdmin || csrf == cookie || len(csrf) != 43 {
+			t.Fatalf("session view: name %v, CSRF token of %d characters, equal to the cookie %t", view["name"], len(csrf), csrf == cookie)
 		}
 		if strings.Contains(body, "argon2") || strings.Contains(body, gatewaytest.HarnessPassword) {
 			t.Fatal("session view discloses the credential")
@@ -258,7 +262,10 @@ func TestAdminEventsAreSecretSafe(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ev := range events {
-		kind := ev["kind"].(string)
+		kind, ok := ev["kind"].(string)
+		if !ok {
+			t.Fatalf("event kind %v is %T, want string", ev["kind"], ev["kind"])
+		}
 		if (strings.HasPrefix(kind, "admin.") && kind != "admin.rejected") || strings.HasPrefix(kind, "transition.") {
 			if ev["actor"] != "root" && ev["actor"] != "operator:"+account.Username {
 				t.Errorf("event %s attributed to %v", kind, ev["actor"])

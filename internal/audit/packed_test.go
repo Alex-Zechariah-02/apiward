@@ -54,13 +54,12 @@ func TestPackedReadsAtOffsets(t *testing.T) {
 		}
 	}
 	// Any gzip reader reads the members as one stream.
-	file, _ := os.Open(gz)
-	defer file.Close()
-	zr, err := gzip.NewReader(file)
+	data, err := os.ReadFile(gz)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if all, err := io.ReadAll(zr); err != nil || !bytes.Equal(all, content.Bytes()) {
+	} else if zr, err := gzip.NewReader(bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	} else if all, err := io.ReadAll(zr); err != nil || !bytes.Equal(all, content.Bytes()) {
 		t.Fatalf("stream read differs (%v)", err)
 	}
 }

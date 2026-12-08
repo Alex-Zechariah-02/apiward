@@ -117,7 +117,15 @@ func TestInFlightReleased(t *testing.T) {
 		t.Fatalf("third request: %d, %d records", rec.Code, len(records))
 	}
 	for _, e := range records {
-		if ms, _ := e["duration_ms"].(float64); ms < 0 || ms > 10_000 {
+		value, present := e["duration_ms"]
+		if !present {
+			continue
+		}
+		ms, ok := value.(float64)
+		if !ok {
+			t.Fatalf("duration_ms %v has type %T, want number", value, value)
+		}
+		if ms < 0 || ms > 10_000 {
 			t.Fatalf("duration %v ms recorded for an immediate request", e["duration_ms"])
 		}
 	}

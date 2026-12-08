@@ -143,13 +143,37 @@ func TestEventEnvelopeReflectsStagesReached(t *testing.T) {
 			if ev["kind"] != want.kind || ev["stage"] != want.stage || ev["decision"] != want.decision {
 				t.Errorf("%s: event %v, want kind %s stage %s decision %s", tc.name, ev, want.kind, want.stage, want.decision)
 			}
-			if code, _ := ev["error"].(string); code != want.errorCode {
+			code := ""
+			if value, present := ev["error"]; present {
+				text, ok := value.(string)
+				if !ok {
+					t.Fatalf("%s: error %v is %T, want string", tc.name, value, value)
+				}
+				code = text
+			}
+			if code != want.errorCode {
 				t.Errorf("%s: error %q, want %q", tc.name, code, want.errorCode)
 			}
-			if status, _ := ev["status"].(float64); int(status) != want.status {
+			status := 0.0
+			if value, present := ev["status"]; present {
+				number, ok := value.(float64)
+				if !ok {
+					t.Fatalf("%s: status %v is %T, want float64", tc.name, value, value)
+				}
+				status = number
+			}
+			if int(status) != want.status {
 				t.Errorf("%s: status %v, want %d", tc.name, ev["status"], want.status)
 			}
-			if op, _ := ev["operation"].(string); op != want.operation {
+			op := ""
+			if value, present := ev["operation"]; present {
+				text, ok := value.(string)
+				if !ok {
+					t.Fatalf("%s: operation %v is %T, want string", tc.name, value, value)
+				}
+				op = text
+			}
+			if op != want.operation {
 				t.Errorf("%s: operation %q, want %q", tc.name, op, want.operation)
 			}
 			if want.stage != "INGRESS" && (ev["generation"] != g || ev["profile"] != policy.ProfileCore) {
@@ -229,7 +253,11 @@ func TestEventsResistInjectionAndLeakage(t *testing.T) {
 		if ev["request_id"] == "forged" || ev["generation"] == "forged" {
 			t.Fatalf("client header copied into the event: %v", ev)
 		}
-		if path, _ := ev["path"].(string); ev["path_truncated"] == true {
+		if ev["path_truncated"] == true {
+			path, ok := ev["path"].(string)
+			if !ok {
+				t.Fatalf("truncated path %v is %T, want string", ev["path"], ev["path"])
+			}
 			truncated = len(path) == audit.MaxLoggedPath
 		}
 	}

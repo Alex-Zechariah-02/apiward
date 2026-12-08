@@ -66,7 +66,12 @@ func TestNativeConfigRefusals(t *testing.T) {
 		{"no audit log", string(configDocument(t, dir, remove("gateway", "audit_log"))), "gateway.audit_log is required", "gateway.audit_log"},
 		{"no admin address", string(configDocument(t, dir, remove("gateway", "admin_listen"))), "gateway.admin_listen is required", "gateway.admin_listen"},
 		{"no trust key", string(configDocument(t, dir, func(s map[string]any) {
-			delete(gatewaytest.Section(s, "gateway")["jwt"].(map[string]any), "keys")
+			raw := gatewaytest.Section(s, "gateway")["jwt"]
+			jwt, ok := raw.(map[string]any)
+			if !ok {
+				t.Fatalf("gateway.jwt is %T, want map[string]any", raw)
+			}
+			delete(jwt, "keys")
 		})), "gateway.jwt.keys must contain", "gateway.jwt.keys"},
 		{"no trust configuration", string(configDocument(t, dir, remove("gateway", "jwt"))), "gateway.jwt.issuer is required", "gateway.jwt.issuer"},
 		{"no data section", string(configDocument(t, dir, func(s map[string]any) { delete(s, "data") })), "data.listen is required", "data.listen"},

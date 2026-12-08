@@ -97,7 +97,9 @@ func TestConcurrencyAndLockContention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	file.WriteAt([]byte(partial), end)
+	if _, err := file.WriteAt([]byte(partial), end); err != nil {
+		t.Fatal(err)
+	}
 	file.Close()
 	for _, command := range [][]string{
 		{"enrol", "--admin", "late", "--permissions", "read"},

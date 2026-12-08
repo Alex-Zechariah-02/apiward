@@ -30,7 +30,10 @@ func TestTrustMaterialValidation(t *testing.T) {
 		}
 		return path
 	}
-	small, _ := rsa.GenerateKey(rand.Reader, 1024)
+	small, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
 	smallDER, err := x509.MarshalPKIXPublicKey(&small.PublicKey)
 	if err != nil {
 		t.Fatal(err)

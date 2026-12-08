@@ -256,7 +256,7 @@ func TestNativeAdmissionStatus(t *testing.T) {
 			t.Fatalf("past the deadline %+v", s)
 		}
 		// Readiness follows the same admission decision.
-		reply, err := http.Get("http://" + e.Metrics + "/readyz")
+		reply, err := (&http.Client{Timeout: metricsClientTimeout}).Get("http://" + e.Metrics + "/readyz")
 		if err != nil {
 			t.Fatal(err)
 		}

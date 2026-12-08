@@ -122,7 +122,7 @@ func TestExportOpenAPI(t *testing.T) {
 	// is reported instead of written.
 	t.Run("root prefix", func(t *testing.T) {
 		doc, report, _ := exported(t, shop, ExportOptions{API: "audit"}, JSON)
-		if paths, _ := doc["paths"].(map[string]any); len(paths) != 0 {
+		if paths, ok := doc["paths"].(map[string]any); !ok || len(paths) != 0 {
 			t.Fatalf("paths %v", doc["paths"])
 		}
 		if len(report.Changed) != 1 || report.Changed[0].Field != "target" || !strings.Contains(report.Changed[0].Note, "Not exported") {

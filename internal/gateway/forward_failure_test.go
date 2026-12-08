@@ -66,12 +66,20 @@ func TestNativeForwardingFailuresBeforeResponse(t *testing.T) {
 		code   string
 	}{
 		{"closed before the response", func(w http.ResponseWriter, r *http.Request) bool {
-			conn, _, _ := http.NewResponseController(w).Hijack()
+			conn, _, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Errorf("hijacking the upstream connection before the response: %v", err)
+				return true
+			}
 			conn.Close()
 			return true
 		}, http.StatusBadGateway, "upstream_unavailable"},
 		{"malformed response", func(w http.ResponseWriter, r *http.Request) bool {
-			conn, buffered, _ := http.NewResponseController(w).Hijack()
+			conn, buffered, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Errorf("hijacking the upstream connection for a malformed response: %v", err)
+				return true
+			}
 			buffered.WriteString("this is not HTTP\r\n\r\n")
 			buffered.Flush()
 			conn.Close()

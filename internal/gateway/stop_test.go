@@ -109,7 +109,8 @@ func TestShutdownClosesDataBeforePolicy(t *testing.T) {
 
 	metricsDone := make(chan error, 1)
 	go func() {
-		resp, err := http.Get("http://" + e.Metrics + "/metrics")
+		client := &http.Client{Timeout: requestTimeout}
+		resp, err := client.Get("http://" + e.Metrics + "/metrics")
 		if err == nil {
 			resp.Body.Close()
 		}

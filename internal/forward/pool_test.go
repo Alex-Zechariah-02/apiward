@@ -147,7 +147,10 @@ func TestPoolNeverResends(t *testing.T) {
 							if i == 1 {
 								return
 							}
-							conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"))
+							if _, err := conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")); err != nil {
+								t.Errorf("write upstream response: %v", err)
+								return
+							}
 						}
 					})
 				}

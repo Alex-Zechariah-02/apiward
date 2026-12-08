@@ -124,7 +124,9 @@ func TestAuditRotationAndRetention(t *testing.T) {
 
 	// The operator archives the rotated files and restarts.
 	archive := filepath.Join(e.Dir, "archive")
-	os.Mkdir(archive, 0o700)
+	if err := os.Mkdir(archive, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for _, file := range rotated {
 		if err := os.Rename(file, filepath.Join(archive, filepath.Base(file))); err != nil {
 			t.Fatal(err)

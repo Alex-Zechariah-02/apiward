@@ -253,11 +253,11 @@ func (c *Controller) Open() error {
 			if err == nil {
 				c.store = st
 			}
-			return errors.New("controller stopped")
+			return errStopped
 		}
 		drain, cancel := context.WithTimeout(context.Background(), audit.AuditDrainWait)
 		defer cancel()
-		closed := []error{errors.New("controller stopped"), log.Close(drain), ownership.Close()}
+		closed := []error{errStopped, log.Close(drain), ownership.Close()}
 		if err == nil {
 			closed = append(closed, st.Close())
 		}

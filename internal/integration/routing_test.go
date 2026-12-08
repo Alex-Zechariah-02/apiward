@@ -96,7 +96,9 @@ func holdRequest(t *testing.T, e *gatewaytest.Env, holdFile, token string) (net.
 	if token != "" {
 		credential = "Authorization: Bearer " + token + "\r\n"
 	}
-	fmt.Fprintf(conn, "POST /a/item HTTP/1.1\r\nHost: gw\r\n%sContent-Type: application/json\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{\"held\":true}", credential)
+	if _, err := fmt.Fprintf(conn, "POST /a/item HTTP/1.1\r\nHost: gw\r\n%sContent-Type: application/json\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{\"held\":true}", credential); err != nil {
+		t.Fatal(err)
+	}
 	return conn, waitCapture(t, holdFile)
 }
 
@@ -211,9 +213,15 @@ func TestWaitCaptureWaitsForNewline(t *testing.T) {
 	if err := os.WriteFile(holdFile, []byte("r1"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	written := make(chan error, 1)
+	t.Cleanup(func() {
+		if err := <-written; err != nil {
+			t.Error(err)
+		}
+	})
 	go func() {
 		time.Sleep(50 * time.Millisecond)
-		_ = os.WriteFile(holdFile, []byte("r1+o2\n"), 0o600)
+		written <- os.WriteFile(holdFile, []byte("r1+o2\n"), 0o600)
 	}()
 	if got := waitCapture(t, holdFile); got != "r1+o2" {
 		t.Fatalf("waitCapture returned %q before newline, want %q", got, "r1+o2")

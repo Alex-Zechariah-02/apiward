@@ -78,8 +78,15 @@ func TestKeysReloadScope(t *testing.T) {
 	reload := settings.native.controller.ReloadKeys
 
 	save(func(g, _ map[string]any) {
-		jwt := g["jwt"].(map[string]any)
-		jwt["keys"] = append(jwt["keys"].([]pipeline.VerificationKey), pipeline.VerificationKey{Kid: "test-b", PublicKeyFile: filepath.Join(dir, "second.pem")})
+		jwt, ok := g["jwt"].(map[string]any)
+		if !ok {
+			t.Fatalf("jwt settings %#v, want an object", g["jwt"])
+		}
+		keys, ok := jwt["keys"].([]pipeline.VerificationKey)
+		if !ok {
+			t.Fatalf("jwt keys %#v, want verification keys", jwt["keys"])
+		}
+		jwt["keys"] = append(keys, pipeline.VerificationKey{Kid: "test-b", PublicKeyFile: filepath.Join(dir, "second.pem")})
 	})
 	if trust, _, _, _, err := reload(); err != nil || len(trust.Keys) != 2 {
 		t.Fatalf("key list change: %v %v", trust.Keys, err)
