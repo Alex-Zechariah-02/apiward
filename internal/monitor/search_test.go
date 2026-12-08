@@ -163,7 +163,7 @@ func TestSecurityLogSearch(t *testing.T) {
 	if files, _, err = LogFiles(active, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Search(t.Context(), files, first.Next, Query{}, 100, PageScan); err != ErrCursorGone {
+	if _, err := Search(t.Context(), files, first.Next, Query{}, 100, PageScan); !errors.Is(err, ErrCursorGone) {
 		t.Errorf("archived cursor: %v", err)
 	}
 
