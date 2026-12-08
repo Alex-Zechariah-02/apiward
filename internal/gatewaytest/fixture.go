@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"os/exec"
@@ -84,9 +85,15 @@ func StartFixtureSet(t *testing.T, binary string, extraEnv ...string) map[string
 				}
 			// Six seconds after the interrupt, then killed: a wedged fixture cannot hang the run.
 			case <-time.After(6 * time.Second):
-				cmd.Process.Kill()
-				<-exited
-				t.Errorf("fixture %s shutdown exceeded its bound", name)
+				if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+					t.Errorf("fixture %s kill failed: %v", name, err)
+				}
+				select {
+				case err := <-exited:
+					t.Errorf("fixture %s shutdown exceeded its bound: %v", name, err)
+				case <-time.After(6 * time.Second):
+					t.Errorf("fixture %s did not exit after the kill", name)
+				}
 			}
 			if strings.Contains(f.output.String(), "WARNING: DATA RACE") {
 				t.Errorf("race detected in fixture %s:\n%s", name, f.output)
