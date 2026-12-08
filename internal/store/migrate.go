@@ -59,9 +59,9 @@ func (s *DB) enableIncrementalVacuum(ctx context.Context, from int) error {
 		return err
 	}
 	if s.path != "" {
-		realPath := s.path
-		if resolved, err := filepath.EvalSymlinks(s.path); err == nil {
-			realPath = resolved
+		realPath, err := filepath.EvalSymlinks(s.path)
+		if err != nil {
+			return fmt.Errorf("resolving database path for auto-vacuum conversion: %w", err)
 		}
 		info, err := os.Stat(realPath)
 		if err != nil {
@@ -102,8 +102,11 @@ func applyAndCheck(ctx context.Context, tx *sql.Tx, from int) error {
 		return err
 	}
 	var check string
-	if err := tx.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&check); err != nil || check != "ok" {
-		return fmt.Errorf("integrity check failed: %v %s", err, check)
+	if err := tx.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&check); err != nil {
+		return fmt.Errorf("integrity check failed: %w %s", err, check)
+	}
+	if check != "ok" {
+		return fmt.Errorf("integrity check failed: %s", check)
 	}
 	var violations int
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_foreign_key_check").Scan(&violations); err != nil {

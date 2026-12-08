@@ -56,7 +56,7 @@ func Connect(path, journal string) (*sql.DB, error) {
 		if isBusy(err) {
 			return nil, errors.Join(fmt.Errorf("database %q is %w: %w", path, ErrHeld, err), db.Close())
 		}
-		return nil, errors.Join(fmt.Errorf("%w: opening database: %v", ErrUnavailable, err), db.Close())
+		return nil, errors.Join(fmt.Errorf("%w: opening database: %w", ErrUnavailable, err), db.Close())
 	}
 	return db, nil
 }
@@ -95,12 +95,15 @@ func Verify(db *sql.DB) error {
 		return fmt.Errorf("%w (%v)", ErrForeignKeys, err)
 	}
 	var check string
-	if err := db.QueryRow("PRAGMA quick_check").Scan(&check); err != nil || check != "ok" {
-		return fmt.Errorf("%w: integrity check failed: %v %s", ErrUnavailable, err, check)
+	if err := db.QueryRow("PRAGMA quick_check").Scan(&check); err != nil {
+		return fmt.Errorf("%w: integrity check failed: %w %s", ErrUnavailable, err, check)
+	}
+	if check != "ok" {
+		return fmt.Errorf("%w: integrity check failed: %s", ErrUnavailable, check)
 	}
 	var version int
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return fmt.Errorf("%w: reading schema version: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: reading schema version: %w", ErrUnavailable, err)
 	}
 	if version < DatabaseVersion && version > 0 {
 		return fmt.Errorf("%w: database schema version %d, this gateway needs %d (stop the gateway and run its migrate command)", ErrUnavailable, version, DatabaseVersion)
@@ -115,7 +118,7 @@ func Verify(db *sql.DB) error {
 	// Enabling enforcement protects new writes, not corrupt existing rows.
 	var violations int
 	if err := db.QueryRow("SELECT COUNT(*) FROM pragma_foreign_key_check").Scan(&violations); err != nil {
-		return fmt.Errorf("%w: foreign key check failed: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: foreign key check failed: %w", ErrUnavailable, err)
 	}
 	if violations != 0 {
 		return fmt.Errorf("%w: foreign key check failed: %d violations", ErrUnavailable, violations)
@@ -233,7 +236,7 @@ func checkActivation(ctx context.Context, q querier, a *Authority) error {
 		Scan(&revision, &candidate, &target, &deadline)
 	found := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%w: reading activation: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: reading activation: %w", ErrUnavailable, err)
 	}
 	consistent := found == (a.Provisional != 0)
 	if found {

@@ -27,7 +27,7 @@ func CheckDatabaseSchema(db *sql.DB, version int) error {
 func checkSchema(ctx context.Context, q querier, version int) error {
 	actual, err := schemaObjects(ctx, q)
 	if err != nil {
-		return fmt.Errorf("%w: reading schema: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: reading schema: %w", ErrUnavailable, err)
 	}
 	expected, err := referenceObjects(version)
 	if err != nil {
