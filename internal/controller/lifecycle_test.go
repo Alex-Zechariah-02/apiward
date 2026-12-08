@@ -98,10 +98,7 @@ func TestExpiredGenerationWithoutDeadlineIsWithdrawn(t *testing.T) {
 	}
 	c.publishGeneration(stale)
 	c.Expired(stale)
-	stop := time.Now().Add(5 * time.Second)
-	for c.Current() != nil && time.Now().Before(stop) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	c.expiryWG.Wait()
 	if c.Current() != nil {
 		t.Fatal("the expired generation is still published")
 	}
@@ -157,9 +154,15 @@ func TestLifecycleOrder(t *testing.T) {
 	if err := early.Open(); err == nil {
 		t.Fatal("a stopped controller opened")
 	}
-	c := e.own(e.controllerConfig())
+	c := e.own(cfg)
 	if err := c.Open(); err == nil {
 		t.Fatal("an open controller opened again")
+	}
+	if err := c.Start(http.NotFoundHandler()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(http.NotFoundHandler()); !errors.Is(err, ErrStarted) {
+		t.Fatalf("second Start: %v", err)
 	}
 }
 
@@ -178,7 +181,7 @@ func TestStopDuringOpenReleasesDeployment(t *testing.T) {
 		wg.Go(func() { openErr = c.Open() })
 		c.Stop()
 		wg.Wait()
-		if openErr != nil && !errors.Is(openErr, errStopped) {
+		if openErr != nil && !errors.Is(openErr, ErrStopped) {
 			t.Fatalf("Open during the stop race: %v", openErr)
 		}
 		lock, err := store.LockDeployment(e.database)

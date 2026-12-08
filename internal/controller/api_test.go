@@ -33,7 +33,7 @@ func exported() []string {
 		"Controller.Settings", "Controller.Signer", "Controller.StageCandidate", "Controller.Start", "Controller.State",
 		"Controller.Stop", "Controller.StopWithin", "Controller.Unblock", "Controller.UnblockAddress",
 		"Controller.ValidateOverride", "Controller.Verifier", "Controller.WithdrawCandidate",
-		"DefaultAuditWait", "DefaultHistory", "DefaultIdle", "DefaultIgnoredReads", "DefaultLifetime", "GenesisBase", "MaxAuditFiles",
+		"DefaultAuditWait", "DefaultHistory", "DefaultIdle", "DefaultIgnoredReads", "DefaultLifetime", "ErrAdminShutdown", "ErrStarted", "ErrStopped", "GenesisBase", "MaxAuditFiles",
 		"MaxAuditWait", "MaxConfirmSeconds", "MaxHistory", "MaxSession", "MinAuditBytes", "MinAuditFiles", "MinAuditWait", "MinHistory", "MinSession", "Outcome", "OverrideRequest", "Prepare", "RecoveryBase", "ShutdownWait",
 	}
 }

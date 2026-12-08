@@ -165,6 +165,8 @@ type Controller struct {
 	// expiring is set while a request-triggered deadline check is pending, so
 	// requests that see an expired generation start at most one.
 	expiring atomic.Bool
+	// expiryWG owns request-triggered expiry workers; shutdown drains them.
+	expiryWG sync.WaitGroup
 
 	// retry and retryWait schedule the next attempt to recover from a
 	// transient failure (see recover.go); both are guarded by mu.
@@ -255,11 +257,11 @@ func (c *Controller) Open() error {
 			if err == nil {
 				c.store = st
 			}
-			return errStopped
+			return ErrStopped
 		}
 		drain, cancel := context.WithTimeout(context.Background(), audit.AuditDrainWait)
 		defer cancel()
-		closed := []error{errStopped, log.Close(drain), ownership.Close()}
+		closed := []error{ErrStopped, log.Close(drain), ownership.Close()}
 		if err == nil {
 			closed = append(closed, st.Close())
 		}

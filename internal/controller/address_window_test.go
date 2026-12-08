@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -15,11 +17,27 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
+func clockFile(t *testing.T) string {
+	t.Helper()
+	offset := filepath.Join(t.TempDir(), "wall-offset")
+	t.Setenv("GATEWAY_WALL_OFFSET", offset)
+	return offset
+}
+
+func moveClock(t *testing.T, offset string, step time.Duration) {
+	t.Helper()
+	milliseconds := fmt.Sprintf("%d", step.Milliseconds())
+	if err := os.WriteFile(offset, []byte(milliseconds), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBlockAddressExpiryWindow(t *testing.T) {
-	t.Parallel()
+	// Serial: GATEWAY_WALL_OFFSET is process-wide.
 	e := newEnv(t)
 	storetest.Seed(t, e.database, storetest.Protected(), storetest.Options{Administrator: "root"})
 	c := e.own(e.controllerConfig())
+	offset := clockFile(t)
 	n := 0
 	block := func(ahead *time.Duration) (store.TransitionRecord, store.BlockedAddress, string, int) {
 		n++
@@ -60,7 +78,7 @@ func TestBlockAddressExpiryWindow(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("timed block: %d %s", status, first)
 	}
-	time.Sleep(margin + 500*time.Millisecond)
+	moveClock(t, offset, margin+500*time.Millisecond)
 	if body, status := c.BlockAddress(t.Context(), record, entry); status != http.StatusOK || string(body) != first {
 		t.Fatalf("retry after the window moved: %d %s, want %s", status, body, first)
 	}
@@ -69,10 +87,11 @@ func TestBlockAddressExpiryWindow(t *testing.T) {
 // A repeated timed block with the same reason and the same expiry instant,
 // written in another time zone, keeps the entry already in force.
 func TestBlockAddressSameExpiryKept(t *testing.T) {
-	t.Parallel()
+	// Serial: GATEWAY_WALL_OFFSET is process-wide.
 	e := newEnv(t)
 	storetest.Seed(t, e.database, storetest.Protected(), storetest.Options{Administrator: "root"})
 	c := e.own(e.controllerConfig())
+	offset := clockFile(t)
 	prefix := netip.MustParsePrefix("198.51.100.200/32")
 	at := time.Now().Add(time.Hour).UTC().Truncate(time.Millisecond)
 	blockedAt := func(id string, expires time.Time) time.Time {
@@ -92,7 +111,7 @@ func TestBlockAddressSameExpiryKept(t *testing.T) {
 		return got.BlockedAt
 	}
 	first := blockedAt("same-expiry-1", at)
-	time.Sleep(5 * time.Millisecond)
+	moveClock(t, offset, 5*time.Millisecond)
 	if again := blockedAt("same-expiry-2", at.In(time.FixedZone("UTC+8", 8*3600))); !again.Equal(first) {
 		t.Fatalf("the same expiry in another zone replaced the entry: blocked at %v, first %v", again, first)
 	}

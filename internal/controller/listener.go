@@ -18,6 +18,9 @@ import (
 // written later is cut off, so a state-changing request ends by then too.
 const AdminWriteTimeout = 30 * time.Second
 
+// ErrAdminShutdown marks an admin listener shutdown that did not finish.
+var ErrAdminShutdown = errors.New("admin listener shutdown")
+
 // startAdmin serves handler, the Admin API, on its loopback listener, which is
 // separate from the data plane, so client traffic can never reach it. The
 // caller holds c.mu.
@@ -51,7 +54,7 @@ func stopAdmin(ctx context.Context, admin *http.Server) error {
 		return nil
 	}
 	if err := admin.Shutdown(ctx); err != nil {
-		return errors.Join(fmt.Errorf("admin listener shutdown: %w", err), admin.Close())
+		return errors.Join(fmt.Errorf("%w: %w", ErrAdminShutdown, err), admin.Close())
 	}
 	return nil
 }

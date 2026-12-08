@@ -36,7 +36,16 @@ func (c *Controller) Expired(g *compile.Generation) {
 	if !c.expiring.CompareAndSwap(false, true) {
 		return
 	}
+	c.mu.Lock()
+	if c.stopped() {
+		c.mu.Unlock()
+		c.expiring.Store(false)
+		return
+	}
+	c.expiryWG.Add(1)
+	c.mu.Unlock()
 	go func() {
+		defer c.expiryWG.Done()
 		defer c.expiring.Store(false)
 		c.expire(g)
 	}()

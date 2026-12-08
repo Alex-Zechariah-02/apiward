@@ -13,8 +13,12 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
-// errStopped refuses work on a controller that Stop has ended.
-var errStopped = errors.New("controller stopped")
+var (
+	// ErrStopped refuses work on a controller that Stop has ended.
+	ErrStopped = errors.New("controller stopped")
+	// ErrStarted refuses Start after Start succeeded.
+	ErrStarted = errors.New("controller already started")
+)
 
 // ShutdownWait bounds how long Stop waits for admin requests in progress; the
 // native gateway waits that long for the requests of both its listeners
@@ -46,7 +50,7 @@ func (c *Controller) beginOpen() error {
 	defer c.mu.Unlock()
 	switch {
 	case c.stopped():
-		return errStopped
+		return ErrStopped
 	case c.phase != phasePrepared:
 		return errors.New("controller already opened")
 	}
@@ -74,9 +78,9 @@ func (c *Controller) Start(admin http.Handler) error {
 	defer c.mu.Unlock()
 	switch {
 	case c.stopped():
-		return errStopped
+		return ErrStopped
 	case c.phase == phaseStarted:
-		return errors.New("controller already started")
+		return ErrStarted
 	case c.phase != phaseOpen:
 		return errors.New("controller not opened")
 	}
@@ -182,6 +186,7 @@ func (c *Controller) shutdown(ctx context.Context) error {
 	// is shut down without holding it.
 	err := stopAdmin(ctx, admin)
 	c.permitWG.Wait()
+	c.expiryWG.Wait()
 	saveErr := c.savePermitUse(ctx)
 
 	c.mu.Lock()
@@ -258,8 +263,8 @@ func (c *Controller) Admission() string {
 // only to the log and the security record.
 // A state a later read can clear is retried (scheduleRetry).
 func (c *Controller) unavailable(code, detail string) {
-	c.current.Store(nil)
 	c.state.Store(code)
+	c.current.Store(nil)
 	c.logger.Error("protected admission unavailable", "reason", code, "detail", detail)
 	c.audit.Record(audit.Event{Kind: "controller.unavailable", Reason: code, Error: detail})
 	c.scheduleRetry(code)
