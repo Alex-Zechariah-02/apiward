@@ -43,20 +43,20 @@ func readYAML(data []byte) (any, error) {
 	var document yaml.Node
 	if err := decoder.Decode(&document); err != nil {
 		if errors.Is(err, io.EOF) {
-			return nil, errors.New("the description is empty")
+			return nil, &yamlError{kind: yamlEmpty}
 		}
-		return nil, fmt.Errorf("not valid YAML: %s", policy.Clip(err.Error()))
+		return nil, &yamlError{kind: yamlMalformed, cause: err}
 	}
 	var next yaml.Node
 	err := decoder.Decode(&next)
 	if err == nil {
-		return nil, fmt.Errorf("line %d: more than one document", firstLine(&next))
+		return nil, &yamlError{kind: yamlDocuments, line: firstLine(&next)}
 	}
 	if !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("not valid YAML: %s", policy.Clip(err.Error()))
+		return nil, &yamlError{kind: yamlMalformed, cause: err}
 	}
 	if len(document.Content) != 1 {
-		return nil, errors.New("the description is empty")
+		return nil, &yamlError{kind: yamlEmpty}
 	}
 	return convert(document.Content[0], 1)
 }
@@ -72,16 +72,16 @@ func firstLine(node *yaml.Node) int {
 func convert(node *yaml.Node, depth int) (any, error) {
 	switch {
 	case node.Anchor != "" || node.Kind == yaml.AliasNode:
-		return nil, fmt.Errorf("line %d: anchors and aliases are not supported", node.Line)
+		return nil, &yamlError{kind: yamlAnchors, line: node.Line}
 	case node.Style&yaml.TaggedStyle != 0:
-		return nil, fmt.Errorf("line %d: tags are not supported", node.Line)
+		return nil, &yamlError{kind: yamlTags, line: node.Line}
 	}
 	switch node.Kind {
 	case yaml.ScalarNode:
 		return scalar(node)
 	case yaml.SequenceNode, yaml.MappingNode:
 		if depth > policy.MaxJSONDepth {
-			return nil, fmt.Errorf("line %d: nested deeper than %d", node.Line, policy.MaxJSONDepth)
+			return nil, &yamlError{kind: yamlDepth, line: node.Line, limit: policy.MaxJSONDepth}
 		}
 	default:
 		return nil, fmt.Errorf("line %d: unsupported YAML node", node.Line)
@@ -104,7 +104,7 @@ func convert(node *yaml.Node, depth int) (any, error) {
 			return nil, err
 		}
 		if _, repeated := members[name]; repeated {
-			return nil, fmt.Errorf("line %d: duplicate key %q", node.Content[i].Line, policy.Clip(name))
+			return nil, &yamlError{kind: yamlDuplicate, line: node.Content[i].Line, value: name}
 		}
 		if members[name], err = convert(node.Content[i+1], depth+1); err != nil {
 			return nil, err
@@ -116,10 +116,10 @@ func convert(node *yaml.Node, depth int) (any, error) {
 // key accepts only a scalar that is a string under the core schema.
 func key(node *yaml.Node) (string, error) {
 	if node.Kind != yaml.ScalarNode {
-		return "", fmt.Errorf("line %d: key is not a string", node.Line)
+		return "", &yamlError{kind: yamlKeyType, line: node.Line}
 	}
 	if node.Tag == "!!merge" {
-		return "", fmt.Errorf("line %d: merge keys are not supported", node.Line)
+		return "", &yamlError{kind: yamlMergeKey, line: node.Line}
 	}
 	value, err := convert(node, 0)
 	if err != nil {
@@ -127,7 +127,7 @@ func key(node *yaml.Node) (string, error) {
 	}
 	name, ok := value.(string)
 	if !ok {
-		return "", fmt.Errorf("line %d: key is not a string", node.Line)
+		return "", &yamlError{kind: yamlKeyType, line: node.Line}
 	}
 	return name, nil
 }
@@ -148,7 +148,7 @@ func scalar(node *yaml.Node) (any, error) {
 	case coreFalse.MatchString(text):
 		return false, nil
 	case coreSpecial.MatchString(text):
-		return nil, fmt.Errorf("line %d: %s is not representable in JSON", node.Line, text)
+		return nil, &yamlError{kind: yamlNonJSON, line: node.Line, value: text}
 	case jsonNumber.MatchString(text):
 		return bounded(json.Number(text), node.Line)
 	case coreDecimal.MatchString(text):
@@ -203,7 +203,7 @@ func bounded(number json.Number, line int) (json.Number, error) {
 }
 
 func longNumber(line int) error {
-	return fmt.Errorf("line %d: number longer than %d characters", line, policy.MaxNumberLength)
+	return &yamlError{kind: yamlNumberLength, line: line, limit: policy.MaxNumberLength}
 }
 
 func integer(text string, base, line int) (json.Number, error) {

@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -46,28 +45,119 @@ func TestImportYAML(t *testing.T) {
 	})
 
 	t.Run("refused constructs", func(t *testing.T) {
-		cases := []struct{ name, spec, want string }{
-			{"anchor and alias", "a: &x 1\nb: *x\n", "line 1: anchors"},
-			{"merge key", "base: 1\nm:\n  <<: {p: 2}\n", "line 3: merge keys"},
-			{"custom tag", "a: 1\nb: !custom 1\n", "line 2: tags"},
-			{"standard tag", "b: !!str 2\n", "line 1: tags"},
-			{"second document", "a: 1\n---\nb: 2\n", "line 3: more than one document"},
-			{"duplicate key", "a: 1\na: 2\n", "line 2: duplicate key"},
-			{"integer key", "paths: {}\n200: x\n", "line 2: key is not a string"},
-			{"boolean key", "true: y\n", "line 1: key is not a string"},
-			{"sequence key", "? [1]\n: z\n", "line 1: key is not a string"},
-			{"not a number", "a: 1\nb: .nan\n", "line 2: .nan is not representable in JSON"},
-			{"infinity", "b: -.Inf\n", "line 1: -.Inf is not representable in JSON"},
-			{"too deep", "a: " + strings.Repeat("[", policy.MaxJSONDepth) + strings.Repeat("]", policy.MaxJSONDepth) + "\n", fmt.Sprintf("line 1: nested deeper than %d", policy.MaxJSONDepth)},
-			{"long float", "a: ." + strings.Repeat("7", policy.MaxNumberLength) + "\n", fmt.Sprintf("line 1: number longer than %d characters", policy.MaxNumberLength)},
-			{"long octal", "a: 0o" + strings.Repeat("7", policy.MaxNumberLength+4) + "\n", fmt.Sprintf("line 1: number longer than %d characters", policy.MaxNumberLength)},
-			{"malformed", "a: [1\n", "not valid YAML"},
-			{"empty", "", "empty"},
+		cases := []struct {
+			name  string
+			spec  string
+			kind  yamlKind
+			line  int
+			limit int
+			value string
+		}{
+			{
+				name: "anchor and alias",
+				spec: "a: &x 1\nb: *x\n",
+				kind: yamlAnchors,
+				line: 1,
+			},
+			{
+				name: "merge key",
+				spec: "base: 1\nm:\n  <<: {p: 2}\n",
+				kind: yamlMergeKey,
+				line: 3,
+			},
+			{
+				name: "custom tag",
+				spec: "a: 1\nb: !custom 1\n",
+				kind: yamlTags,
+				line: 2,
+			},
+			{
+				name: "standard tag",
+				spec: "b: !!str 2\n",
+				kind: yamlTags,
+				line: 1,
+			},
+			{
+				name: "second document",
+				spec: "a: 1\n---\nb: 2\n",
+				kind: yamlDocuments,
+				line: 3,
+			},
+			{
+				name:  "duplicate key",
+				spec:  "a: 1\na: 2\n",
+				kind:  yamlDuplicate,
+				line:  2,
+				value: "a",
+			},
+			{
+				name: "integer key",
+				spec: "paths: {}\n200: x\n",
+				kind: yamlKeyType,
+				line: 2,
+			},
+			{
+				name: "boolean key",
+				spec: "true: y\n",
+				kind: yamlKeyType,
+				line: 1,
+			},
+			{
+				name: "sequence key",
+				spec: "? [1]\n: z\n",
+				kind: yamlKeyType,
+				line: 1,
+			},
+			{
+				name:  "not a number",
+				spec:  "a: 1\nb: .nan\n",
+				kind:  yamlNonJSON,
+				line:  2,
+				value: ".nan",
+			},
+			{
+				name:  "infinity",
+				spec:  "b: -.Inf\n",
+				kind:  yamlNonJSON,
+				line:  1,
+				value: "-.Inf",
+			},
+			{
+				name:  "too deep",
+				spec:  "a: " + strings.Repeat("[", policy.MaxJSONDepth) + strings.Repeat("]", policy.MaxJSONDepth) + "\n",
+				kind:  yamlDepth,
+				line:  1,
+				limit: policy.MaxJSONDepth,
+			},
+			{
+				name:  "long float",
+				spec:  "a: ." + strings.Repeat("7", policy.MaxNumberLength) + "\n",
+				kind:  yamlNumberLength,
+				line:  1,
+				limit: policy.MaxNumberLength,
+			},
+			{
+				name:  "long octal",
+				spec:  "a: 0o" + strings.Repeat("7", policy.MaxNumberLength+4) + "\n",
+				kind:  yamlNumberLength,
+				line:  1,
+				limit: policy.MaxNumberLength,
+			},
+			{
+				name: "malformed",
+				spec: "a: [1\n",
+				kind: yamlMalformed,
+			},
+			{
+				name: "empty",
+				spec: "",
+				kind: yamlEmpty,
+			},
 		}
 		for _, c := range cases {
 			_, err := decode([]byte(c.spec), YAML)
-			if err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Errorf("%s: error %v, want %q", c.name, err, c.want)
+			if yamlErr, ok := errors.AsType[*yamlError](err); !ok || yamlErr.kind != c.kind || yamlErr.line != c.line || yamlErr.limit != c.limit || yamlErr.value != c.value {
+				t.Errorf("%s: error %v, want kind %d, line %d, limit %d, value %q", c.name, err, c.kind, c.line, c.limit, c.value)
 			}
 		}
 	})
@@ -120,7 +210,7 @@ func TestImportYAMLNumberLength(t *testing.T) {
 			spec := []byte("openapi: 3.1.0\ninfo:\n  version: " + c.literal + "\npaths: {}\n")
 			_, report, err := Import(spec, YAML, testOptions())
 			if c.want == "" {
-				if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("line 3: number longer than %d characters", policy.MaxNumberLength)) {
+				if yamlErr, ok := errors.AsType[*yamlError](err); !ok || yamlErr.kind != yamlNumberLength || yamlErr.line != 3 || yamlErr.limit != policy.MaxNumberLength {
 					t.Fatalf("oversized decimal conversion should be refused on its YAML line: %v", err)
 				}
 				return

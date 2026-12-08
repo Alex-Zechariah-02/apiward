@@ -275,7 +275,7 @@ func readable(document map[string]any) error {
 // indented encoding is larger than the compact one readable measured.
 func fits(written []byte, format Format) error {
 	if len(written) > MaxSpecBytes {
-		return fmt.Errorf("the description would not be accepted by the import: the %s encoding is larger than %d MiB", format, MaxSpecBytes>>20)
+		return fmt.Errorf("the description would not be accepted by the import: the %s encoding: %w than %d MiB", format, errSpecSize, MaxSpecBytes>>20)
 	}
 	return nil
 }

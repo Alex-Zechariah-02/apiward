@@ -2,7 +2,11 @@
 
 package openapi
 
-import "github.com/Alex-Zechariah-02/apiward/internal/policy"
+import (
+	"fmt"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+)
 
 // Exit statuses of the import command.
 const (
@@ -64,6 +68,19 @@ type Limits struct {
 	Roles       int `json:"roles"`
 	Permits     int `json:"permits"`
 }
+
+// limitsError is a capacity refusal with the limits the policy was checked
+// against; the policy error it wraps names the code and the field.
+type limitsError struct {
+	err    error
+	limits policy.Limits
+}
+
+func (e limitsError) Error() string {
+	return fmt.Sprintf("%s (checked against %d APIs, %d operations, %d roles, %d permits and %d policy bytes; --config checks against a deployment's limits)", e.err, e.limits.APIs, e.limits.Operations, e.limits.Roles, e.limits.Permits, e.limits.PolicyBytes)
+}
+
+func (e limitsError) Unwrap() error { return e.err }
 
 func limitsOf(l policy.Limits) Limits {
 	return Limits{PolicyBytes: l.PolicyBytes, APIs: l.APIs, Operations: l.Operations, Roles: l.Roles, Permits: l.Permits}

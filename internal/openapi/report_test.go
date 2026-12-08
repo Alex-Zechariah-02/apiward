@@ -6,6 +6,7 @@
 package openapi
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -54,7 +55,9 @@ func TestImportNamesDefaultLimits(t *testing.T) {
 	}
 	spec := `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{` + strings.Join(paths, ",") + `}}`
 	_, _, err := Import([]byte(spec), JSON, testOptions())
-	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%d operations", policy.DefaultOperations)) || !strings.Contains(err.Error(), "--config") {
+	limited, ok := errors.AsType[limitsError](err)
+	invalid, isPolicy := errors.AsType[*policy.PolicyError](err)
+	if !ok || !isPolicy || invalid.Code != policy.CodeLimitExceeded || invalid.Field != "operations" || limited.limits.Operations != policy.DefaultOperations {
 		t.Fatalf("error %v", err)
 	}
 }

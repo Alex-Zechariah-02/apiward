@@ -12,9 +12,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
-// methods in the order the OpenAPI Specification lists them.
-var methods = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
-
 // candidate is an operation that passed every check of its own; its report
 // entries are kept until the checks across operations accept it.
 type candidate struct {
@@ -52,6 +49,8 @@ var (
 // operations returns the candidates in path and method order; refusals go
 // straight into the report.
 func (m *mapper) operations(paths map[string]any) []*candidate {
+	// methods in the order the OpenAPI Specification lists them.
+	methods := []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 	m.notice(m.root, "servers", "webhooks", "tags")
 	var found []*candidate
 	for _, path := range sortedKeys(paths) {

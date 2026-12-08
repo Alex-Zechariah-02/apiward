@@ -272,8 +272,7 @@ func checkedLimits(err error, limits policy.Limits) error {
 	if !ok || invalid.Code != policy.CodeLimitExceeded && invalid.Code != policy.CodeTooLarge {
 		return err
 	}
-	return fmt.Errorf("%w (checked against %d APIs, %d operations, %d roles, %d permits and %d policy bytes; --config checks against a deployment's limits)",
-		err, limits.APIs, limits.Operations, limits.Roles, limits.Permits, limits.PolicyBytes)
+	return limitsError{err: err, limits: limits}
 }
 
 // settingNames names the API settings a description's root members state.
