@@ -15,6 +15,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	document "github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 // The policy document's types.
@@ -75,7 +76,13 @@ const (
 // than the gateway's default limit are refused with a *PolicyError. It checks
 // the document's shape; Check also checks what it means, against the
 // gateway's default capacity limits.
-func Decode(data []byte) (Policy, error) { return document.DecodePolicy(data, document.Limits{}) }
+func Decode(data []byte) (Policy, error) { return DecodeWith(data, nil) }
+
+// DecodeWith is Decode with modules supplying the module set; nil modules
+// selects the default registry.
+func DecodeWith(data []byte, modules *module.Registry) (Policy, error) {
+	return document.DecodePolicyWith(data, document.Limits{}, modules)
+}
 
 // Encode returns the canonical form of p: 2-space JSON with members in
 // struct order and a trailing newline, lists sorted where their order
@@ -97,13 +104,18 @@ type Request struct {
 // cannot decide.
 type Decision = compile.Answer
 
-// Check compiles p as the gateway would publish it and decides req in the
-// request handler's order: route, access, roles, forward path. It cannot
-// check a token, rate limits, bodies, blocked accounts or addresses, which
-// need a running gateway. A policy the gateway would refuse is returned as
-// its *PolicyError; an invalid request names the refused field.
-func Check(p Policy, req Request) (Decision, error) {
-	generation, err := compile.Compile(p, 0, time.Time{}, document.Limits{})
+// Check compiles p as the gateway would publish it with the default module
+// registry and decides req in the request handler's order: route, access,
+// roles, forward path.
+func Check(p Policy, req Request) (Decision, error) { return CheckWith(p, req, nil) }
+
+// CheckWith is Check with modules supplying the module set; nil modules
+// selects the default registry. It cannot check a token, rate limits, bodies,
+// blocked accounts or addresses, which need a running gateway. A policy the
+// gateway would refuse is returned as its *PolicyError; an invalid request
+// names the refused field.
+func CheckWith(p Policy, req Request, modules *module.Registry) (Decision, error) {
+	generation, err := compile.CompileWith(p, 0, time.Time{}, document.Limits{}, modules)
 	if err != nil {
 		return Decision{}, err
 	}

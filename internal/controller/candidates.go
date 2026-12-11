@@ -40,10 +40,10 @@ func (c *Controller) StageCandidate(ctx context.Context, t store.TransitionRecor
 	if t.Expected.Int64 != parent {
 		return c.reject(ctx, t, reasonPrecondition, "", now)
 	}
-	policy, err := policy.DecodePolicy(document, c.config.Limits)
+	policy, err := policy.DecodePolicyWith(document, c.config.Limits, c.config.Modules)
 	if err == nil {
 		var g *compile.Generation
-		if g, err = compile.Compile(policy, 0, time.Time{}, c.config.Limits); err == nil {
+		if g, err = compile.CompileWith(policy, 0, time.Time{}, c.config.Limits, c.config.Modules); err == nil {
 			err = g.CheckNetwork(c.Network())
 		}
 	}

@@ -70,12 +70,18 @@ type Rule struct {
 	checks      [module.Validate + 1][]ModuleCheck // module checks by phase
 }
 
-// Compile validates a complete policy and builds its generation. It either
-// returns a complete generation or an error; it never returns a partial one.
-// It has no side effects. A non-zero notAfter is the earliest persisted
-// deadline the generation depends on. The policy must fit limits (zero
-// members: the defaults).
+// Compile validates a complete policy with the default module registry and
+// builds its generation.
 func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.Limits) (*Generation, error) {
+	return CompileWith(p, revision, notAfter, limits, nil)
+}
+
+// CompileWith validates a complete policy and builds its generation. It either
+// returns a complete generation or an error; it never returns a partial one.
+// It has no side effects. A non-zero deadline is the earliest persisted
+// deadline the generation depends on. The policy must fit limits (zero
+// members: the defaults). A nil modules argument selects module.Default().
+func CompileWith(p policy.Policy, revision int64, deadline time.Time, limits policy.Limits, modules *module.Registry) (*Generation, error) {
 	if !policy.SupportedSchema(p.SchemaVersion) {
 		return nil, policy.Invalid(policy.CodeSchemaVersion, "schema_version")
 	}
@@ -103,10 +109,10 @@ func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.
 	for _, u := range p.Upstreams {
 		g.endpoints = append(g.endpoints, endpoints[u.ID])
 	}
-	if !notAfter.IsZero() {
-		g.notAfter = notAfter.Round(0).Truncate(time.Millisecond)
+	if !deadline.IsZero() {
+		g.notAfter = deadline.Round(0).Truncate(time.Millisecond)
 	}
-	targets, rules, err := compileOperations(p, apis, endpoints)
+	targets, rules, err := compileOperations(p, apis, endpoints, modules)
 	if err != nil {
 		return nil, err
 	}
@@ -130,11 +136,11 @@ func Compile(p policy.Policy, revision int64, notAfter time.Time, limits policy.
 // compileOperations compiles each operation into its rule, keyed by
 // operation ID, and groups the rules by target: a conditioned rule among its
 // method's variants, an unconditioned one as the method's rule.
-func compileOperations(p policy.Policy, apis map[string]*apiRule, endpoints map[string]*Endpoint) (map[string]*target, map[string]*Rule, error) {
+func compileOperations(p policy.Policy, apis map[string]*apiRule, endpoints map[string]*Endpoint, modules *module.Registry) (map[string]*target, map[string]*Rule, error) {
 	targets := map[string]*target{}
 	rules := map[string]*Rule{}
 	schemas := schemaSet{}
-	extensions := module.Extensions()
+	extensions := modules.Extensions()
 	for i, op := range p.Operations {
 		if err := policy.CheckID(op.ID, "operations[%d].id", i); err != nil {
 			return nil, nil, err

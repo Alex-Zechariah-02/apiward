@@ -1,104 +1,123 @@
-// The module registry: the controls registered at init, validated once, and
-// the sorted lists the gateway reads from them.
+// Module registration: controls are validated once, then read as sorted lists.
 
 package module
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"reflect"
+	"runtime/debug"
 	"slices"
 	"sync"
-	"sync/atomic"
 )
 
-var (
-	mu       sync.RWMutex
-	controls = map[string]Control{}
-)
-
-// Register adds a module. Call it from init. It panics on an invalid or
-// duplicate ID, an unknown phase, or an ID that names another operation
-// member, so a build with a conflicting module never starts.
-func Register(c Control) {
-	info := c.Info()
-	switch {
-	case !ValidID(info.ID):
-		panic(fmt.Sprintf("module: invalid ID %q", info.ID))
-	case info.Phase < Ingress || info.Phase > Validate:
-		panic(fmt.Sprintf("module %s: invalid phase %d", info.ID, info.Phase))
-	case reservedMember(info.ID):
-		panic(fmt.Sprintf("module %s: the ID names an operation member", info.ID))
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if _, ok := controls[info.ID]; ok {
-		panic(fmt.Sprintf("module %s: already registered", info.ID))
-	}
-	controls[info.ID] = registered{Control: c, info: info}
-	extensions.Store(nil)
+// Registry is an immutable set of validated modules. A nil Registry reads Default.
+type Registry struct {
+	registered []Info
+	extensions []Control
 }
 
-// registered is a module with the identity Register checked: its Info never
-// calls the module again, so every reader sees the validated ID and phase
-// even if the module would later answer differently or panic.
+// buildVersion is the version the running binary reports, or "(devel)".
+func buildVersion() string {
+	version := "(devel)"
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		version = info.Main.Version
+	}
+	return version
+}
+
+// NewRegistry validates controls once, adds them to the built-ins and returns
+// an immutable registry sorted by phase and ID.
+func NewRegistry(controls ...Control) (*Registry, error) {
+	seed := builtins()
+	candidates := make([]Control, 0, len(seed)+len(controls))
+	version := buildVersion()
+	for _, info := range seed {
+		info.Version = version
+		candidates = append(candidates, builtin{info})
+	}
+	candidates = append(candidates, controls...)
+
+	ids := make(map[string]bool, len(candidates))
+	infos := make([]Info, 0, len(candidates))
+	extensionList := make([]Control, 0, len(controls))
+	for i, c := range candidates {
+		if c == nil {
+			return nil, errors.New("module: nil control")
+		}
+		value := reflect.ValueOf(c)
+		kind := value.Kind()
+		nilable := kind == reflect.Chan || kind == reflect.Func || kind == reflect.Map ||
+			kind == reflect.Pointer || kind == reflect.Slice
+		if nilable && value.IsNil() {
+			return nil, errors.New("module: nil control")
+		}
+		info := c.Info()
+		switch {
+		case !ValidID(info.ID):
+			return nil, fmt.Errorf("module: invalid ID %q", info.ID)
+		case info.Phase < Ingress || info.Phase > Validate:
+			return nil, fmt.Errorf("module %s: invalid phase %d", info.ID, info.Phase)
+		case reservedMember(info.ID):
+			return nil, fmt.Errorf("module %s: the ID names an operation member", info.ID)
+		case ids[info.ID]:
+			return nil, fmt.Errorf("module %s: already registered", info.ID)
+		}
+		ids[info.ID] = true
+		wrapped := registered{Control: c, info: info}
+		infos = append(infos, wrapped.Info())
+		if i >= len(seed) {
+			extensionList = append(extensionList, wrapped)
+		}
+	}
+	slices.SortFunc(infos, func(a, b Info) int {
+		return cmp.Or(cmp.Compare(a.Phase, b.Phase), cmp.Compare(a.ID, b.ID))
+	})
+	slices.SortFunc(extensionList, func(a, b Control) int {
+		x, y := a.Info(), b.Info()
+		return cmp.Or(cmp.Compare(x.Phase, y.Phase), cmp.Compare(x.ID, y.ID))
+	})
+	return &Registry{registered: infos, extensions: extensionList}, nil
+}
+
+var defaultRegistry = sync.OnceValue(buildDefault)
+
+// A bad built-in means the binary itself is inconsistent, so it never starts.
+func buildDefault() *Registry {
+	registry, err := NewRegistry()
+	if err != nil {
+		panic(err)
+	}
+	return registry
+}
+
+// Default returns the registry holding the gateway's built-in controls.
+func Default() *Registry { return defaultRegistry() }
+
+// Registered lists every module in r, built-ins included, sorted by phase and ID.
+func (r *Registry) Registered() []Info {
+	if r == nil {
+		return Default().Registered()
+	}
+	return slices.Clone(r.registered)
+}
+
+// Extensions returns the modules in r that are not built in, sorted by phase
+// and ID.
+func (r *Registry) Extensions() []Control {
+	if r == nil {
+		return Default().Extensions()
+	}
+	return slices.Clone(r.extensions)
+}
+
+// registered is a module with a checked identity: its Info never calls the
+// module again, so every reader sees the validated ID and phase even if the
+// module would later answer differently or panic.
 type registered struct {
 	Control
 	info Info
 }
 
 func (r registered) Info() Info { return r.info }
-
-// Registered lists every registered module, built-ins included, sorted by
-// phase and then ID.
-func Registered() []Info {
-	var out []Info
-	for _, c := range sorted(true) {
-		out = append(out, c.Info())
-	}
-	return out
-}
-
-// Extensions returns the registered modules that are not built in, sorted
-// by phase and then ID: the ones whose checks the pipeline runs and whose
-// policy members the gateway reads. The sorted list is kept until the next
-// Register, so a policy decode reads it without the lock or a sort; each
-// caller gets its own copy, so none can reorder the kept list.
-func Extensions() []Control {
-	if list := extensions.Load(); list != nil {
-		return slices.Clone(*list)
-	}
-	// Built and stored under the read lock: Register clears the list under the
-	// write lock, so a list built before a registration is never stored after it.
-	mu.RLock()
-	defer mu.RUnlock()
-	if list := extensions.Load(); list != nil {
-		return slices.Clone(*list)
-	}
-	list := collect(false)
-	extensions.Store(&list)
-	return slices.Clone(list)
-}
-
-// extensions holds Extensions' result; Register clears it.
-var extensions atomic.Pointer[[]Control]
-
-func sorted(withBuiltins bool) []Control {
-	mu.RLock()
-	defer mu.RUnlock()
-	return collect(withBuiltins)
-}
-
-// collect is sorted for a caller that holds mu.
-func collect(withBuiltins bool) []Control {
-	var out []Control
-	for id, c := range controls {
-		if withBuiltins || !isBuiltin(id) {
-			out = append(out, c)
-		}
-	}
-	slices.SortFunc(out, func(a, b Control) int {
-		x, y := a.Info(), b.Info()
-		return cmp.Or(cmp.Compare(x.Phase, y.Phase), cmp.Compare(x.ID, y.ID))
-	})
-	return out
-}

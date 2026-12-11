@@ -11,6 +11,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/forward"
 	"github.com/Alex-Zechariah-02/apiward/internal/operator"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 // The native gateway reads all of its settings from one strict JSON file. The
@@ -190,6 +191,7 @@ type upstreamSettings struct {
 // nativeConfig is a checked configuration of the native gateway.
 type nativeConfig struct {
 	controller    controller.Config
+	modules       *module.Registry
 	listen        string
 	metricsListen string
 	// healthListen serves /livez and /readyz alone; empty when unset.
@@ -241,6 +243,18 @@ type nativeConfig struct {
 	// source is the file the settings came from; empty for a document
 	// decoded without one.
 	source settingsSource
+}
+
+// WithModules returns the settings with modules as the module set; the zero
+// value is unchanged.
+func (s Settings) WithModules(modules *module.Registry) Settings {
+	if s.native == nil {
+		return Settings{}
+	}
+	cfg := *s.native
+	cfg.modules = modules
+	cfg.controller.Modules = modules
+	return Settings{native: &cfg}
 }
 
 // operatorConfig is what the operator commands need of the settings: the

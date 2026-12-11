@@ -1,21 +1,29 @@
-// The controller's exported surface and configuration refusals: the operations
-// it allows other packages, and Publish confined to tests and the fault-injection build.
+// The controller's exported surface, configuration refusals and module
+// threading: the operations it allows other packages, and Publish confined
+// to tests and the fault-injection build.
 
 package controller
 
 import (
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 // exported returns every exported identifier of the package: changes, reads,
@@ -25,7 +33,7 @@ import (
 func exported() []string {
 	return []string{
 		"AdminWriteTimeout", "AdmissionAuditFailed", "AdmissionExpired", "AdmissionReady", "AdmissionUnavailable", "BaseKind",
-		"CandidateGeneration", "Change", "Config", "Config.Check", "Controller",
+		"CandidateGeneration", "CandidateGenerationWith", "Change", "Config", "Config.Check", "Controller",
 		"Controller.Activate", "Controller.AddressIndex", "Controller.Addresses", "Controller.Admission", "Controller.Audit",
 		"Controller.BeginStop", "Controller.Block", "Controller.BlockAddress", "Controller.Blocked",
 		"Controller.Capture", "Controller.ChangePassword", "Controller.Clock", "Controller.CreateOverride", "Controller.Current",
@@ -64,6 +72,62 @@ func TestControllerAPI(t *testing.T) {
 	slices.Sort(got)
 	if want := slices.Sorted(slices.Values(exported())); !slices.Equal(got, want) {
 		t.Fatalf("exported identifiers\n got %v\nwant %v", got, want)
+	}
+}
+
+type passingModule struct{}
+
+func (passingModule) Info() module.Info {
+	return module.Info{ID: "passing", Phase: module.Validate}
+}
+
+func (passingModule) Compile(module.Operation, json.RawMessage) (module.Check, error) {
+	return nil, nil
+}
+
+// Settlement and override compilation use the configured module set, so a
+// committed base with module settings still compiles.
+func TestConfiguredModulesCompile(t *testing.T) {
+	registry, err := module.NewRegistry(passingModule{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := storetest.Protected()
+	base.Operations[0].Modules = map[string]json.RawMessage{"passing": mustJSON("on")}
+	e := newEnv(t)
+	storetest.Seed(t, e.database, base, storetest.Options{Administrator: "admin"})
+	cfg := e.controllerConfig()
+	cfg.Modules = registry
+	c := e.own(cfg)
+	if _, err := CandidateGenerationWith(c.Network(), base, 1, nil, c.config.Limits, registry); err != nil {
+		t.Fatalf("candidate compile: %v", err)
+	}
+
+	a, err := c.store.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.compileDue(t.Context(), a, due{}); err != nil {
+		t.Fatalf("settlement compile: %v", err)
+	}
+
+	expected := sql.NullInt64{Int64: 1, Valid: true}
+	request := permitOverride(store.OverrideException, "READER", "write-a", 60)
+	creation := store.TransitionRecord{ID: "module-create", Kind: store.KindCreate, Actor: "admin", Target: "permit:READER:write-a", Expected: expected, Digest: "module-create"}
+	created, status := c.CreateOverride(t.Context(), creation, request)
+	if status != http.StatusOK {
+		t.Fatalf("create override: %d %+v", status, created)
+	}
+	secondRequest := permitOverride(store.OverrideContainment, "READER", "read-b", 60)
+	secondCreation := store.TransitionRecord{ID: "module-create-second", Kind: store.KindCreate, Actor: "admin", Target: "permit:READER:read-b", Expected: expected, Digest: "module-create-second"}
+	second, status := c.CreateOverride(t.Context(), secondCreation, secondRequest)
+	if status != http.StatusOK {
+		t.Fatalf("create second override: %d %+v", status, second)
+	}
+	revocation := store.TransitionRecord{ID: "module-revoke", Kind: store.KindRevoke, Actor: "admin", Target: "override", Expected: expected, Digest: "module-revoke"}
+	revoked, status := c.RevokeOverride(t.Context(), revocation, created.Override)
+	if status != http.StatusOK {
+		t.Fatalf("revoke override: %d %+v", status, revoked)
 	}
 }
 

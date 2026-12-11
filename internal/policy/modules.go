@@ -5,6 +5,7 @@ package policy
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,14 +60,49 @@ func takeModules(document []byte, ids []string) ([]byte, []map[string]json.RawMe
 	return stripped, taken, nil
 }
 
-// moduleIDs lists the IDs of the registered modules other than the
+// moduleIDs lists the IDs of the registry's modules other than the
 // built-ins: the operation members they own.
-func moduleIDs() []string {
+func moduleIDs(reg *module.Registry) []string {
 	var ids []string
-	for _, c := range module.Extensions() {
+	for _, c := range reg.Extensions() {
 		ids = append(ids, c.Info().ID)
 	}
 	return ids
+}
+
+// DecodePolicyWith is DecodePolicy with reg supplying the module set; a nil
+// reg uses the default registry.
+func DecodePolicyWith(document []byte, limits Limits, reg *module.Registry) (Policy, error) {
+	limits, err := limits.Resolve()
+	if err != nil {
+		return Policy{}, Invalid(CodeLimitsInvalid, "")
+	}
+	if len(document) > limits.PolicyBytes {
+		return Policy{}, Invalid(CodeTooLarge, "policy_bytes")
+	}
+	modules := moduleIDs(reg)
+	if err := checkMembers(document, MaxPolicyDepth, modules); err != nil {
+		return Policy{}, err
+	}
+	// Module members are taken out first; the scan above has refused the
+	// repeated and case-folded names a map decoding would merge.
+	stripped, taken, err := takeModules(document, modules)
+	if err != nil {
+		return Policy{}, cmp.Or(versionError(document), err)
+	}
+	var p Policy
+	if err := DecodeStrict(stripped, &p); err != nil {
+		return Policy{}, decodeError(stripped, err)
+	}
+	if !SupportedSchema(p.SchemaVersion) {
+		return Policy{}, Invalid(CodeSchemaVersion, "schema_version")
+	}
+	for i, members := range taken {
+		if len(members) > 0 {
+			p.Operations[i].Modules = members
+		}
+	}
+	return p, nil
 }
 
 // MarshalJSON writes the operation's own members and then its module

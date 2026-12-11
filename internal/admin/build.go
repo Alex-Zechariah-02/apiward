@@ -25,9 +25,9 @@ type buildInfo struct {
 	Modules []buildModule `json:"modules"`
 }
 
-// currentBuild reads the build of the running binary; a binary built from a
-// working tree reports the version "(devel)".
-func currentBuild() buildInfo {
+// currentBuild reads the build of the running binary, with the module list
+// from modules; a binary built from a working tree reports "(devel)".
+func currentBuild(modules *module.Registry) buildInfo {
 	b := buildInfo{Version: "(devel)", Go: runtime.Version(), Modules: []buildModule{}}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		b.Go = info.GoVersion
@@ -35,7 +35,7 @@ func currentBuild() buildInfo {
 			b.Version = info.Main.Version
 		}
 	}
-	for _, m := range module.Registered() {
+	for _, m := range modules.Registered() {
 		b.Modules = append(b.Modules, buildModule{ID: m.ID, Phase: m.Phase.String(), Version: m.Version})
 	}
 	return b
@@ -54,7 +54,12 @@ func (b buildInfo) text() string {
 // runningBuild is read once: the build cannot change while the process
 // runs, and the status reply polled every second would otherwise read it each
 // time. Readers must not change it.
-var runningBuild = sync.OnceValue(currentBuild)
+var runningBuild = sync.OnceValue(func() buildInfo {
+	return currentBuild(module.Default())
+})
 
 // VersionText is the version command's output for the running binary.
 func VersionText() string { return runningBuild().text() }
+
+// VersionTextFor is the version command's output for modules (nil: the default).
+func VersionTextFor(modules *module.Registry) string { return currentBuild(modules).text() }

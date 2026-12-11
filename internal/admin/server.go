@@ -15,6 +15,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/session"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 const (
@@ -70,6 +71,8 @@ type Server struct {
 	serving       Serving
 	jwks          func() []byte // returns the identity assertion's public key set; nil when none is signed
 	logger        *slog.Logger
+	modules       *module.Registry
+	build         buildInfo
 }
 
 // Serving says who serves the data plane, and how.
@@ -86,12 +89,14 @@ const (
 	HostServes
 )
 
-// Deps is what the Admin API serves: an opened controller, the data plane's
-// rate counters (for the limits view), the dashboard files (nil: none), how
-// the data plane is served and the logger. JWKS is the public key set of the
+// Deps is what the Admin API serves: an opened controller, the modules listed
+// in its build information (nil: the default registry), the data plane's rate
+// counters (for the limits view), the dashboard files (nil: none), how the
+// data plane is served and the logger. JWKS is the public key set of the
 // identity assertion (nil: none signed).
 type Deps struct {
 	Control *controller.Controller
+	Modules *module.Registry
 	Limiter *pipeline.Limiter
 	UI      http.Handler
 	Serving Serving
@@ -102,10 +107,17 @@ type Deps struct {
 // New returns the Admin API of d.Control.
 func New(d Deps) *Server {
 	c := d.Control
+	var info buildInfo
+	if d.Modules != nil {
+		info = currentBuild(d.Modules)
+	} else {
+		info = runningBuild()
+	}
 	return &Server{
 		control: c, config: c.Settings(), store: c.Reads(), audit: c.Audit(),
 		observations: c.Observations(), limiter: d.Limiter, sessions: c.Sessions(),
-		throttle: newThrottle(), hashing: make(chan struct{}, maxHashing), scans: make(chan struct{}, maxLogScans), ui: d.UI, serving: d.Serving, jwks: d.JWKS, logger: d.Logger,
+		throttle: newThrottle(), hashing: make(chan struct{}, maxHashing), scans: make(chan struct{}, maxLogScans), ui: d.UI, serving: d.Serving,
+		jwks: d.JWKS, logger: d.Logger, modules: d.Modules, build: info,
 	}
 }
 

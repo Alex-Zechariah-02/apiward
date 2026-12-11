@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sync"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/module"
@@ -38,20 +37,21 @@ func (settingsProbe) Compile(module.Operation, json.RawMessage) (module.Check, e
 	return nil, nil
 }
 
-var registerProbe = sync.OnceFunc(func() { module.Register(settingsProbe{}) })
-
 // A module's settings belong to the module: their member names are not
 // held to the policy's lower-case rule, as a schema's are not, while
 // repeated names are still refused and the operation's own members still
 // follow the rule.
 func TestModuleSettingNames(t *testing.T) {
-	registerProbe()
+	reg, err := module.NewRegistry(settingsProbe{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	operation := `{"id":"o","api":"a","method":"GET","target":"/o","access":"allow","auth":"none",%s}`
 	document := func(member string) []byte {
 		return []byte(`{"schema_version":4,"profile":"core","operations":[` + fmt.Sprintf(operation, member) + `]}`)
 	}
 	settings := `{"maxItems":2,"$ref":"#/x","x-Tag":{"Inner":true}}`
-	p, err := DecodePolicy(document(`"probe_settings":`+settings), Limits{})
+	p, err := DecodePolicyWith(document(`"probe_settings":`+settings), Limits{}, reg)
 	if err != nil {
 		t.Fatalf("module settings refused: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestModuleSettingNames(t *testing.T) {
 		"repeated setting":      `"probe_settings":{"maxItems":1,"maxItems":2}`,
 		"operation member case": `"probe_settings":{},"Extra":1`,
 	} {
-		if _, err := DecodePolicy(document(member), Limits{}); err == nil {
+		if _, err := DecodePolicyWith(document(member), Limits{}, reg); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

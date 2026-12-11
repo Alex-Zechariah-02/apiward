@@ -10,6 +10,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 // applyOverrides returns a copy of base with every override applied. Each
@@ -102,9 +103,17 @@ func applyOverride(p *policy.Policy, o store.Override) error {
 }
 
 // CandidateGeneration compiles p, stored with parent revision parent, with
-// overrides applied, as an activation would publish it; it publishes nothing.
+// overrides applied and the default module registry, as an activation would
+// publish it; it publishes nothing.
 func CandidateGeneration(network compile.Network, p policy.Policy, parent int64, overrides []store.Override, limits policy.Limits) (*compile.Generation, error) {
-	return effectiveGeneration(network, p, parent, time.Time{}, overrides, limits)
+	return CandidateGenerationWith(network, p, parent, overrides, limits, nil)
+}
+
+// CandidateGenerationWith compiles p as CandidateGeneration does, with
+// modules supplying the compiled-in module set. A nil modules argument
+// selects the default registry.
+func CandidateGenerationWith(network compile.Network, p policy.Policy, parent int64, overrides []store.Override, limits policy.Limits, modules *module.Registry) (*compile.Generation, error) {
+	return effectiveGenerationWith(network, p, parent, time.Time{}, overrides, limits, modules)
 }
 
 // effectiveGeneration compiles the active base with the active overrides into
@@ -114,6 +123,10 @@ func CandidateGeneration(network compile.Network, p policy.Policy, parent int64,
 // It is refused when network does not allow its upstreams or the result
 // exceeds limits.
 func effectiveGeneration(network compile.Network, base policy.Policy, revision int64, deadline time.Time, overrides []store.Override, limits policy.Limits) (*compile.Generation, error) {
+	return effectiveGenerationWith(network, base, revision, deadline, overrides, limits, nil)
+}
+
+func effectiveGenerationWith(network compile.Network, base policy.Policy, revision int64, deadline time.Time, overrides []store.Override, limits policy.Limits, modules *module.Registry) (*compile.Generation, error) {
 	if len(overrides) > store.MaxActiveOverrides {
 		return nil, policy.Invalid(policy.CodeLimitExceeded, "overrides")
 	}
@@ -127,7 +140,7 @@ func effectiveGeneration(network compile.Network, base policy.Policy, revision i
 	}
 	slices.Sort(ids)
 
-	g, err := compile.Compile(p, revision, earliest(deadline, overrides), limits)
+	g, err := compile.CompileWith(p, revision, earliest(deadline, overrides), limits, modules)
 	if err != nil {
 		return nil, err
 	}

@@ -73,7 +73,7 @@ func (c *Controller) EstablishBase(ctx context.Context, base BaseKind, actor str
 	case store.DocumentChecksum(record.Document) != record.Checksum:
 		return c.reject(ctx, t, reasonCandidateIntegrity, "", now)
 	}
-	policy, err := policy.DecodePolicy(record.Document, c.config.Limits)
+	policy, err := policy.DecodePolicyWith(record.Document, c.config.Limits, c.config.Modules)
 	if err != nil {
 		code, field := policyRejection(err)
 		return c.reject(ctx, t, code, field, now)
@@ -136,7 +136,7 @@ func (c *Controller) Activate(ctx context.Context, t store.TransitionRecord, can
 	case store.DocumentChecksum(record.Document) != record.Checksum:
 		return c.reject(ctx, t, reasonCandidateIntegrity, "", now)
 	}
-	policy, err := policy.DecodePolicy(record.Document, c.config.Limits)
+	policy, err := policy.DecodePolicyWith(record.Document, c.config.Limits, c.config.Modules)
 	if err != nil {
 		code, field := policyRejection(err)
 		return c.reject(ctx, t, code, field, now)

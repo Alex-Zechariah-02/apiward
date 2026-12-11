@@ -20,13 +20,8 @@ func TestOperationMembersAreReserved(t *testing.T) {
 		if name == "-" {
 			continue
 		}
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Errorf("a module could register the operation member %q", name)
-				}
-			}()
-			module.Register(probe{module.Info{ID: name, Phase: module.Traffic, Version: "1.0.0"}})
-		}()
+		if _, err := module.NewRegistry(probe{info: module.Info{ID: name, Phase: module.Traffic, Version: "1.0.0"}}); err == nil {
+			t.Errorf("a module could register the operation member %q", name)
+		}
 	}
 }

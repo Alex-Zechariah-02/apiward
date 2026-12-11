@@ -151,6 +151,8 @@ type Deps struct {
 	Limits       Limits
 	// Forward is called only for admitted requests.
 	Forward Forward
+	// Modules is the module set; nil reads module.Default().
+	Modules *module.Registry
 }
 
 // New returns the enforcement handler for the policy d.Authority
@@ -179,7 +181,7 @@ func New(d Deps) (*Handler, error) {
 	if limits.IPv6RatePrefix < MinIPv6RatePrefix || limits.IPv6RatePrefix > MaxIPv6RatePrefix {
 		return nil, fmt.Errorf("the IPv6 rate prefix must be %d to %d", MinIPv6RatePrefix, MaxIPv6RatePrefix)
 	}
-	extensions := module.Extensions()
+	extensions := d.Modules.Extensions()
 	ingress, err := compileIngress(extensions)
 	if err != nil {
 		return nil, err

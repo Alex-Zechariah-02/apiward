@@ -16,6 +16,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/openapi"
 	"github.com/Alex-Zechariah-02/apiward/internal/operator"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 const nativeUsage = `usage: apiward run --config <file>
@@ -34,10 +35,14 @@ const nativeUsage = `usage: apiward run --config <file>
   ` + openapi.ValidateUsage + `
   ` + audit.VerifyUsage
 
-// Main runs the native gateway command line and returns the exit status.
-// Every diagnostic is a JSON log line on stderr; the usage text is printed
-// as it is, after the line that says what was wrong.
-func Main(args []string) int {
+// Main runs the native gateway command line with the default module set and
+// returns the exit status.
+func Main(args []string) int { return MainWith(args, nil) }
+
+// MainWith runs the native gateway command line with modules as the module
+// set; nil selects the default. Every diagnostic is a JSON log line on stderr;
+// the usage text is printed as it is, after the line that says what was wrong.
+func MainWith(args []string, modules *module.Registry) int {
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	// Packages without a logger of their own report through the default.
 	slog.SetDefault(logger)
@@ -49,7 +54,7 @@ func Main(args []string) int {
 	command := args[0]
 	switch command {
 	case "version":
-		return printVersion(args[1:], logger)
+		return printVersion(args[1:], modules, logger)
 	case "help", "-h", "--help":
 		// Asked for: the usage on standard output; it exits 0 only when written.
 		if _, err := fmt.Println(nativeUsage); err != nil {
@@ -98,7 +103,7 @@ func Main(args []string) int {
 	}
 	switch command {
 	case "run":
-		return runNative(values["config"], logger)
+		return runNative(values["config"], modules, logger)
 	case "health":
 		return checkHealth(values["config"], logger)
 	case "jwks":
@@ -124,13 +129,13 @@ func Main(args []string) int {
 
 // printVersion runs the version command, which takes no options and reads no
 // configuration.
-func printVersion(args []string, logger *slog.Logger) int {
+func printVersion(args []string, modules *module.Registry, logger *slog.Logger) int {
 	if len(args) != 0 {
 		logger.Error("version takes no options", "argument_count", len(args))
 		fmt.Fprintln(os.Stderr, nativeUsage)
 		return exitFailed
 	}
-	if _, err := fmt.Print(admin.VersionText()); err != nil {
+	if _, err := fmt.Print(admin.VersionTextFor(modules)); err != nil {
 		logger.Error("version not written", "error", err)
 		return exitFailed
 	}

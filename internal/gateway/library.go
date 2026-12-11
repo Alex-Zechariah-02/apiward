@@ -125,6 +125,7 @@ func openDeployment(cfg nativeConfig, logger *slog.Logger) (*deployment, error) 
 		cfg.controller.ReloadCertificate = certificate.reload
 		cfg.controller.DataCertificateExpiry = certificate.expiresAt
 	}
+	cfg.controller.Modules = cfg.modules
 	c, ui, err := openController(cfg.controller, cfg.adminUI, logger)
 	if err != nil {
 		return nil, err
@@ -231,7 +232,8 @@ func (d *deployment) listen(serving admin.Serving) (metrics, health net.Listener
 		jwksFn = func() []byte { return d.controller.Signer().JWKS() }
 	}
 	keys := d.controller.Verifier().Keys()
-	if err := d.controller.Start(admin.New(admin.Deps{Control: d.controller, Limiter: d.limiter, UI: ui, Serving: serving, Logger: d.logger, JWKS: jwksFn}).Handler()); err != nil {
+	if err := d.controller.Start(admin.New(admin.Deps{Control: d.controller, Modules: d.config.modules,
+		Limiter: d.limiter, UI: ui, Serving: serving, Logger: d.logger, JWKS: jwksFn}).Handler()); err != nil {
 		return nil, nil, errors.Join(classify(ErrListen, fmt.Errorf("admin listener: %w", err)), closeListeners(metrics, health))
 	}
 	// Every listener is bound by now: the native data listener before this.
@@ -261,6 +263,7 @@ func newHandler(c *controller.Controller, limiter *pipeline.Limiter, limits pipe
 		Observations: c.Observations(),
 		AuditTimeout: c.Settings().AuditTimeout,
 		Limiter:      limiter,
+		Modules:      c.Settings().Modules,
 		Clock:        pipeline.NewClock(),
 		Limits:       limits,
 		Forward:      forward,

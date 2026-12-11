@@ -4,7 +4,6 @@ package policy
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -212,42 +211,13 @@ func IsMethod(method string) bool {
 	return slices.Contains(list[:], method)
 }
 
-// DecodePolicy parses a policy document. It rejects input larger than
-// limits.PolicyBytes (zero: the default) or deeply nested, repeated or
-// non-lowercase member names, unknown fields, unsupported schema versions and
-// trailing data. Limits out of range are refused as LIMITS_INVALID, a
-// document over limits.PolicyBytes as POLICY_TOO_LARGE.
+// DecodePolicy parses a policy document with the default module registry. It
+// rejects input larger than limits.PolicyBytes (zero: the default) or deeply
+// nested, repeated or non-lowercase member names, unknown fields, unsupported
+// schema versions and trailing data. Limits out of range are refused as
+// LIMITS_INVALID, a document over limits.PolicyBytes as POLICY_TOO_LARGE.
 func DecodePolicy(document []byte, limits Limits) (Policy, error) {
-	limits, err := limits.Resolve()
-	if err != nil {
-		return Policy{}, Invalid(CodeLimitsInvalid, "")
-	}
-	if len(document) > limits.PolicyBytes {
-		return Policy{}, Invalid(CodeTooLarge, "policy_bytes")
-	}
-	modules := moduleIDs()
-	if err := checkMembers(document, MaxPolicyDepth, modules); err != nil {
-		return Policy{}, err
-	}
-	// Module members are taken out first; the scan above has refused the
-	// repeated and case-folded names a map decoding would merge.
-	stripped, taken, err := takeModules(document, modules)
-	if err != nil {
-		return Policy{}, cmp.Or(versionError(document), err)
-	}
-	var p Policy
-	if err := DecodeStrict(stripped, &p); err != nil {
-		return Policy{}, decodeError(stripped, err)
-	}
-	if !SupportedSchema(p.SchemaVersion) {
-		return Policy{}, Invalid(CodeSchemaVersion, "schema_version")
-	}
-	for i, members := range taken {
-		if len(members) > 0 {
-			p.Operations[i].Modules = members
-		}
-	}
-	return p, nil
+	return DecodePolicyWith(document, limits, nil)
 }
 
 // decodeError explains a failed strict decoding of document. A document

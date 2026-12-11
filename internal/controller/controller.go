@@ -21,6 +21,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/session"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 const (
@@ -90,17 +91,16 @@ type Config struct {
 	JWT          pipeline.TrustConfig
 	// Limits are the capacity ceilings: policy size and counts, rate
 	// counters, recent requests kept.
-	Limits policy.Limits
-	// Network holds the upstream network settings; nil allows no public
-	// address and defines no TLS profile.
+	Limits  policy.Limits
+	Modules *module.Registry
+	// Network holds the upstream network settings; nil means no public address or TLS profile.
 	Network *forward.Network
 
 	// Signer signs identity assertions and audit checkpoints; nil when unsigned.
 	Signer *pipeline.Signer
 
-	// ReloadKeys reads the trust, upstream network and identity key settings
-	// again from the startup configuration, never from HTTP; nil refuses
-	// every key reload.
+	// ReloadKeys rereads the trust, upstream network and identity key settings
+	// from the startup configuration, never from HTTP; nil refuses every key reload.
 	ReloadKeys func() (pipeline.TrustConfig, *forward.Network, *pipeline.Signer, []string, error)
 	// Reloaded is the gateway.reloaded record of the settings the last
 	// successful ReloadKeys read; nil records none.

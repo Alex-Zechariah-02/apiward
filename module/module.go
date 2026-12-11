@@ -1,8 +1,9 @@
 // Package module is the contract for controls compiled into the gateway
-// binary. A module registers itself from init with Register, takes its
-// settings from one member of a policy operation, compiles them once per
-// published policy and then checks requests at one fixed phase of the
-// request pipeline.
+// binary. NewRegistry validates a module's identity once, adds it to the
+// built-ins and returns the immutable registry the gateway reads. A module
+// takes its settings from one member of a policy operation, compiles them
+// once per published policy and then checks requests at one fixed phase of
+// the request pipeline.
 //
 // The order of phases is fixed in the gateway, never configured: a module
 // cannot run before the checks its phase follows, cannot skip a later stage
@@ -23,7 +24,6 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
-	"runtime/debug"
 	"slices"
 )
 
@@ -69,8 +69,8 @@ type Operation struct {
 
 // Control is a module.
 type Control interface {
-	// Info is read once, by Register; the gateway uses that answer from then
-	// on.
+	// Info is read once, by NewRegistry; the registry uses that answer from
+	// then on.
 	Info() Info
 	// Compile runs inside the gateway's policy compiler, once per published
 	// policy and operation, never per request. raw is this module's member of
@@ -187,17 +187,6 @@ type builtin struct{ info Info }
 func (b builtin) Info() Info { return b.info }
 
 func (builtin) Compile(Operation, json.RawMessage) (Check, error) { return nil, nil }
-
-func init() {
-	version := "(devel)"
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		version = info.Main.Version
-	}
-	for _, b := range builtins() {
-		b.Version = version
-		Register(builtin{b})
-	}
-}
 
 // isBuiltin reports whether id names one of builtins.
 func isBuiltin(id string) bool {

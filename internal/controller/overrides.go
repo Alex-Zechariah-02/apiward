@@ -90,11 +90,11 @@ func (c *Controller) ValidateOverride(ctx context.Context, actor string, expecte
 // override cannot invalidate it.
 func (c *Controller) acceptOverride(a store.Authority, others []store.Override, o store.Override) (*compile.Generation, error) {
 	if len(others) > 0 {
-		if _, err := authorityGeneration(c.Network(), a, []store.Override{o}, c.config.Limits); err != nil {
+		if _, err := authorityGenerationWith(c.Network(), a, []store.Override{o}, c.config.Limits, c.config.Modules); err != nil {
 			return nil, err
 		}
 	}
-	return authorityGeneration(c.Network(), a, append(slices.Clone(others), o), c.config.Limits)
+	return authorityGenerationWith(c.Network(), a, append(slices.Clone(others), o), c.config.Limits, c.config.Modules)
 }
 
 // CreateOverride creates and publishes a temporary override of the confirmed
@@ -201,7 +201,7 @@ func (c *Controller) publishOverrides(ctx context.Context, t store.TransitionRec
 	if status == store.OverrideActive {
 		g, err = c.acceptOverride(a, next, o)
 	} else {
-		g, err = authorityGeneration(c.Network(), a, next, c.config.Limits)
+		g, err = authorityGenerationWith(c.Network(), a, next, c.config.Limits, c.config.Modules)
 	}
 	if err != nil {
 		if status == store.OverrideActive {

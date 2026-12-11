@@ -18,6 +18,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 // markPublished stores the publication receipt of a change already in force.
@@ -37,7 +38,7 @@ func (c *Controller) publishGeneration(g *compile.Generation) {
 // publishAuthority compiles committed authority, the active base with its
 // active overrides, and swaps it in.
 func (c *Controller) publishAuthority(a store.Authority) bool {
-	g, err := authorityGeneration(c.Network(), a, a.Overrides, c.config.Limits)
+	g, err := authorityGenerationWith(c.Network(), a, a.Overrides, c.config.Limits, c.config.Modules)
 	if err != nil {
 		c.unavailable("policy_invalid", fmt.Sprintf("stored revision %d with overrides %v: %v", a.Revision, overrideIDs(a.Overrides), err))
 		return false
@@ -57,10 +58,10 @@ func (c *Controller) warn(g *compile.Generation) {
 	}
 }
 
-// authorityGeneration compiles the active base of a with the given overrides,
-// keeping a provisional base's deadline, within limits.
-func authorityGeneration(network compile.Network, a store.Authority, overrides []store.Override, limits policy.Limits) (*compile.Generation, error) {
-	p, err := policy.DecodePolicy(a.Document, limits)
+// authorityGenerationWith compiles the active base of a with the given overrides,
+// keeping a provisional base's deadline, within limits and modules.
+func authorityGenerationWith(network compile.Network, a store.Authority, overrides []store.Override, limits policy.Limits, modules *module.Registry) (*compile.Generation, error) {
+	p, err := policy.DecodePolicyWith(a.Document, limits, modules)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +69,7 @@ func authorityGeneration(network compile.Network, a store.Authority, overrides [
 	if a.Provisional != 0 {
 		deadline = a.Deadline
 	}
-	return effectiveGeneration(network, p, a.Revision, deadline, overrides, limits)
+	return effectiveGenerationWith(network, p, a.Revision, deadline, overrides, limits, modules)
 }
 
 func overrideIDs(overrides []store.Override) []int64 {
@@ -85,7 +86,7 @@ func (c *Controller) compileEffective(ctx context.Context, revision int64, deadl
 	if err != nil {
 		return nil, err
 	}
-	return effectiveGeneration(c.Network(), p, revision, deadline, overrides, c.config.Limits)
+	return effectiveGenerationWith(c.Network(), p, revision, deadline, overrides, c.config.Limits, c.config.Modules)
 }
 
 // publish applies a complete proposed policy: compile it with the
@@ -96,7 +97,7 @@ func (c *Controller) compileEffective(ctx context.Context, revision int64, deadl
 func (c *Controller) publish(ctx context.Context, t store.TransitionRecord, policy policy.Policy, change store.RevisionChange, overrides []store.Override, now time.Time) (Outcome, int) {
 	// Compiled before anything is recorded, so a policy that cannot be served
 	// is never committed; the commit then only names its revision.
-	unlabelled, err := effectiveGeneration(c.Network(), policy, 0, change.Deadline, overrides, c.config.Limits)
+	unlabelled, err := effectiveGenerationWith(c.Network(), policy, 0, change.Deadline, overrides, c.config.Limits, c.config.Modules)
 	if err != nil {
 		code, field := policyRejection(err)
 		return c.reject(ctx, t, code, field, now)
@@ -206,7 +207,7 @@ func (c *Controller) Publish(ctx context.Context, actor string, change Change) (
 	if a.Provisional != 0 {
 		return c.reject(ctx, t, reasonProvisionalActive, "", now)
 	}
-	policy, err := policy.DecodePolicy(change.Policy, c.config.Limits)
+	policy, err := policy.DecodePolicyWith(change.Policy, c.config.Limits, c.config.Modules)
 	if err != nil {
 		code, field := policyRejection(err)
 		return c.reject(ctx, t, code, field, now)
@@ -221,7 +222,7 @@ func (c *Controller) Publish(ctx context.Context, actor string, change Change) (
 // policy that would replace the active base of a while changing or
 // invalidating an active override. It reports whether it refused.
 func (c *Controller) rejectConflict(ctx context.Context, t store.TransitionRecord, a store.Authority, next policy.Policy, now time.Time) (Outcome, int, bool) {
-	current, err := policy.DecodePolicy(a.Document, c.config.Limits)
+	current, err := policy.DecodePolicyWith(a.Document, c.config.Limits, c.config.Modules)
 	if err != nil {
 		result, status := c.storeFailure(t.ID, err)
 		return result, status, true

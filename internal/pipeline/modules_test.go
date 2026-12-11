@@ -27,12 +27,15 @@ import (
 )
 
 // probe is a test module: its member names what its check does.
-type probe struct{ info module.Info }
+type probe struct {
+	info module.Info
+	log  *probeLog
+}
 
-var (
-	ranMu sync.Mutex
-	ran   []string
-)
+type probeLog struct {
+	mu  sync.Mutex
+	ran []string
+}
 
 func (p probe) Info() module.Info { return p.info }
 
@@ -48,15 +51,18 @@ func (p probe) Compile(_ module.Operation, raw json.RawMessage) (module.Check, e
 	if action == "compile_panic" {
 		panic("compile")
 	}
-	return probeCheck{id: p.info.ID, action: action}, nil
+	return probeCheck{id: p.info.ID, action: action, log: p.log}, nil
 }
 
-type probeCheck struct{ id, action string }
+type probeCheck struct {
+	id, action string
+	log        *probeLog
+}
 
 func (c probeCheck) Check(ctx context.Context, _ *module.Request) module.Result {
-	ranMu.Lock()
-	ran = append(ran, c.id)
-	ranMu.Unlock()
+	c.log.mu.Lock()
+	c.log.ran = append(c.log.ran, c.id)
+	c.log.mu.Unlock()
 	switch c.action {
 	case "refuse":
 		return module.Refuse(http.StatusForbidden, "probe_refused")
@@ -72,13 +78,21 @@ func (c probeCheck) Check(ctx context.Context, _ *module.Request) module.Result 
 	return module.Pass()
 }
 
-// Two modules per phase; registered in this test binary only.
-func init() {
+// probeRegistry returns two probe modules per phase and their shared record.
+func probeRegistry(t *testing.T) (*module.Registry, *probeLog) {
+	t.Helper()
+	log := &probeLog{}
+	var probes []module.Control
 	for _, p := range []module.Phase{module.Ingress, module.Identity, module.Authorise, module.Traffic, module.Validate} {
 		for _, suffix := range []string{"b", "a"} {
-			module.Register(probe{module.Info{ID: p.String() + "_" + suffix, Phase: p, Version: "1.0.0"}})
+			probes = append(probes, probe{info: module.Info{ID: p.String() + "_" + suffix, Phase: p, Version: "1.0.0"}, log: log})
 		}
 	}
+	reg, err := module.NewRegistry(probes...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg, log
 }
 
 type fixedAuthority struct{ g *compile.Generation }
@@ -92,12 +106,10 @@ func (fixedAuthority) AddressIndex() *store.AddressIndex { return nil }
 
 // serve compiles a policy whose public endpoint GET /a/x has the given module
 // members, sends one request under limits and returns the answer, whether it
-// was forwarded, and the request's final record.
-func serve(t *testing.T, members map[string]string, limits Limits) (int, bool, map[string]any) {
+// was forwarded, the request's final record, and the modules that ran.
+func serve(t *testing.T, members map[string]string, limits Limits) (int, bool, map[string]any, []string) {
 	t.Helper()
-	ranMu.Lock()
-	ran = nil
-	ranMu.Unlock()
+	reg, log := probeRegistry(t)
 	op := policy.Operation{ID: "x", API: "a", Method: "GET", Target: "/a/x", Access: "allow", Auth: "none", Modules: map[string]json.RawMessage{}}
 	for id, action := range members {
 		encoded, err := json.Marshal(action)
@@ -106,18 +118,18 @@ func serve(t *testing.T, members map[string]string, limits Limits) (int, bool, m
 		}
 		op.Modules[id] = encoded
 	}
-	g, err := compile.Compile(policy.Policy{
+	g, err := compile.CompileWith(policy.Policy{
 		SchemaVersion: policy.SchemaVersion, Profile: policy.ProfileCore,
 		Upstreams: []policy.Upstream{{ID: "A", Dial: "127.0.0.1:9"}}, APIs: []policy.API{{ID: "a", Upstream: "A"}},
 		Operations: []policy.Operation{op}, Roles: []policy.Role{{ID: "READER"}},
-	}, 1, time.Time{}, policy.Limits{})
+	}, 1, time.Time{}, policy.Limits{}, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "audit.log")
-	log := audit.OpenAudit(path, audit.Settings{MaxBytes: 1 << 20, MaxFiles: 4})
+	auditLog := audit.OpenAudit(path, audit.Settings{MaxBytes: 1 << 20, MaxFiles: 4})
 	forwarded := false
-	h, err := New(Deps{Authority: fixedAuthority{g}, Audit: log, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), Clock: NewClock(), AuditTimeout: time.Second, Limits: limits,
+	h, err := New(Deps{Authority: fixedAuthority{g}, Audit: auditLog, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), Clock: NewClock(), AuditTimeout: time.Second, Limits: limits, Modules: reg,
 		Forward: func(w http.ResponseWriter, _ *http.Request) error {
 			forwarded = true
 			w.WriteHeader(http.StatusOK)
@@ -130,7 +142,7 @@ func serve(t *testing.T, members map[string]string, limits Limits) (int, bool, m
 	req := httptest.NewRequest(http.MethodGet, "/a/x", nil)
 	req.RemoteAddr = "192.0.2.1:1234"
 	h.ServeHTTP(rec, req)
-	if err := log.Close(t.Context()); err != nil {
+	if err := auditLog.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	file, err := os.Open(path)
@@ -152,13 +164,13 @@ func serve(t *testing.T, members map[string]string, limits Limits) (int, bool, m
 	if err := lines.Err(); err != nil {
 		t.Fatal(err)
 	}
-	return rec.Code, forwarded, last
+	return rec.Code, forwarded, last, log.ran
 }
 
 // Modules run after the built-in stage of their phase, phase by phase and by
 // ID within a phase; every one is recorded, and an unconfigured one reads NA.
 func TestModuleOrder(t *testing.T) {
-	code, forwarded, record := serve(t, map[string]string{"identity_a": "pass", "identity_b": "pass", "authorise_b": "pass", "traffic_a": "pass", "validate_a": "pass", "validate_b": "pass"}, Limits{})
+	code, forwarded, record, ran := serve(t, map[string]string{"identity_a": "pass", "identity_b": "pass", "authorise_b": "pass", "traffic_a": "pass", "validate_a": "pass", "validate_b": "pass"}, Limits{})
 	want := []string{"ingress_a", "ingress_b", "identity_a", "identity_b", "authorise_b", "traffic_a", "validate_a", "validate_b"}
 	if code != http.StatusOK || !forwarded || !slices.Equal(ran, want) {
 		t.Fatalf("answer %d, forwarded %v, ran %v, want %v", code, forwarded, ran, want)
@@ -185,7 +197,7 @@ func TestModuleFailures(t *testing.T) {
 		{"panic", "RBAC", "FAIL", "module authorise_a: panic", http.StatusServiceUnavailable},
 		{"zero", "RBAC", "FAIL", "module authorise_a: no result", http.StatusServiceUnavailable},
 	} {
-		code, forwarded, record := serve(t, map[string]string{"authorise_a": tc.action, "authorise_b": "pass", "traffic_a": "pass"}, Limits{})
+		code, forwarded, record, _ := serve(t, map[string]string{"authorise_a": tc.action, "authorise_b": "pass", "traffic_a": "pass"}, Limits{})
 		stages, ok := record["stages"].(map[string]any)
 		if !ok {
 			t.Fatalf("stages type %T, want map[string]any", record["stages"])
@@ -196,12 +208,13 @@ func TestModuleFailures(t *testing.T) {
 			t.Errorf("%s: answer %d, forwarded %v, record %v", tc.action, code, forwarded, record)
 		}
 	}
-	_, err := compile.Compile(policy.Policy{
+	reg, _ := probeRegistry(t)
+	_, err := compile.CompileWith(policy.Policy{
 		SchemaVersion: policy.SchemaVersion, Profile: policy.ProfileCore,
 		Upstreams: []policy.Upstream{{ID: "A", Dial: "127.0.0.1:9"}}, APIs: []policy.API{{ID: "a", Upstream: "A"}},
 		Operations: []policy.Operation{{ID: "x", API: "a", Method: "GET", Target: "/a/x", Access: "allow", Auth: "none", Modules: map[string]json.RawMessage{"validate_a": json.RawMessage(`"compile_panic"`)}}},
 		Roles:      []policy.Role{{ID: "READER"}},
-	}, 1, time.Time{}, policy.Limits{})
+	}, 1, time.Time{}, policy.Limits{}, reg)
 	if code := problemCode(err); code != "MODULE_FAILED operations[0].validate_a" {
 		t.Errorf("panic in Compile: %v", err)
 	}
@@ -210,7 +223,7 @@ func TestModuleFailures(t *testing.T) {
 // A module still checking when its phase's deadline passes refuses the
 // request as a failed check does, while the client is still waiting.
 func TestModulePastDeadline(t *testing.T) {
-	code, forwarded, record := serve(t, map[string]string{"traffic_a": "slow"}, Limits{ModuleTimeout: 50 * time.Millisecond})
+	code, forwarded, record, _ := serve(t, map[string]string{"traffic_a": "slow"}, Limits{ModuleTimeout: 50 * time.Millisecond})
 	modules, _ := record["modules"].(map[string]any)
 	if code != http.StatusServiceUnavailable || forwarded || modules["traffic_a"] != "FAIL" || record["error"] != "module traffic_a: the phase ran out of time" {
 		t.Fatalf("answer %d, forwarded %v, record %v", code, forwarded, record)
@@ -220,20 +233,21 @@ func TestModulePastDeadline(t *testing.T) {
 // A member for a module this build has is read as its settings; any other
 // unknown member, and a member for an Ingress module, is refused.
 func TestModuleUnknownMember(t *testing.T) {
+	reg, _ := probeRegistry(t)
 	document := func(member string) []byte {
 		return []byte(`{"schema_version":4,"profile":"core","upstreams":[{"id":"A","dial":"127.0.0.1:9"}],"apis":[{"id":"a","upstream":"A"}],` +
 			`"operations":[{"id":"x","api":"a","method":"GET","target":"/a/x","access":"allow","auth":"none",` + member + `}],"roles":[{"id":"READER"}],"permits":[]}`)
 	}
-	p, err := policy.DecodePolicy(document(`"identity_a":"pass"`), policy.Limits{})
+	p, err := policy.DecodePolicyWith(document(`"identity_a":"pass"`), policy.Limits{}, reg)
 	if err != nil || string(p.Operations[0].Modules["identity_a"]) != `"pass"` {
 		t.Fatalf("registered member: %v %v", p.Operations, err)
 	}
-	if _, err := policy.DecodePolicy(document(`"missing_module":"pass"`), policy.Limits{}); problemCode(err) != "UNKNOWN_FIELD missing_module" {
+	if _, err := policy.DecodePolicyWith(document(`"missing_module":"pass"`), policy.Limits{}, reg); problemCode(err) != "UNKNOWN_FIELD missing_module" {
 		t.Errorf("unknown member: %v", err)
 	}
-	p, err = policy.DecodePolicy(document(`"ingress_a":"pass"`), policy.Limits{})
+	p, err = policy.DecodePolicyWith(document(`"ingress_a":"pass"`), policy.Limits{}, reg)
 	if err == nil {
-		_, err = compile.Compile(p, 1, time.Time{}, policy.Limits{})
+		_, err = compile.CompileWith(p, 1, time.Time{}, policy.Limits{}, reg)
 	}
 	if problemCode(err) != "UNKNOWN_FIELD operations[0].ingress_a" {
 		t.Errorf("ingress member: %v", err)
@@ -243,13 +257,14 @@ func TestModuleUnknownMember(t *testing.T) {
 // A module value has one byte form whatever its member order, and a value
 // past the JSON bounds is refused at decoding rather than at encoding.
 func TestModuleValueCanonical(t *testing.T) {
+	reg, _ := probeRegistry(t)
 	document := func(value string) []byte {
 		return []byte(`{"schema_version":4,"profile":"core","upstreams":[{"id":"A","dial":"127.0.0.1:9"}],"apis":[{"id":"a","upstream":"A"}],` +
 			`"operations":[{"id":"x","api":"a","method":"GET","target":"/a/x","access":"allow","auth":"none","identity_a":` + value + `}],"roles":[{"id":"READER"}],"permits":[]}`)
 	}
 	var encoded []string
 	for _, value := range []string{`{"b":{"d":1,"c":2},"a":[2,1]}`, `{"a":[2,1],"b":{"c":2,"d":1}}`} {
-		p, err := policy.DecodePolicy(document(value), policy.Limits{})
+		p, err := policy.DecodePolicyWith(document(value), policy.Limits{}, reg)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -267,7 +282,7 @@ func TestModuleValueCanonical(t *testing.T) {
 		t.Fatalf("module values not canonical:\n%s\n%s", encoded[0], encoded[1])
 	}
 	many := "[" + strings.TrimSuffix(strings.Repeat("1,", policy.MaxJSONValues), ",") + "]"
-	if _, err := policy.DecodePolicy(document(many), policy.Limits{}); problemCode(err) != "SCHEMA_INVALID operations[0].identity_a" {
+	if _, err := policy.DecodePolicyWith(document(many), policy.Limits{}, reg); problemCode(err) != "SCHEMA_INVALID operations[0].identity_a" {
 		t.Errorf("value past the value bound: %v", err)
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/connections"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 // Exit statuses of the native run command.
@@ -35,7 +36,7 @@ const (
 // runNative starts the gateway, serves until the first interrupt or
 // termination signal, then stops it gracefully. A second signal forces the
 // process to exit at once.
-func runNative(configPath string, logger *slog.Logger) int {
+func runNative(configPath string, modules *module.Registry, logger *slog.Logger) int {
 	// Signals are taken before startup, so one that arrives while the
 	// gateway is starting stops it gracefully once it has started.
 	signals := make(chan os.Signal, 1)
@@ -52,6 +53,7 @@ func runNative(configPath string, logger *slog.Logger) int {
 		logger.Error("configuration refused", "error", err)
 		return exitFailed
 	}
+	settings = settings.WithModules(modules)
 	g, err := startNative(*settings.native, logger)
 	if err != nil {
 		logger.Error("startup failed", "error", err)

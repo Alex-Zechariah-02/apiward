@@ -26,13 +26,13 @@ err = gw.Stop(ctx)                             // waits for requests in progress
 - `New` refuses the settings only the gateway's own listener applies, naming them: `data.tls`, `data.redirect_http`, `data.max_connections`, `data.max_connections_per_address` and `data.listen_all_interfaces`. Your server owns its TLS, connection limit and addresses.
   - Body limits and every other check stay in the handler.
   - Do not rewrite `RemoteAddr` from client headers before the gateway: address lists and per-address rate limits read it.
-- Package `github.com/Alex-Zechariah-02/apiward/policy` holds the policy document types, `Decode`, `Encode` (the canonical form: two policies with the same meaning encode to the same bytes) and `Check`, which answers offline whether a policy would allow a described request (route, access, roles and forwarded path; tokens, rate limits, bodies and blocked accounts need a running gateway).
+- Package `github.com/Alex-Zechariah-02/apiward/policy` holds the policy document types, `Decode`, `Encode` (the canonical form: two policies with the same meaning encode to the same bytes) and `Check`, which answers offline whether a policy would allow a described request (route, access, roles and forwarded path; tokens, rate limits, bodies and blocked accounts need a running gateway). Use `DecodeWith` and `CheckWith` when checking a policy against a custom `*module.Registry`.
 - `examples/embed` is a runnable host program with its own test.
 
 ## Compile-time modules
 
 - A module adds a check to the request pipeline at build time.
-- It implements `module.Control` from `github.com/Alex-Zechariah-02/apiward/module` and registers itself from `init` with `module.Register`, which reads its `Info` once (the gateway keeps that answer); a custom binary is a copy of `cmd/apiward` with one blank import per module, built with plain `go build`.
+- It implements `module.Control` from `github.com/Alex-Zechariah-02/apiward/module` and passes its controls to `module.NewRegistry`, which validates every control once and reads its `Info` once (the gateway keeps that immutable registry). Pass the registry to an embedded gateway with `cfg.WithModules(reg)` or to a custom binary (a copy of `cmd/apiward`, built with plain `go build`) with `gateway.MainWith(os.Args[1:], reg)`.
 - There is no runtime loading.
 
 - Phases are fixed in code, never configured: `ingress` (after the ingress checks, before a policy is captured), `identity` (after token verification), `authorise` (after roles and blocked accounts), `traffic` (after the rate limit) and `validate` (after body and header validation).

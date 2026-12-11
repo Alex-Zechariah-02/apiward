@@ -30,7 +30,7 @@ func (s *Server) candidateGeneration(w http.ResponseWriter, r *http.Request, who
 		adminError(w, http.StatusNotFound, "not_found", "")
 		return nil, nil, false
 	}
-	policy, err := policy.DecodePolicy(stored.Document, s.config.Limits)
+	policy, err := policy.DecodePolicyWith(stored.Document, s.config.Limits, s.modules)
 	if err != nil {
 		adminError(w, http.StatusUnprocessableEntity, "candidate_invalid", "")
 		return nil, nil, false
@@ -46,7 +46,7 @@ func (s *Server) candidateGeneration(w http.ResponseWriter, r *http.Request, who
 		adminError(w, http.StatusServiceUnavailable, "gateway_unavailable", "")
 		return nil, nil, false
 	}
-	candidate, err = controller.CandidateGeneration(s.control.Network(), policy, stored.Parent, authority.Overrides, s.config.Limits)
+	candidate, err = controller.CandidateGenerationWith(s.control.Network(), policy, stored.Parent, authority.Overrides, s.config.Limits, s.modules)
 	if err != nil {
 		adminError(w, http.StatusUnprocessableEntity, "candidate_invalid", "")
 		return nil, nil, false
