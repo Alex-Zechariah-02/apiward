@@ -253,7 +253,7 @@ export function Designer({
   }, [draft, editable, memory])
   function update(next: Policy) {
     if (editable) {
-      setDraft((previous) => (previous ? { ...previous, document: next, savingKey: undefined } : previous))
+      setDraft((previous) => (previous ? { ...previous, document: next } : previous))
       setRefused(undefined)
     }
   }

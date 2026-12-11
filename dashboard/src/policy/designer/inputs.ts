@@ -2,6 +2,7 @@
 // Whether the policy is valid stays the gateway compiler's answer on saving.
 
 import type { Policy, Upstream } from '../../shared/api'
+import { jsonProblem } from '../../shared/json'
 import type { NewEndpoint } from './edits'
 import { closedBodySchema, startRate, withBody } from './model'
 
@@ -100,13 +101,25 @@ export function countProblem(text: string): string | undefined {
 function schemaValue(text: string): Record<string, unknown> | null {
   try {
     const value: unknown = JSON.parse(text)
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+    if (jsonProblem(text)) return null
+    return value as Record<string, unknown>
   } catch {
     return null
   }
 }
 
 const schemaProblem = 'Enter well-formed JSON: one object, such as {"type": "object"}.'
+
+function schemaError(text: string): string | undefined {
+  try {
+    const value: unknown = JSON.parse(text)
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return schemaProblem
+    return jsonProblem(text)
+  } catch {
+    return schemaProblem
+  }
+}
 
 // rowErrors names each field of one row whose form is wrong, keyed by field.
 export function rowErrors(policy: Policy, api: string, rows: Row[], index: number): Record<string, string | undefined> {
@@ -124,7 +137,7 @@ export function rowErrors(policy: Policy, api: string, rows: Row[], index: numbe
     count: countProblem(row.count),
     seconds: countProblem(row.seconds),
     bytes: row.checked && writes(row) ? countProblem(row.bytes) : undefined,
-    schema: row.checked && writes(row) && !schemaValue(row.schema) ? schemaProblem : undefined,
+    schema: row.checked && writes(row) ? schemaError(row.schema) : undefined,
   }
 }
 

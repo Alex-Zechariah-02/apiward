@@ -76,7 +76,10 @@ export function AddRule(props: {
     etag: props.etag, open: props.open, seq: 0, check: null, checking: false,
   })
   const sameScope = validation.etag === props.etag && validation.open === props.open
-  if (!sameScope) setValidation({ etag: props.etag, open: props.open, seq: validation.seq + 1, check: null, checking: false })
+  if (!sameScope) {
+    setValidation({ etag: props.etag, open: props.open, seq: validation.seq + 1, check: null, checking: false })
+    if (validation.etag !== props.etag && step > 0) setStep(0)
+  }
   const { check, checking } = sameScope ? validation : { check: null, checking: false }
   const question = useQuestion()
   const resetCheck = () => {

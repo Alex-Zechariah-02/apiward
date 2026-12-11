@@ -1,9 +1,10 @@
 // The Access Checker page: the gateway's answer to who may call an endpoint.
 
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useEffectEvent, useId, useState, type FormEvent } from 'react'
 import type { Candidate, Operation, Reply, Revision } from '../shared/api'
 import { decodeCandidate, decodeRevision } from '../shared/decode'
 import { useResource } from '../shared/hooks'
+import { useGatewayState } from '../shared/context'
 import { useQuestion } from '../shared/question'
 import { Badge, Field } from '../shared/ui'
 import { uncheckedWords } from '../shared/checks'
@@ -34,6 +35,7 @@ function conditionsOf(operation: Operation): { host: string; headers: Record<str
 
 export function AccessCheckView({ admin }: ViewProps) {
   const id = useId()
+  const state = useGatewayState()
   const open = useValidatedCandidates(admin).items
   const [form, setFields] = useState<{ role: string; subject: string; endpoint: string; candidate: number | null }>({
     role: '',
@@ -62,7 +64,7 @@ export function AccessCheckView({ admin }: ViewProps) {
   const [sent, setSent] = useState<ReturnType<typeof conditionsOf>>(null)
   const [pending, setPending] = useState(false)
   const policyBody = policy.reply?.kind === 'ok' ? policy.reply.body : undefined
-  const policyKey = policyBody ? `${form.candidate ?? 'live'}:${policyBody.id}` : ''
+  const policyKey = policyBody ? `${form.candidate ?? 'live'}:${policyBody.id}:${state.version}` : ''
   const [seenPolicy, setSeenPolicy] = useState(policyKey)
   if (seenPolicy !== policyKey) {
     setSeenPolicy(policyKey)
@@ -70,6 +72,8 @@ export function AccessCheckView({ admin }: ViewProps) {
     setSent(null)
     setPending(false)
   }
+  const abortQuestion = useEffectEvent(() => question.reset())
+  useEffect(() => abortQuestion(), [policyKey])
   const document = policyBody?.document
   const operations = document?.operations ?? []
   // The role asked about is one the chosen policy defines: a role kept from

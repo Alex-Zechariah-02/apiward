@@ -203,10 +203,12 @@ func removeFiles(paths ...string) error {
 // empty regular file left between CreatePrivate and VACUUM INTO with no
 // companion journals. Unknown or damaged files need explicit disposition.
 func removeStagedDatabase(ctx context.Context, path, installation string) error {
-	if hasManifest, err := present(manifestPath(path)); err != nil {
-		return err
-	} else if hasManifest {
-		return fmt.Errorf("refusing to remove completed backup %s; manifest exists", path)
+	for _, target := range []string{path, path + "-wal", path + "-shm", path + "-journal"} {
+		if hasManifest, err := present(manifestPath(target)); err != nil {
+			return err
+		} else if hasManifest {
+			return fmt.Errorf("refusing to remove completed backup %s; manifest exists", target)
+		}
 	}
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
