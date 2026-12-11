@@ -59,18 +59,32 @@ func TestNativeStopUnderLoad(t *testing.T) {
 				if (c+i)%3 == 0 {
 					path = "/d"
 				}
-				req, _ := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+path, http.NoBody)
+				req, err := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+path, http.NoBody)
+				if err != nil {
+					t.Errorf("new request %s: %v", path, err)
+					return
+				}
 				req.Header.Set("Authorization", "Bearer "+token)
 				resp, err := client.Do(req)
 				if err != nil {
 					if !interrupted.Load() {
 						premature.Add(1)
 					}
-					time.Sleep(time.Millisecond)
+					select {
+					case <-stopped:
+						return
+					case <-time.After(time.Millisecond):
+					}
 					continue
 				}
-				body, _ := io.ReadAll(resp.Body)
+				body, err := io.ReadAll(resp.Body)
 				resp.Body.Close()
+				if err != nil {
+					if !interrupted.Load() {
+						premature.Add(1)
+					}
+					continue
+				}
 				if _, id := gatewaytest.RequestID(resp, string(body)); id != "" {
 					mu.Lock()
 					refusals = append(refusals, id)
@@ -90,7 +104,11 @@ func TestNativeStopUnderLoad(t *testing.T) {
 				if !interrupted.Load() {
 					premature.Add(1)
 				}
-				time.Sleep(time.Millisecond)
+				select {
+				case <-stopped:
+					return
+				case <-time.After(time.Millisecond):
+				}
 				continue
 			}
 			// A mutation that is refused: the request names another

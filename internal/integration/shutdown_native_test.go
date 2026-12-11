@@ -24,7 +24,10 @@ func draining(e *gatewaytest.Env) int {
 	if m == nil {
 		return -1
 	}
-	n, _ := strconv.Atoi(m[1])
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return 0
+	}
 	return n
 }
 
@@ -93,8 +96,8 @@ func holdWriter(e *gatewaytest.Env) (string, string) {
 func rejectedIDs(events []map[string]any) map[string]int {
 	ids := map[string]int{}
 	for _, ev := range events {
-		if ev["kind"] == "request.rejected" {
-			ids[ev["request_id"].(string)]++
+		if id, ok := ev["request_id"].(string); ev["kind"] == "request.rejected" && ok {
+			ids[id]++
 		}
 	}
 	return ids

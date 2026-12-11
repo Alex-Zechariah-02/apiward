@@ -11,8 +11,13 @@ type Flag struct {
 	set   bool
 }
 
-// String returns the value given, or "" before any.
-func (f *Flag) String() string { return f.value }
+// String returns the value given, or "" before any or on a nil Flag.
+func (f *Flag) String() string {
+	if f == nil {
+		return ""
+	}
+	return f.value
+}
 
 // Set keeps value, or fails when the flag was already given.
 func (f *Flag) Set(value string) error {

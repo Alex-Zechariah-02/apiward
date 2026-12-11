@@ -80,8 +80,12 @@ func TestNativeForwardingFailuresBeforeResponse(t *testing.T) {
 				t.Errorf("hijacking the upstream connection for a malformed response: %v", err)
 				return true
 			}
-			buffered.WriteString("this is not HTTP\r\n\r\n")
-			buffered.Flush()
+			if _, err := buffered.WriteString("this is not HTTP\r\n\r\n"); err != nil {
+				t.Errorf("writing the malformed response: %v", err)
+			}
+			if err := buffered.Flush(); err != nil {
+				t.Errorf("flushing the malformed response: %v", err)
+			}
 			conn.Close()
 			return true
 		}, http.StatusBadGateway, "upstream_unavailable"},

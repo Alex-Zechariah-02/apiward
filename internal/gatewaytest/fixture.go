@@ -136,7 +136,7 @@ func (f *FixtureProcess) Call(method, path, secret string) (int, []byte) {
 	if err != nil {
 		f.T.Fatalf("fixture %s control %s: %v", f.Name, path, err)
 	}
-	defer resp.Body.Close()
+	defer closeChecked(f.T, resp.Body)
 	return resp.StatusCode, []byte(readBody(f.T, resp.Body))
 }
 

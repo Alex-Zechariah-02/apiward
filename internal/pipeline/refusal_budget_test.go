@@ -270,7 +270,10 @@ func TestTokenAPIPreflightsRateLimitedAndBudgeted(t *testing.T) {
 	if len(summaries) == 0 {
 		t.Fatal("no audit.ingress_summary record")
 	}
-	counts, _ := summaries[len(summaries)-1]["counts"].(map[string]any)
+	counts, ok := summaries[len(summaries)-1]["counts"].(map[string]any)
+	if !ok {
+		t.Fatalf("summary counts type %T, want map[string]any", summaries[len(summaries)-1]["counts"])
+	}
 	if counts["ROUTE/cors_refused/tickets"] != float64(10) {
 		t.Errorf("summary counts %v, want 10 under ROUTE/cors_refused/tickets", counts)
 	}

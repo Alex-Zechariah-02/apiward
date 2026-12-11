@@ -1,4 +1,5 @@
-// Bearer token extraction and RS256 JWT verification.
+// Bearer token extraction and RS256 JWT verification, and the per-key
+// counters a verification updates and a reload carries over.
 
 package pipeline
 
@@ -87,8 +88,8 @@ func (v *Verifier) verify(token string, now time.Time) (verifiedToken, string) {
 	if reason != "" {
 		return verifiedToken{}, reason
 	}
-	key := v.keys[kid]
-	if key == nil {
+	entry := v.entries[kid]
+	if entry == nil {
 		return verifiedToken{}, "unknown_kid"
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(body)
@@ -103,16 +104,45 @@ func (v *Verifier) verify(token string, now time.Time) (verifiedToken, string) {
 	// and the encoded payload (RFC 7515 section 5.2, RFC 7518 section 3.3);
 	// the header was checked to name exactly that algorithm.
 	digest := sha256.Sum256([]byte(token[:len(header)+1+len(body)]))
-	if rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], signature) != nil {
+	if rsa.VerifyPKCS1v15(entry.key, crypto.SHA256, digest[:], signature) != nil {
 		return verifiedToken{}, "invalid_signature"
 	}
 	verified, reason := v.checkClaims(payload, now)
 	if reason == "" {
-		use := v.uses[kid]
-		use.seen(now.UnixNano())
-		use.verified.Add(1)
+		entry.use.seen(now.UnixNano())
+		entry.use.verified.Add(1)
 	}
 	return verified, reason
+}
+
+// loadedKey pairs a trusted key with the counters verify updates.
+type loadedKey struct {
+	key *rsa.PublicKey
+	use KeyUse
+}
+
+// use returns the counters of one key, or nil for a key not loaded.
+func (v *Verifier) Use(kid string) *KeyUse {
+	entry := v.entries[kid]
+	if entry == nil {
+		return nil
+	}
+	return &entry.use
+}
+
+// AdoptUses gives v the counters of the keys it shares with previous, before
+// v is published, so a reload keeps their counts. A key is shared when both
+// its ID and its material match: an ID reused for a new key starts at zero.
+func (v *Verifier) AdoptUses(previous *Verifier) {
+	kept := map[KeyInfo]bool{}
+	for _, info := range previous.info {
+		kept[KeyInfo{Kid: info.Kid, Fingerprint: info.Fingerprint}] = true
+	}
+	for _, info := range v.info {
+		if old := previous.entries[info.Kid]; old != nil && kept[KeyInfo{Kid: info.Kid, Fingerprint: info.Fingerprint}] {
+			v.entries[info.Kid] = old
+		}
+	}
 }
 
 // checkHeader allows only the members "alg" (exactly RS256), "typ" (JWT) and
@@ -131,7 +161,7 @@ func checkHeader(segment string) (string, string) {
 	if err := josejson.Unmarshal(data, &header); err != nil || header == nil {
 		return "", malformedBearer
 	}
-	if alg, _ := header["alg"].(string); alg != string(jose.RS256) {
+	if alg, ok := header["alg"].(string); !ok || alg != string(jose.RS256) {
 		return "", unsupportedHeader
 	}
 	kid, ok := header["kid"].(string)

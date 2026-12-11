@@ -53,6 +53,7 @@ func ExchangeFailure(err error, delivery Delivery) error {
 		return fmt.Errorf("%w: %w", errNotSent, err)
 	case DeliveryCancelled:
 		return fmt.Errorf("%w: %w", errClientGone, err)
+	case DeliveryUnknown:
 	}
 	// Once connected, only the response-header timeout ends the exchange
 	// with a timeout error.

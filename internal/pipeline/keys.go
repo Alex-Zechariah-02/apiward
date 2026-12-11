@@ -98,17 +98,16 @@ type KeyInfo struct {
 // A verifier is an immutable whole key set. Replacing one never mutates keys
 // that a request has already captured.
 type Verifier struct {
-	issuer      string
-	audience    string
-	keys        map[string]*rsa.PublicKey
+	issuer   string
+	audience string
+	// entries pairs each key with its verified-token counters. The map is
+	// fixed when the verifier is built; a reload carries a kept key's
+	// counters over (AdoptUses), so only the counters' atomics change.
+	entries     map[string]*loadedKey
 	info        []KeyInfo
 	fingerprint string // SHA-256 of the complete named key set
 	// skew is the leeway on the token's validity times.
 	skew time.Duration
-	// uses counts verified tokens per key since the gateway started. The map
-	// is fixed when the verifier is built; a reload carries a kept key's
-	// counter over (adoptUses), so only the counters' atomics change.
-	uses map[string]*KeyUse
 }
 
 // KeyUse counts the tokens one key verified and when it last did. It is read
@@ -117,21 +116,6 @@ type Verifier struct {
 type KeyUse struct {
 	verified atomic.Uint64
 	lastNano atomic.Int64
-}
-
-// AdoptUses gives v the counters of the keys it shares with previous, before
-// v is published, so a reload keeps their counts. A key is shared when both
-// its ID and its material match: an ID reused for a new key starts at zero.
-func (v *Verifier) AdoptUses(previous *Verifier) {
-	kept := map[KeyInfo]bool{}
-	for _, info := range previous.info {
-		kept[KeyInfo{Kid: info.Kid, Fingerprint: info.Fingerprint}] = true
-	}
-	for _, info := range v.info {
-		if kept[KeyInfo{Kid: info.Kid, Fingerprint: info.Fingerprint}] {
-			v.uses[info.Kid] = previous.uses[info.Kid]
-		}
-	}
 }
 
 // LoadVerifier reads and validates the trust configuration. The key file must
@@ -148,26 +132,25 @@ func LoadVerifier(c TrustConfig) (*Verifier, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &Verifier{issuer: c.Issuer, audience: c.Audience, skew: skew, keys: map[string]*rsa.PublicKey{}, info: []KeyInfo{}, uses: map[string]*KeyUse{}}
+	v := &Verifier{issuer: c.Issuer, audience: c.Audience, skew: skew, entries: map[string]*loadedKey{}, info: []KeyInfo{}}
 	loaded := time.Now().UTC()
 	for _, entry := range c.Keys {
-		if policy.CheckID(entry.Kid, "kid") != nil || v.keys[entry.Kid] != nil {
+		if policy.CheckID(entry.Kid, "kid") != nil || v.entries[entry.Kid] != nil {
 			return nil, errors.New("key IDs must be valid and distinct")
 		}
 		key, fingerprint, err := readVerificationKey(entry.PublicKeyFile, minBits)
 		if err != nil {
 			return nil, err
 		}
-		v.keys[entry.Kid] = key
-		v.uses[entry.Kid] = &KeyUse{}
+		v.entries[entry.Kid] = &loadedKey{key: key}
 		v.info = append(v.info, KeyInfo{Kid: entry.Kid, Fingerprint: "sha256:" + fingerprint, Bits: key.N.BitLen(), LoadedAt: loaded})
 	}
 	slices.SortFunc(v.info, func(a, b KeyInfo) int { return strings.Compare(a.Kid, b.Kid) })
-	hash := sha256.New()
+	sum := sha256.New()
 	for _, info := range v.info {
-		fmt.Fprintf(hash, "%s:%s\n", info.Kid, info.Fingerprint)
+		fmt.Fprintf(sum, "%s:%s\n", info.Kid, info.Fingerprint)
 	}
-	v.fingerprint = hex.EncodeToString(hash.Sum(nil))
+	v.fingerprint = hex.EncodeToString(sum.Sum(nil))
 	return v, nil
 }
 
@@ -264,11 +247,13 @@ func (v *Verifier) Issuer() string { return v.issuer }
 // trustedAudience is the audience a token must name.
 func (v *Verifier) Audience() string { return v.audience }
 
-// use returns the counters of one key, or nil for a key not loaded.
-func (v *Verifier) Use(kid string) *KeyUse { return v.uses[kid] }
-
 // count returns the tokens the key verified since the gateway started.
-func (u *KeyUse) Count() uint64 { return u.verified.Load() }
+func (u *KeyUse) Count() uint64 {
+	if u == nil {
+		return 0
+	}
+	return u.verified.Load()
+}
 
 // last returns when the key last verified a token, in Unix nanoseconds; zero
 // means never. verify stores the time before the count, so a time is

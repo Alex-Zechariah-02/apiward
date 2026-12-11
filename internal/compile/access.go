@@ -118,7 +118,7 @@ func (g *Generation) Decide(q Question, blocked func() bool) Answer {
 		return answer
 	}
 	_, rule, code := g.Route(q.path, q.method, q.inbound)
-	if code != "" {
+	if rule == nil {
 		return refuse("route", code)
 	}
 	answer.Operation, answer.API, answer.Public = rule.Operation(), rule.API(), rule.Public()

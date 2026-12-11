@@ -37,7 +37,9 @@ func TestRotationAtSizeBound(t *testing.T) {
 		record := lastRecordBytes(t, path)
 		a := OpenAudit(path, Settings{MaxBytes: info.Size() + record, MaxFiles: 64})
 		if commitN(a, 1) != 1 {
-			a.Close(context.Background())
+			if err := a.Close(context.Background()); err != nil {
+				t.Fatal(err)
+			}
 			t.Fatal("a commit was refused")
 		}
 		rotations := len(rotated(t, path))

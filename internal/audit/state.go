@@ -65,7 +65,7 @@ func (r *archiver) measure() {
 	}{{r.live, &r.logSpace}, {r.dir, &r.archiveSpace}} {
 		d, err := disk.Of(side.dir)
 		if err != nil {
-			d.Free, d.Total = -1, -1
+			d = disk.Space{Free: -1, Total: -1}
 		}
 		side.space.Store(&diskSpace{free: d.Free, total: d.Total})
 	}

@@ -17,7 +17,7 @@ import (
 
 const enrolmentPrefix = "enrolment secret for "
 
-func runEnrol(o *operatorContext, flags map[string]string) (int, error) {
+func runEnrol(o *operatorContext, flags map[string]string) (code int, err error) {
 	name := flags["admin"]
 	if !store.IsAdminName(name) {
 		return 1, fmt.Errorf("administrator name %q is not valid", name)
@@ -30,7 +30,11 @@ func runEnrol(o *operatorContext, flags map[string]string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	defer st.Close()
+	defer func() {
+		if closeErr := st.Close(); closeErr != nil {
+			code, err = 1, errors.Join(err, closeErr)
+		}
+	}()
 	if err := o.openAudit(); err != nil {
 		return 1, err
 	}
@@ -58,7 +62,7 @@ func runEnrol(o *operatorContext, flags map[string]string) (int, error) {
 	return 0, nil
 }
 
-func runDisable(o *operatorContext, flags map[string]string) (int, error) {
+func runDisable(o *operatorContext, flags map[string]string) (code int, err error) {
 	name := flags["admin"]
 	if !store.IsAdminName(name) {
 		return 1, fmt.Errorf("administrator name %q is not valid", name)
@@ -67,7 +71,11 @@ func runDisable(o *operatorContext, flags map[string]string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	defer st.Close()
+	defer func() {
+		if closeErr := st.Close(); closeErr != nil {
+			code, err = 1, errors.Join(err, closeErr)
+		}
+	}()
 	if _, found, err := st.Administrator(o.ctx, name); err != nil {
 		return 1, err
 	} else if !found {

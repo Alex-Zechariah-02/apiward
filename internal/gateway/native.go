@@ -115,6 +115,7 @@ type nativeGateway struct {
 	draining *atomic.Bool
 	grace    time.Duration
 	delay    time.Duration
+	auxWG    sync.WaitGroup
 }
 
 // startNative opens the deployment for cfg and serves it: the controller with
@@ -182,16 +183,24 @@ func serveDeployment(d *deployment, logger *slog.Logger) (*nativeGateway, error)
 		g.draining.Store(true)
 		g.served <- err
 	}()
-	go serveAuxiliary("metrics", g.metrics, metricsListener, &d.failures, logger)
+	g.auxWG.Go(func() {
+		serveAuxiliary("metrics", g.metrics, metricsListener, &d.failures, logger)
+	})
 	if healthListener != nil {
-		go serveAuxiliary("health", g.health, healthListener, &d.failures, logger)
+		g.auxWG.Go(func() {
+			serveAuxiliary("health", g.health, healthListener, &d.failures, logger)
+		})
 	}
 	if redirectListener != nil {
 		g.redirect = redirectServer(cfg.redirect.Origin, c.Observations(), server)
-		go serveAuxiliary("redirect", g.redirect, redirectListener, &d.failures, logger)
+		g.auxWG.Go(func() {
+			serveAuxiliary("redirect", g.redirect, redirectListener, &d.failures, logger)
+		})
 	}
 	if g.certificate != nil {
-		go g.certificate.watchExpiry(g.done)
+		g.auxWG.Go(func() {
+			g.certificate.watchExpiry(g.done)
+		})
 	}
 
 	transport := "http"

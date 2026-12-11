@@ -80,13 +80,11 @@ func TestDataListenerTLSFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { g.stop() })
-
 	served := func() *x509.Certificate {
 		t.Helper()
 		roots := x509.NewCertPool()
-		for _, c := range []*x509.Certificate{first, g.certificate.current.Load().Leaf} {
-			roots.AddCert(c)
-		}
+		roots.AddCert(first)
+		roots.AddCert(g.certificate.current.Load().Leaf)
 		client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}, ForceAttemptHTTP2: true}, Timeout: requestTimeout}
 		reply, err := client.Get("https://" + e.DataAddr + "/a/x")
 		if err != nil {
@@ -169,9 +167,12 @@ func TestRedirectListener(t *testing.T) {
 // Health answers carry fixed bodies; other paths still reach the metrics.
 func TestHealthEndpoints(t *testing.T) {
 	t.Parallel()
-	metrics := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "metrics") })
 	for _, ok := range []bool{true, false} {
-		h := health(metrics, func() bool { return ok })
+		h := health(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if _, err := io.WriteString(w, "metrics"); err != nil {
+				t.Errorf("writing the metrics response: %v", err)
+			}
+		}), func() bool { return ok })
 		for path, want := range map[string]string{"/livez": "ok\n", "/readyz": map[bool]string{true: "ok\n", false: "unavailable\n"}[ok], "/metrics": "metrics"} {
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
@@ -184,11 +185,10 @@ func TestHealthEndpoints(t *testing.T) {
 			}
 		}
 	}
-	if got := loopbackForm("0.0.0.0:9450"); got != "127.0.0.1:9450" {
-		t.Errorf("loopback form %s", got)
-	}
-	if got := loopbackForm("[::]:9450"); got != "[::1]:9450" {
-		t.Errorf("loopback form %s", got)
+	for from, want := range map[string]string{"0.0.0.0:9450": "127.0.0.1:9450", "[::]:9450": "[::1]:9450"} {
+		if got := loopbackForm(from); got != want {
+			t.Errorf("loopback form %s", got)
+		}
 	}
 }
 

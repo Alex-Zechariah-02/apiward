@@ -218,6 +218,9 @@ func (p *upstreamProxy) Forward(w http.ResponseWriter, r *http.Request) error {
 // notes how long the upstream took to answer with its headers.
 func (p *upstreamProxy) RoundTrip(req *http.Request) (*http.Response, error) {
 	b := bindingOf(req.Context())
+	if b == nil {
+		return nil, fmt.Errorf("%w: %w", ErrNoUpstream, errNotSent)
+	}
 	start := time.Now()
 	res, err := p.exchange(req, b)
 	if err == nil {

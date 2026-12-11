@@ -38,7 +38,11 @@ func exported(t *testing.T, p policy.Policy, options ExportOptions, format Forma
 	if err != nil {
 		t.Fatalf("the import cannot read the export: %v\n%s", err, data)
 	}
-	return value.(map[string]any), report, data
+	object, ok := value.(map[string]any)
+	if !ok {
+		t.Fatalf("the description is %T, not an object", value)
+	}
+	return object, report, data
 }
 
 // at walks a decoded description by member names and list indexes.
@@ -76,7 +80,11 @@ func TestExportOpenAPI(t *testing.T) {
 			}
 			expect("3.1.0", "openapi")
 			expect(map[string]any{"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}, "components", "securitySchemes", "apiward")
-			if paths := sortedKeys(doc["paths"].(map[string]any)); strings.Join(paths, " ") != "/health/ /items /items/{rest} /private" {
+			object, ok := doc["paths"].(map[string]any)
+			if !ok {
+				t.Fatalf("paths is %T, not an object", doc["paths"])
+			}
+			if paths := sortedKeys(object); strings.Join(paths, " ") != "/health/ /items /items/{rest} /private" {
 				t.Errorf("paths %v", paths)
 			}
 			item := at(t, doc, "paths", "/items/{rest}", "get")

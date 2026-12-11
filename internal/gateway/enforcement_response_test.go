@@ -106,7 +106,9 @@ func TestEnforcementResponses(t *testing.T) {
 				t.Errorf("writing the partial response: %v", err)
 				return err
 			}
-			http.NewResponseController(w).Flush()
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Errorf("flushing the partial response: %v", err)
+			}
 			panic(http.ErrAbortHandler)
 		})
 		conn, err := net.Dial("tcp", e.DataAddr)

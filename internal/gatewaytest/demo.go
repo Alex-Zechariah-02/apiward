@@ -5,7 +5,9 @@
 package gatewaytest
 
 import (
+	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -44,13 +46,18 @@ func DemoCommand(t *testing.T, args ...string) (string, int) {
 	output := &LogBuffer{}
 	cmd.Stdout, cmd.Stderr = output, output
 	group, exited := startDemoGroup(t, cmd)
+	code := 0
 	select {
-	case <-exited:
+	case err := <-exited:
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+			code = exit.ExitCode()
+		} else if err != nil {
+			t.Fatalf("demo %v: %v", args, err)
+		}
 	case <-time.After(demoCommandWait):
 		stopDemoGroup(t, group, exited)
 		t.Fatalf("demo %v did not exit within %s", args, demoCommandWait)
 	}
-	code := cmd.ProcessState.ExitCode()
 	t.Logf("demo %v: exit %d (credential output withheld)", args, code)
 	return output.String(), code
 }
@@ -70,7 +77,9 @@ func StartDemo(t *testing.T, dir, web string) (*exec.Cmd, io.WriteCloser, <-chan
 	}
 	group, exited := startDemoGroup(t, cmd)
 	t.Cleanup(func() {
-		input.Close()
+		if err := input.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+			t.Fatal(err)
+		}
 		select {
 		case err := <-exited:
 			if err != nil {

@@ -173,7 +173,9 @@ func unsafeMethod(method string) bool {
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (caller, bool) {
 	reason := session.NoSession
 	var who caller
-	if cookie, err := r.Cookie(sessionCookie); err == nil {
+	if cookie, err := r.Cookie(sessionCookie); err != nil {
+		reason = session.NoSession
+	} else {
 		who.token = cookie.Value
 		who.session, reason = s.sessions.Lookup(cookie.Value, time.Now())
 	}

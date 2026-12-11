@@ -57,7 +57,7 @@ func (a *AuditLog) run() {
 				a.settle(batch, a.write(batch, countedBatch))
 			}
 			// Cleared, so finished events are not kept reachable.
-			clear(batch[:cap(batch)])
+			clear(batch)
 		case <-a.moved:
 			a.recount()
 		case <-tick.C:

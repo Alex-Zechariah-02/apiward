@@ -130,12 +130,12 @@ func schemaObjects(ctx context.Context, q querier) (map[string]string, error) {
 }
 
 // describe appends the rows query returns for name to text.
-func describe(ctx context.Context, q querier, query, name string, text *strings.Builder) error {
+func describe(ctx context.Context, q querier, query, name string, text *strings.Builder) (err error) {
 	rows, err := q.QueryContext(ctx, query, name)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { err = errors.Join(err, rows.Close()) }()
 	columns, err := rows.Columns()
 	if err != nil {
 		return err
@@ -191,12 +191,12 @@ func word(r rune) bool {
 
 // referenceObjects describes the schema of the migrations up to version
 // applied to an empty in-memory database.
-func referenceObjects(ctx context.Context, version int) (map[string]string, error) {
+func referenceObjects(ctx context.Context, version int) (objects map[string]string, err error) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer func() { err = errors.Join(err, db.Close()) }()
 	// One connection: every further connection to :memory: would be another,
 	// empty database.
 	db.SetMaxOpenConns(1)

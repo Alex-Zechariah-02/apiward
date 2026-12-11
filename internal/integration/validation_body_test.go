@@ -92,7 +92,7 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 					events[0]["stage"] != stage || events[0]["status"] != float64(http.StatusRequestEntityTooLarge) || events[0]["error"] != "payload_too_large" ||
 					!gatewaytest.SameStages(events[0]["stages"], want) {
 					t.Errorf("%s: status %d (%s), events %v, want 413 at %s", name, status, reply, events, stage)
-				} else if got, _ := events[0]["reason"].(string); got != reason {
+				} else if got, ok := events[0]["reason"].(string); !ok || got != reason {
 					t.Errorf("%s: reason %q, want %q", name, got, reason)
 				}
 				if n := e.A.Count(); n != forwarded {

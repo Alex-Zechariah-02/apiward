@@ -26,8 +26,8 @@ func (s *Server) handleAdvice(w http.ResponseWriter, r *http.Request, who caller
 		return
 	}
 	var candidate *int64
-	if values, present := query["candidate"]; present {
-		text := values[0]
+	if query.Has("candidate") {
+		text := query.Get("candidate")
 		id, err := strconv.ParseInt(text, 10, 64)
 		if err != nil || id < 1 || strconv.FormatInt(id, 10) != text {
 			adminError(w, http.StatusBadRequest, "bad_request", "candidate")

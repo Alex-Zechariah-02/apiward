@@ -71,6 +71,6 @@ func TestRemoveFilesAttemptsAll(t *testing.T) {
 		t.Fatal("a failed removal was not reported")
 	}
 	if _, err := os.Lstat(gone); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal("a path after a failed removal was not attempted")
+		t.Fatalf("a path after a failed removal was not attempted: %v", err)
 	}
 }

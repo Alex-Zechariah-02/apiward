@@ -42,7 +42,11 @@ func Seed(t testing.TB, path string, p policy.Policy, opts Options) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("closing database: %v", err)
+		}
+	}()
 	ctx := context.Background()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -90,7 +94,10 @@ func Seed(t testing.TB, path string, p policy.Policy, opts Options) {
 
 // revision is the document, checksum and creation time columns of p.
 func revision(p policy.Policy) []any {
-	document, _ := json.Marshal(p)
+	document, err := json.Marshal(p)
+	if err != nil {
+		panic(err)
+	}
 	return []any{document, store.DocumentChecksum(document), time.Now().UnixMilli()}
 }
 
@@ -101,7 +108,11 @@ func Int(t testing.TB, path, query string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("closing database: %v", err)
+		}
+	}()
 	var n int
 	if err := db.QueryRow(query).Scan(&n); err != nil {
 		t.Fatal(err)

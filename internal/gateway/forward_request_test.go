@@ -37,11 +37,11 @@ func TestNativeForwardingRequestIntact(t *testing.T) {
 		return true
 	}
 	body := "{ \"n\" : 1,\t\"s\":\"é\\u00e9\" }"
-	token := "Bearer " + gatewaytest.Issuer.TokenFor(t, "alice")
+	authHeader := "Bearer " + gatewaytest.Issuer.TokenFor(t, "alice")
 	resp, reply := e.RawResponse(fmt.Sprintf("POST /a/item?q=1&q=2&x=%%20y HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n"+
 		"Content-Type: application/json; charset=utf-8\r\nContent-Length: %d\r\nX-Custom: kept\r\nAccept: application/json\r\n"+
 		"Cookie: c=3\r\nUser-Agent: test-agent/1\r\nIdempotency-Key: key-0001\r\nAuthorization: %s\r\n"+
-		"Proxy-Authorization: Basic c2VjcmV0\r\n\r\n%s", len(body), token, body))
+		"Proxy-Authorization: Basic c2VjcmV0\r\n\r\n%s", len(body), authHeader, body))
 	if resp.StatusCode != http.StatusCreated || reply != `{"ok":true}` || resp.Header.Get("X-Upstream") != "kept" ||
 		strings.Join(resp.Header.Values("Set-Cookie"), "|") != "a=1|b=2" || resp.Header.Get("Content-Type") != "application/json" {
 		t.Fatalf("response %d %v %q", resp.StatusCode, resp.Header, reply)
@@ -81,7 +81,7 @@ func TestNativeForwardingRequestIntact(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{"audit log": fmt.Sprint(e.AuditEvents()), "proxy log": logs.String()} {
-		if strings.Contains(text, token[7:]) || strings.Contains(text, "c2VjcmV0") {
+		if strings.Contains(text, authHeader[7:]) || strings.Contains(text, "c2VjcmV0") {
 			t.Errorf("the %s holds a credential", name)
 		}
 	}
@@ -113,9 +113,13 @@ func TestNativeForwardingMetadata(t *testing.T) {
 			return true
 		}
 		defer conn.Close()
-		buffered.WriteString("HTTP/1.1 200 OK\r\nServer: upstream-server\r\nKeep-Alive: timeout=99\r\nConnection: X-Hop\r\n" +
-			"X-Hop: upstream-only\r\nProxy-Authenticate: Basic\r\nContent-Length: 4\r\n\r\nA ok")
-		buffered.Flush()
+		if _, err := buffered.WriteString("HTTP/1.1 200 OK\r\nServer: upstream-server\r\nKeep-Alive: timeout=99\r\nConnection: X-Hop\r\n" +
+			"X-Hop: upstream-only\r\nProxy-Authenticate: Basic\r\nContent-Length: 4\r\n\r\nA ok"); err != nil {
+			t.Errorf("writing the raw response: %v", err)
+		}
+		if err := buffered.Flush(); err != nil {
+			t.Errorf("flushing the raw response: %v", err)
+		}
 		return true
 	}
 	forged := "X-Forwarded-For: 203.0.113.9\r\nX-Forwarded-Host: evil.example\r\nX-Forwarded-Proto: https\r\n" +

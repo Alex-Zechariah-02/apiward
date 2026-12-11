@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"syscall"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 // newProcessGroup starts the command as the root of a new console process
@@ -20,7 +22,7 @@ func newProcessGroup(cmd *exec.Cmd) {
 // os.Interrupt on Windows, and Ctrl+C cannot be sent to a single group.
 func Interrupt(t *testing.T, cmd *exec.Cmd) {
 	t.Helper()
-	generate := syscall.NewLazyDLL("kernel32.dll").NewProc("GenerateConsoleCtrlEvent")
+	generate := windows.NewLazySystemDLL("kernel32.dll").NewProc("GenerateConsoleCtrlEvent")
 	if ok, _, err := generate.Call(syscall.CTRL_BREAK_EVENT, uintptr(cmd.Process.Pid)); ok == 0 {
 		t.Fatalf("sending Ctrl+Break to process %d: %v", cmd.Process.Pid, err)
 	}

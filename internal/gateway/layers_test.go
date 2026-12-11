@@ -89,7 +89,10 @@ func TestPackageLayers(t *testing.T) {
 		if !ok {
 			return nil
 		}
-		rel, _ := filepath.Rel(filepath.Join(root, "internal"), path)
+		rel, err := filepath.Rel(filepath.Join(root, "internal"), path)
+		if err != nil {
+			return err
+		}
 		found = append(found, filepath.ToSlash(rel))
 		return nil
 	})

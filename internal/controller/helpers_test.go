@@ -84,6 +84,9 @@ func overrideErrorCode(err error) string {
 }
 
 func mustJSON(v any) json.RawMessage {
-	data, _ := json.Marshal(v)
+	data, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
 	return data
 }

@@ -3,6 +3,7 @@
 package operator
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -13,12 +14,16 @@ import (
 // runRecoverClock resets deployment.high_water to now when it sits more than
 // store.ClockTolerance ahead of the wall clock, ending any active provisional
 // activation and overrides in the same transaction so no deadline is extended.
-func runRecoverClock(o *operatorContext) (int, error) {
+func runRecoverClock(o *operatorContext) (code int, err error) {
 	st, err := store.OpenStore(o.ctx, o.config.Database)
 	if err != nil {
 		return 1, err
 	}
-	defer st.Close()
+	defer func() {
+		if closeErr := st.Close(); closeErr != nil {
+			code, err = 1, errors.Join(err, closeErr)
+		}
+	}()
 	a, err := st.Load(o.ctx)
 	if err != nil {
 		return 1, err

@@ -61,7 +61,7 @@ func (e *Env) AdminSend(method, path, body string, header ...string) (int, strin
 	if err != nil {
 		return 0, err.Error(), nil
 	}
-	defer resp.Body.Close()
+	defer closeChecked(e.T, resp.Body)
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return 0, err.Error(), nil
@@ -217,7 +217,7 @@ func (e *Env) RunOperator(binary string, extraEnv []string, command string, args
 	// timeout stops a hung one.
 	output, err := cmd.CombinedOutput()
 	code := 0
-	if exit, ok := err.(*exec.ExitError); ok {
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		code = exit.ExitCode()
 	} else if err != nil {
 		e.T.Fatalf("running %s: %v", command, err)

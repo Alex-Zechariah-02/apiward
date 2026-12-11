@@ -131,13 +131,16 @@ func TestOverrideTransitionsSurviveCrash(t *testing.T) {
 				t.Fatalf("first write after restarting past the expiry: %d", code)
 			}
 			e.AssertReceipts(0, 0, 0)
-			got, found, _ := func() (store.Override, bool, error) {
+			got, found, err := func() (store.Override, bool, error) {
 				code, body, _ := e.As(harness, http.MethodGet, fmt.Sprintf("/admin/overrides/%d", o.Override), "")
 				if code != http.StatusOK {
 					return store.Override{}, false, nil
 				}
 				return fromJSON[store.Override](t, body), true, nil
 			}()
+			if err != nil {
+				t.Fatal(err)
+			}
 			if !found || got.Status != store.OverrideExpired || got.Resolution != fmt.Sprintf("auto-expire:%d", o.Override) || got.ResolvedAt.Before(got.ExpiresAt) {
 				t.Fatalf("override after restart %+v", got)
 			}

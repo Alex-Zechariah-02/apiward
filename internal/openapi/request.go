@@ -192,11 +192,11 @@ func (m *mapper) parameters(item, object map[string]any, itemPointer, pointer st
 		}
 		// The gateway compares a header value as text; the compiler would
 		// refuse any other type with its own field path, not the parameter.
-		if object, _ := converted.(map[string]any); object["type"] != "string" {
+		if object, isObject := converted.(map[string]any); !isObject || object["type"] != "string" {
 			return refuse(CodeKeyword, p.pointer+"/schema", "The header parameter %s needs a schema of type string: the gateway validates header values as text.", policy.Clip(name))
 		}
 		properties[canonical] = converted
-		if isRequired, _ := p.value["required"].(bool); isRequired {
+		if isRequired, isBool := p.value["required"].(bool); isBool && isRequired {
 			required = append(required, canonical)
 		}
 	}
@@ -275,7 +275,7 @@ func (m *mapper) body(object map[string]any, pointer string, c *candidate, s *sc
 	}
 	c.op.Body = &policy.BodyRule{MaxBytes: c.maxBytes}
 	c.op.Body.Schema, _ = json.Marshal(converted)
-	if isRequired, _ := requestBody["required"].(bool); !isRequired {
+	if isRequired, isBool := requestBody["required"].(bool); !isBool || !isRequired {
 		c.changed = append(c.changed, Changed{Operation: c.op.ID, Field: "body", Note: emptyBodyNote})
 	}
 	if len(others) > 0 {

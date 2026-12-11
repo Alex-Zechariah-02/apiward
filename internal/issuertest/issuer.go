@@ -59,7 +59,8 @@ func (i *Issuer) PublicPEM() []byte {
 // Changed returns a copy of base with changes applied; a nil value removes
 // that member.
 func Changed(base, changes map[string]any) map[string]any {
-	result := maps.Clone(base)
+	result := make(map[string]any, len(base))
+	maps.Copy(result, base)
 	for name, value := range changes {
 		if value == nil {
 			delete(result, name)

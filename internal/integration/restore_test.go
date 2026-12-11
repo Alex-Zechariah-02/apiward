@@ -57,7 +57,7 @@ func TestHistoricalRestore(t *testing.T) {
 	}
 	for _, companion := range []string{e.Database + "-wal", e.Database + "-shm", e.Database + ".restore"} {
 		if _, err := os.Stat(companion); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("%s remains after the restore", companion)
+			t.Errorf("%s remains after the restore: %v", companion, err)
 		}
 	}
 	if status := gatewaytest.QueryString(t, e.Database, `SELECT status FROM candidate WHERE id = ?`, staged.Candidate.ID); status != "quarantined" {

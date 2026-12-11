@@ -20,3 +20,11 @@ func TestFlagRefusesASecondValue(t *testing.T) {
 		t.Fatalf("second value accepted: %q, %v", value, err)
 	}
 }
+
+func TestFlagStringOnNil(t *testing.T) {
+	t.Parallel()
+	var value *Flag
+	if got := value.String(); got != "" {
+		t.Fatalf("nil flag: %q", got)
+	}
+}

@@ -133,15 +133,15 @@ func BlockRange(text string) (netip.Prefix, bool) {
 }
 
 // BlockedAddresses reads the list, refusing rows the schema cannot express.
-func (s *DB) BlockedAddresses(ctx context.Context) (BlockedAddresses, error) {
+func (s *DB) BlockedAddresses(ctx context.Context) (result BlockedAddresses, err error) {
 	// One row past the bound is read, so an oversized table is refused
 	// without being read whole.
 	rows, err := s.db.QueryContext(ctx, `SELECT cidr, reason, blocked_by, blocked_at, expires_at FROM blocked_address LIMIT ?`, MaxBlockedAddresses+1)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	result := BlockedAddresses{}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	result = BlockedAddresses{}
 	for rows.Next() {
 		var entry BlockedAddress
 		var at int64

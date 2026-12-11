@@ -83,6 +83,8 @@ func convert(node *yaml.Node, depth int) (any, error) {
 		if depth > policy.MaxJSONDepth {
 			return nil, &yamlError{kind: yamlDepth, line: node.Line, limit: policy.MaxJSONDepth}
 		}
+	case yaml.DocumentNode, yaml.AliasNode, yaml.StreamNode:
+		return nil, fmt.Errorf("line %d: unsupported YAML node", node.Line)
 	default:
 		return nil, fmt.Errorf("line %d: unsupported YAML node", node.Line)
 	}

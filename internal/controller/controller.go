@@ -165,8 +165,8 @@ type Controller struct {
 	// expiring is set while a request-triggered deadline check is pending, so
 	// requests that see an expired generation start at most one.
 	expiring atomic.Bool
-	// expiryWG owns request-triggered expiry workers; shutdown drains them.
-	expiryWG sync.WaitGroup
+	// expiryWG and adminWG own the expiry and admin workers; shutdown drains them.
+	expiryWG, adminWG sync.WaitGroup
 
 	// retry and retryWait schedule the next attempt to recover from a
 	// transient failure (see recover.go); both are guarded by mu.

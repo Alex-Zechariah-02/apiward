@@ -205,7 +205,9 @@ func TestNativeResponseStallAndCancellation(t *testing.T) {
 			t.Errorf("writing the stalled response: %v", err)
 			return true
 		}
-		http.NewResponseController(w).Flush()
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Errorf("flushing the stalled response: %v", err)
+		}
 		<-r.Context().Done()
 		cancelled <- "A"
 		return true

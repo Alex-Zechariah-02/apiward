@@ -21,12 +21,12 @@ import (
 // journal mode, so it is a single self-contained file, and runs the schema
 // checks, which include SQLite's quick check; full adds the integrity check,
 // which also compares every index with its table.
-func checkDatabaseFile(ctx context.Context, path string, full bool) error {
+func checkDatabaseFile(ctx context.Context, path string, full bool) (err error) {
 	db, err := store.Connect(ctx, path, "DELETE")
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { err = errors.Join(err, db.Close()) }()
 	var check string
 	if full {
 		if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&check); err != nil || check != "ok" {
@@ -44,14 +44,14 @@ func sameFile(a, b string) bool {
 
 // fileDigest reads a regular file through one handle and returns its
 // SHA-256, size and identity, which samePath checks again later.
-func fileDigest(path string) (string, int64, os.FileInfo, error) {
+func fileDigest(path string) (digest string, size int64, info os.FileInfo, err error) {
 	// #nosec G304 -- a backup file an operator command names
 	file, err := os.Open(path)
 	if err != nil {
 		return "", 0, nil, err
 	}
-	defer file.Close()
-	info, err := file.Stat()
+	defer func() { err = errors.Join(err, file.Close()) }()
+	info, err = file.Stat()
 	if err != nil {
 		return "", 0, nil, err
 	}
@@ -62,7 +62,7 @@ func fileDigest(path string) (string, int64, os.FileInfo, error) {
 		return "", 0, nil, err
 	}
 	sum := sha256.New()
-	size, err := io.Copy(sum, file)
+	size, err = io.Copy(sum, file)
 	if err != nil {
 		return "", 0, nil, err
 	}
@@ -83,14 +83,14 @@ func samePath(path string, info os.FileInfo) error {
 }
 
 // readBounded reads a file of at most limit bytes and refuses a larger one.
-func readBounded(path string, limit int64) ([]byte, error) {
+func readBounded(path string, limit int64) (data []byte, err error) {
 	// #nosec G304 -- a file an operator command names, read bounded
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	defer func() { err = errors.Join(err, file.Close()) }()
+	data, err = io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		return nil, err
 	}

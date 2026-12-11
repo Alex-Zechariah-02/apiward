@@ -36,7 +36,10 @@ func TestCheckpointSignerFailureIsLogged(t *testing.T) {
 			Message string `json:"msg"`
 			Error   string `json:"error"`
 		}
-		if json.Unmarshal(line, &event) == nil && event.Level == slog.LevelError.String() && event.Message == "audit checkpoint not signed" && event.Error == failure.Error() {
+		if err := json.Unmarshal(line, &event); err != nil {
+			t.Fatalf("log line is not JSON: %q (%v)", line, err)
+		}
+		if event.Level == slog.LevelError.String() && event.Message == "audit checkpoint not signed" && event.Error == failure.Error() {
 			return
 		}
 	}

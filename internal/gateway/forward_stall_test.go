@@ -51,7 +51,6 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 		got := e.A.Receipts()
 		return outcomeOf(e, got[len(got)-1].RequestID)
 	}
-
 	t.Run("stall after the header", func(t *testing.T) {
 		cancelled := make(chan time.Time, 1)
 		set(func(w http.ResponseWriter, r *http.Request) {
@@ -96,17 +95,16 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 			t.Fatalf("proxy log %s", logs)
 		}
 	})
-
 	t.Run("slow but progressing", func(t *testing.T) {
 		set(func(w http.ResponseWriter, r *http.Request) {
 			for i := range 12 {
-				fmt.Fprint(w, i%10)
-				flusher, ok := w.(http.Flusher)
-				if !ok {
+				if _, err := fmt.Fprint(w, i%10); err != nil {
+					return
+				}
+				if err := http.NewResponseController(w).Flush(); err != nil {
 					t.Error("the response writer cannot flush")
 					return
 				}
-				flusher.Flush()
 				time.Sleep(idle * 2 / 5)
 			}
 		})
@@ -120,7 +118,6 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 			t.Fatalf("outcome %v", ev)
 		}
 	})
-
 	t.Run("pause before the header", func(t *testing.T) {
 		set(func(w http.ResponseWriter, r *http.Request) {
 			time.Sleep(3 * idle)
@@ -144,12 +141,15 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 		}{{10, false}, {16 << 10, true}} {
 			sent := tc.sent
 			set(func(w http.ResponseWriter, r *http.Request) {
-				conn, buffered, _ := http.NewResponseController(w).Hijack()
-				if _, err := fmt.Fprintf(buffered, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s", 2*sent, strings.Repeat("x", sent)); err != nil {
-					t.Errorf("writing the declared-length response: %v", err)
+				if conn, buffered, err := http.NewResponseController(w).Hijack(); err != nil {
+					t.Errorf("hijacking the response: %v", err)
+				} else {
+					if _, err := fmt.Fprintf(buffered, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s", 2*sent, strings.Repeat("x", sent)); err != nil {
+						t.Errorf("writing the declared-length response: %v", err)
+					}
+					buffered.Flush()
+					conn.Close()
 				}
-				buffered.Flush()
-				conn.Close()
 			})
 			conn, err := net.DialTimeout("tcp", e.DataAddr, 5*time.Second)
 			if err != nil {

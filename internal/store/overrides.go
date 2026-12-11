@@ -23,14 +23,14 @@ func (s *DB) Overrides(ctx context.Context, after int64, limit int) ([]Override,
 
 // overrides reads overrides through q, a connection or a transaction. clause
 // is one of this package's constants; values travel as arguments.
-func overrides(ctx context.Context, q querier, clause string, args ...any) ([]Override, error) {
+func overrides(ctx context.Context, q querier, clause string, args ...any) (list []Override, err error) {
 	// #nosec G202 -- clause is a constant of this package
 	rows, err := q.QueryContext(ctx, `SELECT `+overrideColumns+` FROM override `+clause, args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	list := []Override{}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	list = []Override{}
 	for rows.Next() {
 		var o Override
 		var created, expires int64

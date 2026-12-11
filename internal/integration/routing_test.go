@@ -193,7 +193,11 @@ func TestFailedAttemptStaysOnCapturedDestination(t *testing.T) {
 		})
 		// Drop the connection without a response: a transport error after
 		// the request was sent.
-		conn, _, _ := http.NewResponseController(w).Hijack()
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return true
+		}
 		conn.Close()
 		return true
 	}

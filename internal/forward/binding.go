@@ -65,6 +65,9 @@ func UpstreamTime(ctx context.Context) time.Duration {
 }
 
 func bindingOf(ctx context.Context) *binding {
-	b, _ := ctx.Value(bindingKey{}).(*binding)
+	b, ok := ctx.Value(bindingKey{}).(*binding)
+	if !ok {
+		return nil
+	}
 	return b
 }

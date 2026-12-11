@@ -48,8 +48,10 @@ func (e *Env) PolicyWithUpstream(dial string) policy.Policy {
 
 // WithSubject is the JSON document of p with s as its only subject.
 func WithSubject(p policy.Policy, s issuertest.Subject) json.RawMessage {
-	var document map[string]any
-	json.Unmarshal(MustJSON(p), &document)
+	document := map[string]any{}
+	if err := json.Unmarshal(MustJSON(p), &document); err != nil {
+		panic(err)
+	}
 	document["subjects"] = []issuertest.Subject{s}
 	return MustJSON(document)
 }

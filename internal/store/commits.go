@@ -253,13 +253,12 @@ func (s *DB) Unaudited(ctx context.Context) ([]string, error) {
 	return s.ids(ctx, `SELECT id FROM transition WHERE audited_at IS NULL ORDER BY rowid`)
 }
 
-func (s *DB) ids(ctx context.Context, query string) ([]string, error) {
+func (s *DB) ids(ctx context.Context, query string) (ids []string, err error) {
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var ids []string
+	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {

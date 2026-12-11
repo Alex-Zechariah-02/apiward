@@ -31,19 +31,19 @@ import (
 
 // describe reads a rotated file once: its size, SHA-256 and the times of its
 // first and last records, as an event of kind.
-func describe(name, kind string) (Event, error) {
+func describe(name, kind string) (e Event, err error) {
 	file, err := OpenShared(name)
 	if err != nil {
 		return Event{}, err
 	}
-	defer file.Close()
+	defer func() { err = errors.Join(err, file.Close()) }()
 	end, err := End(file)
 	if err != nil {
 		return Event{}, err
 	}
 	sum := sha256.New()
 	reader := bufio.NewReaderSize(io.TeeReader(io.NewSectionReader(file, 0, end), sum), MaxRecordBytes)
-	e := Event{Kind: kind, File: filepath.Base(name)}
+	e = Event{Kind: kind, File: filepath.Base(name)}
 	for {
 		line, err := reader.ReadSlice('\n')
 		e.Bytes += int64(len(line))
@@ -111,12 +111,12 @@ func pack(src, dir string, room int64) (Event, error) {
 
 // writePacked writes src compressed to temporary, with e's description in
 // the header, syncs it and returns its size.
-func writePacked(src, temporary string, e Event) (int64, error) {
+func writePacked(src, temporary string, e Event) (stored int64, err error) {
 	in, err := OpenShared(src)
 	if err != nil {
 		return 0, err
 	}
-	defer in.Close()
+	defer func() { err = errors.Join(err, in.Close()) }()
 	end, err := End(in)
 	if err != nil {
 		return 0, err
@@ -127,7 +127,7 @@ func writePacked(src, temporary string, e Event) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	stored, err := writeBlocks(out, io.NewSectionReader(in, 0, end), gzip.Header{Name: filepath.Base(src), Comment: headerComment(e), ModTime: e.Last})
+	stored, err = writeBlocks(out, io.NewSectionReader(in, 0, end), gzip.Header{Name: filepath.Base(src), Comment: headerComment(e), ModTime: e.Last})
 	if err == nil {
 		err = out.Sync()
 	}
@@ -165,17 +165,17 @@ func (e *headerError) Error() string {
 }
 
 // ReadPacked reads the description in the header of the compressed file path.
-func ReadPacked(path string) (Packed, error) {
+func ReadPacked(path string) (p Packed, err error) {
 	file, err := OpenShared(path)
 	if err != nil {
 		return Packed{}, err
 	}
-	defer file.Close()
+	defer func() { err = errors.Join(err, file.Close()) }()
 	zr, err := gzip.NewReader(file)
 	if err != nil {
 		return Packed{}, err
 	}
-	defer zr.Close()
+	defer func() { err = errors.Join(err, zr.Close()) }()
 	return readPackedHeader(filepath.Base(path), zr)
 }
 

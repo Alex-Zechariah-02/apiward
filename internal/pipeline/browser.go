@@ -104,7 +104,9 @@ func (a *apiWriter) apply() {
 		}
 		for name, values := range a.cors.Response(a.origin) {
 			if name == "Vary" {
-				h.Add(name, values[0])
+				for _, v := range values {
+					h.Add(name, v)
+				}
 				continue
 			}
 			h[name] = values

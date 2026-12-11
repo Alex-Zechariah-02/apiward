@@ -140,12 +140,12 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 }
 
 // copyDatabase copies a database file through SQLite into a new file.
-func copyDatabase(ctx context.Context, source, target string) error {
+func copyDatabase(ctx context.Context, source, target string) (err error) {
 	db, err := sql.Open("sqlite", store.DatabaseURI(source)+"?mode=ro")
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { err = errors.Join(err, db.Close()) }()
 	db.SetMaxOpenConns(1)
 	if err := store.CreatePrivate(target); err != nil {
 		return err

@@ -89,7 +89,11 @@ func TestExportResponses(t *testing.T) {
 	}
 	bodies := 0
 	for path, item := range paths {
-		for method, raw := range item.(map[string]any) {
+		methods, ok := item.(map[string]any)
+		if !ok {
+			t.Fatalf("%s path item is %T, not an object", path, item)
+		}
+		for method, raw := range methods {
 			op, ok := raw.(map[string]any)
 			if !ok {
 				t.Fatalf("%s %s operation is %T, not an object", method, path, raw)
@@ -109,7 +113,11 @@ func TestExportResponses(t *testing.T) {
 			if body, present := op["requestBody"].(map[string]any); present {
 				bodies++
 				want = append(want, "413", "415")
-				if text, _ := body["description"].(string); !strings.Contains(text, fmt.Sprint(op["x-apiward-max-bytes"])) {
+				text, ok := body["description"].(string)
+				if !ok {
+					t.Fatalf("%s %s body description is %T, not a string", method, path, body["description"])
+				}
+				if !strings.Contains(text, fmt.Sprint(op["x-apiward-max-bytes"])) {
 					t.Errorf("%s %s body description %q", method, path, text)
 				}
 			}

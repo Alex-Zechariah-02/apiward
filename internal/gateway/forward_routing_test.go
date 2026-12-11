@@ -40,7 +40,7 @@ func TestNativeForwardingUnderConcurrency(t *testing.T) {
 	// published gates each allowed client's last request until the move to B
 	// has committed; probed holds the move back to A until those ran.
 	published, probed := make(chan struct{}), make(chan struct{})
-	var publisher sync.WaitGroup
+	var publisher, clients sync.WaitGroup
 	publisher.Go(func() {
 		outcome, status := c.Publish(context.Background(), "test", controller.Change{ID: "concurrent-0", Expected: 1, Policy: gatewaytest.MustJSON(toB)})
 		close(published)
@@ -61,7 +61,6 @@ func TestNativeForwardingUnderConcurrency(t *testing.T) {
 		receiverOf[outcome.Generation] = "A"
 		mu.Unlock()
 	})
-	var clients sync.WaitGroup
 	for range 8 {
 		clients.Go(func() {
 			for i := range 25 {
@@ -93,8 +92,9 @@ func TestNativeForwardingUnderConcurrency(t *testing.T) {
 	}
 	outcomes := map[string]string{}
 	for _, ev := range e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "request.forwarded") == 201 }) {
-		if ev["kind"] == "request.forwarded" {
-			outcomes[ev["request_id"].(string)], _ = ev["generation"].(string)
+		id, idOK := ev["request_id"].(string)
+		if gen, genOK := ev["generation"].(string); ev["kind"] == "request.forwarded" && idOK && genOK {
+			outcomes[id] = gen
 		}
 	}
 	for name, got := range receipts {

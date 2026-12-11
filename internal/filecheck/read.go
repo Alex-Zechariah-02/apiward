@@ -56,7 +56,7 @@ func OpenRegular(path string) (*os.File, os.FileInfo, error) {
 
 // Read reads the regular file at path, refusing one larger than limit bytes
 // unread, after check, when given, accepted the opened file's information.
-func Read(path string, limit int64, check func(os.FileInfo) error) ([]byte, error) {
+func Read(path string, limit int64, check func(os.FileInfo) error) (data []byte, err error) {
 	// The bounded read below reads one byte past limit.
 	if limit < 0 || limit == math.MaxInt64 {
 		return nil, fmt.Errorf("read limit %d is outside 0 to %d", limit, int64(math.MaxInt64-1))
@@ -65,7 +65,9 @@ func Read(path string, limit int64, check func(os.FileInfo) error) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() {
+		err = errors.Join(err, file.Close())
+	}()
 	if check != nil {
 		if err := check(info); err != nil {
 			return nil, err
@@ -75,7 +77,7 @@ func Read(path string, limit int64, check func(os.FileInfo) error) ([]byte, erro
 	if info.Size() > limit {
 		return nil, fmt.Errorf("%w than %d bytes", ErrTooLarge, limit)
 	}
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	data, err = io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		return nil, err
 	}

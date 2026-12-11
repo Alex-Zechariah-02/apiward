@@ -6,6 +6,7 @@ package gateway
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -128,7 +129,7 @@ func TestConnectionCapClosesExtra(t *testing.T) {
 	if err := extra.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := extra.Read(make([]byte, 1)); n != 0 || err != io.EOF {
+	if n, err := extra.Read(make([]byte, 1)); n != 0 || !errors.Is(err, io.EOF) {
 		t.Fatalf("connection past the cap: read %d, %v; want closed", n, err)
 	}
 	first.Close()

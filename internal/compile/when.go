@@ -192,7 +192,7 @@ func checkVariants(targets map[string]*target, ops []policy.Operation) error {
 // equal values are compared, which keeps the common case (one header, many
 // values) linear; variants with other name sets are compared pairwise.
 func checkCollisions(variants []*Rule) error {
-	var byValues, byNames map[string][]*Rule
+	byValues, byNames := map[string][]*Rule{}, map[string][]*Rule{}
 	rank := -1
 	for _, v := range variants {
 		if v.when.count() != rank {

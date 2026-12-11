@@ -285,7 +285,11 @@ func TestFailedEvictionLeavesPressurePending(t *testing.T) {
 func BenchmarkAuditHealth(b *testing.B) {
 	path := filepath.Join(b.TempDir(), "audit.log")
 	a := OpenAudit(path, Settings{MaxBytes: 1 << 20, MaxFiles: 4})
-	defer a.Close(context.Background())
+	defer func() {
+		if err := a.Close(context.Background()); err != nil {
+			b.Error(err)
+		}
+	}()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {

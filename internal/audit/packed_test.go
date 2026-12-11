@@ -49,7 +49,7 @@ func TestPackedReadsAtOffsets(t *testing.T) {
 		got := make([]byte, 64)
 		n, err := reader.ReadAt(got, at)
 		want := content.Bytes()[at:min(at+64, int64(content.Len()))]
-		if (err != nil && err != io.EOF) || !bytes.Equal(got[:n], want) {
+		if (err != nil && !errors.Is(err, io.EOF)) || !bytes.Equal(got[:n], want) {
 			t.Fatalf("at %d: %q, want %q (%v)", at, got[:n], want, err)
 		}
 	}

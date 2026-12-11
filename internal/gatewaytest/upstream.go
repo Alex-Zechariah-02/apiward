@@ -4,12 +4,14 @@
 package gatewaytest
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Receipt is what an upstream actually received.
@@ -46,9 +48,19 @@ func NewReceiver(t *testing.T, name string) *Receiver {
 		t.Fatal(err)
 	}
 	rc := &Receiver{Name: name, Addr: listener.Addr().String()}
-	rc.Server = &http.Server{Handler: http.HandlerFunc(rc.serve)}
-	go rc.Server.Serve(listener)
-	t.Cleanup(func() { rc.Server.Close() })
+	rc.Server = &http.Server{Handler: http.HandlerFunc(rc.serve), ReadHeaderTimeout: 5 * time.Second}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		if err := rc.Server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+			t.Errorf("upstream %s serve: %v", name, err)
+		}
+	})
+	t.Cleanup(func() {
+		if err := rc.Server.Close(); err != nil {
+			t.Errorf("upstream %s close: %v", name, err)
+		}
+		wg.Wait()
+	})
 	return rc
 }
 

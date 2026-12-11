@@ -31,15 +31,15 @@ func (s *DB) Candidate(ctx context.Context, id int64) (CandidateRecord, bool, er
 	return c, err == nil, err
 }
 
-func (s *DB) Candidates(ctx context.Context, after int64, limit int) ([]CandidateRecord, error) {
+func (s *DB) Candidates(ctx context.Context, after int64, limit int) (list []CandidateRecord, err error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, parent, checksum, deny_all, status, actor, created_at FROM candidate
 		WHERE id > ? ORDER BY id LIMIT ?`, after, limit)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	list := []CandidateRecord{}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	list = []CandidateRecord{}
 	for rows.Next() {
 		var c CandidateRecord
 		var parent sql.NullInt64
@@ -113,13 +113,13 @@ func (s *DB) LoadProvisional(ctx context.Context) (a Authority, record Activatio
 	return a, record, found, err
 }
 
-func (s *DB) Activations(ctx context.Context, after int64, limit int) ([]ActivationRecord, error) {
+func (s *DB) Activations(ctx context.Context, after int64, limit int) (list []ActivationRecord, err error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+ActivationColumns+` FROM activation WHERE revision > ? ORDER BY revision LIMIT ?`, after, limit)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	list := []ActivationRecord{}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	list = []ActivationRecord{}
 	for rows.Next() {
 		record, err := ScanActivation(rows)
 		if err != nil {

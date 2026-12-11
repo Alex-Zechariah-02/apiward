@@ -126,7 +126,10 @@ type State struct {
 }
 
 func (s *Service) state() State {
-	data, _ := json.Marshal(s.data.snapshot())
+	data, err := json.Marshal(s.data.snapshot())
+	if err != nil {
+		panic(err)
+	}
 	sum := sha256.Sum256(data)
 	return State{
 		Service:  s.name,
@@ -177,14 +180,16 @@ func (s *Service) Control(secret []byte) http.Handler {
 // Run serves the API and control listeners until ctx is cancelled. Both
 // addresses must be literal loopback addresses, so neither is reachable from
 // another host.
-func Run(ctx context.Context, s *Service, listen, control string, secret []byte, ready func() error) error {
+func Run(ctx context.Context, s *Service, listen, control string, secret []byte, ready func() error) (err error) {
 	if len(secret) < minSecretBytes {
 		return fmt.Errorf("control secret must be at least %d bytes", minSecretBytes)
 	}
 	listeners := make([]net.Listener, 0, 2)
 	defer func() {
 		for _, l := range listeners {
-			l.Close()
+			if closeErr := l.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+				err = errors.Join(err, closeErr)
+			}
 		}
 	}()
 	for _, address := range []string{listen, control} {
@@ -235,7 +240,7 @@ func serve(ctx context.Context, s *Service, api, control net.Listener, secret []
 		err = nil
 	}
 	// An open connection delays the stop no longer than this before it is closed.
-	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	for _, server := range servers {
 		if shutdownErr := server.Shutdown(shutdown); shutdownErr != nil {

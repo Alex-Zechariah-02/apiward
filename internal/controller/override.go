@@ -4,6 +4,7 @@ package controller
 
 import (
 	"cmp"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -95,9 +96,13 @@ func (r OverrideRequest) check() (store.Override, error) {
 func overrideConflict(before, after policy.Policy, overrides []store.Override) *store.Override {
 	if canonical, err := policy.Canonical(before); err == nil {
 		before = canonical
+	} else {
+		slog.Warn("canonicalizing policy for override check failed", "error", err)
 	}
 	if canonical, err := policy.Canonical(after); err == nil {
 		after = canonical
+	} else {
+		slog.Warn("canonicalizing policy for override check failed", "error", err)
 	}
 	changed := map[string]bool{}
 	var movedTargets []string

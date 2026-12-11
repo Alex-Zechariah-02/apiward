@@ -170,7 +170,7 @@ func (h *Handler) route(q *request, r *http.Request, g *compile.Generation, path
 	// The routing and permission order is the generation's, shared with the
 	// access checker (compile.Route, compile.Admit).
 	t, rule, code := g.Route(path, r.Method, inbound)
-	if code == compile.CodeNotFound {
+	if t == nil {
 		q.reject(audit.StageRoute, http.StatusNotFound, code)
 		return "", nil, maxForwards{}, false
 	}
@@ -184,7 +184,7 @@ func (h *Handler) route(q *request, r *http.Request, g *compile.Generation, path
 		}
 		hops = parsed
 	}
-	if code == compile.CodeMethod {
+	if rule == nil {
 		q.w.Header().Set("Allow", t.Allow())
 		q.reject(audit.StageRoute, http.StatusMethodNotAllowed, code)
 		return "", nil, maxForwards{}, false

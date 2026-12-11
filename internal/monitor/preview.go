@@ -22,7 +22,7 @@ func PreviewDecision(g *compile.Generation, event Observed) (decision, code, ope
 		return "", "", "", false
 	}
 	_, rule, code := g.Route(event.routingPath, event.Method, compile.Inbound{})
-	if code != "" {
+	if rule == nil {
 		return Refused, code, "", true
 	}
 	if !rule.AddressAllowed(event.ClientAddress) {

@@ -59,6 +59,7 @@ func (g *nativeGateway) shutdown() error {
 	if err := g.metrics.Shutdown(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("metrics listener shutdown: %w", err), g.metrics.Close())
 	}
+	g.auxWG.Wait()
 	g.upstreams.Close()
 	errs = append(errs, g.controller.StopWithin(ctx))
 	return errors.Join(errs...)

@@ -44,7 +44,7 @@ func (h *Handler) admitAddress(q *request) bool {
 // A protocol upgrade would turn an admitted request into a raw stream the
 // policy never sees. The proxy removes every header named in Connection, so
 // naming a gateway header there would strip it after it is set. HTTP/2 reads
-// an unparseable Content-Length as 0 and keeps the stream open, where HTTP/1
+// an unparsable Content-Length as 0 and keeps the stream open, where HTTP/1
 // refuses the request; both are refused.
 func (h *Handler) ingressRefusal(r *http.Request) string {
 	switch {
@@ -81,7 +81,7 @@ func (h *Handler) rateAddress(addr netip.Addr, text string) string {
 	if !addr.Is6() {
 		return text
 	}
-	// New accepts only prefix lengths 48 to 128, which every IPv6 address has.
-	prefix, _ := addr.Prefix(h.ipv6Prefix)
+	// h.ipv6Prefix stays a valid IPv6 prefix length, bounded to 48 to 128.
+	prefix := netip.PrefixFrom(addr, h.ipv6Prefix).Masked()
 	return prefix.String()
 }

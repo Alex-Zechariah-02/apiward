@@ -73,12 +73,12 @@ const MaxBlockedAccounts = 10000
 
 // BlockedAccounts reads the list. One row past the bound is read, so an
 // oversized table is refused without being read whole.
-func (s *DB) BlockedAccounts(ctx context.Context) (BlockedAccounts, error) {
+func (s *DB) BlockedAccounts(ctx context.Context) (accounts BlockedAccounts, err error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT subject, reason, blocked_by, blocked_at FROM blocked_account LIMIT ?`, MaxBlockedAccounts+1)
 	if err != nil {
 		return BlockedAccounts{}, err
 	}
-	defer rows.Close()
+	defer func() { err = errors.Join(err, rows.Close()) }()
 	result := map[string]BlockedAccount{}
 	for rows.Next() {
 		var entry BlockedAccount

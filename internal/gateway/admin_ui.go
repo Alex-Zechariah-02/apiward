@@ -224,12 +224,12 @@ func dashboardFiles(dir string, embedded fs.FS) (fs.FS, string, error) {
 // between requests; an opened file outlives its root.
 type rootDir string
 
-func (dir rootDir) Open(name string) (fs.File, error) {
+func (dir rootDir) Open(name string) (file fs.File, err error) {
 	root, err := os.OpenRoot(string(dir))
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
+	defer func() { err = errors.Join(err, root.Close()) }()
 	return root.FS().Open(name)
 }
 

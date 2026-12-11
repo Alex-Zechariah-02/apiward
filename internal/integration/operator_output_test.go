@@ -5,6 +5,7 @@ package integration
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -28,7 +29,7 @@ func TestOperatorSecretOutputFailureFails(t *testing.T) {
 		cmd.Env = append(os.Environ(), "GATEWAY_FAULT=")
 		cmd.Stdout, cmd.Stderr = output, &diagnostics
 		err = cmd.Run()
-		exit, failed := err.(*exec.ExitError)
+		exit, failed := errors.AsType[*exec.ExitError](err)
 		if err != nil && !failed {
 			t.Fatal(err)
 		}

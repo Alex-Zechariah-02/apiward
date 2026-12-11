@@ -138,7 +138,7 @@ func randomHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
-func runInstall(o *operatorContext, flags map[string]string) (int, error) {
+func runInstall(o *operatorContext, flags map[string]string) (code int, err error) {
 	name := flags["admin"]
 	if !store.IsAdminName(name) {
 		return 1, fmt.Errorf("administrator name %q is not valid", name)
@@ -174,7 +174,11 @@ func runInstall(o *operatorContext, flags map[string]string) (int, error) {
 	if err != nil {
 		return 1, o.recordFailed(t.ID, name, fmt.Errorf("installing: %w", err))
 	}
-	defer st.Close()
+	defer func() {
+		if closeErr := st.Close(); closeErr != nil {
+			code, err = 1, errors.Join(err, closeErr)
+		}
+	}()
 	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
 		return 1, err
 	}
@@ -188,12 +192,16 @@ func runInstall(o *operatorContext, flags map[string]string) (int, error) {
 	return 0, nil
 }
 
-func runMigrate(o *operatorContext) (int, error) {
+func runMigrate(o *operatorContext) (code int, err error) {
 	st, from, err := store.OpenForMigration(o.ctx, o.config.Database)
 	if err != nil {
 		return 1, err
 	}
-	defer st.Close()
+	defer func() {
+		if closeErr := st.Close(); closeErr != nil {
+			code, err = 1, errors.Join(err, closeErr)
+		}
+	}()
 	if err := o.openAudit(); err != nil {
 		return 1, err
 	}
@@ -225,7 +233,7 @@ func runMigrate(o *operatorContext) (int, error) {
 // flags["config"] is the configuration file's path. It holds the
 // deployment's lock for the whole command, across restore's SQLite file
 // replacement, and returns the exit code.
-func Run(command string, cfg Config, flags map[string]string) (int, error) {
+func Run(command string, cfg Config, flags map[string]string) (code int, err error) {
 	// No deadline: a command runs in the foreground with the gateway
 	// stopped and a fixed bound would fail a large backup. Ctrl+C or a stop
 	// signal cancels the context instead of killing the process, so the
@@ -241,7 +249,12 @@ func Run(command string, cfg Config, flags map[string]string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	defer lock.Close()
+	defer func() {
+		if closeErr := lock.Close(); code == 0 && closeErr != nil {
+			slog.Error("deployment lock not closed completely", "error", closeErr)
+			code = 1
+		}
+	}()
 	defer o.close()
 	switch command {
 	case "install":

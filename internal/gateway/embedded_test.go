@@ -33,7 +33,9 @@ func TestEmbeddedRefusesPerAddressCap(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&gatewaytest.LogBuffer{}, nil))
 	if lib, err := OpenEmbedded(hosted, logger); !slices.Equal(kinds(err), []error{ErrConfig}) || refused(err) != "data.max_connections_per_address" {
 		if lib != nil {
-			lib.Stop(context.Background())
+			if err := lib.Stop(context.Background()); err != nil {
+				t.Errorf("stopping the embedded gateway: %v", err)
+			}
 		}
 		t.Fatalf("per-address cap for a host's server: %v", err)
 	}

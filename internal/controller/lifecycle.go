@@ -185,6 +185,7 @@ func (c *Controller) shutdown(ctx context.Context) error {
 	// Admin requests in progress may need the lock to finish, so the listener
 	// is shut down without holding it.
 	err := stopAdmin(ctx, admin)
+	c.adminWG.Wait()
 	c.permitWG.Wait()
 	c.expiryWG.Wait()
 	saveErr := c.savePermitUse(ctx)
@@ -207,7 +208,7 @@ func (c *Controller) shutdown(ctx context.Context) error {
 		c.logger.Info("draining the audit log", "pending", pending)
 		// The drain has its own bound: a listener that used the whole stop
 		// bound must not leave the records unconfirmed.
-		drain, cancel := context.WithTimeout(context.Background(), audit.AuditDrainWait)
+		drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), audit.AuditDrainWait)
 		defer cancel()
 		errs = append(errs, c.audit.Close(drain))
 	}

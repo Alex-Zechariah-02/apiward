@@ -176,7 +176,7 @@ func (p *packedLog) ReadAt(b []byte, off int64) (int, error) {
 }
 
 // load decompresses member i into data.
-func (p *packedLog) load(i int) error {
+func (p *packedLog) load(i int) (err error) {
 	if p.cached == i {
 		return nil
 	}
@@ -186,7 +186,7 @@ func (p *packedLog) load(i int) error {
 	if err != nil {
 		return err
 	}
-	defer zr.Close()
+	defer func() { err = errors.Join(err, zr.Close()) }()
 	zr.Multistream(false)
 	p.data = p.data[:0]
 	buffer := bytes.NewBuffer(p.data)

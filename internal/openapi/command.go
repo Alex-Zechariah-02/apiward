@@ -138,7 +138,7 @@ func (c command) parse(args []string) (map[string]string, error) {
 		set.Var(new(toggle), name, name)
 	}
 	if err := set.Parse(args); err != nil {
-		return nil, fmt.Errorf("%w: %v", errUsage, err)
+		return nil, fmt.Errorf("%w: %w", errUsage, err)
 	}
 	if set.NArg() != 0 {
 		return nil, errUsage

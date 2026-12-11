@@ -31,7 +31,9 @@ func kindsFrom(events []map[string]any, held string) map[string]int {
 	for _, ev := range events {
 		from = from || ev["request_id"] == held
 		if from {
-			kinds[ev["kind"].(string)]++
+			if kind, ok := ev["kind"].(string); ok {
+				kinds[kind]++
+			}
 		}
 	}
 	return kinds

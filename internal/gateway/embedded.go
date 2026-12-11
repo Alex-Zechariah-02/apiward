@@ -39,6 +39,7 @@ type Embedded struct {
 
 	stopOnce sync.Once
 	stopErr  error
+	auxWG    sync.WaitGroup
 }
 
 // OpenEmbedded opens the deployment settings name, as the run command would,
@@ -90,9 +91,13 @@ func (e *Embedded) Start() error {
 		return errors.Join(err, e.stop(ctx))
 	}
 	e.state = embedStarted
-	go serveAuxiliary("metrics", e.deployment.metrics, metricsListener, &e.deployment.failures, e.logger)
+	e.auxWG.Go(func() {
+		serveAuxiliary("metrics", e.deployment.metrics, metricsListener, &e.deployment.failures, e.logger)
+	})
 	if healthListener != nil {
-		go serveAuxiliary("health", e.deployment.health, healthListener, &e.deployment.failures, e.logger)
+		e.auxWG.Go(func() {
+			serveAuxiliary("health", e.deployment.health, healthListener, &e.deployment.failures, e.logger)
+		})
 	}
 	e.deployment.enforcement.Hold(false)
 	e.logger.Info("listening", "metrics", metricsListener.Addr().String(), "health", e.deployment.healthListen, "admin", e.deployment.config.controller.AdminListen,
@@ -181,6 +186,7 @@ func (e *Embedded) shutdown(ctx context.Context) error {
 	if err := e.deployment.metrics.Shutdown(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("metrics listener shutdown: %w", err), e.deployment.metrics.Close())
 	}
+	e.auxWG.Wait()
 	// Requests write audit events until they return, so they finish before
 	// the audit log closes; one still running when ctx ends is counted lost.
 	if err := e.calls.wait(ctx); err != nil {

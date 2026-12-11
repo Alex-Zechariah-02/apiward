@@ -47,8 +47,12 @@ func main() {
 // run serves the host's routes on listener until ctx ends, then stops the
 // host's server first, so no new request reaches the gateway, and the
 // gateway after it. listener is closed when run returns.
-func run(ctx context.Context, config string, listener net.Listener, logger *slog.Logger) error {
-	defer listener.Close()
+func run(ctx context.Context, config string, listener net.Listener, logger *slog.Logger) (err error) {
+	defer func() {
+		if closeErr := listener.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+			err = errors.Join(err, closeErr)
+		}
+	}()
 	cfg, err := apiward.LoadConfig(config)
 	if err != nil {
 		return err
@@ -76,13 +80,13 @@ func run(ctx context.Context, config string, listener net.Listener, logger *slog
 	case <-ctx.Done():
 	case failed = <-served:
 	}
-	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), stopWait)
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.WithoutCancel(ctx), stopWait)
 	defer cancelShutdown()
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		// Connections that outlived the drain are closed, not left open.
 		failed = errors.Join(failed, err, server.Close())
 	}
-	stopCtx, cancelStop := context.WithTimeout(context.Background(), stopWait)
+	stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), stopWait)
 	defer cancelStop()
 	return errors.Join(failed, gw.Stop(stopCtx))
 }

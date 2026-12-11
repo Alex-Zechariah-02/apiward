@@ -5,6 +5,7 @@ package forward
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"sync"
@@ -20,8 +21,15 @@ func TestEjectionAfterConnectFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})}
-	go server.Serve(listener)
+	server := &http.Server{
+		Handler:           http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+		ReadHeaderTimeout: time.Second,
+	}
+	go func() {
+		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			t.Errorf("upstream server: %v", err)
+		}
+	}()
 	t.Cleanup(func() { server.Close() })
 	// The dial hook connects to the upstream only once opened: its port is
 	// bound once, at the start.

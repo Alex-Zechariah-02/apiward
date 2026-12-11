@@ -4,6 +4,7 @@ package compile
 
 import (
 	"encoding/json"
+	"log/slog"
 	"sort"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
@@ -24,7 +25,10 @@ type ControlChange struct {
 func PolicyChanges(before, after policy.Policy) []ControlChange {
 	// encode gives a definition a comparable form; policy types always encode.
 	encode := func(value any) string {
-		data, _ := json.Marshal(value)
+		data, err := json.Marshal(value)
+		if err != nil {
+			panic(err)
+		}
 		return string(data)
 	}
 	// collect maps each control to its targets and their definitions, in the
@@ -35,6 +39,8 @@ func PolicyChanges(before, after policy.Policy) []ControlChange {
 	collect := func(p policy.Policy) map[string]map[string]string {
 		if canonical, err := policy.Canonical(p); err == nil {
 			p = canonical
+		} else {
+			slog.Warn("canonicalizing policy for diff failed", "error", err)
 		}
 		d := map[string]map[string]string{policy.ControlUpstream: {}, policy.ControlAPI: {}, policy.ControlOperation: {}, policy.ControlRate: {}, policy.ControlRole: {}, policy.ControlPermit: {}}
 		for _, u := range p.Upstreams {

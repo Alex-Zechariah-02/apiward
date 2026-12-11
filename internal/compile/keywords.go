@@ -83,7 +83,7 @@ func checkObjectKeywords(schema map[string]any, field string) error {
 		return policy.Invalid(policy.CodeInvalidValue, "%s.additionalProperties", field)
 	}
 
-	properties := map[string]any{}
+	var properties map[string]any
 	if value, present := schema["properties"]; present {
 		var ok bool
 		properties, ok = value.(map[string]any)

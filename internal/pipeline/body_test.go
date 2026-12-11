@@ -70,8 +70,19 @@ func TestBodyDecoding(t *testing.T) {
 
 	// The decoded value keeps numbers exact and every member.
 	value, _ := policy.DecodeJSON([]byte(`{"n":12345678901234567890,"e":[],"o":{}}`))
-	object := value.(map[string]any)
-	if object["n"] != json.Number("12345678901234567890") || len(object["e"].([]any)) != 0 || len(object["o"].(map[string]any)) != 0 {
+	object, ok := value.(map[string]any)
+	if !ok {
+		t.Fatalf("decoded type %T, want map[string]any", value)
+	}
+	elements, ok := object["e"].([]any)
+	if !ok {
+		t.Fatalf("member e type %T, want []any", object["e"])
+	}
+	members, ok := object["o"].(map[string]any)
+	if !ok {
+		t.Fatalf("member o type %T, want map[string]any", object["o"])
+	}
+	if object["n"] != json.Number("12345678901234567890") || len(elements) != 0 || len(members) != 0 {
 		t.Fatalf("decoded %#v", value)
 	}
 }

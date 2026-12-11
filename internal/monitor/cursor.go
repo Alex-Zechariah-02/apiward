@@ -13,7 +13,10 @@ import (
 )
 
 func EncodeCursor(c Cursor) string {
-	data, _ := json.Marshal(c)
+	data, err := json.Marshal(c)
+	if err != nil {
+		panic(err)
+	}
 	return base64.RawURLEncoding.EncodeToString(data)
 }
 

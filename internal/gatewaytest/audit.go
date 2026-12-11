@@ -26,17 +26,17 @@ func LogOwn(kind string) bool {
 
 // readLiveAudit reads the active audit file up to its logical end without
 // blocking Windows renames or scanning a Linux prefill zero tail.
-func readLiveAudit(path string) ([]byte, error) {
+func readLiveAudit(path string) (data []byte, err error) {
 	file, err := audit.OpenShared(path)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() { err = errors.Join(err, file.Close()) }()
 	end, err := audit.End(file)
 	if err != nil || end == 0 {
 		return nil, err
 	}
-	data := make([]byte, end)
+	data = make([]byte, end)
 	n, err := file.ReadAt(data, 0)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
@@ -101,8 +101,10 @@ func ReadAudit(t *testing.T, path string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reader.Close()
-	data, err := io.ReadAll(reader)
+	data, err := func() (data []byte, err error) {
+		defer func() { err = errors.Join(err, reader.Close()) }()
+		return io.ReadAll(reader)
+	}()
 	if err != nil {
 		t.Fatal(err)
 	}

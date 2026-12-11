@@ -44,7 +44,7 @@ func (m *mapper) extensions(object map[string]any, c *candidate) *refusal {
 		}
 	}
 	if value, present := object[targetExtension]; present {
-		if target, _ := value.(string); target != c.op.Target {
+		if target, isText := value.(string); !isText || target != c.op.Target {
 			return refuse(CodeExtension, targetExtension, targetExtension+" must be %s for this path.", policy.Clip(c.op.Target))
 		}
 		if c.widened {

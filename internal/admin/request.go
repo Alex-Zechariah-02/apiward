@@ -131,22 +131,22 @@ func page(w http.ResponseWriter, r *http.Request, extra ...string) (string, int,
 // canonical decimal from 1 to maxPageSize, defaultPageSize when omitted. A
 // present but empty or non-canonical value is refused.
 func pageLimit(query url.Values) (int, bool) {
-	values, present := query["limit"]
-	if !present {
+	if !query.Has("limit") {
 		return defaultPageSize, true
 	}
-	n, err := strconv.Atoi(values[0])
-	return n, err == nil && n >= 1 && n <= maxPageSize && strconv.Itoa(n) == values[0]
+	text := query.Get("limit")
+	n, err := strconv.Atoi(text)
+	return n, err == nil && n >= 1 && n <= maxPageSize && strconv.Itoa(n) == text
 }
 
 // pageCursor reads after from query, whose names knownQuery has checked:
 // empty when omitted; a present but empty value is refused.
 func pageCursor(query url.Values) (string, bool) {
-	values, present := query["after"]
-	if !present {
+	if !query.Has("after") {
 		return "", true
 	}
-	return values[0], values[0] != ""
+	text := query.Get("after")
+	return text, text != ""
 }
 
 // lookahead trims rows, read with one row beyond limit, to the page, and

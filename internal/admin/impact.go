@@ -76,7 +76,7 @@ func (s *Server) handleImpact(w http.ResponseWriter, r *http.Request, who caller
 		Count     int      `json:"count"`
 	}
 	events := s.observations.Snapshot()
-	groups := map[string]*flip{}
+	groups := map[string]flip{}
 	unknown := 0
 	for _, event := range events {
 		old, _, oldOperation, oldKnown := monitor.PreviewDecision(before, event)
@@ -96,14 +96,16 @@ func (s *Server) handleImpact(w http.ResponseWriter, r *http.Request, who caller
 		if err != nil {
 			panic(fmt.Errorf("encoding an impact group: %w", err))
 		}
-		if groups[string(key)] == nil {
-			groups[string(key)] = &value
+		group, found := groups[string(key)]
+		if !found {
+			group = value
 		}
-		groups[string(key)].Count++
+		group.Count++
+		groups[string(key)] = group
 	}
 	flips := []flip{}
 	for _, key := range slices.Sorted(maps.Keys(groups)) {
-		flips = append(flips, *groups[key])
+		flips = append(flips, groups[key])
 	}
 	now := time.Now().UTC()
 	from := now

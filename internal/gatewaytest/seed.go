@@ -167,7 +167,11 @@ func Inspect(t *testing.T, path string) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("closing the inspected database: %v", err)
+		}
+	})
 	return db
 }
 
@@ -211,7 +215,11 @@ func QueryRows(t *testing.T, path, query string) []string {
 	if err != nil {
 		t.Fatalf("%s: %v", query, err)
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			t.Errorf("closing the query rows: %v", err)
+		}
+	}()
 	columns, err := rows.Columns()
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +268,11 @@ func AssertDeploymentFree(t testing.TB, database string) {
 	if err != nil {
 		t.Fatalf("the deployment lock is still held: %v", err)
 	}
-	defer lock.Close()
+	defer func() {
+		if err := lock.Close(); err != nil {
+			t.Errorf("closing the deployment lock: %v", err)
+		}
+	}()
 	st, err := store.OpenStore(t.Context(), database)
 	if err != nil {
 		t.Fatalf("the database is still held: %v", err)

@@ -200,13 +200,12 @@ type adminEntry struct {
 }
 
 // Administrators lists every administrator, ordered by name.
-func (s *DB) Administrators(ctx context.Context) ([]adminEntry, error) {
+func (s *DB) Administrators(ctx context.Context) (list []adminEntry, err error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT name, permissions, status FROM administrator ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var list []adminEntry
+	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		var entry adminEntry
 		if err := rows.Scan(&entry.Name, &entry.Permissions, &entry.Status); err != nil {

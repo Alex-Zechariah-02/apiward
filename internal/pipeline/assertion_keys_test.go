@@ -64,8 +64,14 @@ func TestSignerFollowsKeyType(t *testing.T) {
 		if json.Unmarshal(header, &fields) != nil || fields["alg"] != tc.algorithm || fields["kid"] != s.KeyID() || len(signature) != 64 {
 			t.Fatalf("%s: header %s, signature %d bytes", tc.algorithm, header, len(signature))
 		}
-		if tc.algorithm == "EdDSA" && !ed25519.Verify(edKey.Public().(ed25519.PublicKey), []byte(parts[0]+"."+parts[1]), signature) {
-			t.Fatal("the EdDSA assertion does not verify")
+		if tc.algorithm == "EdDSA" {
+			public, ok := edKey.Public().(ed25519.PublicKey)
+			if !ok {
+				t.Fatalf("EdDSA key public type %T, want ed25519.PublicKey", edKey.Public())
+			}
+			if !ed25519.Verify(public, []byte(parts[0]+"."+parts[1]), signature) {
+				t.Fatal("the EdDSA assertion does not verify")
+			}
 		}
 		if tc.algorithm == "ES256" {
 			digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))

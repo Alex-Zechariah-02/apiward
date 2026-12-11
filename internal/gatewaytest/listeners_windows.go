@@ -82,10 +82,13 @@ func listeners[Row tcpRow | tcp6Row](t *testing.T, family int) []Row {
 		if code != 0 {
 			t.Fatalf("GetExtendedTcpTable: %v", windows.Errno(code))
 		}
+		if len(buffer) < 4 {
+			t.Fatalf("GetExtendedTcpTable: %d bytes cannot hold a row count", len(buffer))
+		}
 		count := binary.LittleEndian.Uint32(buffer)
 		// The rows follow the count; a count the buffer cannot hold is never sliced.
 		var row Row
-		if uint64(count) > uint64(len(buffer)-4)/uint64(unsafe.Sizeof(row)) {
+		if uint64(count) > (uint64(len(buffer))-4)/uint64(unsafe.Sizeof(row)) {
 			t.Fatalf("GetExtendedTcpTable: %d rows do not fit %d bytes", count, len(buffer))
 		}
 		return unsafe.Slice((*Row)(unsafe.Pointer(&buffer[4])), count)

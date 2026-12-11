@@ -214,15 +214,15 @@ func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord
 	if current == nil {
 		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
 	}
-	next := maps.Clone(current.list)
+	next := make(map[string]store.BlockedAddress, len(current.list))
+	maps.Copy(next, current.list)
 	maps.DeleteFunc(next, func(_ string, e store.BlockedAddress) bool { return !e.Active(now) })
 	entry = entry.Owned()
 	previous, found := next[entry.Range]
 	cmd := command{record: t}
 	if t.Kind == store.KindAddressBlock {
 		if !expiryAhead(entry, now) {
-			body, _ := json.Marshal(map[string]string{"error": "bad_request", "field": "expires_at"})
-			return body, http.StatusBadRequest
+			return []byte("{\"error\":\"bad_request\",\"field\":\"expires_at\"}"), http.StatusBadRequest
 		}
 		if !found && len(next) >= store.MaxBlockedAddresses {
 			return c.rejectControl(ctx, t, reasonLimitExceeded, now)

@@ -63,7 +63,7 @@ func (e *Env) Exchange(method, path, contentType, body string, header ...string)
 	if err != nil {
 		e.T.Fatalf("%s %s: %v", method, path, err)
 	}
-	defer resp.Body.Close()
+	defer closeChecked(e.T, resp.Body)
 	return resp, readBody(e.T, resp.Body)
 }
 
@@ -78,6 +78,16 @@ func readBody(t *testing.T, body io.Reader) string {
 	return string(data)
 }
 
+// closeChecked fails the test on a Close error other than a connection
+// already closed: an exchange that ends both body and conn reports the
+// second close as net.ErrClosed, which is not a defect.
+func closeChecked(t testing.TB, c io.Closer) {
+	t.Helper()
+	if err := c.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		t.Errorf("close: %v", err)
+	}
+}
+
 // Raw sends bytes exactly as given, bypassing client-side normalisation.
 func (e *Env) Raw(request string) (int, string) {
 	e.T.Helper()
@@ -90,8 +100,8 @@ func (e *Env) Raw(request string) (int, string) {
 func (e *Env) RawResponse(request string) (*http.Response, string) {
 	e.T.Helper()
 	resp, conn := e.rawReply(request)
-	defer conn.Close()
-	defer resp.Body.Close()
+	defer closeChecked(e.T, conn)
+	defer closeChecked(e.T, resp.Body)
 	return resp, readBody(e.T, resp.Body)
 }
 
@@ -102,7 +112,8 @@ func (e *Env) RawResponse(request string) (*http.Response, string) {
 func (e *Env) RawStatus(request string) int {
 	e.T.Helper()
 	resp, conn := e.rawReply(request)
-	defer conn.Close()
+	defer closeChecked(e.T, resp.Body)
+	defer closeChecked(e.T, conn)
 	return resp.StatusCode
 }
 
@@ -121,7 +132,7 @@ func (e *Env) rawReply(request string) (*http.Response, net.Conn) {
 		e.T.Fatal(err)
 	}
 	if _, err := io.WriteString(conn, request); err != nil {
-		conn.Close()
+		closeChecked(e.T, conn)
 		e.T.Fatal(err)
 	}
 	// The reply is read as an answer to the method sent, so a HEAD answer
@@ -129,7 +140,7 @@ func (e *Env) rawReply(request string) (*http.Response, net.Conn) {
 	method, _, _ := strings.Cut(request, " ")
 	resp, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: method})
 	if err != nil {
-		conn.Close()
+		closeChecked(e.T, conn)
 		e.T.Fatalf("reading response to %q: %v", requestLine(request), err)
 	}
 	return resp, conn
@@ -172,7 +183,7 @@ func (e *Env) OpenResponse(request string) (*http.Response, net.Conn) {
 	if err != nil {
 		e.T.Fatal(err)
 	}
-	e.T.Cleanup(func() { conn.Close() })
+	e.T.Cleanup(func() { closeChecked(e.T, conn) })
 	// A gateway that stalls mid-request cannot hold the test past 30 s.
 	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
 		e.T.Fatal(err)
@@ -251,7 +262,7 @@ func (e *Env) RawExchange(request string, halfClose bool) (int, string) {
 	if err != nil {
 		e.T.Fatal(err)
 	}
-	defer conn.Close()
+	defer closeChecked(e.T, conn)
 	// A gateway that stalls mid-request cannot hold the test past 30 s.
 	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
 		e.T.Fatal(err)
@@ -272,7 +283,7 @@ func (e *Env) RawExchange(request string, halfClose bool) (int, string) {
 	if err != nil {
 		return 0, err.Error()
 	}
-	defer resp.Body.Close()
+	defer closeChecked(e.T, resp.Body)
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return 0, err.Error()

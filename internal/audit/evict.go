@@ -208,12 +208,12 @@ func describeStored(f RotatedFile) (Event, error) {
 }
 
 // fileDigest is the SHA-256 of the file as stored.
-func fileDigest(path string) (string, error) {
+func fileDigest(path string) (digest string, err error) {
 	file, err := OpenShared(path)
 	if err != nil {
 		return "", err
 	}
-	defer file.Close()
+	defer func() { err = errors.Join(err, file.Close()) }()
 	sum := sha256.New()
 	if _, err := io.Copy(sum, file); err != nil {
 		return "", err

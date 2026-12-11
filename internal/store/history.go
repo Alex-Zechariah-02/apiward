@@ -56,14 +56,14 @@ func (s *DB) Revision(ctx context.Context, id int64) (RevisionInfo, bool, error)
 	return r, true, nil
 }
 
-func (s *DB) Revisions(ctx context.Context, after int64, limit int) ([]RevisionInfo, error) {
+func (s *DB) Revisions(ctx context.Context, after int64, limit int) (list []RevisionInfo, err error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, parent, origin, checksum, actor, created_at FROM revision WHERE id > ? ORDER BY id LIMIT ?`, after, limit)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	list := []RevisionInfo{}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	list = []RevisionInfo{}
 	for rows.Next() {
 		var r RevisionInfo
 		var parent sql.NullInt64
@@ -94,7 +94,7 @@ type HistoryFilter struct {
 // the oldest, so a newest-first listing that pages from its first answer
 // never skips or repeats an entry; entries recorded later appear only in a
 // new listing.
-func (s *DB) History(ctx context.Context, filter HistoryFilter, after int64, limit int) ([]HistoryEntry, error) {
+func (s *DB) History(ctx context.Context, filter HistoryFilter, after int64, limit int) (list []HistoryEntry, err error) {
 	conditions := []string{}
 	args := []any{}
 	switch {
@@ -133,8 +133,8 @@ func (s *DB) History(ctx context.Context, filter HistoryFilter, after int64, lim
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	list := []HistoryEntry{}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	list = []HistoryEntry{}
 	for rows.Next() {
 		h, err := scanHistory(rows)
 		if err != nil {
@@ -145,16 +145,16 @@ func (s *DB) History(ctx context.Context, filter HistoryFilter, after int64, lim
 	return list, rows.Err()
 }
 
-func (s *DB) HistoryEntry(ctx context.Context, id string) (HistoryEntry, bool, error) {
+func (s *DB) HistoryEntry(ctx context.Context, id string) (h HistoryEntry, found bool, err error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+historyColumns+` FROM transition WHERE id = ?`, id)
 	if err != nil {
 		return HistoryEntry{}, false, err
 	}
-	defer rows.Close()
+	defer func() { err = errors.Join(err, rows.Close()) }()
 	if !rows.Next() {
 		return HistoryEntry{}, false, rows.Err()
 	}
-	h, err := scanHistory(rows)
+	h, err = scanHistory(rows)
 	return h, err == nil, err
 }
 

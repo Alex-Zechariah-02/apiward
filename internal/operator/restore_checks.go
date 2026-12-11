@@ -57,12 +57,12 @@ func backupChecks(backup string) (backupManifest, error) {
 
 // checkBackupDatabase runs the integrity and schema checks on the backup and
 // compares its authority with the manifest.
-func checkBackupDatabase(ctx context.Context, backup string, manifest backupManifest) error {
+func checkBackupDatabase(ctx context.Context, backup string, manifest backupManifest) (err error) {
 	db, err := sql.Open("sqlite", store.DatabaseURI(backup)+"?mode=ro&_pragma=foreign_keys(ON)")
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { err = errors.Join(err, db.Close()) }()
 	// One connection at a time, so no two checks touch the backup file together.
 	db.SetMaxOpenConns(1)
 	var check string
@@ -133,14 +133,13 @@ func checkLive(ctx context.Context, live, installation string) error {
 // so one whose authority does not load is still checked. immutable opens it
 // without locks or companion files: the deployment lock is held and the
 // companions were refused above.
-func liveInstallation(ctx context.Context, live string) (string, error) {
+func liveInstallation(ctx context.Context, live string) (installation string, err error) {
 	db, err := sql.Open("sqlite", store.DatabaseURI(live)+"?mode=ro&immutable=1")
 	if err != nil {
 		return "", err
 	}
-	defer db.Close()
+	defer func() { err = errors.Join(err, db.Close()) }()
 	db.SetMaxOpenConns(1)
-	var installation string
 	err = db.QueryRowContext(ctx, "SELECT installation FROM deployment WHERE id = 1").Scan(&installation)
 	return installation, err
 }

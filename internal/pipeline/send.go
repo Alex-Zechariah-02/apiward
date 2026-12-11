@@ -63,24 +63,25 @@ func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule 
 	if assertion != "" {
 		r.Header.Set(AssertionHeader, assertion)
 	}
-	r = r.WithContext(forward.Bind(r.Context(), destination, q.keys.Network, q.forwardedFor))
+	bound := forward.Bind(r.Context(), destination, q.keys.Network, q.forwardedFor)
+	r = r.WithContext(bound)
 	q.pass(audit.StageBind)
 
 	recorder := &statusRecorder{ResponseWriter: w}
 	finished := false
-	defer func() {
+	defer func(ctx context.Context) {
 		if !finished {
-			q.event.UpstreamMS = upstreamMS(r.Context())
+			q.event.UpstreamMS = upstreamMS(ctx)
 			q.abandoned(recover(), recorder)
 		}
-	}()
+	}(bound)
 	forwardErr := h.forward(recorder, r)
 	finished = true
-	q.event.UpstreamMS = upstreamMS(r.Context())
+	q.event.UpstreamMS = upstreamMS(bound)
 	if forwardErr != nil {
 		status, code := forward.ForwardFailure(forwardErr)
 		q.event.Reason = forward.FailureReason(forwardErr)
-		if d, bound := forward.Bound(r.Context()); bound && d.Endpoint() != nil {
+		if d, ok := forward.Bound(bound); ok && d.Endpoint() != nil {
 			q.event.UpstreamAddress = d.Endpoint().Address()
 		}
 		// The outcome comes first: an answer to a client that is gone aborts

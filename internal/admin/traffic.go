@@ -85,8 +85,8 @@ func (s *Server) traffic(window int) summary {
 	operations := map[string]*monitor.TrafficGroup{}
 	refusers := map[string]*refusedBy{}
 	reasons := map[string]int{}
-	seconds := map[int64]*second{}
-	intervals := map[int64]*interval{}
+	seconds := map[int64]second{}
+	intervals := map[int64]interval{}
 	current, previous := totals{}, totals{}
 	// The ring is newest first, so the latest refusal code of each account or
 	// address is the first one seen. The walk ends soon after previousStart.
@@ -117,22 +117,27 @@ func (s *Server) traffic(window int) summary {
 			operations[event.Operation].Add(event)
 		}
 		at := event.Time.Unix()
-		if seconds[at] == nil {
-			seconds[at] = &second{At: time.Unix(at, 0).UTC()}
+		sec, found := seconds[at]
+		if !found {
+			sec = second{At: time.Unix(at, 0).UTC()}
 		}
 		bucket := at - at%step
-		if intervals[bucket] == nil {
-			intervals[bucket] = &interval{At: time.Unix(bucket, 0).UTC()}
+		slot, found := intervals[bucket]
+		if !found {
+			slot = interval{At: time.Unix(bucket, 0).UTC()}
 		}
-		intervals[bucket].Count++
-		intervals[bucket].durations = append(intervals[bucket].durations, event.DurationMS)
+		slot.Count++
+		slot.durations = append(slot.durations, event.DurationMS)
+		intervals[bucket] = slot
 		if allowed {
 			current.Allowed++
-			seconds[at].Allowed++
+			sec.Allowed++
+			seconds[at] = sec
 			return true
 		}
 		current.Refused++
-		seconds[at].Refused++
+		sec.Refused++
+		seconds[at] = sec
 		if event.Code != "" {
 			reasons[event.Code]++
 		}
@@ -167,13 +172,13 @@ func (s *Server) traffic(window int) summary {
 	}
 	perSecond := []second{}
 	for _, at := range slices.Sorted(maps.Keys(seconds)) {
-		perSecond = append(perSecond, *seconds[at])
+		perSecond = append(perSecond, seconds[at])
 	}
 	latency := []interval{}
 	for _, at := range slices.Sorted(maps.Keys(intervals)) {
 		entry := intervals[at]
 		entry.P50, entry.P95 = monitor.Percentiles(entry.durations)
-		latency = append(latency, *entry)
+		latency = append(latency, entry)
 	}
 	// A comparison needs the whole previous window: when the ring has dropped
 	// requests from inside it, the count would be too low, so none is given.
