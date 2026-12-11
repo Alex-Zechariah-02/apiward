@@ -12,17 +12,8 @@ import { Wizard } from '../shared/dialogs'
 import { duration, Time } from '../shared/time'
 import type { ViewProps } from '../app/views'
 import {
-  defaultRuleSeconds,
-  kinds,
-  maxRuleSeconds,
-  minRuleCount,
-  minRuleSeconds,
-  RuleAction,
-  RuleLifetime,
-  RuleTarget,
-  type Kind,
-  type Preset,
-  useChoice,
+  defaultRuleSeconds, kinds, maxRuleSeconds, minRuleCount, minRuleSeconds,
+  RuleAction, RuleLifetime, RuleTarget, type Kind, type Preset, useChoice,
 } from './rule-steps'
 
 const kindParts: Record<Kind, { control: 'permit' | 'rate' | 'operation'; type: 'exception' | 'containment' }> = {
@@ -213,13 +204,14 @@ export function AddRule(props: {
         <Wizard
           title="Add a Temporary Rule"
           finishLabel="Add Rule"
-          finishDisabled={mutation.pending}
+          finishDisabled={mutation.pending || !props.etag}
           step={step}
           onStep={setStep}
           onClose={close}
           onFinish={() => {
+            if (!props.etag) return
             close()
-            mutation.run({ method: 'POST', path: '/admin/overrides', body: body(), ifMatch: props.etag ?? undefined, key: newKey() })
+            mutation.run({ method: 'POST', path: '/admin/overrides', body: body(), ifMatch: props.etag, key: newKey() })
           }}
           steps={[
             {

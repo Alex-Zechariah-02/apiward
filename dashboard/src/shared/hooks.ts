@@ -23,7 +23,7 @@ export function useResource<T>(load: ((signal: AbortSignal) => Promise<Reply<T>>
   const [state, setState] = useState<{ enabled: boolean; scope: unknown[]; tick: number; reply: Reply<T> | null; last: { body: T; at: Date; mono: number; date?: number } | null; loading: boolean }>({
     enabled, scope: deps, tick: 0, reply: null, last: null, loading: enabled,
   })
-  if (state.enabled !== enabled) {
+  if (state.enabled !== enabled || !sameDeps(state.scope, deps)) {
     setState({ enabled, scope: deps, tick, reply: null, last: null, loading: enabled })
   }
   // reading says a read is in flight; poll leaves it to finish instead of aborting it.
@@ -218,7 +218,7 @@ type Phase<T> =
 // there too, because the view that would have shown it is gone. run resolves
 // with the reply (nothing when another request was already in flight), also
 // after the view was left.
-export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSettled: (reply: Reply<T>) => void) {
+export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSettled: (reply: Reply<T>, request: MutationRequest) => void) {
   const [phase, setPhase] = useState<Phase<T>>({ state: 'idle' })
   const busy = useRef(false)
   const shown = useRef(true)
@@ -248,7 +248,7 @@ export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSet
       else if (reply.kind === 'refused' && !shown.current) outcomes.add(request, since, reply)
       else if (reply.kind === 'ok' || reply.kind === 'refused') outcomes.settle(request, since)
     }
-    if (reply.kind !== 'unknown') onSettled(reply)
+    if (reply.kind !== 'unknown') onSettled(reply, request)
     return reply
   }
 

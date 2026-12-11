@@ -34,8 +34,8 @@ export function jsonProblem(text: string): string | undefined {
       i = end
     } else if (c === '-' || (c >= '0' && c <= '9')) {
       const literal = /^-?\d+(\.\d+)?([eE][+-]?\d+)?/.exec(text.slice(i))?.[0] ?? c
-      if (inexactInteger(literal)) {
-        return `The number ${literal} cannot be kept exactly; use a whole number from -9007199254740991 to 9007199254740991.`
+      if (inexactNumber(literal)) {
+        return `The number ${literal} cannot be kept exactly in JSON here.`
       }
       i += literal.length - 1
     }
@@ -43,24 +43,38 @@ export function jsonProblem(text: string): string | undefined {
   return undefined
 }
 
+// canonicalDecimal parses a JSON number literal into its exact normalized
+// decimal tuple (negative, significant digits without leading/trailing zeros,
+// base-10 exponent), or null if malformed.
+function canonicalDecimal(literal: string): [boolean, string, number] | null {
+  const match = /^(-)?(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(literal)
+  if (!match) return null
+  const frac = match[3] ?? ''
+  const raw = (match[2] + frac).replace(/^0+/, '')
+  if (raw === '') return [false, '0', 0]
+  const digits = raw.replace(/0+$/, '')
+  const exp = match[4] ? Number(match[4]) : 0
+  if (!Number.isSafeInteger(exp)) return null
+  return [Boolean(match[1]), digits, exp - frac.length + (raw.length - digits.length)]
+}
+
 const maxSafeInt = BigInt(Number.MAX_SAFE_INTEGER)
 
-// inexactInteger reports whether a valid JSON number literal denotes an exact
-// integer outside JavaScript's safe integer range, including float or exponent
-// forms such as 9007199254740993.0 or 1e20.
-function inexactInteger(literal: string): boolean {
-  const match = /^-?(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(literal)
-  if (!match) return false
-  const frac = match[2] ?? ''
-  const raw = (match[1] + frac).replace(/^0+/, '')
-  if (raw === '') return false
-  const trimmed = raw.replace(/0+$/, '')
-  const exp = match[3] ? Number(match[3]) : 0
-  if (!Number.isSafeInteger(exp)) return exp > 0
-  const scale = exp - frac.length + (raw.length - trimmed.length)
-  if (scale < 0) return false
-  if (trimmed.length + scale > 16) return true
-  return BigInt(trimmed) * 10n ** BigInt(scale) > maxSafeInt
+// inexactNumber reports whether JSON.parse(literal) -> JSON.stringify changes
+// the mathematical value of literal (for example integers beyond 2^53 or
+// high-precision decimals such as 0.99999999999999999 rounding to 1).
+function inexactNumber(literal: string): boolean {
+  const parsed = Number(literal)
+  if (!Number.isFinite(parsed)) return true
+  const want = canonicalDecimal(literal)
+  const got = canonicalDecimal(String(parsed))
+  if (!want || !got) return true
+  if (want[0] !== got[0] || want[1] !== got[1] || want[2] !== got[2]) return true
+  if (want[2] >= 0) {
+    if (want[1].length + want[2] > 16) return true
+    if (BigInt(want[1]) * 10n ** BigInt(want[2]) > maxSafeInt) return true
+  }
+  return false
 }
 
 // stringEnd is the index of the quote that closes the string opening at start.

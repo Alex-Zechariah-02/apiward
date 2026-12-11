@@ -21,6 +21,9 @@ export interface DesignerDraft {
   // while that change still stands.
   saved?: Policy
   savedId?: number
+  // savingKey identifies the in-flight save owned by this draft version so a
+  // delayed reply from a previous mount or superseded save cannot overwrite it.
+  savingKey?: string
 }
 export interface Issue {
   id: string

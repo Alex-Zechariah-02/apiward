@@ -110,8 +110,10 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 		return 1, o.recordFailed(t.ID, filepath.Base(backup), err)
 	}
 	// The renamed names must be durable before the restore is recorded done.
+	// Promotion has already replaced live; do not record transition.failed,
+	// which would contradict startup reconciliation of the promoted database.
 	if err := filecheck.SyncDir(liveDir); err != nil {
-		return 1, o.recordFailed(t.ID, filepath.Base(backup), err)
+		return 1, fmt.Errorf("syncing the live database directory after promotion: %w", err)
 	}
 	fault.CrashPoint("restore-after-promote")
 
@@ -201,6 +203,11 @@ func removeFiles(paths ...string) error {
 // empty regular file left between CreatePrivate and VACUUM INTO with no
 // companion journals. Unknown or damaged files need explicit disposition.
 func removeStagedDatabase(ctx context.Context, path, installation string) error {
+	if hasManifest, err := present(manifestPath(path)); err != nil {
+		return err
+	} else if hasManifest {
+		return fmt.Errorf("refusing to remove completed backup %s; manifest exists", path)
+	}
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ensureNoCompanions(path)

@@ -14,7 +14,7 @@ export function SaveDialog(props: {
   draft: DesignerDraft
   stageConfirm: boolean
   setStageConfirm: (value: boolean) => void
-  onSubmit: (document: Policy) => void
+  onSubmit: (document: Policy, key: string) => void
   changed: ReturnType<typeof changes>
   mutation: Mutation<Staged>
   canStage: boolean
@@ -30,10 +30,11 @@ export function SaveDialog(props: {
       onConfirm={() => {
         setStageConfirm(false)
         if (!canStage) return
-        onSubmit(copy(draft.document))
+        const request = candidateSaveRequest(JSON.stringify(draft.document), `"r${draft.baseRevision}"`)
+        onSubmit(copy(draft.document), request.key ?? '')
         // The note said nothing was saved yet; the save's own answer replaces it.
         setTemplateNote('')
-        void mutation.run(candidateSaveRequest(JSON.stringify(draft.document), `"r${draft.baseRevision}"`))
+        void mutation.run(request)
       }}
     >
       <p>The gateway checks the whole document. Nothing is active until the draft change is put on trial and kept.</p>

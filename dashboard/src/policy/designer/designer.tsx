@@ -1,7 +1,7 @@
 // The Policy page's Designer: one draft policy shown as a canvas, a form or JSON.
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { committedAnyway, type Candidate, type Policy, type Reply, type Revision } from '../../shared/api'
+import { committedAnyway, type Candidate, type MutationRequest, type Policy, type Reply, type Revision } from '../../shared/api'
 import { decodeCandidate, decodeList, decodeOverrides, decodePage, decodeProvisional, decodeRevision, decodeStaged } from '../../shared/decode'
 import { useMutation, useResource } from '../../shared/hooks'
 import { useQuestion } from '../../shared/question'
@@ -142,12 +142,18 @@ export function Designer({
     if (savedId !== undefined) savedChange.refresh()
     state.refresh()
   }
-  function onMutationSettled(reply: Reply<Staged>) {
+  function onMutationSettled(reply: Reply<Staged>, request: MutationRequest) {
     refresh()
     if (reply.kind === 'ok') {
       const document = submitted.current
       const id = reply.body.candidate.id
-      if (document) setDraft((previous) => (previous ? { ...previous, saved: document, savedId: id } : previous))
+      if (document) {
+        setDraft((previous) =>
+          previous && previous.savingKey !== undefined && previous.savingKey === request.key
+            ? { ...previous, saved: document, savedId: id, savingKey: undefined }
+            : previous,
+        )
+      }
       requestAnimationFrame(() => review.current?.focus())
       return
     }
@@ -156,7 +162,11 @@ export function Designer({
     const stored = reply.outcome?.candidate
     if (committedAnyway(reply) && stored !== undefined && submitted.current) {
       const document = submitted.current
-      setDraft((previous) => (previous ? { ...previous, saved: document, savedId: stored } : previous))
+      setDraft((previous) =>
+        previous && previous.savingKey !== undefined && previous.savingKey === request.key
+          ? { ...previous, saved: document, savedId: stored, savingKey: undefined }
+          : previous,
+      )
       return
     }
     const field = reply.outcome?.field ?? reply.field ?? ''
@@ -243,7 +253,7 @@ export function Designer({
   }, [draft, editable, memory])
   function update(next: Policy) {
     if (editable) {
-      setDraft((previous) => (previous ? { ...previous, document: next } : previous))
+      setDraft((previous) => (previous ? { ...previous, document: next, savingKey: undefined } : previous))
       setRefused(undefined)
     }
   }
@@ -637,8 +647,9 @@ export function Designer({
             draft={draft}
             stageConfirm={stageConfirm}
             setStageConfirm={setStageConfirm}
-            onSubmit={(doc) => {
+            onSubmit={(doc, key) => {
               submitted.current = doc
+              setDraft((previous) => (previous ? { ...previous, savingKey: key } : previous))
             }}
             changed={changed}
             mutation={mutation}

@@ -74,3 +74,21 @@ func TestRemoveFilesAttemptsAll(t *testing.T) {
 		t.Fatalf("a path after a failed removal was not attempted: %v", err)
 	}
 }
+
+func TestRemoveStagedDatabaseRefusesCompletedBackup(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	completed := filepath.Join(dir, "daily.db.partial")
+	if err := os.WriteFile(completed, []byte{}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifestPath(completed), []byte(`{"sha256":"abc"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeStagedDatabase(context.Background(), completed, "inst-1"); err == nil {
+		t.Fatal("removeStagedDatabase deleted a completed backup with a manifest")
+	}
+	if _, err := os.Lstat(completed); err != nil {
+		t.Fatalf("completed backup missing after refusal: %v", err)
+	}
+}

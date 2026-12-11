@@ -61,7 +61,16 @@ export function AccessCheckView({ admin }: ViewProps) {
   const [reply, setReply] = useState<Reply<AccessAnswer> | null>(null)
   const [sent, setSent] = useState<ReturnType<typeof conditionsOf>>(null)
   const [pending, setPending] = useState(false)
-  const document = policy.reply?.kind === 'ok' ? policy.reply.body.document : undefined
+  const policyBody = policy.reply?.kind === 'ok' ? policy.reply.body : undefined
+  const policyKey = policyBody ? `${form.candidate ?? 'live'}:${policyBody.id}` : ''
+  const [seenPolicy, setSeenPolicy] = useState(policyKey)
+  if (seenPolicy !== policyKey) {
+    setSeenPolicy(policyKey)
+    setReply(null)
+    setSent(null)
+    setPending(false)
+  }
+  const document = policyBody?.document
   const operations = document?.operations ?? []
   // The role asked about is one the chosen policy defines: a role kept from
   // another policy is neither shown nor sent.
@@ -140,7 +149,7 @@ export function AccessCheckView({ admin }: ViewProps) {
           <input id={`${id}-subject`} className="input mono" value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} spellCheck={false} autoComplete="off" />
         </Field>
         <div className="log-form-actions">
-          <button type="submit" className="btn btn-primary" disabled={pending || !operations.some((op) => op.id === form.endpoint)}>
+          <button type="submit" className="btn btn-primary" disabled={pending || policy.loading || !operations.some((op) => op.id === form.endpoint)}>
             {pending ? 'Checking…' : 'Check Access'}
           </button>
         </div>

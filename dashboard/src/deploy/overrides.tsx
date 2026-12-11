@@ -55,8 +55,10 @@ export function Overrides({ admin, can }: ViewProps) {
   const [query, setQuery] = useState('')
 
   const view = active.reply?.kind === 'ok' ? active.reply.body : undefined
-  const etag = active.reply?.kind === 'ok' ? active.reply.etag : null
-  const document = policy.reply?.kind === 'ok' ? policy.reply.body.document : undefined
+  const policyBody = policy.reply?.kind === 'ok' ? policy.reply.body : undefined
+  const synced = view !== undefined && policyBody !== undefined && policyBody.id === view.confirmed
+  const etag = synced && active.reply?.kind === 'ok' ? active.reply.etag : null
+  const document = policyBody?.document
   const manage = can('manage_policy')
   const shown = (view?.overrides ?? []).filter((o) =>
     matches(query, o.id, `rule ${o.id}`, o.operation, o.role, o.target, overrideChange(o, document)),
