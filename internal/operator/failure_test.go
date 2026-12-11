@@ -191,3 +191,61 @@ func assertFailed(t *testing.T, o *operatorContext, prefix, target string) {
 		t.Fatalf("failure for %q, target %q, reason %q", failed.Transition, failed.Target, failed.Reason)
 	}
 }
+
+func TestOperatorFinishesAuditReceiptAfterPostCommitCancel(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"install", "enrol", "disable", "migrate", "recover-clock"} {
+		t.Run(command, func(t *testing.T) {
+			o := testOperator(t)
+			prepareMutation(t, o.config.Database, command)
+			// One intent event fits in the active file; the committed event
+			// rotates the log and signs a checkpoint right before MarkAudited.
+			o.config.AuditMaxBytes = 256
+			o.config.AuditMaxFiles = 4
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			o.ctx = ctx
+			o.config.Signer = func() (audit.Signer, error) {
+				return func([]byte) (string, []byte, error) {
+					cancel()
+					return "k1", make([]byte, 64), nil
+				}, nil
+			}
+			flags := map[string]string{"admin": "root", "permissions": "read"}
+			var code int
+			var err error
+			switch command {
+			case "install":
+				code, err = runInstall(o, flags)
+			case "enrol":
+				code, err = runEnrol(o, flags)
+			case "disable":
+				code, err = runDisable(o, flags)
+			case "migrate":
+				code, err = runMigrate(o)
+			case "recover-clock":
+				code, err = runRecoverClock(o)
+			}
+			if code != 0 || err != nil {
+				t.Fatalf("post-commit cancel failed committed %s: exit %d, err %v", command, code, err)
+			}
+			if ctx.Err() == nil {
+				t.Fatalf("expected post-commit checkpoint to cancel context during %s", command)
+			}
+			st, err := store.OpenStore(t.Context(), o.config.Database)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			unaudited, err := st.Unaudited(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range unaudited {
+				if id != "fixture-install" {
+					t.Fatalf("transition %q remained unaudited after %s", id, command)
+				}
+			}
+		})
+	}
+}

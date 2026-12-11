@@ -121,6 +121,17 @@ func (o *operatorContext) recordFailed(transitionID, target string, cause error)
 	}))
 }
 
+// markAudited saves the receipt after commit so a late cancel does not fail committed work.
+func (o *operatorContext) markAudited(st *store.DB, id string, at time.Time) error {
+	timeout := o.config.AuditTimeout
+	if timeout <= 0 {
+		timeout = audit.AuditDrainWait
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(o.ctx), timeout)
+	defer cancel()
+	return st.MarkAudited(ctx, id, at)
+}
+
 func randomHex(n int) string {
 	b := make([]byte, n)
 	rand.Read(b)
@@ -167,7 +178,7 @@ func runInstall(o *operatorContext, flags map[string]string) (int, error) {
 	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
 		return 1, err
 	}
-	if err := st.MarkAudited(o.ctx, t.ID, time.Now()); err != nil {
+	if err := o.markAudited(st, t.ID, time.Now()); err != nil {
 		return 1, err
 	}
 
@@ -203,7 +214,7 @@ func runMigrate(o *operatorContext) (int, error) {
 	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
 		return 1, err
 	}
-	if err := st.MarkAudited(o.ctx, t.ID, time.Now()); err != nil {
+	if err := o.markAudited(st, t.ID, time.Now()); err != nil {
 		return 1, err
 	}
 	fmt.Printf("migrated %s from schema version %d to %d\n", o.config.Database, from, store.DatabaseVersion)

@@ -49,7 +49,7 @@ func runEnrol(o *operatorContext, flags map[string]string) (int, error) {
 	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
 		return 1, err
 	}
-	if err := st.MarkAudited(o.ctx, t.ID, time.Now()); err != nil {
+	if err := o.markAudited(st, t.ID, time.Now()); err != nil {
 		return 1, err
 	}
 	if _, err := fmt.Printf(enrolmentPrefix+"%s (%v), valid until %s: %s\n", name, permissions.Names(), e.ExpiresAt.UTC().Format(time.RFC3339), secret); err != nil {
@@ -91,7 +91,7 @@ func runDisable(o *operatorContext, flags map[string]string) (int, error) {
 	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
 		return 1, err
 	}
-	if err := st.MarkAudited(o.ctx, t.ID, time.Now()); err != nil {
+	if err := o.markAudited(st, t.ID, time.Now()); err != nil {
 		return 1, err
 	}
 	fmt.Printf("disabled %s: its password and sessions no longer sign in; a new enrolment restores access\n", name)

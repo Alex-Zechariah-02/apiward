@@ -51,14 +51,14 @@ func runRecoverClock(o *operatorContext) (int, error) {
 		return 1, err
 	}
 	auditedAt := time.Now()
-	if err := st.MarkAudited(o.ctx, baseID, auditedAt); err != nil {
+	if err := o.markAudited(st, baseID, auditedAt); err != nil {
 		return 1, err
 	}
 	for _, id := range ended {
 		if id == baseID {
 			continue
 		}
-		if err := st.MarkAudited(o.ctx, id, auditedAt); err != nil {
+		if err := o.markAudited(st, id, auditedAt); err != nil {
 			return 1, err
 		}
 	}
