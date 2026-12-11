@@ -4,6 +4,7 @@
 package gateway
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 )
@@ -16,7 +17,7 @@ func checkDataListen(listen string, all bool) error {
 	addr, err := netip.ParseAddrPort(listen)
 	ip := addr.Addr().Unmap()
 	if err != nil || addr.Port() == 0 || (ip.IsUnspecified() && !all) || ip.IsMulticast() {
-		return refuseCause("data.listen", errInvalidListen, fmt.Errorf("data.listen %q must be a literal IP address of one interface with a port (all interfaces only with data.listen_all_interfaces)", listen))
+		return refuseCause("data.listen", errInvalidListen, errors.New("data.listen must be a literal IP address of one interface with a port (all interfaces only with data.listen_all_interfaces)"))
 	}
 	return nil
 }

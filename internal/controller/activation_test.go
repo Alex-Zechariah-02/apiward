@@ -128,3 +128,46 @@ func TestConfiguredModulesResolve(t *testing.T) {
 		}
 	})
 }
+
+// Mutating a registry pointer passed to Prepare or read from Settings does
+// not alter the controller's module set.
+func TestControllerIsolatesRegistry(t *testing.T) {
+	custom, err := module.NewRegistry(passingModule{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate := storetest.Protected()
+	candidate.Operations[0].Modules = map[string]json.RawMessage{"passing": mustJSON("on")}
+	document, err := json.Marshal(candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*Controller, *module.Registry)
+	}{
+		{"input registry", func(_ *Controller, input *module.Registry) { *input = *custom }},
+		{"settings copy", func(c *Controller, _ *module.Registry) { *c.Settings().Modules = *custom }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			storetest.Seed(t, e.database, storetest.Protected(), storetest.Options{})
+			input := module.Default()
+			cfg := e.controllerConfig()
+			cfg.Modules = input
+			c := e.own(cfg)
+			tc.mutate(c, input)
+			if got := c.Settings().Modules.Extensions(); len(got) != 0 {
+				t.Fatalf("controller modules = %d, want 0", len(got))
+			}
+			record := store.TransitionRecord{
+				ID: "isolate-stage", Kind: "candidate.create", Actor: "admin", Target: "candidate",
+				Expected: sql.NullInt64{Int64: 1, Valid: true}, Digest: "isolate-stage",
+			}
+			staged, status := c.StageCandidate(t.Context(), record, document)
+			if status != http.StatusBadRequest {
+				t.Fatalf("stage with mutated registry: %d %+v, want %d", status, staged, http.StatusBadRequest)
+			}
+		})
+	}
+}

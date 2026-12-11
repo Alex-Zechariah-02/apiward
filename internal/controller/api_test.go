@@ -143,7 +143,10 @@ func TestSettingsRefusalCauses(t *testing.T) {
 		{"required setting", func() error { return Config{}.Check() }, ErrRequiredSetting, "database, audit_log and admin_listen are required"},
 		{"admin listener", func() error {
 			return Config{Database: "gateway.db", AuditLog: "audit.log", AdminListen: "0.0.0.0:8080"}.Check()
-		}, ErrAdminListen, `admin_listen "0.0.0.0:8080" must be a literal loopback address with a port`},
+		}, ErrAdminListen, "admin_listen must be a literal loopback address with a port"},
+		{"secret admin listener", func() error {
+			return Config{Database: "gateway.db", AuditLog: "audit.log", AdminListen: "admin-secret-value"}.Check()
+		}, ErrAdminListen, "admin_listen must be a literal loopback address with a port"},
 		{"audit bytes", func() error {
 			cfg := Config{AuditMaxBytes: MinAuditBytes - 1}
 			return cfg.applyDefaults()

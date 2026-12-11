@@ -72,7 +72,7 @@ func (cfg Config) Check() error {
 	}
 	addr, err := netip.ParseAddrPort(cfg.AdminListen)
 	if err != nil || !addr.Addr().IsLoopback() || addr.Port() == 0 {
-		return configCause{cause: ErrAdminListen, msg: fmt.Sprintf("admin_listen %q must be a literal loopback address with a port", cfg.AdminListen)}
+		return configCause{cause: ErrAdminListen, msg: "admin_listen must be a literal loopback address with a port"}
 	}
 	return nil
 }
@@ -106,6 +106,10 @@ func (cfg *Config) applyDefaults() error {
 	}
 	if cfg.AdminSessions == 0 {
 		cfg.AdminSessions = session.DefaultPerAdmin
+	}
+	if cfg.Modules != nil {
+		snap := *cfg.Modules
+		cfg.Modules = &snap
 	}
 	var err error
 	if cfg.Limits, err = cfg.Limits.Resolve(); err != nil {

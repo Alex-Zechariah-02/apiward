@@ -84,6 +84,10 @@ func (c *Controller) Settings() Config {
 	cfg := c.config
 	cfg.IgnoredReads = slices.Clone(cfg.IgnoredReads)
 	cfg.JWT.Keys = slices.Clone(cfg.JWT.Keys)
+	if cfg.Modules != nil {
+		snap := *cfg.Modules
+		cfg.Modules = &snap
+	}
 	return cfg
 }
 
