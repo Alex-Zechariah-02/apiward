@@ -28,23 +28,23 @@ func ParseProxies(entries []string) ([]netip.Prefix, error) {
 		return nil, fmt.Errorf("at most %d entries", MaxProxies)
 	}
 	prefixes := make([]netip.Prefix, 0, len(entries))
-	for _, entry := range entries {
+	for i, entry := range entries {
 		prefix, err := netip.ParsePrefix(entry)
 		if err != nil {
 			addr, addrErr := netip.ParseAddr(entry)
 			if addrErr != nil || addr.Zone() != "" {
-				return nil, fmt.Errorf("%q is not an IP address or CIDR prefix", entry)
+				return nil, fmt.Errorf("entry %d is not an IP address or CIDR prefix", i)
 			}
 			prefix = netip.PrefixFrom(addr.Unmap(), addr.Unmap().BitLen())
 		}
 		if prefix != prefix.Masked() {
-			return nil, fmt.Errorf("%q has bits set past its prefix length", entry)
+			return nil, fmt.Errorf("entry %d has bits set past its prefix length", i)
 		}
 		// Peers are compared unmapped, and an IPv4 address never matches an
 		// IPv6 prefix: an IPv4-mapped prefix becomes the IPv4 one it names.
 		unmapped, ok := policy.Unmapped(prefix)
 		if !ok {
-			return nil, fmt.Errorf("%q covers more than IPv4-mapped addresses", entry)
+			return nil, fmt.Errorf("entry %d covers more than IPv4-mapped addresses", i)
 		}
 		prefixes = append(prefixes, unmapped)
 	}

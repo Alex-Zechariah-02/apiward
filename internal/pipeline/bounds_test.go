@@ -252,3 +252,20 @@ func TestMappedProxyPrefixAtBound(t *testing.T) {
 		t.Fatal("::ffff:0.0.0.0/95 was accepted")
 	}
 }
+
+func TestParseProxiesRedactsEntries(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		entry string
+		want  string
+	}{
+		{"proxy-secret-value", "entry 0 is not an IP address or CIDR prefix"},
+		{"10.0.0.1/8", "entry 0 has bits set past its prefix length"},
+	}
+	for _, tc := range cases {
+		_, err := ParseProxies([]string{tc.entry})
+		if err == nil || err.Error() != tc.want {
+			t.Fatalf("ParseProxies(%q) = %v, want %q", tc.entry, err, tc.want)
+		}
+	}
+}

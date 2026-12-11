@@ -261,6 +261,29 @@ func TestListenRefusalRedactsValue(t *testing.T) {
 			t.Fatalf("error %q, want %q", got, want)
 		}
 	})
+	t.Run("data.trusted_proxies", func(t *testing.T) {
+		document := configDocument(t, dir, func(s map[string]any) {
+			gatewaytest.Section(s, "data")["trusted_proxies"] = []any{"${APIWARD_TEST_LISTEN}"}
+		})
+		_, err := parseConfig(document)
+		if got := refused(err); got != "data.trusted_proxies" {
+			t.Fatalf("refused setting %q, want data.trusted_proxies (%v)", got, err)
+		}
+		want := "data.trusted_proxies: entry 0 is not an IP address or CIDR prefix"
+		if got := err.Error(); got != want {
+			t.Fatalf("error %q, want %q", got, want)
+		}
+	})
+	t.Run("gateway.admin_ui", func(t *testing.T) {
+		_, _, err := dashboardFiles(filepath.Join(dir, "admin-ui-secret"), nil)
+		if !errors.Is(err, errAdminUI) {
+			t.Fatalf("got %v, want %v", err, errAdminUI)
+		}
+		want := "admin_ui must be a directory holding index.html"
+		if got := err.Error(); got != want {
+			t.Fatalf("error %q, want %q", got, want)
+		}
+	})
 }
 
 // refused names the setting err refuses, or "" when err names none.
