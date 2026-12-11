@@ -29,12 +29,12 @@ const (
 // "archive" beside the active file and must be an absolute path.
 func auditStorage(g gatewaySettings) (audit.Storage, error) {
 	if err := audit.CheckName(g.AuditLog); err != nil {
-		return audit.Storage{}, refuse("gateway.audit_log", fmt.Errorf("gateway.audit_log: %w", err))
+		return audit.Storage{}, refuseCause("gateway.audit_log", errAuditName, fmt.Errorf("gateway.audit_log: %w", err))
 	}
 	s := audit.Storage{Archive: filepath.Join(filepath.Dir(g.AuditLog), "archive"), Plain: g.AuditCompress != nil && !*g.AuditCompress}
 	if g.AuditArchive != nil {
 		if !filepath.IsAbs(*g.AuditArchive) {
-			return audit.Storage{}, refuse("gateway.audit_archive", errors.New("gateway.audit_archive must be an absolute path"))
+			return audit.Storage{}, refuseCause("gateway.audit_archive", errRelativePath, errors.New("gateway.audit_archive must be an absolute path"))
 		}
 		s.Archive = *g.AuditArchive
 	}

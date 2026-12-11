@@ -207,7 +207,7 @@ func dashboardFiles(dir string, embedded fs.FS) (fs.FS, string, error) {
 	case dir != "":
 		files := rootDir(dir)
 		if !hasIndex(files) {
-			return nil, "", fmt.Errorf("admin_ui %q must be a directory holding "+indexFile, dir)
+			return nil, "", configCause{cause: errAdminUI, err: fmt.Errorf("admin_ui %q must be a directory holding "+indexFile, dir)}
 		}
 		return files, uiDirectory, nil
 	case embedded != nil:

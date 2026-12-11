@@ -122,31 +122,31 @@ func decodeNativeFile(data []byte) (nativeFile, error) {
 	var header map[string]json.RawMessage
 	if err := decoder.Decode(&header); err != nil || header == nil {
 		if _, wrongType := errors.AsType[*json.UnmarshalTypeError](err); wrongType || err == nil {
-			return nativeFile{}, errors.New("the file is not a JSON object")
+			return nativeFile{}, configCause{cause: errNotObject, err: errors.New("the file is not a JSON object")}
 		}
-		return nativeFile{}, errors.New("the file is not valid JSON")
+		return nativeFile{}, configCause{cause: errNotJSON, err: errors.New("the file is not valid JSON")}
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return nativeFile{}, errors.New("the file holds data after the JSON value")
+		return nativeFile{}, configCause{cause: errTrailingData, err: errors.New("the file holds data after the JSON value")}
 	}
 	if _, legacy := header["apps"]; legacy {
-		return nativeFile{}, errors.New("this is a Caddy configuration (top-level \"apps\"); write a native configuration instead, it is not converted automatically")
+		return nativeFile{}, configCause{cause: errLegacyConfig, err: errors.New("this is a Caddy configuration (top-level \"apps\"); write a native configuration instead, it is not converted automatically")}
 	}
 	if err := policy.CheckMembers(data, maxConfigDepth); err != nil {
 		policyErr, _ := errors.AsType[*policy.PolicyError](err)
 		switch {
 		case policyErr != nil && policyErr.Code == policy.CodeDuplicateMember:
-			return nativeFile{}, fmt.Errorf("member %q is repeated in one object", policyErr.Field)
+			return nativeFile{}, configCause{cause: errDuplicateMember, err: fmt.Errorf("member %q is repeated in one object", policyErr.Field)}
 		case policyErr != nil && policyErr.Code == policy.CodeUnknownField:
-			return nativeFile{}, errors.New("a member name is not made of lower-case letters, digits and underscores")
+			return nativeFile{}, configCause{cause: errMemberCase, err: errors.New("a member name is not made of lower-case letters, digits and underscores")}
 		case policyErr != nil && policyErr.Code == policy.CodeLimitExceeded:
-			return nativeFile{}, errors.New("the document is nested too deeply")
+			return nativeFile{}, configCause{cause: errNotJSON, err: errors.New("the document is nested too deeply")}
 		}
-		return nativeFile{}, errors.New("the file is not valid JSON")
+		return nativeFile{}, configCause{cause: errNotJSON, err: errors.New("the file is not valid JSON")}
 	}
 	var version int
 	if err := json.Unmarshal(header["version"], &version); err != nil || version != nativeConfigVersion {
-		return nativeFile{}, refuse("version", fmt.Errorf("version must be %d, the only configuration version this gateway reads", nativeConfigVersion))
+		return nativeFile{}, refuseCause("version", errBadVersion, fmt.Errorf("version must be %d, the only configuration version this gateway reads", nativeConfigVersion))
 	}
 	data, err := resolveReferences(data)
 	if err != nil {
@@ -156,9 +156,9 @@ func decodeNativeFile(data []byte) (nativeFile, error) {
 	var settings nativeFile
 	if err := policy.DecodeStrict(data, &settings); err != nil {
 		if typeErr, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
-			return nativeFile{}, refuse(typeErr.Field, fmt.Errorf("%s: a JSON %s is not a valid value", typeErr.Field, typeErr.Value))
+			return nativeFile{}, refuseCause(typeErr.Field, errWrongType, fmt.Errorf("%s: a JSON %s is not a valid value", typeErr.Field, typeErr.Value))
 		}
-		return nativeFile{}, errors.New(strings.TrimPrefix(err.Error(), "json: "))
+		return nativeFile{}, configCause{cause: errUnknownField, err: errors.New(strings.TrimPrefix(err.Error(), "json: "))}
 	}
 	return settings, nil
 }
@@ -175,7 +175,7 @@ func resolveReferences(data []byte) ([]byte, error) {
 	decoder.UseNumber()
 	var document any
 	if err := decoder.Decode(&document); err != nil {
-		return nil, errors.New("the file is not valid JSON")
+		return nil, configCause{cause: errNotJSON, err: errors.New("the file is not valid JSON")}
 	}
 	resolved, err := resolveValue(document, "")
 	if err != nil {
@@ -223,12 +223,12 @@ func resolveString(s, at string) (string, error) {
 		}
 		length := strings.IndexByte(s[start:], '}')
 		if length < 0 || !variableName.MatchString(s[start+2:start+length]) {
-			return "", refuse(at, fmt.Errorf("%s: a ${ must start a reference ${NAME} to an environment variable (write $${ for a literal ${)", at))
+			return "", refuseCause(at, errBadReference, fmt.Errorf("%s: a ${ must start a reference ${NAME} to an environment variable (write $${ for a literal ${)", at))
 		}
 		name := s[start+2 : start+length]
 		value, set := os.LookupEnv(name)
 		if !set {
-			return "", refuse(at, fmt.Errorf("%s: the environment variable %s is not set", at, name))
+			return "", refuseCause(at, errUnsetEnv, fmt.Errorf("%s: the environment variable %s is not set", at, name))
 		}
 		out.WriteString(s[:start])
 		out.WriteString(value)

@@ -1,9 +1,10 @@
-// The controller's exported surface: the operations it allows other packages,
-// and Publish confined to tests and the fault-injection build.
+// The controller's exported surface and configuration refusals: the operations
+// it allows other packages, and Publish confined to tests and the fault-injection build.
 
 package controller
 
 import (
+	"errors"
 	"go/ast"
 	"go/build/constraint"
 	"go/parser"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // exported returns every exported identifier of the package: changes, reads,
@@ -33,8 +35,9 @@ func exported() []string {
 		"Controller.Settings", "Controller.Signer", "Controller.StageCandidate", "Controller.Start", "Controller.State",
 		"Controller.Stop", "Controller.StopWithin", "Controller.Unblock", "Controller.UnblockAddress",
 		"Controller.ValidateOverride", "Controller.Verifier", "Controller.WithdrawCandidate",
-		"DefaultAuditWait", "DefaultHistory", "DefaultIdle", "DefaultIgnoredReads", "DefaultLifetime", "ErrAdminShutdown", "ErrStarted", "ErrStopped", "GenesisBase", "MaxAuditFiles",
+		"DefaultAuditWait", "DefaultHistory", "DefaultIdle", "DefaultIgnoredReads", "DefaultLifetime", "ErrAdminListen", "ErrSessionWindow", "ErrAdminShutdown", "ErrAuditBytes", "ErrAuditFiles", "ErrRequiredSetting", "ErrStarted", "ErrStopped", "GenesisBase", "MaxAuditFiles",
 		"MaxAuditWait", "MaxConfirmSeconds", "MaxHistory", "MaxSession", "MinAuditBytes", "MinAuditFiles", "MinAuditWait", "MinHistory", "MinSession", "Outcome", "OverrideRequest", "Prepare", "RecoveryBase", "ShutdownWait",
+		"configCause.Error", "configCause.Unwrap",
 	}
 }
 
@@ -61,6 +64,45 @@ func TestControllerAPI(t *testing.T) {
 	slices.Sort(got)
 	if want := slices.Sorted(slices.Values(exported())); !slices.Equal(got, want) {
 		t.Fatalf("exported identifiers\n got %v\nwant %v", got, want)
+	}
+}
+
+// Invalid settings carry a typed cause through errors.Is without changing
+// the text an operator reads.
+func TestSettingsRefusalCauses(t *testing.T) {
+	cases := []struct {
+		name  string
+		check func() error
+		cause error
+		text  string
+	}{
+		{"required setting", func() error { return Config{}.Check() }, ErrRequiredSetting, "database, audit_log and admin_listen are required"},
+		{"admin listener", func() error {
+			return Config{Database: "gateway.db", AuditLog: "audit.log", AdminListen: "0.0.0.0:8080"}.Check()
+		}, ErrAdminListen, `admin_listen "0.0.0.0:8080" must be a literal loopback address with a port`},
+		{"audit bytes", func() error {
+			cfg := Config{AuditMaxBytes: MinAuditBytes - 1}
+			return cfg.applyDefaults()
+		}, ErrAuditBytes, "audit_max_bytes must be 4096 to 1073741824"},
+		{"audit files", func() error {
+			cfg := Config{AuditMaxFiles: 1}
+			return cfg.applyDefaults()
+		}, ErrAuditFiles, "audit_max_files must be 2 to 1000"},
+		{"session window", func() error {
+			cfg := Config{AdminIdleTimeout: 500 * time.Millisecond}
+			return cfg.applyDefaults()
+		}, ErrSessionWindow, "admin_idle_timeout and admin_session_lifetime must be 1s to 24h0m0s"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.check()
+			if !errors.Is(err, tc.cause) {
+				t.Fatalf("%v does not match %v", err, tc.cause)
+			}
+			if err.Error() != tc.text {
+				t.Fatalf("error text %q, want %q", err, tc.text)
+			}
+		})
 	}
 }
 

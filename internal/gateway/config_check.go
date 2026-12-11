@@ -15,19 +15,62 @@ import (
 )
 
 // settingError is a refused configuration setting: err is the message
-// shown to the operator, setting the name of the setting it refuses.
+// shown to the operator, setting the name of the setting it refuses, and
+// cause the classified reason a caller matches with errors.Is.
 type settingError struct {
 	setting string
+	cause   error
 	err     error
 }
 
 func (e *settingError) Error() string { return e.err.Error() }
 
-func (e *settingError) Unwrap() error { return e.err }
+func (e *settingError) Unwrap() []error { return []error{e.cause, e.err} }
+
+// configCause classifies a refused configuration document whose error names
+// no one setting.
+type configCause struct {
+	cause, err error
+}
+
+func (e configCause) Error() string { return e.err.Error() }
+
+func (e configCause) Unwrap() []error { return []error{e.cause, e.err} }
+
+var (
+	errNotJSON           = errors.New("configuration is not valid JSON")
+	errNotObject         = errors.New("configuration is not a JSON object")
+	errTrailingData      = errors.New("configuration holds data after the JSON value")
+	errDuplicateMember   = errors.New("configuration repeats a member")
+	errMemberCase        = errors.New("configuration member name is not lower-case")
+	errLegacyConfig      = errors.New("configuration is a legacy Caddy file")
+	errUnknownField      = errors.New("configuration names an unknown field")
+	errBadVersion        = errors.New("configuration version is unsupported")
+	errWrongType         = errors.New("configuration value has the wrong JSON type")
+	errRange             = errors.New("configuration value is outside its range")
+	errLimitUnreachable  = errors.New("configuration limits cannot be reached")
+	errTimeoutOrder      = errors.New("configuration timeouts are out of order")
+	errRequired          = errors.New("configuration setting is required")
+	errRelativePath      = errors.New("configuration path is not absolute")
+	errInvalidListen     = errors.New("configuration listener is invalid")
+	errSharedListen      = errors.New("configuration listeners share an address")
+	errUnsetEnv          = errors.New("configuration environment variable is not set")
+	errBadReference      = errors.New("configuration environment reference is malformed")
+	errInvalidDuration   = errors.New("configuration duration is invalid")
+	errMutuallyExclusive = errors.New("configuration settings exclude each other")
+	errIgnoredRead       = errors.New("configuration ignored read is invalid")
+	errAuditName         = errors.New("configuration audit file name is reserved")
+	errAdminUI           = errors.New("admin UI files are invalid")
+)
 
 // refuse names the setting err refuses.
 func refuse(setting string, err error) error {
 	return &settingError{setting: setting, err: err}
+}
+
+// refuseCause names the setting err refuses and classifies its cause.
+func refuseCause(setting string, cause, err error) error {
+	return &settingError{setting: setting, cause: cause, err: err}
 }
 
 // check resolves defaults and checks every setting the controller does not
@@ -71,7 +114,7 @@ func (f nativeFile) check() (nativeConfig, error) {
 func checkLoopbackListen(name, listen string, all bool) error {
 	address, err := netip.ParseAddrPort(listen)
 	if err != nil || (!address.Addr().IsLoopback() && !all) || address.Port() == 0 {
-		return refuse(name, fmt.Errorf("%s must be a loopback address with a nonzero port (any address only with %s_any)", name, name))
+		return refuseCause(name, errInvalidListen, fmt.Errorf("%s must be a loopback address with a nonzero port (any address only with %s_any)", name, name))
 	}
 	return nil
 }
@@ -100,11 +143,15 @@ func (s limitSettings) check() (policy.Limits, error) {
 		// Zero means "default" to Resolve, so a written zero is refused here.
 		if *setting.value < 1 || *setting.value > setting.high {
 			name := "limits." + setting.name
-			return policy.Limits{}, refuse(name, fmt.Errorf("%s must be 1 to %d", name, setting.high))
+			return policy.Limits{}, refuseCause(name, errRange, fmt.Errorf("%s must be 1 to %d", name, setting.high))
 		}
 		*setting.into = *setting.value
 	}
-	return l.Resolve()
+	limits, err := l.Resolve()
+	if err != nil {
+		return policy.Limits{}, configCause{cause: errLimitUnreachable, err: err}
+	}
+	return limits, nil
 }
 
 // durationSetting resolves an optional duration: def when omitted, otherwise
@@ -115,10 +162,10 @@ func durationSetting(name string, value *string, def, low, high time.Duration) (
 	}
 	d, err := time.ParseDuration(*value)
 	if err != nil {
-		return 0, refuse(name, fmt.Errorf("%s: %q is not a duration such as \"5s\"", name, *value))
+		return 0, refuseCause(name, errInvalidDuration, fmt.Errorf("%s: %q is not a duration such as \"5s\"", name, *value))
 	}
 	if d < low || d > high {
-		return 0, refuse(name, fmt.Errorf("%s must be %s to %s", name, low, high))
+		return 0, refuseCause(name, errRange, fmt.Errorf("%s must be %s to %s", name, low, high))
 	}
 	return d, nil
 }
@@ -130,7 +177,7 @@ func numberSetting[N int | int64](name string, value *N, def, low, high N) (N, e
 		return def, nil
 	}
 	if *value < low || *value > high {
-		return 0, refuse(name, fmt.Errorf("%s must be %d to %d", name, low, high))
+		return 0, refuseCause(name, errRange, fmt.Errorf("%s must be %d to %d", name, low, high))
 	}
 	return *value, nil
 }
@@ -146,11 +193,11 @@ func ignoredReads(value *[]string) ([]string, error) {
 	}
 	paths := *value
 	if len(paths) > maxIgnoredReads {
-		return nil, refuse(ignoreReads, fmt.Errorf("%s lists at most %d paths", ignoreReads, maxIgnoredReads))
+		return nil, refuseCause(ignoreReads, errIgnoredRead, fmt.Errorf("%s lists at most %d paths", ignoreReads, maxIgnoredReads))
 	}
 	for i, path := range paths {
 		if !strings.HasPrefix(path, "/admin/") || slices.Contains(paths[:i], path) {
-			return nil, refuse(ignoreReads, errors.New(ignoreReads+" must list distinct paths beginning with /admin/"))
+			return nil, refuseCause(ignoreReads, errIgnoredRead, errors.New(ignoreReads+" must list distinct paths beginning with /admin/"))
 		}
 	}
 	return append([]string{}, paths...), nil

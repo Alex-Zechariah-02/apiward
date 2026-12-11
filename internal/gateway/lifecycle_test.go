@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -205,35 +206,35 @@ func TestControllerRefusesInvalidConfiguration(t *testing.T) {
 	cases := []struct {
 		name   string
 		change func(e *gatewaytest.Env, cfg *controller.Config, ui *string)
-		cause  string
+		cause  error
 	}{
-		{"no database", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.Database = "" }, "database, audit_log and admin_listen are required"},
-		{"no audit log", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.AuditLog = "" }, "database, audit_log and admin_listen are required"},
-		{"no admin listener", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.AdminListen = "" }, "database, audit_log and admin_listen are required"},
+		{"no database", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.Database = "" }, controller.ErrRequiredSetting},
+		{"no audit log", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.AuditLog = "" }, controller.ErrRequiredSetting},
+		{"no admin listener", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.AdminListen = "" }, controller.ErrRequiredSetting},
 		{"wildcard admin listener", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) {
 			cfg.AdminListen = "0.0.0.0:" + gatewaytest.Port(e.Admin)
-		}, "loopback"},
+		}, controller.ErrAdminListen},
 		{"host name admin listener", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) {
 			cfg.AdminListen = "localhost:" + gatewaytest.Port(e.Admin)
-		}, "loopback"},
-		{"admin listener without a port", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.AdminListen = "127.0.0.1:0" }, "loopback"},
-		{"no trust configuration", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.JWT = pipeline.TrustConfig{} }, "jwt: issuer and audience"},
+		}, controller.ErrAdminListen},
+		{"admin listener without a port", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.AdminListen = "127.0.0.1:0" }, controller.ErrAdminListen},
+		{"no trust configuration", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.JWT = pipeline.TrustConfig{} }, pipeline.ErrTrustIdentity},
 		{"missing key file", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) {
 			cfg.JWT.Keys[0].PublicKeyFile = filepath.Join(e.Dir, "absent.pem")
-		}, "jwt: reading public key"},
+		}, fs.ErrNotExist},
 		{"private key given as the key", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) {
 			cfg.JWT.Keys[0].PublicKeyFile = privateKey
-		}, "exactly one PEM PUBLIC KEY block"},
-		{"audit file size below the bound", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.AuditMaxBytes = 1024 }, "audit_max_bytes must be"},
-		{"negative audit file size", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.AuditMaxBytes = -1 }, "audit_max_bytes must be"},
-		{"one audit file", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.AuditMaxFiles = 1 }, "audit_max_files must be"},
+		}, pipeline.ErrKeyPEM},
+		{"audit file size below the bound", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.AuditMaxBytes = 1024 }, controller.ErrAuditBytes},
+		{"negative audit file size", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.AuditMaxBytes = -1 }, controller.ErrAuditBytes},
+		{"one audit file", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { cfg.AuditMaxFiles = 1 }, controller.ErrAuditFiles},
 		{"idle timeout too short", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) {
 			cfg.AdminIdleTimeout = 500 * time.Millisecond
-		}, "admin_idle_timeout"},
+		}, controller.ErrSessionWindow},
 		{"session lifetime too long", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) {
 			cfg.AdminSessionLifetime = 25 * time.Hour
-		}, "admin_session_lifetime"},
-		{"dashboard directory without index.html", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { *ui = t.TempDir() }, "admin_ui"},
+		}, controller.ErrSessionWindow},
+		{"dashboard directory without index.html", func(e *gatewaytest.Env, cfg *controller.Config, ui *string) { *ui = t.TempDir() }, errAdminUI},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -244,8 +245,8 @@ func TestControllerRefusesInvalidConfiguration(t *testing.T) {
 			tc.change(e, &cfg, &ui)
 			writers := goroutines(auditWriter)
 			c, _, err := openController(cfg, ui, slog.New(slog.DiscardHandler))
-			if c != nil || err == nil || !strings.Contains(err.Error(), tc.cause) {
-				t.Fatalf("openController = %v, %v; want an error with %q", c, err, tc.cause)
+			if c != nil || !errors.Is(err, tc.cause) || !errors.Is(err, ErrConfig) {
+				t.Fatalf("openController = %v, %v; want an error matching %v and %v", c, err, tc.cause, ErrConfig)
 			}
 			if issuertest.Discloses(err.Error(), der) {
 				t.Fatalf("the error discloses key material: %v", err)

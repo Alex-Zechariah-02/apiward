@@ -34,6 +34,30 @@ const (
 	MaxSession      = 24 * time.Hour
 )
 
+// Configuration refusal causes. Each formatted refusal keeps its exact text
+// and wraps the cause errors.Is reports.
+var (
+	ErrRequiredSetting = errors.New("database, audit_log and admin_listen are required")
+	ErrAdminListen     = errors.New("admin_listen invalid")
+	ErrAuditBytes      = errors.New("audit_max_bytes out of range")
+	ErrAuditFiles      = errors.New("audit_max_files out of range")
+	ErrSessionWindow   = errors.New("admin session window out of range")
+)
+
+// configCause keeps the operator-facing text exact while errors.Is reaches cause.
+type configCause struct {
+	cause error
+	msg   string
+}
+
+func (e configCause) Error() string {
+	return e.msg
+}
+
+func (e configCause) Unwrap() error {
+	return e.cause
+}
+
 // DefaultIgnoredReads returns the reads a configuration without its own list
 // does not record. The Dashboard repeats them every second on a visible page;
 // recording each would write one record per second per page.
@@ -44,11 +68,11 @@ func DefaultIgnoredReads() []string {
 // Check checks the settings the controller needs before it opens anything.
 func (cfg Config) Check() error {
 	if cfg.Database == "" || cfg.AuditLog == "" || cfg.AdminListen == "" {
-		return errors.New("database, audit_log and admin_listen are required")
+		return ErrRequiredSetting
 	}
 	addr, err := netip.ParseAddrPort(cfg.AdminListen)
 	if err != nil || !addr.Addr().IsLoopback() || addr.Port() == 0 {
-		return fmt.Errorf("admin_listen %q must be a literal loopback address with a port", cfg.AdminListen)
+		return configCause{cause: ErrAdminListen, msg: fmt.Sprintf("admin_listen %q must be a literal loopback address with a port", cfg.AdminListen)}
 	}
 	return nil
 }
@@ -91,10 +115,10 @@ func (cfg *Config) applyDefaults() error {
 		return fmt.Errorf("audit_timeout must be %s to %s", MinAuditWait, MaxAuditWait)
 	}
 	if cfg.AuditMaxBytes < MinAuditBytes || cfg.AuditMaxBytes > audit.MaxAuditBytes {
-		return fmt.Errorf("audit_max_bytes must be %d to %d", MinAuditBytes, audit.MaxAuditBytes)
+		return configCause{cause: ErrAuditBytes, msg: fmt.Sprintf("audit_max_bytes must be %d to %d", MinAuditBytes, audit.MaxAuditBytes)}
 	}
 	if cfg.AuditMaxFiles < MinAuditFiles || cfg.AuditMaxFiles > MaxAuditFiles {
-		return fmt.Errorf("audit_max_files must be %d to %d", MinAuditFiles, MaxAuditFiles)
+		return configCause{cause: ErrAuditFiles, msg: fmt.Sprintf("audit_max_files must be %d to %d", MinAuditFiles, MaxAuditFiles)}
 	}
 	if cfg.HistoryKeep < MinHistory || cfg.HistoryKeep > MaxHistory {
 		return fmt.Errorf("history_keep must be %d to %d", MinHistory, MaxHistory)
@@ -107,7 +131,7 @@ func (cfg *Config) applyDefaults() error {
 	}
 	for _, setting := range []time.Duration{cfg.AdminIdleTimeout, cfg.AdminSessionLifetime} {
 		if setting < MinSession || setting > MaxSession {
-			return fmt.Errorf("admin_idle_timeout and admin_session_lifetime must be %s to %s", MinSession, MaxSession)
+			return configCause{cause: ErrSessionWindow, msg: fmt.Sprintf("admin_idle_timeout and admin_session_lifetime must be %s to %s", MinSession, MaxSession)}
 		}
 	}
 	return nil

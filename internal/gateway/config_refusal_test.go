@@ -5,6 +5,7 @@ package gateway
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,105 +31,110 @@ func TestNativeConfigRefusals(t *testing.T) {
 	cases := []struct {
 		name     string
 		document string
-		cause    string
 		setting  string
+		cause    error
 	}{
-		{"empty file", "", "not valid JSON", ""},
-		{"malformed JSON", `{"version": 1,`, "not valid JSON", ""},
-		{"not an object", `[1]`, "not a JSON object", ""},
-		{"null", `null`, "not a JSON object", ""},
-		{"trailing content", valid + ` {}`, "data after the JSON value", ""},
-		{"trailing garbage", valid + `x`, "data after the JSON value", ""},
-		{"repeated member", strings.Replace(valid, `"version":1`, `"version":1,"version":1`, 1), `member "version" is repeated`, ""},
-		{"repeated nested member", strings.Replace(valid, `"listen":`, `"listen":"127.0.0.3:1","listen":`, 1), `member "listen" is repeated`, ""},
-		{"member in another case", strings.Replace(valid, `"version":1`, `"Version":1`, 1), "lower-case", ""},
-		{"no version", string(configDocument(t, dir, func(s map[string]any) { delete(s, "version") })), "version must be 1", "version"},
-		{"another version", string(configDocument(t, dir, func(s map[string]any) { s["version"] = 2 })), "version must be 1", "version"},
-		{"version as a string", string(configDocument(t, dir, func(s map[string]any) { s["version"] = "1" })), "version must be 1", "version"},
-		{"legacy Caddy file", `{"admin":{"disabled":true},"apps":{"gateway":{}}}`, "Caddy configuration", ""},
-		{"unknown top-level member", string(configDocument(t, dir, func(s map[string]any) { s["admin"] = map[string]any{} })), `unknown field "admin"`, ""},
-		{"unknown setting", string(configDocument(t, dir, set("data", "listen_tls", true))), `unknown field "listen_tls"`, ""},
-		{"unknown trust setting", string(configDocument(t, dir, func(s map[string]any) {
+		{name: "empty file", document: "", cause: errNotJSON, setting: ""},
+		{name: "malformed JSON", document: `{"version": 1,`, cause: errNotJSON, setting: ""},
+		{name: "not an object", document: `[1]`, cause: errNotObject, setting: ""},
+		{name: "null", document: `null`, cause: errNotObject, setting: ""},
+		{name: "trailing content", document: valid + ` {}`, cause: errTrailingData, setting: ""},
+		{name: "trailing garbage", document: valid + `x`, cause: errTrailingData, setting: ""},
+		{name: "repeated member", document: strings.Replace(valid, `"version":1`, `"version":1,"version":1`, 1), cause: errDuplicateMember, setting: ""},
+		{name: "repeated nested member", document: strings.Replace(valid, `"listen":`, `"listen":"127.0.0.3:1","listen":`, 1), cause: errDuplicateMember, setting: ""},
+		{name: "member in another case", document: strings.Replace(valid, `"version":1`, `"Version":1`, 1), cause: errMemberCase, setting: ""},
+		{name: "no version", document: string(configDocument(t, dir, func(s map[string]any) { delete(s, "version") })), cause: errBadVersion, setting: "version"},
+		{name: "another version", document: string(configDocument(t, dir, func(s map[string]any) { s["version"] = 2 })), cause: errBadVersion, setting: "version"},
+		{name: "version as a string", document: string(configDocument(t, dir, func(s map[string]any) { s["version"] = "1" })), cause: errBadVersion, setting: "version"},
+		{name: "legacy Caddy file", document: `{"admin":{"disabled":true},"apps":{"gateway":{}}}`, cause: errLegacyConfig, setting: ""},
+		{name: "unknown top-level member", document: string(configDocument(t, dir, func(s map[string]any) { s["admin"] = map[string]any{} })), cause: errUnknownField, setting: ""},
+		{name: "unknown setting", document: string(configDocument(t, dir, set("data", "listen_tls", true))), cause: errUnknownField, setting: ""},
+		{name: "unknown trust setting", document: string(configDocument(t, dir, func(s map[string]any) {
 			raw := gatewaytest.Section(s, "gateway")["jwt"]
 			jwt, ok := raw.(map[string]any)
 			if !ok {
 				t.Fatalf("gateway.jwt is %T, want map[string]any", raw)
 			}
 			jwt["algorithms"] = []string{"none"}
-		})), `unknown field "algorithms"`, ""},
-		{"wrong type", string(configDocument(t, dir, set("data", "max_body_bytes", "1024"))), "data.max_body_bytes: a JSON string is not a valid value", "data.max_body_bytes"},
-		{"limit written as zero", string(configDocument(t, dir, set("limits", "operations", 0))), "limits.operations must be 1 to 4096", "limits.operations"},
-		{"ceiling no policy can reach", string(configDocument(t, dir, set("limits", "operations", 4096))), "cannot be reached within limits.policy_bytes", ""},
-		{"limit above its maximum", string(configDocument(t, dir, set("limits", "rate_counters", 1<<20+1))), "limits.rate_counters must be 1 to 1048576", "limits.rate_counters"},
-		{"fractional number", string(configDocument(t, dir, set("gateway", "audit_max_files", 2.5))), "gateway.audit_max_files", "gateway.audit_max_files"},
-		{"duration as a number", string(configDocument(t, dir, set("data", "read_timeout", 10))), "data.read_timeout", "data.read_timeout"},
-		{"no database", string(configDocument(t, dir, remove("gateway", "database"))), "gateway.database is required", "gateway.database"},
-		{"no audit log", string(configDocument(t, dir, remove("gateway", "audit_log"))), "gateway.audit_log is required", "gateway.audit_log"},
-		{"no admin address", string(configDocument(t, dir, remove("gateway", "admin_listen"))), "gateway.admin_listen is required", "gateway.admin_listen"},
-		{"no trust key", string(configDocument(t, dir, func(s map[string]any) {
+		})), cause: errUnknownField, setting: ""},
+		{name: "wrong type", document: string(configDocument(t, dir, set("data", "max_body_bytes", "1024"))), cause: errWrongType, setting: "data.max_body_bytes"},
+		{name: "limit written as zero", document: string(configDocument(t, dir, set("limits", "operations", 0))), cause: errRange, setting: "limits.operations"},
+		{name: "ceiling no policy can reach", document: string(configDocument(t, dir, set("limits", "operations", 4096))), cause: errLimitUnreachable, setting: ""},
+		{name: "limit above its maximum", document: string(configDocument(t, dir, set("limits", "rate_counters", 1<<20+1))), cause: errRange, setting: "limits.rate_counters"},
+		{name: "fractional number", document: string(configDocument(t, dir, set("gateway", "audit_max_files", 2.5))), cause: errWrongType, setting: "gateway.audit_max_files"},
+		{name: "duration as a number", document: string(configDocument(t, dir, set("data", "read_timeout", 10))), cause: errWrongType, setting: "data.read_timeout"},
+		{name: "no database", document: string(configDocument(t, dir, remove("gateway", "database"))), cause: errRequired, setting: "gateway.database"},
+		{name: "no audit log", document: string(configDocument(t, dir, remove("gateway", "audit_log"))), cause: errRequired, setting: "gateway.audit_log"},
+		{name: "no admin address", document: string(configDocument(t, dir, remove("gateway", "admin_listen"))), cause: errRequired, setting: "gateway.admin_listen"},
+		{name: "no trust key", document: string(configDocument(t, dir, func(s map[string]any) {
 			raw := gatewaytest.Section(s, "gateway")["jwt"]
 			jwt, ok := raw.(map[string]any)
 			if !ok {
 				t.Fatalf("gateway.jwt is %T, want map[string]any", raw)
 			}
 			delete(jwt, "keys")
-		})), "gateway.jwt.keys must contain", "gateway.jwt.keys"},
-		{"no trust configuration", string(configDocument(t, dir, remove("gateway", "jwt"))), "gateway.jwt.issuer is required", "gateway.jwt.issuer"},
-		{"no data section", string(configDocument(t, dir, func(s map[string]any) { delete(s, "data") })), "data.listen is required", "data.listen"},
-		{"relative database", string(configDocument(t, dir, set("gateway", "database", "state.db"))), "gateway.database must be an absolute path", "gateway.database"},
-		{"relative audit log", string(configDocument(t, dir, set("gateway", "audit_log", `.\audit.log`))), "gateway.audit_log must be an absolute path", "gateway.audit_log"},
-		{"empty dashboard path", string(configDocument(t, dir, set("gateway", "admin_ui", ""))), "gateway.admin_ui must be an absolute path", "gateway.admin_ui"},
-		{"host name data address", string(configDocument(t, dir, set("data", "listen", "localhost:9480"))), "data.listen", "data.listen"},
-		{"wildcard data address", string(configDocument(t, dir, set("data", "listen", "0.0.0.0:9480"))), "data.listen", "data.listen"},
-		{"wildcard IPv6 data address", string(configDocument(t, dir, set("data", "listen", "[::]:9480"))), "data.listen", "data.listen"},
-		{"IPv4-mapped wildcard data address", string(configDocument(t, dir, set("data", "listen", "[::ffff:0.0.0.0]:9480"))), "data.listen", "data.listen"},
-		{"data address without a port", string(configDocument(t, dir, set("data", "listen", "127.0.0.2"))), "data.listen", "data.listen"},
-		{"data address with port zero", string(configDocument(t, dir, set("data", "listen", "127.0.0.2:0"))), "data.listen", "data.listen"},
-		{"multicast data address", string(configDocument(t, dir, set("data", "listen", "224.0.0.1:9480"))), "data.listen", "data.listen"},
-		{"data and admin on one address", string(configDocument(t, dir, set("data", "listen", "127.0.0.1:9440"))), "must not share an address and port", "gateway.admin_listen"},
-		{"data and admin on one IPv4-mapped address", string(configDocument(t, dir, set("data", "listen", "[::ffff:127.0.0.1]:9440"))), "must not share an address and port", "gateway.admin_listen"},
-		{"metrics on the data port of every interface", string(configDocument(t, dir, func(s map[string]any) {
+		})), cause: errRange, setting: "gateway.jwt.keys"},
+		{name: "no trust configuration", document: string(configDocument(t, dir, remove("gateway", "jwt"))), cause: errRequired, setting: "gateway.jwt.issuer"},
+		{name: "no data section", document: string(configDocument(t, dir, func(s map[string]any) { delete(s, "data") })), cause: errRequired, setting: "data.listen"},
+		{name: "relative database", document: string(configDocument(t, dir, set("gateway", "database", "state.db"))), cause: errRelativePath, setting: "gateway.database"},
+		{name: "relative audit log", document: string(configDocument(t, dir, set("gateway", "audit_log", `.\audit.log`))), cause: errRelativePath, setting: "gateway.audit_log"},
+		{name: "empty dashboard path", document: string(configDocument(t, dir, set("gateway", "admin_ui", ""))), cause: errRelativePath, setting: "gateway.admin_ui"},
+		{name: "host name data address", document: string(configDocument(t, dir, set("data", "listen", "localhost:9480"))), cause: errInvalidListen, setting: "data.listen"},
+		{name: "wildcard data address", document: string(configDocument(t, dir, set("data", "listen", "0.0.0.0:9480"))), cause: errInvalidListen, setting: "data.listen"},
+		{name: "wildcard IPv6 data address", document: string(configDocument(t, dir, set("data", "listen", "[::]:9480"))), cause: errInvalidListen, setting: "data.listen"},
+		{name: "IPv4-mapped wildcard data address", document: string(configDocument(t, dir, set("data", "listen", "[::ffff:0.0.0.0]:9480"))), cause: errInvalidListen, setting: "data.listen"},
+		{name: "data address without a port", document: string(configDocument(t, dir, set("data", "listen", "127.0.0.2"))), cause: errInvalidListen, setting: "data.listen"},
+		{name: "data address with port zero", document: string(configDocument(t, dir, set("data", "listen", "127.0.0.2:0"))), cause: errInvalidListen, setting: "data.listen"},
+		{name: "multicast data address", document: string(configDocument(t, dir, set("data", "listen", "224.0.0.1:9480"))), cause: errInvalidListen, setting: "data.listen"},
+		{name: "data and admin on one address", document: string(configDocument(t, dir, set("data", "listen", "127.0.0.1:9440"))), cause: errSharedListen, setting: "gateway.admin_listen"},
+		{name: "data and admin on one IPv4-mapped address", document: string(configDocument(t, dir, set("data", "listen", "[::ffff:127.0.0.1]:9440"))), cause: errSharedListen, setting: "gateway.admin_listen"},
+		{name: "metrics on the data port of every interface", document: string(configDocument(t, dir, func(s map[string]any) {
 			gatewaytest.Section(s, "data")["listen"] = "0.0.0.0:9450"
 			gatewaytest.Section(s, "data")["listen_all_interfaces"] = true
-		})), "data.listen and gateway.metrics_listen must not share", "gateway.metrics_listen"},
-		{"metrics on the admin port under the IPv6 wildcard", string(configDocument(t, dir, func(s map[string]any) {
+		})), cause: errSharedListen, setting: "gateway.metrics_listen"},
+		{name: "metrics on the admin port under the IPv6 wildcard", document: string(configDocument(t, dir, func(s map[string]any) {
 			gatewaytest.Section(s, "gateway")["metrics_listen"] = "[::]:9440"
 			gatewaytest.Section(s, "gateway")["metrics_listen_any"] = true
-		})), "gateway.admin_listen and gateway.metrics_listen must not share", "gateway.metrics_listen"},
-		{"relative identity key", string(configDocument(t, dir, set("upstream", "identity_key", "identity.pem"))), "upstream.identity_key must be an absolute path", "upstream.identity_key"},
-		{"unset environment variable", string(configDocument(t, dir, set("data", "listen", "${APIWARD_TEST_UNSET}"))), "data.listen: the environment variable APIWARD_TEST_UNSET is not set", "data.listen"},
-		{"malformed reference", string(configDocument(t, dir, set("gateway", "audit_log", "/${1x}/audit.log"))), "gateway.audit_log: a ${ must start a reference", "gateway.audit_log"},
-		{"invalid duration", string(configDocument(t, dir, set("upstream", "dial_timeout", "2 seconds"))), `upstream.dial_timeout: "2 seconds" is not a duration`, "upstream.dial_timeout"},
-		{"day duration", string(configDocument(t, dir, set("gateway", "admin_session_lifetime", "1d"))), "gateway.admin_session_lifetime", "gateway.admin_session_lifetime"},
-		{"zero timeout", string(configDocument(t, dir, set("data", "write_timeout", "0s"))), "data.write_timeout must be 1s to 10m0s", "data.write_timeout"},
-		{"negative timeout", string(configDocument(t, dir, set("upstream", "read_idle_timeout", "-5s"))), "upstream.read_idle_timeout must be 1s to 5m0s", "upstream.read_idle_timeout"},
-		{"timeout too long", string(configDocument(t, dir, set("upstream", "response_header_timeout", "6m"))), "upstream.response_header_timeout must be 1s to 5m0s", "upstream.response_header_timeout"},
-		{"idle timeout too long", string(configDocument(t, dir, set("data", "idle_timeout", "11m"))), "data.idle_timeout must be 1s to 10m0s", "data.idle_timeout"},
-		{"admission wait too short", string(configDocument(t, dir, set("gateway", "audit_timeout", "10ms"))), "gateway.audit_timeout must be 100ms to 30s", "gateway.audit_timeout"},
-		{"no administrator sessions", string(configDocument(t, dir, set("gateway", "admin_sessions", 0))), "gateway.admin_sessions must be 1 to 64", "gateway.admin_sessions"},
-		{"administrator sessions past the bound", string(configDocument(t, dir, set("gateway", "admin_sessions", 65))), "gateway.admin_sessions must be 1 to 64", "gateway.admin_sessions"},
-		{"session idle too short", string(configDocument(t, dir, set("gateway", "admin_idle_timeout", "500ms"))), "gateway.admin_idle_timeout must be 1s to 24h0m0s", "gateway.admin_idle_timeout"},
-		{"header before the whole request", string(configDocument(t, dir, func(s map[string]any) {
+		})), cause: errSharedListen, setting: "gateway.metrics_listen"},
+		{name: "relative identity key", document: string(configDocument(t, dir, set("upstream", "identity_key", "identity.pem"))), cause: errRelativePath, setting: "upstream.identity_key"},
+		{name: "unset environment variable", document: string(configDocument(t, dir, set("data", "listen", "${APIWARD_TEST_UNSET}"))), cause: errUnsetEnv, setting: "data.listen"},
+		{name: "malformed reference", document: string(configDocument(t, dir, set("gateway", "audit_log", "/${1x}/audit.log"))), cause: errBadReference, setting: "gateway.audit_log"},
+		{name: "invalid duration", document: string(configDocument(t, dir, set("upstream", "dial_timeout", "2 seconds"))), cause: errInvalidDuration, setting: "upstream.dial_timeout"},
+		{name: "day duration", document: string(configDocument(t, dir, set("gateway", "admin_session_lifetime", "1d"))), cause: errInvalidDuration, setting: "gateway.admin_session_lifetime"},
+		{name: "zero timeout", document: string(configDocument(t, dir, set("data", "write_timeout", "0s"))), cause: errRange, setting: "data.write_timeout"},
+		{name: "negative timeout", document: string(configDocument(t, dir, set("upstream", "read_idle_timeout", "-5s"))), cause: errRange, setting: "upstream.read_idle_timeout"},
+		{name: "timeout too long", document: string(configDocument(t, dir, set("upstream", "response_header_timeout", "6m"))), cause: errRange, setting: "upstream.response_header_timeout"},
+		{name: "idle timeout too long", document: string(configDocument(t, dir, set("data", "idle_timeout", "11m"))), cause: errRange, setting: "data.idle_timeout"},
+		{name: "admission wait too short", document: string(configDocument(t, dir, set("gateway", "audit_timeout", "10ms"))), cause: errRange, setting: "gateway.audit_timeout"},
+		{name: "no administrator sessions", document: string(configDocument(t, dir, set("gateway", "admin_sessions", 0))), cause: errRange, setting: "gateway.admin_sessions"},
+		{name: "administrator sessions past the bound", document: string(configDocument(t, dir, set("gateway", "admin_sessions", 65))), cause: errRange, setting: "gateway.admin_sessions"},
+		{name: "session idle too short", document: string(configDocument(t, dir, set("gateway", "admin_idle_timeout", "500ms"))), cause: errRange, setting: "gateway.admin_idle_timeout"},
+		{name: "header before the whole request", document: string(configDocument(t, dir, func(s map[string]any) {
 			gatewaytest.Section(s, "data")["read_header_timeout"] = "20s"
 			gatewaytest.Section(s, "data")["read_timeout"] = "10s"
-		})), "data.read_header_timeout must not exceed data.read_timeout", "data.read_header_timeout"},
-		{"zero body ceiling", string(configDocument(t, dir, set("data", "max_body_bytes", 0))), "data.max_body_bytes must be 1 to 1048576", "data.max_body_bytes"},
-		{"body ceiling above the compiler's", string(configDocument(t, dir, set("data", "max_body_bytes", 1<<20+1))), "data.max_body_bytes must be 1 to 1048576", "data.max_body_bytes"},
-		{"header limit too small", string(configDocument(t, dir, set("data", "max_header_bytes", 4096))), "data.max_header_bytes must be 8192 to 1048576", "data.max_header_bytes"},
-		{"zero audit file size", string(configDocument(t, dir, set("gateway", "audit_max_bytes", 0))), "gateway.audit_max_bytes must be", "gateway.audit_max_bytes"},
-		{"one audit file", string(configDocument(t, dir, set("gateway", "audit_max_files", 1))), "gateway.audit_max_files must be 2 to 1000", "gateway.audit_max_files"},
-		{"removed website setting", string(configDocument(t, dir, set("data", "website", t.TempDir()))), `unknown field "website"`, ""},
-		{"TLS profile file missing", string(configDocument(t, dir, set("upstream", "tls_profiles", []any{map[string]any{"id": "fetch", "ca_file": filepath.Join(dir, "none.pem")}}))), `upstream TLS profile "fetch": ca_file`, ""},
+		})), cause: errTimeoutOrder, setting: "data.read_header_timeout"},
+		{name: "zero body ceiling", document: string(configDocument(t, dir, set("data", "max_body_bytes", 0))), cause: errRange, setting: "data.max_body_bytes"},
+		{name: "body ceiling above the compiler's", document: string(configDocument(t, dir, set("data", "max_body_bytes", 1<<20+1))), cause: errRange, setting: "data.max_body_bytes"},
+		{name: "header limit too small", document: string(configDocument(t, dir, set("data", "max_header_bytes", 4096))), cause: errRange, setting: "data.max_header_bytes"},
+		{name: "zero audit file size", document: string(configDocument(t, dir, set("gateway", "audit_max_bytes", 0))), cause: errRange, setting: "gateway.audit_max_bytes"},
+		{name: "one audit file", document: string(configDocument(t, dir, set("gateway", "audit_max_files", 1))), cause: errRange, setting: "gateway.audit_max_files"},
+		{name: "removed website setting", document: string(configDocument(t, dir, set("data", "website", t.TempDir()))), cause: errUnknownField, setting: ""},
+		{name: "TLS profile file missing", document: string(configDocument(t, dir, set("upstream", "tls_profiles", []any{map[string]any{"id": "fetch", "ca_file": filepath.Join(dir, "none.pem")}}))), cause: fs.ErrNotExist, setting: ""},
 	}
-	cases = append(cases, []struct{ name, document, cause, setting string }{
-		{"identity key and its opt-out", string(configDocument(t, dir, func(s map[string]any) {
+	cases = append(cases, []struct {
+		name     string
+		document string
+		setting  string
+		cause    error
+	}{
+		{name: "identity key and its opt-out", document: string(configDocument(t, dir, func(s map[string]any) {
 			gatewaytest.Section(s, "upstream")["identity_key"] = filepath.Join(dir, "identity.pem")
 			gatewaytest.Section(s, "upstream")["unsigned_identity"] = true
-		})), "exclude each other", "upstream.identity_key"},
-		{"ignored read outside the Admin API", string(configDocument(t, dir, set("gateway", "audit_ignore_reads", []any{"/healthz"}))), "gateway.audit_ignore_reads", "gateway.audit_ignore_reads"},
-		{"compressed audit log name", string(configDocument(t, dir, set("gateway", "audit_log", filepath.Join(dir, "audit.log.gz")))), "gateway.audit_log: the file name must not end with \".gz\"", "gateway.audit_log"},
-		{"reserve audit log name", string(configDocument(t, dir, set("gateway", "audit_log", filepath.Join(dir, "audit.reserve")))), "gateway.audit_log: the file name must not end with \".reserve\"", "gateway.audit_log"},
-		{"tombstone audit log name", string(configDocument(t, dir, set("gateway", "audit_log", filepath.Join(dir, "audit.log.evicted")))), "gateway.audit_log: the file name must not end with \".evicted\"", "gateway.audit_log"},
+		})), cause: errMutuallyExclusive, setting: "upstream.identity_key"},
+		{name: "ignored read outside the Admin API", document: string(configDocument(t, dir, set("gateway", "audit_ignore_reads", []any{"/healthz"}))), cause: errIgnoredRead, setting: "gateway.audit_ignore_reads"},
+		{name: "compressed audit log name", document: string(configDocument(t, dir, set("gateway", "audit_log", filepath.Join(dir, "audit.log.gz")))), cause: errAuditName, setting: "gateway.audit_log"},
+		{name: "reserve audit log name", document: string(configDocument(t, dir, set("gateway", "audit_log", filepath.Join(dir, "audit.reserve")))), cause: errAuditName, setting: "gateway.audit_log"},
+		{name: "tombstone audit log name", document: string(configDocument(t, dir, set("gateway", "audit_log", filepath.Join(dir, "audit.log.evicted")))), cause: errAuditName, setting: "gateway.audit_log"},
 	}...)
 	// Without a key file the configuration serves only with the explicit
 	// opt-out; operator commands, which create the key, still read it.
@@ -145,8 +151,8 @@ func TestNativeConfigRefusals(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := parseConfig([]byte(tc.document))
-			if err == nil || !strings.Contains(err.Error(), tc.cause) {
-				t.Fatalf("got %v, want an error with %q", err, tc.cause)
+			if !errors.Is(err, tc.cause) {
+				t.Fatalf("got %v, want an error matching %v", err, tc.cause)
 			}
 			if got := refused(err); got != tc.setting {
 				t.Fatalf("refused setting %q, want %q (%v)", got, tc.setting, err)

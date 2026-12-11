@@ -44,6 +44,22 @@ const (
 	maxNumericDate = 253402300799
 )
 
+var (
+	// ErrTrustIdentity marks issuer or audience configuration outside its bounds.
+	ErrTrustIdentity = errors.New("invalid trust issuer or audience")
+	// ErrKeyPEM marks a public key file that is not one PEM PUBLIC KEY block.
+	ErrKeyPEM = errors.New("public key file must hold exactly one PEM PUBLIC KEY block")
+)
+
+// trustCause keeps a refusal message exact while errors.Is finds its cause.
+type trustCause struct {
+	cause error
+	msg   string
+}
+
+func (e trustCause) Error() string { return e.msg }
+func (e trustCause) Unwrap() error { return e.cause }
+
 // TrustConfig names the trusted issuer, audience and locally configured public
 // keys. Token headers can select only a key already in this set.
 type TrustConfig struct {
@@ -123,7 +139,7 @@ func (v *Verifier) AdoptUses(previous *Verifier) {
 // any other material is refused.
 func LoadVerifier(c TrustConfig) (*Verifier, error) {
 	if !isTrustValue(c.Issuer) || !isTrustValue(c.Audience) {
-		return nil, fmt.Errorf("issuer and audience must each be 1 to %d printable ASCII characters", maxTrustValue)
+		return nil, trustCause{cause: ErrTrustIdentity, msg: fmt.Sprintf("issuer and audience must each be 1 to %d printable ASCII characters", maxTrustValue)}
 	}
 	if len(c.Keys) == 0 || len(c.Keys) > MaxKeys {
 		return nil, fmt.Errorf("keys must contain 1 to %d named public keys", MaxKeys)
@@ -198,7 +214,7 @@ func publicBlock(path string) (*pem.Block, error) {
 		block.Type != "PUBLIC KEY" ||
 		len(block.Headers) != 0 ||
 		len(bytes.TrimSpace(rest)) != 0 {
-		return nil, errors.New("public key file must hold exactly one PEM PUBLIC KEY block")
+		return nil, ErrKeyPEM
 	}
 	return block, nil
 }
