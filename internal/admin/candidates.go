@@ -215,10 +215,10 @@ func (s *Server) handleProvisional(w http.ResponseWriter, r *http.Request, who c
 	}
 	var before, after policy.Policy
 	if err == nil {
-		before, err = s.store.Policy(ctx, a.Confirmed, s.config.Limits)
+		before, err = s.store.PolicyWith(ctx, a.Confirmed, s.config.Limits, s.modules)
 	}
 	if err == nil {
-		after, err = s.store.Policy(ctx, a.Provisional, s.config.Limits)
+		after, err = s.store.PolicyWith(ctx, a.Provisional, s.config.Limits, s.modules)
 	}
 	if err != nil {
 		s.fail(w, r, &who, "unavailable", monitor.FailStore, err)

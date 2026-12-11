@@ -82,7 +82,7 @@ func overrideIDs(overrides []store.Override) []int64 {
 
 // compileEffective compiles a stored revision with the given overrides.
 func (c *Controller) compileEffective(ctx context.Context, revision int64, deadline time.Time, overrides []store.Override) (*compile.Generation, error) {
-	p, err := c.store.Policy(ctx, revision, c.config.Limits)
+	p, err := c.store.PolicyWith(ctx, revision, c.config.Limits, c.config.Modules)
 	if err != nil {
 		return nil, err
 	}

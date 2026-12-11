@@ -15,6 +15,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/once"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 // Synopses of the commands, also listed by the gateway's own usage.
@@ -32,7 +33,7 @@ type command struct {
 	required []string
 	optional map[string]string // flag → default
 	switches []string
-	run      func(values map[string]string, limits policy.Limits, stderr io.Writer) (int, error)
+	run      func(values map[string]string, limits policy.Limits, modules *module.Registry, stderr io.Writer) (int, error)
 }
 
 // LimitsReader reads the capacity limits of the gateway settings file at a
@@ -48,11 +49,18 @@ func commands() map[string]command {
 	}
 }
 
-// Command runs "policy <subcommand>" and returns the exit status. It reads
-// only the files named by flags and creates only the out and report files;
-// an unknown subcommand, or a bad command line, prints the usage. With
-// --config, read gives the deployment's limits; without, the defaults apply.
+// Command runs "policy <subcommand>" with the default module set and
+// returns the exit status.
 func Command(args []string, stderr io.Writer, read LimitsReader) int {
+	return CommandWith(args, stderr, read, nil)
+}
+
+// CommandWith runs "policy <subcommand>" with modules as the module set and
+// returns the exit status. It reads only the files named by flags and creates
+// only the out and report files; an unknown subcommand, or a bad command
+// line, prints the usage. With --config, read gives the deployment's limits;
+// without, the defaults apply. A nil modules argument selects the default registry.
+func CommandWith(args []string, stderr io.Writer, read LimitsReader, modules *module.Registry) int {
 	var c command
 	known := len(args) > 0
 	if known {
@@ -73,7 +81,7 @@ func Command(args []string, stderr io.Writer, read LimitsReader) int {
 		}
 		return ExitFailed
 	}
-	code, err := c.start(values, read, stderr)
+	code, err := c.start(values, read, modules, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "apiward:", err)
 		return ExitFailed
@@ -82,7 +90,7 @@ func Command(args []string, stderr io.Writer, read LimitsReader) int {
 }
 
 // start resolves the limits and runs the command.
-func (c command) start(values map[string]string, read LimitsReader, stderr io.Writer) (int, error) {
+func (c command) start(values map[string]string, read LimitsReader, modules *module.Registry, stderr io.Writer) (int, error) {
 	var limits policy.Limits
 	if path := values["config"]; path != "" {
 		var err error
@@ -94,7 +102,7 @@ func (c command) start(values map[string]string, read LimitsReader, stderr io.Wr
 	if err != nil {
 		return ExitFailed, err
 	}
-	return c.run(values, limits, stderr)
+	return c.run(values, limits, modules, stderr)
 }
 
 // errUsage marks an error that the command line itself caused.
@@ -144,7 +152,7 @@ func (c command) parse(args []string) (map[string]string, error) {
 	return values, nil
 }
 
-func runImport(values map[string]string, limits policy.Limits, stderr io.Writer) (int, error) {
+func runImport(values map[string]string, limits policy.Limits, modules *module.Registry, stderr io.Writer) (int, error) {
 	format, err := formatOf(values["spec"])
 	if err != nil {
 		return ExitFailed, err
@@ -157,12 +165,12 @@ func runImport(values map[string]string, limits policy.Limits, stderr io.Writer)
 	if err != nil {
 		return ExitFailed, err
 	}
-	base, err := readPolicy(values["base"], "base", limits)
+	base, err := readPolicy(values["base"], "base", limits, modules)
 	if err != nil {
 		return ExitFailed, err
 	}
 	result, report, err := Import(spec, format, Options{API: values["api"], Upstream: values["upstream"], Base: base,
-		MaxBodyBytes: maxBody, WithPermits: values["with-permits"] == "true", Limits: limits})
+		MaxBodyBytes: maxBody, WithPermits: values["with-permits"] == "true", Limits: limits, Modules: modules})
 	if err != nil {
 		return ExitFailed, err
 	}
@@ -174,16 +182,16 @@ func runImport(values map[string]string, limits policy.Limits, stderr io.Writer)
 	return report.Exit(), nil
 }
 
-func runExport(values map[string]string, limits policy.Limits, stderr io.Writer) (int, error) {
+func runExport(values map[string]string, limits policy.Limits, modules *module.Registry, stderr io.Writer) (int, error) {
 	format, err := formatOf(values["out"])
 	if err != nil {
 		return ExitFailed, err
 	}
-	source, err := readPolicy(values["policy"], "policy", limits)
+	source, err := readPolicy(values["policy"], "policy", limits, modules)
 	if err != nil {
 		return ExitFailed, err
 	}
-	document, report, err := Export(source, ExportOptions{API: values["api"], WithUpstream: values["with-upstream"] == "true", Limits: limits})
+	document, report, err := Export(source, ExportOptions{API: values["api"], WithUpstream: values["with-upstream"] == "true", Limits: limits, Modules: modules})
 	if err != nil {
 		return ExitFailed, err
 	}
@@ -207,12 +215,12 @@ func runExport(values map[string]string, limits policy.Limits, stderr io.Writer)
 // its warnings; for
 // policy kept in Git and checked in CI. Upstream addresses and TLS profiles
 // depend on the gateway's settings and are checked when it is activated.
-func runValidate(values map[string]string, limits policy.Limits, stderr io.Writer) (int, error) {
-	source, err := readPolicy(values["policy"], "policy", limits)
+func runValidate(values map[string]string, limits policy.Limits, modules *module.Registry, stderr io.Writer) (int, error) {
+	source, err := readPolicy(values["policy"], "policy", limits, modules)
 	if err != nil {
 		return ExitFailed, err
 	}
-	g, err := compile.Compile(source, 0, time.Time{}, limits)
+	g, err := compile.CompileWith(source, 0, time.Time{}, limits, modules)
 	if err != nil {
 		return ExitFailed, fmt.Errorf("policy refused: %w", checkedLimits(err, limits))
 	}
@@ -224,12 +232,12 @@ func runValidate(values map[string]string, limits policy.Limits, stderr io.Write
 }
 
 // readPolicy reads and strictly decodes a policy file within limits.
-func readPolicy(path, name string, limits policy.Limits) (policy.Policy, error) {
+func readPolicy(path, name string, limits policy.Limits, modules *module.Registry) (policy.Policy, error) {
 	document, err := readLimited(path, int64(limits.PolicyBytes), name)
 	if err != nil {
 		return policy.Policy{}, err
 	}
-	p, err := policy.DecodePolicy(document, limits)
+	p, err := policy.DecodePolicyWith(document, limits, modules)
 	if err != nil {
 		return policy.Policy{}, fmt.Errorf("%s policy refused: %w", name, err)
 	}

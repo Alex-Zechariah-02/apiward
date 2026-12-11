@@ -235,7 +235,7 @@ func (m *mapper) trial(op policy.Operation) *refusal {
 		APIs:       []policy.API{api},
 		Operations: []policy.Operation{op},
 	}
-	_, err := compile.Compile(single, 0, time.Time{}, m.options.Limits)
+	_, err := compile.CompileWith(single, 0, time.Time{}, m.options.Limits, m.options.Modules)
 	if err == nil {
 		return nil
 	}

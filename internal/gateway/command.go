@@ -53,6 +53,8 @@ func MainWith(args []string, modules *module.Registry) int {
 	}
 	command := args[0]
 	switch command {
+	case "policy":
+		return openapi.CommandWith(args[1:], os.Stderr, PolicyLimits, modules)
 	case "version":
 		return printVersion(args[1:], modules, logger)
 	case "help", "-h", "--help":

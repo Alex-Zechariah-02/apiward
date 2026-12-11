@@ -13,6 +13,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 // DefaultBodyBytes is the body limit given to imported operations unless
@@ -25,12 +26,13 @@ var errPaths = errors.New("the paths member is not an object")
 
 // Options are the administrator's choices for one import.
 type Options struct {
-	API          string        // the API to create or replace
-	Upstream     string        // an upstream of Base that serves the API
-	Base         policy.Policy // the policy the result is built on
-	MaxBodyBytes int64         // body limit of body rules without x-apiward-max-bytes
-	WithPermits  bool          // read x-apiward-roles into permits
-	Limits       policy.Limits // the deployment's capacity limits; zero members take the defaults
+	API          string           // the API to create or replace
+	Upstream     string           // an upstream of Base that serves the API
+	Base         policy.Policy    // the policy the result is built on
+	MaxBodyBytes int64            // body limit of body rules without x-apiward-max-bytes
+	WithPermits  bool             // read x-apiward-roles into permits
+	Limits       policy.Limits    // the deployment's capacity limits; zero members take the defaults
+	Modules      *module.Registry // the module set; nil selects the default registry
 }
 
 func (o Options) check() error {
@@ -68,7 +70,7 @@ func Import(spec []byte, format Format, options Options) (policy.Policy, *Report
 	if err != nil {
 		return policy.Policy{}, nil, err
 	}
-	if err := compiles(result, options.Limits); err != nil {
+	if err := compiles(result, options.Limits, options.Modules); err != nil {
 		return policy.Policy{}, nil, err
 	}
 	return result, report, nil
@@ -124,10 +126,9 @@ func assemble(root map[string]any, format Format, options Options) (policy.Polic
 	return result, report, nil
 }
 
-// replaceAPI copies the base without the API being imported, its
-// operations, and the permits that name them; each removal is reported. The
-// API is added again with the description's settings (forward rule, browser
-// access, response headers, address allow list), or none.
+// replaceAPI copies the base without the imported API, its operations and
+// their permits; each removal is reported. The API is added again with the
+// description's forward, browser, response-header and address settings, or none.
 func replaceAPI(options Options, settings policy.API, report *Report) policy.Policy {
 	base := options.Base
 	result := base
@@ -243,10 +244,9 @@ func replacedSettings(old, settings policy.API) []string {
 	return names
 }
 
-// compiles runs the result through what staging runs, on the bytes that
-// are written: the size limit, strict decoding, then the compiler, all with
-// the resolved limits.
-func compiles(result policy.Policy, limits policy.Limits) error {
+// compiles runs the result through what staging runs on the written bytes:
+// the size limit, strict decoding, then the compiler, all with resolved limits.
+func compiles(result policy.Policy, limits policy.Limits, modules *module.Registry) error {
 	document, err := indent(result)
 	if err != nil {
 		return err
@@ -255,8 +255,8 @@ func compiles(result policy.Policy, limits policy.Limits) error {
 		err = policy.Invalid(policy.CodeTooLarge, "policy_bytes")
 	} else {
 		var decoded policy.Policy
-		if decoded, err = policy.DecodePolicy(document, limits); err == nil {
-			_, err = compile.Compile(decoded, 0, time.Time{}, limits)
+		if decoded, err = policy.DecodePolicyWith(document, limits, modules); err == nil {
+			_, err = compile.CompileWith(decoded, 0, time.Time{}, limits, modules)
 		}
 	}
 	if err != nil {

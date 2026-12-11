@@ -1,17 +1,37 @@
-// Candidate list, detail and staging representation tests.
+// Candidate representation, staging, provisional and impact endpoint tests.
 
 package admin
 
 import (
 	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
+	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/controller"
+	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
+	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
+
+type passingModule struct{}
+
+func (passingModule) Info() module.Info {
+	return module.Info{ID: "passing", Phase: module.Validate}
+}
+
+func (passingModule) Compile(module.Operation, json.RawMessage) (module.Check, error) {
+	return nil, nil
+}
 
 func TestCandidateRepliesOmitActive(t *testing.T) {
 	t.Parallel()
@@ -75,5 +95,91 @@ func TestCandidateRepliesOmitActive(t *testing.T) {
 	}
 	if _, found := detail["active"]; found {
 		t.Errorf("detail candidate reply carries active: %s", detailReply.Body)
+	}
+}
+
+func TestProvisionalAndImpactWithModules(t *testing.T) {
+	t.Parallel()
+	reg, err := module.NewRegistry(passingModule{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := map[string]json.RawMessage{"passing": json.RawMessage(`"on"`)}
+	base := storetest.Protected()
+	base.Operations[0].Modules = settings
+	trial := storetest.Protected()
+	trial.Operations[0].Modules = settings
+	candidate := storetest.Protected()
+	candidate.Operations[0].Modules = settings
+
+	dir := t.TempDir()
+	key := filepath.Join(dir, "issuer.pem")
+	if err := os.WriteFile(key, issuer.PublicPEM(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	database := filepath.Join(dir, "gateway.db")
+	storetest.Seed(t, database, base, storetest.Options{Provisional: &trial, Deadline: time.Now().Add(time.Hour)})
+	c, err := controller.Prepare(controller.Config{
+		Database: database, AuditLog: filepath.Join(dir, "audit.log"), AdminListen: "127.0.0.1:1",
+		JWT: pipeline.TrustConfig{Issuer: issuertest.Name, Audience: issuertest.Audience,
+			Keys: []pipeline.VerificationKey{{Kid: issuertest.KeyID, PublicKeyFile: key}}},
+		Modules: reg,
+	}, slog.New(slog.DiscardHandler))
+	if err == nil {
+		err = c.Open()
+	}
+	if err != nil {
+		t.Fatalf("opening the controller: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := c.Stop(); err != nil {
+			t.Errorf("stopping the controller: %v", err)
+		}
+	})
+	s := New(Deps{Control: c, Modules: reg, Limiter: pipeline.NewLimiter(policy.DefaultRateCounters), Logger: slog.New(slog.DiscardHandler)})
+
+	policyJSON, err := json.Marshal(candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]json.RawMessage{"policy": policyJSON})
+	if err != nil {
+		t.Fatal(err)
+	}
+	who := caller{admin: store.Administrator{Name: "root", Permissions: store.PermAll}}
+	stageReq := httptest.NewRequest(http.MethodPost, "/admin/candidates", bytes.NewReader(payload))
+	stageReq.Header.Set("Content-Type", "application/json")
+	stageReq.Header.Set("If-Match", `"r1"`)
+	stageReq.Header.Set("Idempotency-Key", "stage-module-candidate")
+	stageReply := httptest.NewRecorder()
+	s.handlePostCandidate(stageReply, stageReq, who)
+	if stageReply.Code != http.StatusCreated {
+		t.Fatalf("staging: %d %s; controller state %s", stageReply.Code, stageReply.Body, c.State())
+	}
+	var staged struct {
+		Receipt struct {
+			Candidate int64 `json:"candidate"`
+		} `json:"receipt"`
+	}
+	if err := json.Unmarshal(stageReply.Body.Bytes(), &staged); err != nil {
+		t.Fatal(err)
+	}
+	if staged.Receipt.Candidate == 0 {
+		t.Fatalf("staging receipt has no candidate: %s", stageReply.Body)
+	}
+
+	provisionalReply := httptest.NewRecorder()
+	s.handleProvisional(provisionalReply, httptest.NewRequest(http.MethodGet, "/admin/provisional", nil), who)
+	if provisionalReply.Code != http.StatusOK {
+		t.Errorf("provisional: %d %s", provisionalReply.Code, provisionalReply.Body)
+	}
+
+	id := strconv.FormatInt(staged.Receipt.Candidate, 10)
+	impactReq := httptest.NewRequest(http.MethodPost, "/admin/candidates/"+id+"/impact", nil)
+	impactReq.SetPathValue("id", id)
+	impactReply := httptest.NewRecorder()
+	s.handleImpact(impactReply, impactReq, who)
+	if impactReply.Code != http.StatusOK {
+		t.Errorf("impact: %d %s", impactReply.Code, impactReply.Body)
 	}
 }

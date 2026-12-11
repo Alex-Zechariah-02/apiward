@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 type commandRun struct {
@@ -63,6 +64,27 @@ func testLimits(path string) (policy.Limits, error) {
 func exists(path string) bool {
 	_, err := os.Stat(path)
 	return !errors.Is(err, fs.ErrNotExist)
+}
+
+type commandModule struct{}
+
+func (commandModule) Info() module.Info {
+	return module.Info{ID: "command_probe", Phase: module.Validate}
+}
+
+func (commandModule) Compile(module.Operation, json.RawMessage) (module.Check, error) {
+	return nil, nil
+}
+
+func modulePolicy(t *testing.T) []byte {
+	t.Helper()
+	p := testBase()
+	p.Operations[1].Modules = map[string]json.RawMessage{"command_probe": json.RawMessage(`{"max_items":2}`)}
+	data, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 func TestImportCommand(t *testing.T) {
@@ -199,4 +221,47 @@ func TestImportCommand(t *testing.T) {
 			t.Fatalf("report limits %+v, %v", written.Limits, err)
 		}
 	})
+}
+
+func TestPolicyCommandsWithModules(t *testing.T) {
+	reg, err := module.NewRegistry(commandModule{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	policyPath := filepath.Join(dir, "policy.json")
+	if err := os.WriteFile(policyPath, modulePolicy(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	specPath := filepath.Join(dir, "spec.json")
+	spec := `{"openapi":"3.1.0","info":{"title":"t","version":"1"},"paths":{"/orders":{"get":{"operationId":"list","security":[{"b":[]}]}}},"components":{"securitySchemes":{"b":{"type":"http","scheme":"bearer"}}}}`
+	if err := os.WriteFile(specPath, []byte(spec), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		args func(string) []string
+	}{
+		{"validate", func(string) []string {
+			return []string{"validate", "--policy", policyPath}
+		}},
+		{"export-openapi", func(prefix string) []string {
+			return []string{"export-openapi", "--policy", policyPath, "--api", "orders", "--out", prefix + ".json", "--report", prefix + ".report.json"}
+		}},
+		{"import-openapi", func(prefix string) []string {
+			return []string{"import-openapi", "--spec", specPath, "--api", "orders", "--upstream", "orders-svc", "--base", policyPath, "--out", prefix + ".json", "--report", prefix + ".report.json"}
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var plainErr bytes.Buffer
+			if code := Command(c.args(filepath.Join(dir, c.name+"-plain")), &plainErr, testLimits); code != ExitFailed || !strings.Contains(plainErr.String(), "UNKNOWN_FIELD") {
+				t.Fatalf("default command: exit %d, %q", code, plainErr.String())
+			}
+			var withErr bytes.Buffer
+			if code := CommandWith(c.args(filepath.Join(dir, c.name+"-with")), &withErr, testLimits, reg); code != ExitComplete {
+				t.Fatalf("command with modules: exit %d, %q", code, withErr.String())
+			}
+		})
+	}
 }

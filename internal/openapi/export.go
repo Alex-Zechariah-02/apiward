@@ -14,6 +14,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 // scheme is the bearer security scheme every signed-in operation names.
@@ -24,9 +25,10 @@ const restParameter = "rest"
 
 // ExportOptions are the administrator's choices for one export.
 type ExportOptions struct {
-	API          string        // the API to describe
-	WithUpstream bool          // write the upstream address as a server
-	Limits       policy.Limits // the deployment's capacity limits; zero members take the defaults
+	API          string           // the API to describe
+	WithUpstream bool             // write the upstream address as a server
+	Limits       policy.Limits    // the deployment's capacity limits; zero members take the defaults
+	Modules      *module.Registry // the module set; nil selects the default registry
 }
 
 // ExportReport is the stable account of one export. Every list is present.
@@ -63,7 +65,7 @@ func Export(p policy.Policy, options ExportOptions) (map[string]any, *ExportRepo
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, err := compile.Compile(p, 0, time.Time{}, limits); err != nil {
+	if _, err := compile.CompileWith(p, 0, time.Time{}, limits, options.Modules); err != nil {
 		return nil, nil, fmt.Errorf("the policy is not valid: %w", checkedLimits(err, limits))
 	}
 	encoded, err := policy.Encode(p)
