@@ -99,7 +99,7 @@ export function Shell(props: {
       setVersion((v) => v + 1)
     },
   }
-  const memory = useRef(createMemory()).current
+  const [memory] = useState(createMemory)
   // A Connect an API request belongs to the visit it opened: leaving the
   // Policy page before the flow starts drops it.
   useEffect(() => {

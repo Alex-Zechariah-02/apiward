@@ -19,32 +19,38 @@ function sameDeps(a: unknown[], b: unknown[]): boolean {
 // first render instead of waiting for a passive effect.
 export function useResource<T>(load: ((signal: AbortSignal) => Promise<Reply<T>>) | null, deps: unknown[]) {
   const enabled = load !== null
-  const [state, setState] = useState<{
-    scope: unknown[]
-    reply: Reply<T> | null
-    last: { body: T; at: Date; mono: number; date?: number } | null
-    loading: boolean
-  }>({ scope: deps, reply: null, last: null, loading: enabled })
   const [tick, setTick] = useState(0)
+  const [state, setState] = useState<{ enabled: boolean; scope: unknown[]; tick: number; reply: Reply<T> | null; last: { body: T; at: Date; mono: number; date?: number } | null; loading: boolean }>({
+    enabled, scope: deps, tick: 0, reply: null, last: null, loading: enabled,
+  })
+  if (state.enabled !== enabled) {
+    setState({ enabled, scope: deps, tick, reply: null, last: null, loading: enabled })
+  }
   // reading says a read is in flight; poll leaves it to finish instead of aborting it.
   const reading = useRef(false)
+  const currentDeps = useEffectEvent(() => deps)
+  const runLoad = useEffectEvent((signal: AbortSignal) => load?.(signal))
 
   useEffect(() => {
-    if (!load) {
-      setState({ scope: deps, reply: null, last: null, loading: false })
-      return
-    }
+    if (!enabled) return
+    const scope = currentDeps()
     const controller = new AbortController()
     reading.current = true
-    setState((prev) => (sameDeps(prev.scope, deps) ? { ...prev, loading: true } : { scope: deps, reply: null, last: null, loading: true }))
-    load(controller.signal).then((r) => {
+    const pending = runLoad(controller.signal)
+    if (!pending) {
+      reading.current = false
+      return
+    }
+    pending.then((r) => {
       if (controller.signal.aborted) return
       reading.current = false
       if (r.kind === 'aborted') return
       setState((prev) => ({
-        scope: deps,
+        enabled: true,
+        scope,
+        tick,
         reply: r,
-        last: r.kind === 'ok' ? { body: r.body, at: new Date(), mono: performance.now(), date: r.date } : sameDeps(prev.scope, deps) ? prev.last : null,
+        last: r.kind === 'ok' ? { body: r.body, at: new Date(), mono: performance.now(), date: r.date } : sameDeps(prev.scope, scope) ? prev.last : null,
         loading: false,
       }))
     })
@@ -54,10 +60,10 @@ export function useResource<T>(load: ((signal: AbortSignal) => Promise<Reply<T>>
     }
   }, [enabled, ...deps, tick])
 
-  const match = enabled && sameDeps(state.scope, deps)
+  const match = enabled && state.enabled && sameDeps(state.scope, deps)
   const reply = match ? state.reply : null
   const last = match ? state.last : null
-  const loading = enabled ? (match ? state.loading : true) : false
+  const loading = enabled ? (match ? state.tick !== tick || state.loading : true) : false
   // refresh starts a new read at once, aborting one in flight; poll starts one only when none is in flight.
   const refresh = useCallback(() => setTick((t) => t + 1), [])
   const poll = () => {
@@ -73,10 +79,11 @@ export type Resource<T> = ReturnType<typeof useResource<T>>
 // shown until the new one arrives.
 export function useRereadWhen(key: unknown, refresh: () => void) {
   const seen = useRef(key)
+  const runRefresh = useEffectEvent(refresh)
   useEffect(() => {
     if (Object.is(seen.current, key)) return
     seen.current = key
-    refresh()
+    runRefresh()
   }, [key])
 }
 
@@ -211,7 +218,7 @@ type Phase<T> =
 // there too, because the view that would have shown it is gone. run resolves
 // with the reply (nothing when another request was already in flight), also
 // after the view was left.
-export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSettled: () => void) {
+export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSettled: (reply: Reply<T>) => void) {
   const [phase, setPhase] = useState<Phase<T>>({ state: 'idle' })
   const busy = useRef(false)
   const shown = useRef(true)
@@ -241,7 +248,7 @@ export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSet
       else if (reply.kind === 'refused' && !shown.current) outcomes.add(request, since, reply)
       else if (reply.kind === 'ok' || reply.kind === 'refused') outcomes.settle(request, since)
     }
-    if (reply.kind !== 'unknown') onSettled()
+    if (reply.kind !== 'unknown') onSettled(reply)
     return reply
   }
 

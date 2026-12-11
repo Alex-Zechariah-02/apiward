@@ -1,5 +1,5 @@
 import { X } from '@phosphor-icons/react'
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 
 // Modal dialogs: confirmations and step-by-step wizards.
 
@@ -146,11 +146,14 @@ export function Wizard(props: {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
     }
   }, [])
+  const focusStep = useEffectEvent(() => {
+    if (moved.current || props.drawer) heading.current?.focus()
+    moved.current = true
+  })
   useEffect(() => {
     // A centred wizard's first step keeps the dialog's own focus; each later
     // step, and every step of a drawer, moves it to the step's heading.
-    if (moved.current || props.drawer) heading.current?.focus()
-    moved.current = true
+    focusStep()
   }, [index])
   const go = (next: number) => setIndex(next)
   const close = () => (props.unsaved ? setAsking(true) : props.onClose())

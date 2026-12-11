@@ -1,7 +1,7 @@
 // The Policy page's Designer: one draft policy shown as a canvas, a form or JSON.
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { committedAnyway, type Candidate, type Policy, type Revision } from '../../shared/api'
+import { committedAnyway, type Candidate, type Policy, type Reply, type Revision } from '../../shared/api'
 import { decodeCandidate, decodeList, decodeOverrides, decodePage, decodeProvisional, decodeRevision, decodeStaged } from '../../shared/decode'
 import { useMutation, useResource } from '../../shared/hooks'
 import { useQuestion } from '../../shared/question'
@@ -38,7 +38,7 @@ import { ReadStamp, Remaining, Time } from '../../shared/time'
 import { permissionWords } from '../../shared/checks'
 import { useFocus } from '../../shared/links'
 import { connectHandoff, type ViewProps } from '../../app/views'
-import { DesignerBar, type Mode, SidePanel, StaleNotice, type Tab } from './panels'
+import { DesignerBar, type Mode, SidePanel, type Staged, StaleNotice, type Tab } from './panels'
 import { JsonView } from './json'
 import { DeleteDialog, DiscardDialog, SaveDialog } from './prompts'
 import { decodeServiceProfile, ProfilesContext } from './transport'
@@ -142,7 +142,40 @@ export function Designer({
     if (savedId !== undefined) savedChange.refresh()
     state.refresh()
   }
-  const mutation = useMutation(admin, decodeStaged, refresh)
+  function onMutationSettled(reply: Reply<Staged>) {
+    refresh()
+    if (reply.kind === 'ok') {
+      const document = submitted.current
+      const id = reply.body.candidate.id
+      if (document) setDraft((previous) => (previous ? { ...previous, saved: document, savedId: id } : previous))
+      requestAnimationFrame(() => review.current?.focus())
+      return
+    }
+    if (reply.kind !== 'refused') return
+    // Stored but not recorded: the change exists, so the same draft is saved as far as a second save is concerned.
+    const stored = reply.outcome?.candidate
+    if (committedAnyway(reply) && stored !== undefined && submitted.current) {
+      const document = submitted.current
+      setDraft((previous) => (previous ? { ...previous, saved: document, savedId: stored } : previous))
+      return
+    }
+    const field = reply.outcome?.field ?? reply.field ?? ''
+    const code = reply.outcome?.reason ?? reply.error
+    if (reply.status === 412) {
+      policy.refresh()
+      setShowChanges(false)
+    }
+    const box = submitted.current ? fieldBox(submitted.current, field) : null
+    const permitIndex = /^permits\[(\d+)\]/.exec(field)
+    const permit = permitIndex && submitted.current ? submitted.current.permits[Number(permitIndex[1])] : undefined
+    setRefused({ code, box: box ?? undefined, edge: permit ? `permit:${permit.role}:${permit.operation}` : undefined })
+    if (box) {
+      setSelection(box)
+      setTab('canvas')
+      setShowTrace(false)
+    }
+  }
+  const mutation = useMutation(admin, decodeStaged, onMutationSettled)
   const phase = mutation.phase
 
   useEffect(() => {
@@ -184,38 +217,6 @@ export function Designer({
   useEffect(() => {
     if (mode === 'provisional' && pendingId === undefined) setMode('confirmed')
   }, [mode, pendingId])
-  useEffect(() => {
-    if (phase.state !== 'replied') return
-    if (phase.reply.kind === 'ok') {
-      const document = submitted.current
-      const id = phase.reply.body.candidate.id
-      if (document) setDraft((previous) => (previous ? { ...previous, saved: document, savedId: id } : previous))
-      requestAnimationFrame(() => review.current?.focus())
-    }
-    if (phase.reply.kind !== 'refused') return
-    // Stored but not recorded: the change exists, so the same draft is saved as far as a second save is concerned.
-    const stored = phase.reply.outcome?.candidate
-    if (committedAnyway(phase.reply) && stored !== undefined && submitted.current) {
-      const document = submitted.current
-      setDraft((previous) => (previous ? { ...previous, saved: document, savedId: stored } : previous))
-      return
-    }
-    const field = phase.reply.outcome?.field ?? phase.reply.field ?? ''
-    const code = phase.reply.outcome?.reason ?? phase.reply.error
-    if (phase.reply.status === 412) {
-      policy.refresh()
-      setShowChanges(false)
-    }
-    const box = submitted.current ? fieldBox(submitted.current, field) : null
-    const permitIndex = /^permits\[(\d+)\]/.exec(field)
-    const permit = permitIndex && submitted.current ? submitted.current.permits[Number(permitIndex[1])] : undefined
-    setRefused({ code, box: box ?? undefined, edge: permit ? `permit:${permit.role}:${permit.operation}` : undefined })
-    if (box) {
-      setSelection(box)
-      setTab('canvas')
-      setShowTrace(false)
-    }
-  }, [phase])
 
   const select = useCallback((key: BoxKey) => {
     setSelection(key)
@@ -636,7 +637,9 @@ export function Designer({
             draft={draft}
             stageConfirm={stageConfirm}
             setStageConfirm={setStageConfirm}
-            submitted={submitted}
+            onSubmit={(doc) => {
+              submitted.current = doc
+            }}
             changed={changed}
             mutation={mutation}
             canStage={canStage}

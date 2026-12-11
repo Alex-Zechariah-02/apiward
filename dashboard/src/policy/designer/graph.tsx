@@ -34,9 +34,11 @@ export interface CanvasProps {
   tools?: ReactNode
 }
 
+export type GraphInput = Pick<CanvasProps, 'policy' | 'selection' | 'issues' | 'overlays' | 'provisional' | 'refused' | 'trace'>
+
 // buildGraph turns the draft and what overlays it into the canvas cards and
 // their connections.
-export function buildGraph(props: CanvasProps, zone: string): { cards: CardSpec[]; edges: Edge[] } {
+export function buildGraph(props: GraphInput, zone: string): { cards: CardSpec[]; edges: Edge[] } {
   const { policy } = props
   const selectedRole = props.selection?.startsWith('role:') ? splitKey(props.selection)[1] : undefined
   const changed = (control: string, target: string) =>

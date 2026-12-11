@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { Operation, Policy } from '../../shared/api'
 import {
   boxKinds,
@@ -151,13 +151,14 @@ export function FormView(
     setMatrix(false)
     props.onSelect(key)
   }
+  const selectAdded = useEffectEvent(pick)
   const added = useRef<BoxKind | null>(null)
   useEffect(() => {
     const kind = added.current
     if (kind) {
       added.current = null
       const items = props.policy[sections[kind]]
-      if (items.length) pick(`${kind}:${items[items.length - 1].id}`)
+      if (items.length) selectAdded(`${kind}:${items[items.length - 1].id}`)
     }
   }, [props.policy])
   const shown = matrix ? 'permits' : props.selection && exists(props.policy, props.selection) ? props.selection : first

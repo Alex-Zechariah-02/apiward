@@ -2,7 +2,7 @@
 // parsed into the draft whenever it is a JSON object it can keep exactly,
 // with an issue reported while it is not.
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { jsonProblem } from '../../shared/json'
 import { Field, describedBy } from '../../shared/ui'
 
@@ -27,15 +27,16 @@ export function SchemaEditor({
   // replaced only when the draft's schema changes from outside (another view,
   // a template, a discard), so typing keeps its spacing and its caret.
   const sent = useRef(serialised)
+  const clearIssue = useEffectEvent(() => onIssue(null))
   useEffect(() => {
     if (serialised === sent.current) return
     sent.current = serialised
     setText(serialised)
     setError('')
-    onIssue(null)
+    clearIssue()
   }, [serialised])
   // An editor that closes takes its issue with it: nothing would be left to fix it in.
-  useEffect(() => () => onIssue(null), [])
+  useEffect(() => () => clearIssue(), [])
   return (
     <Field id={id} label={label} hint="The gateway validates the schema on save." error={error || undefined} wide>
       <textarea

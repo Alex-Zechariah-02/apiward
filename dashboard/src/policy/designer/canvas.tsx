@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -56,8 +56,12 @@ function CanvasGraph(props: CanvasProps) {
     setOpen((previous) => (previous.has(focusedGroup) ? previous : new Set(previous).add(focusedGroup)))
   }, [focusedGroup, focusedOperation])
 
+  const { policy, selection, issues, overlays, provisional, refused, trace } = props
   const zone = useZone()
-  const graph = useMemo(() => buildGraph(props, zone), [props.policy, props.selection, props.issues, props.overlays, props.provisional, props.refused, props.trace, zone])
+  const graph = useMemo(
+    () => buildGraph({ policy, selection, issues, overlays, provisional, refused, trace }, zone),
+    [policy, selection, issues, overlays, provisional, refused, trace, zone],
+  )
 
   // Cards stand in four columns from one top line, so a group that opens or
   // closes moves only the cards below it in its own column.
@@ -124,65 +128,67 @@ function CanvasGraph(props: CanvasProps) {
       return keepMeasured(laidOut(heightsOf(updated)), updated)
     })
   }
-  useEffect(() => {
-    if (!measured || placed.current) return
-    placed.current = true
-    fitTo(flow, area.current)
-  }, [measured])
-  useEffect(() => {
-    if (placed.current) fitTo(flow, area.current)
-  }, [props.expanded])
-
   const area = useRef<HTMLDivElement>(null)
   const before = useRef<Viewport | null>(null)
   // pendingFocus is the timer that will bring the selection into view.
   const pendingFocus = useRef<ReturnType<typeof setTimeout>>(undefined)
   const height = useCanvasHeight(area, props.expanded)
-  useEffect(() => {
-    if (placed.current) fitTo(flow, area.current)
-  }, [height])
-  useEffect(() => {
-    if (!props.panelOpen) {
-      if (before.current) void flow.setViewport(before.current)
-      before.current = null
+  const fitView = useEffectEvent(() => fitTo(flow, area.current))
+  const restoreViewport = useEffectEvent(() => {
+    if (before.current) void flow.setViewport(before.current)
+    before.current = null
+  })
+  const focusSelected = useEffectEvent((key: string) => {
+    const canvas = area.current
+    const row = canvas?.querySelector(`[data-box="${CSS.escape(key)}"]`) ?? canvas?.querySelector(`[data-box^="${CSS.escape(key.split(':')[0])}:"]`)
+    const panel = canvas?.closest('.designer-workspace')?.querySelector('.designer-side-panel')
+    if (!canvas || !row || !panel) return
+    if (key.startsWith('operation:') && row.getAttribute('data-box') === key) {
+      before.current ??= flow.getViewport()
+      const box = row.getBoundingClientRect()
+      const start = flow.screenToFlowPosition({ x: box.left, y: box.top })
+      const end = flow.screenToFlowPosition({ x: box.right, y: box.bottom })
+      focusOn(flow, area.current, { x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y })
       return
     }
-    const key = props.selection ?? (props.trace ? `operation:${props.trace.operation}` : null)
+    const rowBox = row.getBoundingClientRect()
+    const panelBox = panel.getBoundingClientRect()
+    const canvasBox = canvas.getBoundingClientRect()
+    if (panelBox.top >= canvasBox.bottom - 1) return
+    const room = 24
+    const shift = panelBox.left - room - rowBox.right
+    if (shift >= 0) return
+    const viewport = flow.getViewport()
+    before.current ??= viewport
+    const limit = canvasBox.left + room - rowBox.left
+    void flow.setViewport({ ...viewport, x: viewport.x + Math.max(shift, Math.min(0, limit)) })
+  })
+  useEffect(() => {
+    if (!measured || placed.current) return
+    placed.current = true
+    fitView()
+  }, [measured])
+  useEffect(() => {
+    if (placed.current) fitView()
+  }, [props.expanded])
+  useEffect(() => {
+    if (placed.current) fitView()
+  }, [height])
+  const traceOperation = props.trace?.operation
+  useEffect(() => {
+    if (!props.panelOpen) {
+      restoreViewport()
+      return
+    }
+    const key = props.selection ?? (traceOperation ? `operation:${traceOperation}` : null)
     if (!key) return
-    // A selection can open its group first, so the row is measured once the
-    // cards have taken their new sizes.
     const timer = setTimeout(() => {
       pendingFocus.current = undefined
-      const canvas = area.current
-      const row = canvas?.querySelector(`[data-box="${CSS.escape(key)}"]`) ?? canvas?.querySelector(`[data-box^="${CSS.escape(key.split(':')[0])}:"]`)
-      const panel = canvas?.closest('.designer-workspace')?.querySelector('.designer-side-panel')
-      if (!canvas || !row || !panel) return
-      // An endpoint is brought into view at a readable size beside the form.
-      if (key.startsWith('operation:') && row.getAttribute('data-box') === key) {
-        before.current ??= flow.getViewport()
-        const box = row.getBoundingClientRect()
-        const start = flow.screenToFlowPosition({ x: box.left, y: box.top })
-        const end = flow.screenToFlowPosition({ x: box.right, y: box.bottom })
-        focusOn(flow, area.current, { x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y })
-        return
-      }
-      const rowBox = row.getBoundingClientRect()
-      const panelBox = panel.getBoundingClientRect()
-      const canvasBox = canvas.getBoundingClientRect()
-      // A narrow screen stacks the form under the canvas: nothing is covered.
-      if (panelBox.top >= canvasBox.bottom - 1) return
-      const room = 24
-      const shift = panelBox.left - room - rowBox.right
-      if (shift >= 0) return
-      const viewport = flow.getViewport()
-      before.current ??= viewport
-      // Move left by what is covered, but never push the row off the left edge.
-      const limit = canvasBox.left + room - rowBox.left
-      void flow.setViewport({ ...viewport, x: viewport.x + Math.max(shift, Math.min(0, limit)) })
+      focusSelected(key)
     }, 120)
     pendingFocus.current = timer
     return () => clearTimeout(timer)
-  }, [props.panelOpen, props.selection, props.trace?.operation])
+  }, [props.panelOpen, props.selection, traceOperation])
 
   // cancelMoves drops a selection still waiting to be brought into view and a
   // group still settling, so the fit the person asked for wins over both.

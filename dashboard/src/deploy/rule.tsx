@@ -81,19 +81,19 @@ export function AddRule(props: {
   const [count, setCount] = useState(String(minRuleCount))
   const [seconds, setSeconds] = useState(String(defaultRuleSeconds))
   const [step, setStep] = useState(0)
-  const [check, setCheck] = useState<Reply<Outcome> | null>(null)
-  const [checking, setChecking] = useState(false)
-  // A validation still on its way is aborted when the choices, the ETag or the dialog change.
+  const [validation, setValidation] = useState<{ etag: string | null; open: boolean; seq: number; check: Reply<Outcome> | null; checking: boolean }>({
+    etag: props.etag, open: props.open, seq: 0, check: null, checking: false,
+  })
+  const sameScope = validation.etag === props.etag && validation.open === props.open
+  if (!sameScope) setValidation({ etag: props.etag, open: props.open, seq: validation.seq + 1, check: null, checking: false })
+  const { check, checking } = sameScope ? validation : { check: null, checking: false }
   const question = useQuestion()
   const resetCheck = () => {
     question.reset()
-    setCheck(null)
-    setChecking(false)
+    setValidation((v) => ({ etag: props.etag, open: props.open, seq: v.seq + 1, check: null, checking: false }))
   }
-  const dropCheck = useEffectEvent(resetCheck)
-  useEffect(() => {
-    dropCheck()
-  }, [props.etag, props.open])
+  const abortCheck = useEffectEvent(() => question.reset())
+  useEffect(() => abortCheck(), [props.etag, props.open])
   const mutation = useMutation(props.admin, decodeOutcome, props.created)
 
   const { control, type } = kindParts[kind]
@@ -115,11 +115,11 @@ export function AddRule(props: {
   }
 
   async function validate() {
-    setChecking(true)
+    const seq = validation.seq + 1
+    setValidation({ etag: props.etag, open: props.open, seq, check: null, checking: true })
     const reply = await question.ask((signal) => props.admin.ask({ path: '/admin/overrides/validate', body: body(), ifMatch: props.etag ?? undefined }, decodeOutcome, signal))
     if (!reply) return
-    setCheck(reply)
-    setChecking(false)
+    setValidation((v) => (v.seq === seq ? { ...v, check: reply, checking: false } : v))
   }
 
   // A quick rule fills every step and goes straight to the review.
@@ -187,7 +187,8 @@ export function AddRule(props: {
       </>,
     ],
   ]
-  if (control === 'permit') review.push(['Role', <code>{role}</code>])
+  const roleCell = <code>{role}</code>
+  if (control === 'permit') review.push(['Role', roleCell])
   if (control === 'rate')
     review.push(['Requests per window', `${count}${base?.rate ? ` per ${base.rate.window_seconds} s (the policy allows ${base.rate.count})` : ''}`])
   review.push(['Lasts', `${lifetimeText} from the next request. It cannot be extended; it can be revoked early.`])

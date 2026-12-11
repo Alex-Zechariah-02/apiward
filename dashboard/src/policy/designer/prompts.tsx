@@ -1,6 +1,6 @@
 // The Policy page's confirmations: save the draft, discard it, or delete one box.
 
-import type { Dispatch, RefObject, SetStateAction } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import type { Policy, Revision } from '../../shared/api'
 import type { Mutation } from '../../shared/hooks'
 import { changes, copy, remove, splitKey, type BoxKey, type DesignerDraft } from './model'
@@ -14,13 +14,13 @@ export function SaveDialog(props: {
   draft: DesignerDraft
   stageConfirm: boolean
   setStageConfirm: (value: boolean) => void
-  submitted: RefObject<Policy | null>
+  onSubmit: (document: Policy) => void
   changed: ReturnType<typeof changes>
   mutation: Mutation<Staged>
   canStage: boolean
   setTemplateNote: (value: string) => void
 }) {
-  const { draft, stageConfirm, setStageConfirm, submitted, changed, mutation, canStage, setTemplateNote } = props
+  const { draft, stageConfirm, setStageConfirm, onSubmit, changed, mutation, canStage, setTemplateNote } = props
   return (
     <Confirm
       open={stageConfirm}
@@ -30,7 +30,7 @@ export function SaveDialog(props: {
       onConfirm={() => {
         setStageConfirm(false)
         if (!canStage) return
-        submitted.current = copy(draft.document)
+        onSubmit(copy(draft.document))
         // The note said nothing was saved yet; the save's own answer replaces it.
         setTemplateNote('')
         void mutation.run(candidateSaveRequest(JSON.stringify(draft.document), `"r${draft.baseRevision}"`))

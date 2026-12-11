@@ -51,10 +51,7 @@ export function focusOn(flow: ReactFlowInstance, canvas: HTMLDivElement | null, 
 export function useCanvasHeight(area: RefObject<HTMLDivElement | null>, expanded: boolean): number | undefined {
   const [height, setHeight] = useState<number>()
   useEffect(() => {
-    if (expanded) {
-      setHeight(undefined)
-      return
-    }
+    if (expanded) return
     const page = document.getElementById('content')
     const measure = () => {
       const canvas = area.current
@@ -81,6 +78,6 @@ export function useCanvasHeight(area: RefObject<HTMLDivElement | null>, expanded
       observer.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [expanded])
-  return height
+  }, [expanded, area])
+  return expanded ? undefined : height
 }
