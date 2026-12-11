@@ -49,7 +49,7 @@ go run ./cmd/demo up
 
 ## Build
 
-Requires Go 1.26+ (`go.mod` selects the 1.27.4 toolchain).
+Requires Go 1.26+ (`go.mod` selects the 1.27.5 toolchain).
 
 Gateway only:
 
