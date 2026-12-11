@@ -195,6 +195,11 @@ func describe(op policy.Operation, roles []string, report *ExportReport) (string
 	if op.When != nil {
 		operation[policy.WhenExtension] = op.When
 	}
+	if len(op.Modules) > 0 {
+		ids := slices.Sorted(maps.Keys(op.Modules))
+		report.Changed = append(report.Changed, Changed{Operation: op.ID, Field: "modules",
+			Note: "Not exported: this description omits the module settings for " + strings.Join(ids, ", ") + "; the gateway still enforces them."})
+	}
 	return path, operation
 }
 

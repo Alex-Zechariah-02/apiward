@@ -84,6 +84,9 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 
 	retired := ""
 	liveDir := filepath.Dir(live)
+	if err := o.ctx.Err(); err != nil {
+		return 1, o.recordFailed(t.ID, filepath.Base(backup), err)
+	}
 	_, err = os.Stat(live)
 	switch {
 	case err == nil:
@@ -119,7 +122,13 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 	}
 	// The restore is complete. If its audit receipt cannot be recorded here,
 	// the gateway records the outcome event again at its next startup.
-	if err := markAudited(o.ctx, live, t.ID); err != nil {
+	timeout := o.config.AuditTimeout
+	if timeout <= 0 {
+		timeout = audit.AuditDrainWait
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(o.ctx), timeout)
+	defer cancel()
+	if err := markAudited(ctx, live, t.ID); err != nil {
 		fmt.Fprintf(os.Stderr, "the restore's audit receipt was not saved (%v); the gateway records it at its next startup\n", err)
 	}
 	fmt.Printf("restored %s as %s in %s mode (episode %s)\n", backup, live, store.ModeRecovery, episode)

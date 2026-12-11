@@ -172,6 +172,60 @@ func TestNativeConfigRefusals(t *testing.T) {
 	})
 }
 
+func TestRefusalUnwrapNonNil(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	document := configDocument(t, dir, func(s map[string]any) {
+		gatewaytest.Section(s, "data")["trusted_proxies"] = []any{"proxy.test"}
+	})
+	_, err := parseConfig(document)
+	if err == nil {
+		t.Fatal("an invalid trusted proxy was accepted")
+	}
+	for _, tc := range []struct {
+		name    string
+		wrapped error
+	}{
+		{"trusted proxies", err},
+		{"setting without its message", &settingError{cause: errInvalidDuration}},
+		{"config without its cause", configCause{err: errNotJSON}},
+		{"config without its message", configCause{cause: errNotJSON}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wrapper, ok := tc.wrapped.(interface{ Unwrap() []error })
+			if !ok {
+				t.Fatalf("%T has no Unwrap() []error", tc.wrapped)
+			}
+			children := wrapper.Unwrap()
+			if len(children) == 0 {
+				t.Fatal("Unwrap returned no error")
+			}
+			for i, child := range children {
+				if child == nil {
+					t.Errorf("Unwrap child %d is nil", i)
+				}
+			}
+		})
+	}
+}
+
+func TestDurationRefusalRedactsValue(t *testing.T) {
+	// Serial: sets APIWARD_TEST_DURATION for the whole process.
+	t.Setenv("APIWARD_TEST_DURATION", "duration-secret-value")
+	dir := t.TempDir()
+	document := configDocument(t, dir, func(s map[string]any) {
+		gatewaytest.Section(s, "upstream")["dial_timeout"] = "${APIWARD_TEST_DURATION}"
+	})
+	_, err := parseConfig(document)
+	if !errors.Is(err, errInvalidDuration) {
+		t.Fatalf("got %v, want an error matching %v", err, errInvalidDuration)
+	}
+	want := `upstream.dial_timeout is not a valid duration such as "5s"`
+	if got := err.Error(); got != want {
+		t.Fatalf("error %q, want %q", got, want)
+	}
+}
+
 // refused names the setting err refuses, or "" when err names none.
 func refused(err error) string {
 	refusal, ok := errors.AsType[*settingError](err)

@@ -264,4 +264,31 @@ func TestPolicyCommandsWithModules(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("export reports module settings", func(t *testing.T) {
+		out := filepath.Join(dir, "inventory.json")
+		reportPath := filepath.Join(dir, "inventory.report.json")
+		var stderr bytes.Buffer
+		args := []string{"export-openapi", "--policy", policyPath, "--api", "inventory", "--out", out, "--report", reportPath}
+		if code := CommandWith(args, &stderr, testLimits, reg); code != ExitPartial {
+			t.Fatalf("exit %d, %q", code, stderr.String())
+		}
+		raw, err := os.ReadFile(reportPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report ExportReport
+		if err := json.Unmarshal(raw, &report); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, changed := range report.Changed {
+			if changed.Operation == "inventory.list" && changed.Field == "modules" && strings.Contains(changed.Note, "command_probe") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("changed %+v", report.Changed)
+		}
+	})
 }

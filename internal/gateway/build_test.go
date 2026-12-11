@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/admin"
+	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
@@ -95,5 +96,85 @@ func TestMainWithCustomModules(t *testing.T) {
 	})
 	if code != exitFailed || !strings.Contains(stderr, "UNKNOWN_FIELD") {
 		t.Fatalf("validate with the default modules: exit %d, stderr %q", code, stderr)
+	}
+}
+
+func TestWithModulesSnapshot(t *testing.T) {
+	t.Parallel()
+	reg, err := module.NewRegistry(probe{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := Settings{native: &nativeConfig{}}
+	isolated := settings.WithModules(reg)
+	other, err := module.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	*reg = *other
+	for _, tc := range []struct {
+		name     string
+		registry *module.Registry
+	}{
+		{"settings", isolated.native.modules},
+		{"controller", isolated.native.controller.Modules},
+	} {
+		found := false
+		for _, info := range tc.registry.Registered() {
+			found = found || info.ID == "cli_probe"
+		}
+		if !found {
+			t.Errorf("%s modules changed with the caller registry", tc.name)
+		}
+	}
+}
+
+func TestRunRefusalDiagnostics(t *testing.T) {
+	// Serial: replaces process-wide os.Stderr.
+	dir := t.TempDir()
+	write := func(name string, change func(map[string]any)) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, configDocument(t, dir, change), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	unknown := write("unknown.json", func(s map[string]any) {
+		gatewaytest.Section(s, "data")["website"] = true
+	})
+	shared := write("shared.json", func(s map[string]any) {
+		gatewaytest.Section(s, "data")["listen"] = "127.0.0.1:9440"
+	})
+	for _, tc := range []struct {
+		name string
+		path string
+		want string
+	}{
+		{"unknown field", unknown, `unknown field "website"`},
+		{"shared listeners", shared, "data.listen and gateway.admin_listen must not share an address and port"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, stderr := capture(t, &os.Stderr, func() int {
+				return Main([]string{"run", "--config", tc.path})
+			})
+			if code != exitFailed {
+				t.Fatalf("run exited %d, stderr %q", code, stderr)
+			}
+			first := stderr
+			if end := strings.IndexByte(stderr, '\n'); end >= 0 {
+				first = stderr[:end]
+			}
+			var event struct {
+				Message string `json:"msg"`
+				Error   string `json:"error"`
+			}
+			if err := json.Unmarshal([]byte(first), &event); err != nil {
+				t.Fatalf("diagnostic is not JSON: %v (%q)", err, stderr)
+			}
+			if event.Message != "configuration refused" || event.Error != tc.want {
+				t.Fatalf("diagnostic %q / %q, want configuration refused / %q", event.Message, event.Error, tc.want)
+			}
+		})
 	}
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"modernc.org/sqlite"
 )
 
 func TestOperatorAuditsFailedMutation(t *testing.T) {
@@ -192,12 +193,57 @@ func assertFailed(t *testing.T, o *operatorContext, prefix, target string) {
 	}
 }
 
+// Serial: the SQLite driver connection hook is process-wide.
+func TestRestoreAbortsBeforeCutoverWhenCanceled(t *testing.T) {
+	o := testOperator(t)
+	flags := restoreFixture(t, o)
+	before, _, _, err := fileDigest(o.config.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	o.ctx = ctx
+	prefix := store.DatabaseURI(o.config.Database + restoreSuffix)
+	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, dsn string) error {
+		if !strings.HasPrefix(dsn, prefix) {
+			return nil
+		}
+		hooks, ok := conn.(sqlite.HookRegisterer)
+		if !ok {
+			return errors.New("sqlite hook registration unavailable")
+		}
+		written := false
+		hooks.RegisterPreUpdateHook(func(sqlite.SQLitePreUpdateData) { written = true })
+		hooks.RegisterCommitHook(func() int32 {
+			if written {
+				cancel()
+			}
+			return 0
+		})
+		return nil
+	})
+	if code, err := runRestore(o, flags); code != 1 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("pre-cutover cancel: exit %d, %v", code, err)
+	}
+	if digest, _, _, err := fileDigest(o.config.Database); err != nil || digest != before {
+		t.Fatalf("live database changed: %v", err)
+	}
+}
+
 func TestOperatorFinishesAuditReceiptAfterPostCommitCancel(t *testing.T) {
 	t.Parallel()
-	for _, command := range []string{"install", "enrol", "disable", "migrate", "recover-clock"} {
+	for _, command := range []string{"install", "enrol", "disable", "migrate", "recover-clock", "restore"} {
 		t.Run(command, func(t *testing.T) {
 			o := testOperator(t)
-			prepareMutation(t, o.config.Database, command)
+			var flags map[string]string
+			if command == "restore" {
+				flags = restoreFixture(t, o)
+				o.config.AuditLog = filepath.Join(filepath.Dir(o.config.Database), "restore-audit.log")
+			} else {
+				prepareMutation(t, o.config.Database, command)
+				flags = map[string]string{"admin": "root", "permissions": "read"}
+			}
 			// One intent event fits in the active file; the committed event
 			// rotates the log and signs a checkpoint right before MarkAudited.
 			o.config.AuditMaxBytes = 256
@@ -211,7 +257,6 @@ func TestOperatorFinishesAuditReceiptAfterPostCommitCancel(t *testing.T) {
 					return "k1", make([]byte, 64), nil
 				}, nil
 			}
-			flags := map[string]string{"admin": "root", "permissions": "read"}
 			var code int
 			var err error
 			switch command {
@@ -225,6 +270,8 @@ func TestOperatorFinishesAuditReceiptAfterPostCommitCancel(t *testing.T) {
 				code, err = runMigrate(o)
 			case "recover-clock":
 				code, err = runRecoverClock(o)
+			case "restore":
+				code, err = runRestore(o, flags)
 			}
 			if code != 0 || err != nil {
 				t.Fatalf("post-commit cancel failed committed %s: exit %d, err %v", command, code, err)

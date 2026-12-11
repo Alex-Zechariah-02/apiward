@@ -92,8 +92,12 @@ func buildDefault() *Registry {
 	return registry
 }
 
-// Default returns the registry holding the gateway's built-in controls.
-func Default() *Registry { return defaultRegistry() }
+// Default returns an isolated copy of the registry holding the gateway's
+// built-in controls.
+func Default() *Registry {
+	registry := *defaultRegistry()
+	return &registry
+}
 
 // Registered lists every module in r, built-ins included, sorted by phase and ID.
 func (r *Registry) Registered() []Info {

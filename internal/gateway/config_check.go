@@ -25,7 +25,16 @@ type settingError struct {
 
 func (e *settingError) Error() string { return e.err.Error() }
 
-func (e *settingError) Unwrap() []error { return []error{e.cause, e.err} }
+func (e *settingError) Unwrap() []error {
+	var children []error
+	if e.cause != nil {
+		children = append(children, e.cause)
+	}
+	if e.err != nil {
+		children = append(children, e.err)
+	}
+	return children
+}
 
 // configCause classifies a refused configuration document whose error names
 // no one setting.
@@ -35,7 +44,16 @@ type configCause struct {
 
 func (e configCause) Error() string { return e.err.Error() }
 
-func (e configCause) Unwrap() []error { return []error{e.cause, e.err} }
+func (e configCause) Unwrap() []error {
+	var children []error
+	if e.cause != nil {
+		children = append(children, e.cause)
+	}
+	if e.err != nil {
+		children = append(children, e.err)
+	}
+	return children
+}
 
 var (
 	errNotJSON           = errors.New("configuration is not valid JSON")
@@ -162,7 +180,7 @@ func durationSetting(name string, value *string, def, low, high time.Duration) (
 	}
 	d, err := time.ParseDuration(*value)
 	if err != nil {
-		return 0, refuseCause(name, errInvalidDuration, fmt.Errorf("%s: %q is not a duration such as \"5s\"", name, *value))
+		return 0, refuseCause(name, errInvalidDuration, fmt.Errorf("%s is not a valid duration such as \"5s\"", name))
 	}
 	if d < low || d > high {
 		return 0, refuseCause(name, errRange, fmt.Errorf("%s must be %s to %s", name, low, high))

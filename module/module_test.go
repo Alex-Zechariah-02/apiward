@@ -146,9 +146,15 @@ func TestNewRegistry(t *testing.T) {
 		if got := registry.Extensions(); len(got) != 0 {
 			t.Errorf("extensions %v, want none", got)
 		}
+		before := Default().Registered()
 		first := Default()
-		if Default() != first {
-			t.Error("Default returned different registries")
+		custom, err := NewRegistry(named("custom"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		*first = *custom
+		if got := Default().Registered(); !slices.Equal(got, before) {
+			t.Errorf("registered after overwrite %v, want default %v", got, before)
 		}
 	})
 	t.Run("concurrent", func(t *testing.T) {

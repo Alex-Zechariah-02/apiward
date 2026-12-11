@@ -252,6 +252,10 @@ func (s Settings) WithModules(modules *module.Registry) Settings {
 		return Settings{}
 	}
 	cfg := *s.native
+	if modules != nil {
+		snapshot := *modules
+		modules = &snapshot
+	}
 	cfg.modules = modules
 	cfg.controller.Modules = modules
 	return Settings{native: &cfg}
