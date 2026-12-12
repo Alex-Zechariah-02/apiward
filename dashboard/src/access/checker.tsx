@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useId, useState, type FormEvent } from 'react'
 import type { Candidate, Operation, Reply, Revision } from '../shared/api'
 import { decodeCandidate, decodeRevision } from '../shared/decode'
-import { useResource } from '../shared/hooks'
+import { useRereadWhen, useResource } from '../shared/hooks'
 import { useGatewayState } from '../shared/context'
 import { useQuestion } from '../shared/question'
 import { Badge, Field } from '../shared/ui'
@@ -36,7 +36,11 @@ function conditionsOf(operation: Operation): { host: string; headers: Record<str
 export function AccessCheckView({ admin }: ViewProps) {
   const id = useId()
   const state = useGatewayState()
-  const open = useValidatedCandidates(admin).items
+  // The draft list is read again when the gateway status changes and when the
+  // Policy field is entered, since a draft saved elsewhere changes no status.
+  const drafts = useValidatedCandidates(admin)
+  useRereadWhen(state.version, drafts.refresh)
+  const open = drafts.items
   const [form, setFields] = useState<{ role: string; subject: string; endpoint: string; candidate: number | null }>({
     role: '',
     subject: '',
@@ -51,18 +55,27 @@ export function AccessCheckView({ admin }: ViewProps) {
     setFields(next)
     setReply(null)
     setPending(false)
+    setStale(false)
   }
-  // The endpoints and roles offered are those of the policy being checked.
+  // The endpoints and roles offered are those of the policy being checked. The
+  // policy in force is the version the gateway serves: during a trial the
+  // version on trial, not the kept version that /admin/policy answers.
+  const served = state.facts?.revision
   const policy = useResource<Revision | Candidate>(
     (signal) =>
       form.candidate !== null
         ? admin.get(`/admin/candidates/${form.candidate}`, decodeCandidate, signal)
-        : admin.get('/admin/policy', decodeRevision, signal),
-    [form.candidate],
+        : served !== undefined
+          ? admin.get(`/admin/revisions/${served}`, decodeRevision, signal)
+          : admin.get('/admin/policy', decodeRevision, signal),
+    [form.candidate, served],
   )
   const [reply, setReply] = useState<Reply<AccessAnswer> | null>(null)
   const [sent, setSent] = useState<ReturnType<typeof conditionsOf>>(null)
   const [pending, setPending] = useState(false)
+  // stale says the gateway answered with a newer policy than the one shown; it
+  // stays through the reread it causes, until the next check or form change.
+  const [stale, setStale] = useState(false)
   const policyBody = policy.reply?.kind === 'ok' ? policy.reply.body : undefined
   const policyKey = policyBody ? `${form.candidate ?? 'live'}:${policyBody.id}:${state.version}` : ''
   const [seenPolicy, setSeenPolicy] = useState(policyKey)
@@ -87,6 +100,7 @@ export function AccessCheckView({ admin }: ViewProps) {
     const operation = operations.find((op) => op.id === form.endpoint)
     if (!operation) return
     const conditions = conditionsOf(operation)
+    setStale(false)
     setPending(true)
     const answer = await question.ask((signal) =>
       admin.ask(
@@ -108,6 +122,14 @@ export function AccessCheckView({ admin }: ViewProps) {
     )
     if (!answer) return
     setPending(false)
+    // An answer from another generation than the status names checked a policy
+    // this page does not show yet: it is dropped and the status read again.
+    const generation = state.facts?.generation
+    if (answer.kind === 'ok' && form.candidate === null && generation !== undefined && answer.body.generation !== generation) {
+      setStale(true)
+      state.refresh()
+      return
+    }
     setSent(conditions)
     setReply(answer)
   }
@@ -121,6 +143,7 @@ export function AccessCheckView({ admin }: ViewProps) {
             id={`${id}-candidate`}
             className="input"
             value={form.candidate ?? ''}
+            onFocus={drafts.refresh}
             onChange={(e) => setForm({ ...form, candidate: parseCandidateChoice(e.target.value, open) })}
           >
             <option value="">The policy in force</option>
@@ -162,6 +185,7 @@ export function AccessCheckView({ admin }: ViewProps) {
         <p className="hint log-form-hint">The role stands for a role in a verified sign-in token. Give an account to also check the blocked list.</p>
       </form>
       {policy.reply && policy.reply.kind !== 'ok' ? <Problem reply={policy.reply} /> : null}
+      {stale ? <p className="notice tone-pending">The policy in force changed since this page read it. The page reads it again: check again.</p> : null}
       {reply && reply.kind !== 'ok' ? <Problem reply={reply} /> : null}
       {reply?.kind === 'ok' ? <AccessResult answer={reply.body} sent={sent} /> : null}
     </>

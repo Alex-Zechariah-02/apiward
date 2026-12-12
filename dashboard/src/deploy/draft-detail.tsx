@@ -33,6 +33,9 @@ export function CandidateDetail(props: {
   id: number
   admin: ViewProps['admin']
   confirmed?: Revision
+  // trial and active are the gateway status's version on trial and active version.
+  trial?: number
+  active?: number
   ifMatch?: string
   mode?: string
   manage: boolean
@@ -62,6 +65,11 @@ export function CandidateDetail(props: {
   const confirmWord = candidate?.deny_all ? 'deny all' : removed.length > 0 ? removed[0] : ''
   // typed is the word typed in the open confirmation; every opening, also of
   // the same confirmation after a cancel, starts empty.
+  // seen is the version on trial that the gateway status has reported since
+  // this change was put on trial: only after that can a missing trial mean it ended.
+  const [seen, setSeen] = useState<number>()
+  const started = lastReply?.kind === 'ok' ? lastReply.body.provisional : undefined
+  if (started !== undefined && props.trial === started && seen !== started) setSeen(started)
   const [typed, setTyped] = useState('')
   const [typedFor, setTypedFor] = useState(asking)
   if (typedFor !== asking) {
@@ -212,10 +220,14 @@ export function CandidateDetail(props: {
         }}
         success={(o) => (
           <>
-            {o.provisional ? (
+            {o.provisional && (seen !== o.provisional || props.trial === o.provisional) ? (
               <p className="notice-title">
                 Version {o.provisional} is on trial and active. Keep it before <Time value={o.deadline} />, at the top of this page, or it is undone.
               </p>
+            ) : o.provisional && props.active === o.provisional ? (
+              <p className="notice-title">Version {o.provisional} was put on trial and kept: it is the active policy.</p>
+            ) : o.provisional ? (
+              <p className="notice-title">Version {o.provisional} was put on trial. That trial has ended and the change was undone.</p>
             ) : o.revision ? (
               <p className="notice-title">Established: version {o.revision} is the active policy.</p>
             ) : sent === 'withdraw' ? (

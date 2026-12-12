@@ -54,10 +54,11 @@ export function Designer({
   const facts = state.facts
   const policy = useResource((signal) => admin.get('/admin/policy', decodeRevision, signal), [])
   const overrides = useResource((signal) => admin.get('/admin/overrides', decodeOverrides, signal), [])
-  const provisional = useResource((signal) => admin.get('/admin/provisional', decodeProvisional, signal), [])
+  const pendingId = facts?.provisional
+  // The trial is read again, and the earlier answer dropped, whenever the gateway status names another trial or none.
+  const provisional = useResource((signal) => admin.get('/admin/provisional', decodeProvisional, signal), [pendingId])
   // profiles are the gateway's TLS profiles, offered for https service addresses.
   const profiles = useResource((signal) => admin.get('/admin/tls-profiles', decodeList(decodeServiceProfile), signal), [])
-  const pendingId = facts?.provisional
   const provisionalDocument = useResource<Revision>(
     (signal) => (pendingId !== undefined ? admin.get(`/admin/revisions/${pendingId}`, decodeRevision, signal) : Promise.resolve({ kind: 'aborted' })),
     [pendingId],
@@ -102,7 +103,10 @@ export function Designer({
         : provisionalDocument.reply?.kind === 'ok'
           ? provisionalDocument.reply.body.document
           : undefined
-  const editable = can('manage_policy') && mode === 'draft'
+  // A version holding a number this browser rounds cannot be edited here: any
+  // save would store the rounded number in its place.
+  const inexact = policy.reply?.kind === 'ok' ? policy.reply.inexact : undefined
+  const editable = can('manage_policy') && mode === 'draft' && inexact === undefined
   // A selection or trace role the document no longer has (deleted, or replaced
   // by JSON, a discard or a refresh) selects nothing.
   const chosen = selection !== null && document && findBox(document, ...splitKey(selection)) ? selection : null
@@ -420,6 +424,12 @@ export function Designer({
       ) : null}
       {!none && current && document && draft ? (
         <>
+          {inexact !== undefined ? (
+            <p className="notice tone-refused">
+              Version {current.id} holds the number {inexact}, which this browser cannot keep exactly, so the Designer shows it read-only. Change the
+              policy from your own copy of the complete document on the Changes page.
+            </p>
+          ) : null}
           {pending ? (
             <div className="notice tone-pending">
               Version {pending.activation.revision} is on trial until <Time value={pending.activation.deadline} /> (

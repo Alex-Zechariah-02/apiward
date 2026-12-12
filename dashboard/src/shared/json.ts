@@ -10,9 +10,16 @@ interface Container {
   keyNext: boolean
 }
 
-// jsonProblem names the first repeated member or inexact integer in text,
-// which must already be valid JSON, or returns undefined.
-export function jsonProblem(text: string): string | undefined {
+// Found is the first problem a scan finds: a repeated member name or a number
+// that JSON.parse rounds.
+interface Found {
+  kind: 'repeated' | 'inexact'
+  value: string
+}
+
+// scan finds the first repeated member (when members is set) or inexact
+// number in text, which must already be valid JSON.
+function scan(text: string, members: boolean): Found | undefined {
   const open: Container[] = []
   for (let i = 0; i < text.length; i++) {
     const c = text[i]
@@ -25,22 +32,41 @@ export function jsonProblem(text: string): string | undefined {
       top.keyNext = top.keys !== null
     } else if (c === '"') {
       const end = stringEnd(text, i)
-      if (top?.keys && top.keyNext) {
+      if (members && top?.keys && top.keyNext) {
         const name = JSON.parse(text.slice(i, end + 1)) as string
-        if (top.keys.has(name)) return `The member "${name}" is repeated in one object; keep only one.`
+        if (top.keys.has(name)) return { kind: 'repeated', value: name }
         top.keys.add(name)
         top.keyNext = false
       }
       i = end
     } else if (c === '-' || (c >= '0' && c <= '9')) {
       const literal = /^-?\d+(\.\d+)?([eE][+-]?\d+)?/.exec(text.slice(i))?.[0] ?? c
-      if (inexactNumber(literal)) {
-        return `The number ${literal} cannot be kept exactly in JSON here.`
-      }
+      if (inexactNumber(literal)) return { kind: 'inexact', value: literal }
       i += literal.length - 1
     }
   }
   return undefined
+}
+
+// jsonProblem names the first repeated member or inexact integer in text,
+// which must already be valid JSON, or returns undefined.
+export function jsonProblem(text: string): string | undefined {
+  const found = scan(text, true)
+  if (!found) return undefined
+  return found.kind === 'repeated'
+    ? `The member "${found.value}" is repeated in one object; keep only one.`
+    : `The number ${found.value} cannot be kept exactly in JSON here.`
+}
+
+// longNumber matches text that may hold a number of 16 or more characters or
+// an exponent of 2 or more digits: only such a number can be inexact.
+const longNumber = /\d[\d.]{15}|[eE][+-]?\d{2}/
+
+// inexactIn is the first number in text, which must be valid JSON, that
+// JSON.parse rounds, or undefined. A gateway answer has no repeated members.
+export function inexactIn(text: string): string | undefined {
+  if (!longNumber.test(text)) return undefined
+  return scan(text, false)?.value
 }
 
 // canonicalDecimal parses a JSON number literal into its exact normalized

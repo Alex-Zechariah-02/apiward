@@ -13,7 +13,7 @@ interface Notice {
   tone: NoticeTone
   text: string
   // ends names a condition whose notice an opposite change withdraws.
-  ends?: 'audit'
+  ends?: 'audit' | 'trial'
 }
 
 interface Shown extends Notice {
@@ -32,8 +32,8 @@ const words: Record<NoticeTone, string> = { ok: 'Done', pending: 'In progress', 
 // what the gateway said; it decides nothing.
 function statusNotices(before: Status, after: Status): Notice[] {
   const notices: Notice[] = []
-  if (before.provisional === undefined && after.provisional !== undefined) {
-    notices.push({ tone: 'pending', text: `Version ${after.provisional} is on trial${after.deadline ? ` until ${time(after.deadline)}` : ''}.` })
+  if (after.provisional !== undefined && after.provisional !== before.provisional) {
+    notices.push({ tone: 'pending', text: `Version ${after.provisional} is on trial${after.deadline ? ` until ${time(after.deadline)}` : ''}.`, ends: 'trial' })
   }
   if (before.provisional !== undefined && after.provisional === undefined && after.confirmed !== undefined) {
     notices.push(
@@ -73,10 +73,13 @@ export function Notifications(props: { status: Status | undefined; view: View })
     previous.current = status
     if (!before || !status) return
     const fresh = statusNotices(before, status).map((notice) => ({ ...notice, id: ++next.current, view: props.view }))
-    // A security log that works again withdraws the problem it had raised.
-    const recovered = auditBlocked(before) && !auditBlocked(status)
+    // A security log that works again withdraws the problem it had raised, and
+    // a trial that ended or was replaced withdraws the notice that announced it.
+    const ended = new Set<Notice['ends']>()
+    if (auditBlocked(before) && !auditBlocked(status)) ended.add('audit')
+    if (before.provisional !== undefined && status.provisional !== before.provisional) ended.add('trial')
     // The 5 newest stay: a burst of changes cannot stack notices over the whole page.
-    if (fresh.length > 0 || recovered) setShown((list) => [...list.filter((notice) => !(recovered && notice.ends === 'audit')), ...fresh].slice(-5))
+    if (fresh.length > 0 || ended.size > 0) setShown((list) => [...list.filter((notice) => !ended.has(notice.ends)), ...fresh].slice(-5))
   })
   useEffect(() => {
     announce(props.status)

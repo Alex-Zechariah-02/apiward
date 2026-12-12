@@ -1,31 +1,57 @@
 // What a page keeps when another administrator changes the gateway behind it:
 // a document started on an older version, a JSON edit not yet applied when the
 // policy moves on, the blocked addresses after Refresh, a verdict after a block,
-// a trial undone between two status reads, and an unblock of a replaced entry.
+// a trial undone between two status reads, an unblock of a replaced entry, and
+// what the trial notice, the Designer and a trial receipt say after a trial ends,
+// the policy, answers and draft list the Access Checker shows meanwhile, and a
+// version holding a number the browser cannot keep exactly.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
 import type { Policy } from '../src/shared/api'
-import { advanced, go } from './pages'
+import { activate, advanced, go } from './pages'
 import { admin, adminCall, finish, open, ready } from './setup'
 
-// keepChange saves a policy that drops one permission, puts it on trial and
-// keeps it through the Admin API, as another administrator would. It returns
-// the kept version.
-async function keepChange(): Promise<number> {
+// dropPermit removes the first permission of a policy.
+function dropPermit(document: Policy) {
+  document.permits = document.permits.filter((permit) => permit !== document.permits[0])
+}
+
+// saveChange saves a changed policy (by default one permission fewer) through
+// the Admin API, as another administrator would. It returns the saved change
+// and the ETag of the version it is based on.
+async function saveChange(change: (document: Policy) => void = dropPermit) {
   const policy = await adminCall('GET', '/admin/policy')
   const document = policy.body.document as Policy
-  document.permits = document.permits.filter((permit) => permit !== document.permits[0])
+  change(document)
   const saved = await adminCall('POST', '/admin/candidates', { policy: document }, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
   expect(saved.status).toBe(201)
-  const candidate = (saved.body as { candidate: { id: number; checksum: string } }).candidate
+  return { candidate: (saved.body as { candidate: { id: number; checksum: string } }).candidate, etag: policy.etag }
+}
+
+// startTrial saves a change and puts it on trial through the Admin API. It
+// returns the version on trial.
+async function startTrial(change: (document: Policy) => void = dropPermit): Promise<number> {
+  const { candidate, etag } = await saveChange(change)
   const body = { candidate: candidate.id, checksum: candidate.checksum, confirm_within_seconds: 600 }
-  const started = await adminCall('POST', '/admin/provisional', body, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
+  const started = await adminCall('POST', '/admin/provisional', body, { 'If-Match': etag, 'Idempotency-Key': crypto.randomUUID() })
   expect(started.status).toBeLessThan(300)
   const trial = await adminCall('GET', '/admin/provisional')
+  return (trial.body as { activation: { revision: number } }).activation.revision
+}
+
+// endTrial keeps or undoes the trial through the Admin API.
+async function endTrial(how: 'confirm' | 'rollback') {
+  const trial = await adminCall('GET', '/admin/provisional')
   const revision = (trial.body as { activation: { revision: number } }).activation.revision
-  const kept = await adminCall('POST', '/admin/provisional/confirm', { revision }, { 'If-Match': trial.etag, 'Idempotency-Key': crypto.randomUUID() })
-  expect(kept.status).toBeLessThan(300)
+  const ended = await adminCall('POST', `/admin/provisional/${how}`, { revision }, { 'If-Match': trial.etag, 'Idempotency-Key': crypto.randomUUID() })
+  expect(ended.status).toBeLessThan(300)
+}
+
+// keepChange puts a change on trial and keeps it, and returns the kept version.
+async function keepChange(): Promise<number> {
+  const revision = await startTrial()
+  await endTrial('confirm')
   return revision
 }
 
@@ -159,5 +185,110 @@ test.describe.serial('changes made elsewhere', () => {
     expect(items.find((item) => item.range === range)?.reason).toBe('replacement block')
     const removed = await adminCall('DELETE', path, undefined, { 'Idempotency-Key': crypto.randomUUID() })
     expect(removed.status).toBe(200)
+  })
+
+  test('the trial notice leaves when another administrator undoes the trial, even while focused', async () => {
+    await go(admin, 'Overview')
+    const revision = await startTrial()
+    const notices = admin.locator('.notices')
+    const started = notices.getByText(new RegExp(`^Version ${revision} is on trial`))
+    await expect(started).toBeVisible({ timeout: 10_000 })
+    // Focus on a notice's button pauses its countdown, so only the undo can remove it.
+    await notices.getByRole('button', { name: `Dismiss: Version ${revision} is on trial`, exact: false }).focus()
+    await endTrial('rollback')
+    await expect(notices.getByText(`The trial of version ${revision} ended`, { exact: false })).toBeVisible({ timeout: 10_000 })
+    await expect(started).toHaveCount(0)
+  })
+
+  test('the Designer stops reporting a trial that another administrator undid', async () => {
+    const revision = await startTrial()
+    await go(admin, 'Policy')
+    // The banner counts down ("… left"); the notice of the same trial does not.
+    const banner = admin.getByRole('main').getByText(new RegExp(`^Version ${revision} is on trial until .* left\\)`))
+    await expect(banner).toBeVisible()
+    await endTrial('rollback')
+    await expect(banner).toHaveCount(0, { timeout: 10_000 })
+  })
+
+  test('a trial receipt stops saying the trial is active once another administrator undoes it', async () => {
+    const { candidate } = await saveChange()
+    await go(admin, 'Changes')
+    const main = admin.getByRole('main')
+    await main.getByRole('button', { name: `Review change ${candidate.id}`, exact: true }).click()
+    const revision = await activate(admin, 600)
+    await endTrial('rollback')
+    await expect(main.getByText(`Version ${revision} was put on trial. That trial has ended and the change was undone.`, { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(main.getByText(/is on trial and active/)).toHaveCount(0)
+  })
+
+  test('the Access Checker offers the roles of the version on trial, then of the kept version after an undo', async () => {
+    const policy = await adminCall('GET', '/admin/policy')
+    const last = (policy.body.document as Policy).roles.at(-1)
+    if (!last) throw new Error('the policy defines no role')
+    const role = last.id
+    await startTrial((document) => {
+      document.roles = document.roles.filter((item) => item.id !== role)
+      document.permits = document.permits.filter((permit) => permit.role !== role)
+    })
+    await go(admin, 'Access Checker')
+    const roles = admin.getByRole('main').getByLabel('Role', { exact: true })
+    await expect(roles.locator('option')).not.toHaveCount(1)
+    await expect(roles.locator('option', { hasText: role })).toHaveCount(0)
+    await endTrial('rollback')
+    await expect(roles.locator('option', { hasText: role })).toHaveCount(1, { timeout: 10_000 })
+  })
+
+  test('an Access Checker answer from a newer policy than the page shows is not shown', async () => {
+    await go(admin, 'Access Checker')
+    const main = admin.getByRole('main')
+    await main.getByLabel('Role', { exact: true }).selectOption('OPERATIONS')
+    await main.getByLabel('Endpoint', { exact: true }).selectOption('reports.summary')
+    let release = () => {}
+    const held = new Promise<void>((done) => {
+      release = done
+    })
+    await admin.route('**/admin/status', async (route) => {
+      await held
+      await route.continue().catch(() => undefined)
+    })
+    await startTrial()
+    await main.getByRole('button', { name: 'Check Access' }).click()
+    await expect(main.getByText('The policy in force changed since this page read it.', { exact: false })).toBeVisible()
+    await expect(main.getByRole('region', { name: /^(Allowed|Refused)/ })).toHaveCount(0)
+    release()
+    await admin.unroute('**/admin/status')
+    await endTrial('rollback')
+  })
+
+  test("the Access Checker's draft list offers a draft change saved elsewhere", async () => {
+    await go(admin, 'Access Checker')
+    const { candidate } = await saveChange()
+    const choice = admin.getByRole('main').getByLabel('Policy', { exact: true })
+    await choice.focus()
+    await expect(choice.locator('option', { hasText: `Draft change ${candidate.id}` })).toHaveCount(1)
+  })
+
+  test('a version holding a number the browser rounds is read-only in the Designer and cannot start a document', async () => {
+    const policy = await adminCall('GET', '/admin/policy')
+    const document = policy.body.document as Policy
+    const operation = document.operations.find((item) => item.body !== undefined)
+    if (!operation?.body) throw new Error('the policy has no endpoint with a request body')
+    const schema = operation.body.schema as { properties?: Record<string, unknown> }
+    operation.body.schema = { ...schema, properties: { ...schema.properties, probe: { type: 'number', minimum: 0, maximum: 0.4375 } } }
+    // JSON.stringify cannot write the long bound, so it replaces a placeholder in the text.
+    const text = JSON.stringify({ policy: document }).replace('"maximum":0.4375', '"maximum":0.99999999999999999')
+    const headers = { 'Content-Type': 'application/json', 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() }
+    const saved = await adminCall('POST', '/admin/candidates', text, headers)
+    expect(saved.status).toBe(201)
+    const candidate = (saved.body as { candidate: { id: number; checksum: string } }).candidate
+    const body = { candidate: candidate.id, checksum: candidate.checksum, confirm_within_seconds: 600 }
+    const started = await adminCall('POST', '/admin/provisional', body, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
+    expect(started.status).toBeLessThan(300)
+    await endTrial('confirm')
+    await go(admin, 'Policy')
+    const main = admin.getByRole('main')
+    await expect(main.getByText('holds the number 0.99999999999999999', { exact: false })).toBeVisible()
+    await go(admin, 'Changes')
+    await expect(main.getByRole('button', { name: /^Start from Version \d+$/ })).toBeDisabled()
   })
 })

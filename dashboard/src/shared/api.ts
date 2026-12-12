@@ -214,7 +214,8 @@ export interface Page<T> {
 // header), so figures over a time window can be placed without trusting the
 // browser's clock.
 export type Reply<T> =
-  | { kind: 'ok'; status: number; body: T; etag: string | null; date?: number }
+  // inexact is the first number in the answer that the browser rounded.
+  | { kind: 'ok'; status: number; body: T; etag: string | null; date?: number; inexact?: string }
   | { kind: 'refused'; status: number; error: string; field?: string; outcome?: Outcome; etag: string | null }
   | { kind: 'unknown'; message: string }
   | { kind: 'aborted' }

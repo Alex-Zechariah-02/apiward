@@ -5,6 +5,7 @@
 
 import type { MutationRequest, Reply } from './api'
 import { decodeRefusal, decodeSession, type Decoder } from './decode'
+import { inexactIn } from './json'
 
 // Outlasts the Admin API's 30-second write limit, so an answer the gateway can
 // still send is never reported as missing.
@@ -124,9 +125,13 @@ export async function request<T>(
 
   const etag = response.headers.get('ETag')
   let body: unknown = undefined
+  let inexact: string | undefined
   if (response.status !== 204) {
     try {
-      body = await response.json()
+      // The text gets one look at its numbers: JSON.parse rounds long ones without a word.
+      const text = await response.text()
+      body = JSON.parse(text)
+      inexact = inexactIn(text)
     } catch {
       if (signal?.aborted) return { kind: 'aborted' }
       if (!response.ok) {
@@ -142,7 +147,7 @@ export async function request<T>(
       return { kind: 'unknown', message: `unexpected answer shape (HTTP ${response.status})` }
     }
     const date = Date.parse(response.headers.get('Date') ?? '')
-    return { kind: 'ok', status: response.status, body: parsed.value, etag, date: Number.isNaN(date) ? undefined : date }
+    return { kind: 'ok', status: response.status, body: parsed.value, etag, date: Number.isNaN(date) ? undefined : date, ...(inexact === undefined ? {} : { inexact }) }
   }
 
   return decodeRefusal(body, response.status, etag)

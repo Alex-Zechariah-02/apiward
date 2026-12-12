@@ -20,6 +20,8 @@ export function StageForm(props: {
   // each handover, so handing the same text over twice still shows it.
   handoff?: { draft?: string }
   confirmed?: Revision
+  // inexact is a number in the active version that the browser rounded.
+  inexact?: string
   changed: () => void
   review: (id: number) => void
 }) {
@@ -130,11 +132,22 @@ export function StageForm(props: {
           Open the Policy Page
         </a>
         {props.confirmed?.document ? (
-          <button type="button" className="btn" onClick={() => (text.trim() === '' ? replace({ from: 'confirmed' }) : setReplacing({ from: 'confirmed' }))}>
+          <button
+            type="button"
+            className="btn"
+            disabled={props.inexact !== undefined}
+            onClick={() => (text.trim() === '' ? replace({ from: 'confirmed' }) : setReplacing({ from: 'confirmed' }))}
+          >
             Start from Version {props.confirmed.id}
           </button>
         ) : null}
       </div>
+      {props.inexact !== undefined ? (
+        <p className="hint">
+          Version {props.confirmed?.id} holds the number {props.inexact}, which this browser cannot keep exactly. Paste the complete document from your own copy
+          instead.
+        </p>
+      ) : null}
       <details className="advanced" open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
         <summary>Advanced: Paste or Load a Policy Document</summary>
         <form className="advanced-body" onSubmit={submit}>
