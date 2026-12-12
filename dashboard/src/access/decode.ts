@@ -8,6 +8,8 @@ export interface BlockedAccount {
   reason: string
   blocked_by: string
   blocked_at: string
+  // etag is the gateway's tag for this entry; an unblock sends it.
+  etag: string
 }
 
 export interface BlockedAddress {
@@ -16,6 +18,7 @@ export interface BlockedAddress {
   blocked_by: string
   blocked_at: string
   expires_at: string | null
+  etag: string
 }
 
 export interface AccessAnswer {
@@ -35,8 +38,9 @@ export interface AccessAnswer {
 export const decodeBlockedAccount: Decoder<BlockedAccount> = (raw) => {
   if (!isRecord(raw)) return bad
   const subject = str(raw.subject), reason = str(raw.reason), blocked_by = str(raw.blocked_by), blocked_at = str(raw.blocked_at)
-  return subject !== undefined && reason !== undefined && blocked_by !== undefined && blocked_at !== undefined
-    ? ok({ subject, reason, blocked_by, blocked_at }) : bad
+  const etag = str(raw.etag)
+  return subject !== undefined && reason !== undefined && blocked_by !== undefined && blocked_at !== undefined && etag !== undefined
+    ? ok({ subject, reason, blocked_by, blocked_at, etag }) : bad
 }
 
 export const decodeUnblockedAccount: Decoder<{ subject: string; unblocked: boolean }> = (raw) => {
@@ -48,9 +52,9 @@ export const decodeUnblockedAccount: Decoder<{ subject: string; unblocked: boole
 export const decodeBlockedAddress: Decoder<BlockedAddress> = (raw) => {
   if (!isRecord(raw)) return bad
   const range = str(raw.range), reason = str(raw.reason), blocked_by = str(raw.blocked_by), blocked_at = str(raw.blocked_at)
-  const expires_at = nullableStr(raw.expires_at)
-  return range !== undefined && reason !== undefined && blocked_by !== undefined && blocked_at !== undefined && expires_at.ok
-    ? ok({ range, reason, blocked_by, blocked_at, expires_at: expires_at.value }) : bad
+  const expires_at = nullableStr(raw.expires_at), etag = str(raw.etag)
+  return range !== undefined && reason !== undefined && blocked_by !== undefined && blocked_at !== undefined && expires_at.ok && etag !== undefined
+    ? ok({ range, reason, blocked_by, blocked_at, expires_at: expires_at.value, etag }) : bad
 }
 
 export const decodeUnblockedAddress: Decoder<{ range: string; unblocked: boolean }> = (raw) => {

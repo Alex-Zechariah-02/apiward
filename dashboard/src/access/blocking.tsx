@@ -221,7 +221,7 @@ export function BlockingView(props: ViewProps) {
                         {manage ? (
                           <td className="row-actions">
                             {b ? (
-                              <button type="button" className="btn btn-small" onClick={() => action.setConfirming(account)} disabled={action.unblock.pending}>
+                              <button type="button" className="btn btn-small" onClick={() => action.setConfirming({ target: account, etag: b.etag })} disabled={action.unblock.pending}>
                                 Unblock
                                 <span className="visually-hidden"> {account}</span>
                               </button>
@@ -285,7 +285,7 @@ export function BlockingView(props: ViewProps) {
         onConfirm={action.confirmUnblock}
       >
         <p>
-          <code>{action.confirming}</code> can use Fetch again at once, with whatever roles its token carries and the policy allows.
+          <code>{action.confirming?.target}</code> can use Fetch again at once, with whatever roles its token carries and the policy allows.
         </p>
       </Confirm>
     </>

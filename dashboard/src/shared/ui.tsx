@@ -1,6 +1,7 @@
 import { Check, Clock, X, QuestionMark, Minus, Plus, ArrowRight, MagnifyingGlass } from '@phosphor-icons/react'
 import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
-import { message, type Reply } from './api'
+import type { Reply } from './api'
+import { message } from './messages'
 
 // Tone is the meaning of a status: in force or done, provisional or
 // time-bound, refused or blocking, unknown outcome, or inactive. Every badge

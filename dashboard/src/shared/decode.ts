@@ -114,8 +114,8 @@ function decodeBuild(raw: unknown): Decoded<GatewayBuild> {
 export const decodeStatus: Decoder<Status> = (raw) => {
   if (!isRecord(raw)) return bad
   const state = str(raw.state), admission = str(raw.admission), jwt = str(raw.jwt_key_sha256)
-  const auditFailed = bool(raw.audit_failed), build = decodeBuild(raw.build)
-  if (state === undefined || admission === undefined || jwt === undefined || auditFailed === undefined || !build.ok) return bad
+  const auditFailed = bool(raw.audit_failed), build = decodeBuild(raw.build), changes = str(raw.changes)
+  if (state === undefined || admission === undefined || jwt === undefined || auditFailed === undefined || !build.ok || changes === undefined) return bad
   const overrides = raw.overrides === undefined ? ok(undefined) : decodeArray(raw.overrides, (x) => {
     const n = num(x)
     return n !== undefined ? ok(n) : bad
@@ -125,7 +125,7 @@ export const decodeStatus: Decoder<Status> = (raw) => {
   const deadline = optStr(raw.deadline), stored_authority = optStr(raw.stored_authority)
   if (!overrides.ok || !revision.ok || !confirmed.ok || !provisional.ok || !generation.ok || !profile.ok || !not_after.ok || !deadline.ok || !stored_authority.ok) return bad
   return ok({
-    state, admission, audit_failed: auditFailed, jwt_key_sha256: jwt, build: build.value,
+    state, admission, audit_failed: auditFailed, jwt_key_sha256: jwt, build: build.value, changes,
     revision: revision.value, generation: generation.value, profile: profile.value, overrides: overrides.value,
     not_after: not_after.value, confirmed: confirmed.value, provisional: provisional.value,
     deadline: deadline.value, stored_authority: stored_authority.value,

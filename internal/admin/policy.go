@@ -22,6 +22,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request, who caller
 		"audit_checkpoint": s.audit.Checkpoint(),
 		"jwt_key_sha256":   s.control.Verifier().Fingerprint(),
 		"build":            s.build,
+		"changes":          s.control.Changes(),
 	}
 	if g := s.control.Current(); g != nil {
 		status["revision"] = g.Revision()

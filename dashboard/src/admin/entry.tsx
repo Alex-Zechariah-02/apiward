@@ -1,7 +1,8 @@
 // One opened history record, shown field by field.
 
 import { useEffect, useRef } from 'react'
-import { explain, type HistoryEntry } from '../shared/api'
+import type { HistoryEntry } from '../shared/api'
+import { explain } from '../shared/messages'
 import { decodeHistoryEntry } from '../shared/decode'
 import { useResource } from '../shared/hooks'
 import { ReplyView } from '../shared/replies'

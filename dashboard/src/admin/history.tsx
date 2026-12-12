@@ -1,7 +1,8 @@
 // The History page: recorded administrative transitions, filtered and paged by the gateway.
 
 import { Fragment, useId, useState } from 'react'
-import { explain, historyPageSize } from '../shared/api'
+import { historyPageSize } from '../shared/api'
+import { explain } from '../shared/messages'
 import { bad, decodeHistoryEntry, decodeList, isRecord, ok, str } from '../shared/decode'
 import { usePaged, useResource } from '../shared/hooks'
 import { memoryKey, useRemembered } from '../shared/memory'

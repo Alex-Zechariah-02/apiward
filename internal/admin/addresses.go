@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -21,13 +22,23 @@ func (s *Server) handleBlockedAddresses(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	now := s.control.Clock().Now()
-	items := []store.BlockedAddress{}
-	for _, entry := range *current {
-		if entry.Active(now) {
-			items = append(items, entry)
-		}
+	type item struct {
+		store.BlockedAddress
+		ETag string `json:"etag"`
 	}
-	slices.SortFunc(items, func(a, b store.BlockedAddress) int { return strings.Compare(a.Range, b.Range) })
+	items := []item{}
+	for _, entry := range *current {
+		if !entry.Active(now) {
+			continue
+		}
+		tag, err := store.BlockTag(entry)
+		if err != nil {
+			s.fail(w, r, &who, "gateway_unavailable", monitor.FailStore, err)
+			return
+		}
+		items = append(items, item{entry, tag})
+	}
+	slices.SortFunc(items, func(a, b item) int { return strings.Compare(a.Range, b.Range) })
 	pipeline.WriteJSON(w, http.StatusOK, list{Items: items})
 }
 
@@ -83,10 +94,10 @@ func (s *Server) handleUnblockAddress(w http.ResponseWriter, r *http.Request, wh
 	if !ok {
 		return
 	}
-	t, ok := s.transition(w, r, who, key, store.KindAddressUnblock, prefix.String(), sql.NullInt64{}, nil)
+	t, match, ok := s.unblock(w, r, who, key, store.KindAddressUnblock, prefix.String())
 	if !ok {
 		return
 	}
-	body, status := s.control.UnblockAddress(r.Context(), t, store.BlockedAddress{Range: prefix.String(), Prefix: prefix})
+	body, status := s.control.UnblockAddress(r.Context(), t, store.BlockedAddress{Range: prefix.String(), Prefix: prefix}, match)
 	pipeline.WriteJSON(w, status, body)
 }

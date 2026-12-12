@@ -9,6 +9,11 @@ import { useMutation } from '../shared/hooks'
 // 200 characters never pass the gateway's 800-byte reason limit.
 export const maxReasonChars = 200
 
+// Reviewed is the entry an unblock confirmation shows: its target and the
+// gateway's tag for it, kept from the moment the dialog opens, so the unblock
+// is refused (412) when another administrator changed the entry meanwhile.
+export type Reviewed = { target: string; etag: string }
+
 export function useBlockAction<TBlock, TUnblock>(options: {
   admin: Admin
   endpoint: string
@@ -22,7 +27,7 @@ export function useBlockAction<TBlock, TUnblock>(options: {
   const [blocking, setBlocking] = useState(false)
   const [target, setTarget] = useState('')
   const [reason, setReason] = useState('')
-  const [confirming, setConfirming] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<Reviewed | null>(null)
 
   const openBlock = (value = '') => {
     setTarget(value)
@@ -48,7 +53,8 @@ export function useBlockAction<TBlock, TUnblock>(options: {
     if (confirming) {
       void unblock.run({
         method: 'DELETE',
-        path: `${endpoint}/${encodeURIComponent(confirming)}`,
+        path: `${endpoint}/${encodeURIComponent(confirming.target)}`,
+        ifMatch: confirming.etag,
         key: newKey(),
       })
     }

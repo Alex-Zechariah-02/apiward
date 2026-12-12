@@ -196,7 +196,7 @@ export function AddressesPanel({ admin, can, handed, list }: ViewProps & { hande
                       <td className="nowrap">{entry.expires_at ? <Time value={entry.expires_at} compact /> : <Badge tone="refused">Never</Badge>}</td>
                       {manage ? (
                         <td className="row-actions">
-                          <button type="button" className="btn btn-small" onClick={() => action.setConfirming(entry.range)} disabled={action.unblock.pending}>
+                          <button type="button" className="btn btn-small" onClick={() => action.setConfirming({ target: entry.range, etag: entry.etag })} disabled={action.unblock.pending}>
                             Unblock
                             <span className="visually-hidden"> {entry.range}</span>
                           </button>
@@ -261,7 +261,7 @@ export function AddressesPanel({ admin, can, handed, list }: ViewProps & { hande
         onConfirm={action.confirmUnblock}
       >
         <p>
-          Requests from <code>{action.confirming}</code> are checked as usual again at once.
+          Requests from <code>{action.confirming?.target}</code> are checked as usual again at once.
         </p>
       </Confirm>
     </>

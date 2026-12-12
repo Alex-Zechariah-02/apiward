@@ -38,6 +38,12 @@ func (c *Controller) serve(state string, g *compile.Generation) {
 func (c *Controller) publishGeneration(g *compile.Generation) {
 	c.observations.SetPermitted(g)
 	c.serve(store.ModeNormal, g)
+	c.changes.Add(1)
+}
+
+// Changes identifies policy and block publications across restarts for equality checks.
+func (c *Controller) Changes() string {
+	return fmt.Sprintf("%s-%d", c.start, c.changes.Load())
 }
 
 // publishAuthority compiles committed authority, the active base with its

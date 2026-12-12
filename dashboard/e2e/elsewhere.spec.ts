@@ -1,6 +1,7 @@
 // What a page keeps when another administrator changes the gateway behind it:
 // a document started on an older version, a JSON edit not yet applied when the
-// policy moves on, and the blocked addresses after Refresh.
+// policy moves on, the blocked addresses after Refresh, a verdict after a block,
+// a trial undone between two status reads, and an unblock of a replaced entry.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
@@ -86,6 +87,76 @@ test.describe.serial('changes made elsewhere', () => {
     expect(blocked.status).toBe(200)
     await main.getByRole('button', { name: 'Refresh', exact: true }).click()
     await expect(main.getByRole('region', { name: 'Blocked Address List' }).getByRole('cell', { name: range, exact: true })).toBeVisible()
+    const removed = await adminCall('DELETE', path, undefined, { 'Idempotency-Key': crypto.randomUUID() })
+    expect(removed.status).toBe(200)
+  })
+
+  test('an Allowed verdict is dropped when another administrator blocks the account', async () => {
+    await go(admin, 'Access Checker')
+    await admin.getByLabel('Role', { exact: true }).selectOption('OPERATIONS')
+    await admin.getByLabel('Endpoint', { exact: true }).selectOption('reports.summary')
+    await admin.getByLabel('Account (optional)', { exact: true }).fill('ops-elsewhere')
+    await admin.getByRole('button', { name: 'Check Access' }).click()
+    const allowed = admin.getByRole('region', { name: /^Allowed/ })
+    await expect(allowed).toBeVisible()
+    const path = '/admin/blocked-accounts/ops-elsewhere'
+    const blocked = await adminCall('PUT', path, { reason: 'blocked elsewhere' }, { 'Idempotency-Key': crypto.randomUUID() })
+    expect(blocked.status).toBe(200)
+    // The block changes the gateway's status, so the verdict asked before it is dropped.
+    await expect(allowed).toHaveCount(0)
+    const removed = await adminCall('DELETE', path, undefined, { 'Idempotency-Key': crypto.randomUUID() })
+    expect(removed.status).toBe(200)
+  })
+
+  test('Temporary Rules leaves the trial view after a trial started and undone between two status reads', async () => {
+    await go(admin, 'Overview')
+    let release = () => {}
+    const held = new Promise<void>((done) => {
+      release = done
+    })
+    await admin.route('**/admin/status', async (route) => {
+      await held
+      await route.continue().catch(() => undefined)
+    })
+    const policy = await adminCall('GET', '/admin/policy')
+    const document = policy.body.document as Policy
+    document.permits = document.permits.filter((permit) => permit !== document.permits[0])
+    const saved = await adminCall('POST', '/admin/candidates', { policy: document }, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
+    const candidate = (saved.body as { candidate: { id: number; checksum: string } }).candidate
+    const body = { candidate: candidate.id, checksum: candidate.checksum, confirm_within_seconds: 600 }
+    const started = await adminCall('POST', '/admin/provisional', body, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
+    expect(started.status).toBeLessThan(300)
+    await admin.getByRole('navigation', { name: 'Administration' }).getByRole('link', { name: /^Temporary Rules/ }).click()
+    const main = admin.getByRole('main')
+    await expect(main.getByText(/^On version \d+ \(on trial\)$/)).toBeVisible()
+    const trial = await adminCall('GET', '/admin/provisional')
+    const revision = (trial.body as { activation: { revision: number } }).activation.revision
+    const undone = await adminCall('POST', '/admin/provisional/rollback', { revision }, { 'If-Match': trial.etag, 'Idempotency-Key': crypto.randomUUID() })
+    expect(undone.status).toBeLessThan(300)
+    release()
+    await admin.unroute('**/admin/status')
+    await expect(main.getByText(/^On version \d+ \(on trial\)$/)).toHaveCount(0, { timeout: 10_000 })
+  })
+
+  test('an unblock confirmed after another administrator replaced the entry is refused and the new entry stays', async () => {
+    await go(admin, 'Blocking')
+    const main = admin.getByRole('main')
+    await main.getByRole('button', { name: 'Addresses', exact: true }).click()
+    const range = '198.51.100.0/24'
+    const path = `/admin/blocked-addresses/${encodeURIComponent(range)}`
+    const first = await adminCall('PUT', path, { reason: 'first block' }, { 'Idempotency-Key': crypto.randomUUID() })
+    expect(first.status).toBe(200)
+    await main.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await main.getByRole('button', { name: `Unblock ${range}`, exact: true }).click()
+    const dialog = admin.getByRole('dialog', { name: 'Unblock this address?' })
+    await expect(dialog).toBeVisible()
+    const replaced = await adminCall('PUT', path, { reason: 'replacement block' }, { 'Idempotency-Key': crypto.randomUUID() })
+    expect(replaced.status).toBe(200)
+    await dialog.getByRole('button', { name: 'Unblock', exact: true }).click()
+    await expect(main.getByText('This is out of date', { exact: true })).toBeVisible()
+    const list = await adminCall('GET', '/admin/blocked-addresses')
+    const items = (list.body as { items: { range: string; reason: string }[] }).items
+    expect(items.find((item) => item.range === range)?.reason).toBe('replacement block')
     const removed = await adminCall('DELETE', path, undefined, { 'Idempotency-Key': crypto.randomUUID() })
     expect(removed.status).toBe(200)
   })

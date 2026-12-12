@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -53,6 +54,24 @@ func ifMatch(w http.ResponseWriter, r *http.Request) (sql.NullInt64, bool) {
 		return sql.NullInt64{}, false
 	}
 	return sql.NullInt64{Int64: revision, Valid: true}, true
+}
+
+var blockTag = regexp.MustCompile(`^"[0-9A-Fa-f]+"$`)
+
+// unblock binds the single reviewed tag to the receipt. A nil pointer
+// encodes as JSON null, preserving the digest of unconditional deletes.
+func (s *Server) unblock(w http.ResponseWriter, r *http.Request, who caller, key, kind, target string) (store.TransitionRecord, *string, bool) {
+	var match *string
+	values := r.Header.Values("If-Match")
+	if len(values) != 0 {
+		if len(values) != 1 || !blockTag.MatchString(values[0]) {
+			adminError(w, http.StatusBadRequest, "bad_request", "if_match")
+			return store.TransitionRecord{}, nil, false
+		}
+		match = &values[0]
+	}
+	t, ok := s.transition(w, r, who, key, kind, target, sql.NullInt64{}, match)
+	return t, match, ok
 }
 
 // policyETag is the entity tag of a policy revision: "r<N>".

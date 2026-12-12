@@ -1,8 +1,7 @@
-// The protected Admin API's types, and the words for its codes and changes.
+// The protected Admin API's types, and the plain names of its changes.
 // Nothing here decides what an administrator may do; the server checks
 // every call.
 
-import { type Message, messages } from './messages'
 import type { ApiEntry, When } from './rules'
 
 export type Permission = 'read' | 'read_history' | 'manage_subjects' | 'manage_policy'
@@ -52,6 +51,7 @@ export interface Status {
   stored_authority?: string
   // build names the running binary and every control compiled into it.
   build: GatewayBuild
+  changes: string // moves on every policy publication and blocked-list change, so pages reread
 }
 
 export interface GatewayBuild {
@@ -235,40 +235,6 @@ export type MutationRequest =
   | (MutationBase & { body?: undefined; rawBody?: undefined })
   | (MutationBase & { body: unknown; rawBody?: undefined })
   | (MutationBase & { rawBody: string; body?: undefined })
-
-const unknownCode: Message = {
-  title: 'The gateway refused this',
-  action: 'This Dashboard has no description for this code; it is shown under More details for diagnosis.',
-}
-
-// message words a code, or says that this Dashboard has no description for
-// it, so a code is never shown without any explanation.
-export function message(code: string): Message {
-  return known(code) ?? known(code.toUpperCase()) ?? known(code.toLowerCase()) ?? unknownCode
-}
-
-// known reads only the table's own entries, so a code such as "constructor"
-// cannot return an inherited member.
-function known(code: string): Message | undefined {
-  return Object.hasOwn(messages, code) ? messages[code] : undefined
-}
-
-// committedMessage words a change the gateway recorded although its answer
-// reports a problem: its title always says it was applied.
-export function committedMessage(code: string): Message {
-  const known = message(code)
-  if (known.title.startsWith('Applied, but')) return known
-  return {
-    title: 'Applied, but the answer reports a problem',
-    action: `The gateway recorded the change, then could not finish its answer (${known.title.toLowerCase()}). Refresh to see the current state.`,
-  }
-}
-
-// explain is a code's message as one sentence, for hints and lists.
-export function explain(code: string): string {
-  const m = message(code)
-  return `${m.title}. ${m.action}`
-}
 
 // committedAnyway says whether a non-success answer still reports a
 // committed change: in force but not yet recorded in the audit log, or

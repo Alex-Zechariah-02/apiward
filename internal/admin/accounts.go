@@ -94,11 +94,20 @@ func (s *Server) handleBlockedAccounts(w http.ResponseWriter, r *http.Request, w
 	}
 	// The list is answered whole: it is the published set the gateway holds
 	// in memory and checks on every request.
-	items := slices.Collect(current.All())
-	if items == nil {
-		items = []store.BlockedAccount{}
+	type item struct {
+		store.BlockedAccount
+		ETag string `json:"etag"`
 	}
-	slices.SortFunc(items, func(a, b store.BlockedAccount) int { return strings.Compare(a.Subject, b.Subject) })
+	items := make([]item, 0, current.Len())
+	for entry := range current.All() {
+		tag, err := store.BlockTag(entry)
+		if err != nil {
+			s.fail(w, r, &who, "gateway_unavailable", monitor.FailStore, err)
+			return
+		}
+		items = append(items, item{entry, tag})
+	}
+	slices.SortFunc(items, func(a, b item) int { return strings.Compare(a.Subject, b.Subject) })
 	pipeline.WriteJSON(w, http.StatusOK, list{Items: items})
 }
 
@@ -143,11 +152,11 @@ func (s *Server) handleUnblockAccount(w http.ResponseWriter, r *http.Request, wh
 	if !ok {
 		return
 	}
-	t, ok := s.transition(w, r, who, key, store.KindAccountUnblock, subject, sql.NullInt64{}, nil)
+	t, match, ok := s.unblock(w, r, who, key, store.KindAccountUnblock, subject)
 	if !ok {
 		return
 	}
-	body, status := s.control.Unblock(r.Context(), t)
+	body, status := s.control.Unblock(r.Context(), t, match)
 	pipeline.WriteJSON(w, status, body)
 }
 

@@ -101,6 +101,15 @@ func (s *DB) BlockedAccounts(ctx context.Context) (accounts BlockedAccounts, err
 	return BlockedAccounts{entries: result}, nil
 }
 
+// BlockTag binds a strong entity tag to the complete listed block, excluding lookup data.
+func BlockTag[T BlockedAccount | BlockedAddress](entry T) (string, error) {
+	body, err := json.Marshal(entry)
+	if err != nil {
+		return "", err
+	}
+	return `"` + DocumentChecksum(body) + `"`, nil
+}
+
 // SaveBlockedAccount writes or replaces one blocked account in tx.
 func SaveBlockedAccount(ctx context.Context, tx *sql.Tx, entry BlockedAccount) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO blocked_account (subject, reason, blocked_by, blocked_at) VALUES (?, ?, ?, ?)

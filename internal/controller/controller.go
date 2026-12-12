@@ -4,6 +4,7 @@ package controller
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -128,7 +129,9 @@ type Controller struct {
 	config Config
 	clock  *compile.Clock
 
-	served atomic.Pointer[served]
+	served  atomic.Pointer[served]
+	start   string
+	changes atomic.Uint64
 
 	// Trust and account containment are published independently of policy;
 	// keys holds the trust material one request captures together.
@@ -144,10 +147,8 @@ type Controller struct {
 	// Administrator authentication state, in memory only.
 	sessions *session.Table
 
-	// mu serialises every mutation, including timer-driven ones, and the
-	// lifecycle changes of Start and Stop: one order of changes is what keeps
-	// the activation and override races decidable; AdminWriteTimeout bounds
-	// a waiting admin request.
+	// mu orders every mutation, timer and lifecycle change: one order keeps the
+	// activation and override races decidable. AdminWriteTimeout bounds waiting.
 	mu        sync.Mutex
 	phase     phase // the lifecycle; see phase
 	ownership *os.File
@@ -206,6 +207,7 @@ func Prepare(cfg Config, logger *slog.Logger) (*Controller, error) {
 	}
 	c := &Controller{
 		config:       cfg,
+		start:        rand.Text(),
 		clock:        compile.NewClock(),
 		observations: monitor.New(cfg.Limits.Window, cfg.Limits.APIs),
 		sessions:     session.New(cfg.AdminIdleTimeout, cfg.AdminSessionLifetime, cfg.AdminSessions),
@@ -227,9 +229,7 @@ func (c *Controller) Open() error {
 		return err
 	}
 	cfg := c.config
-	// The database's exclusive lock is taken before the audit log is opened,
-	// so a second gateway for the same deployment stops here and never
-	// becomes a second writer of its audit log.
+	// Lock before opening the log so a second gateway cannot write to it.
 	ownership, err := store.LockDeployment(cfg.Database)
 	if err != nil {
 		return c.abandonOpen(err)

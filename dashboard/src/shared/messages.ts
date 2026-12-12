@@ -54,8 +54,8 @@ export const messages: Record<string, Message> = {
   no_provisional: { title: 'No change is on trial', action: 'There is nothing to keep or undo. Refresh to see the current state.' },
   STALE: { title: 'The policy changed while you were editing', action: 'Reload to see the latest version, then make your change again.' },
   PRECONDITION_FAILED: {
-    title: 'This change is out of date',
-    action: 'Someone updated the policy after you opened it. Reload, check your edits still apply, then try again.',
+    title: 'This is out of date',
+    action: 'Someone changed it after you opened it. Refresh, check that your change still applies, then try again.',
   },
   PROVISIONAL_ACTIVE: { title: 'A change is already on trial', action: 'Keep or undo the change on trial first (Changes page), then try again.' },
   INVALID_STATE: { title: 'The gateway cannot do this in its current state', action: 'Open the Overview to see what the gateway is doing now.' },
@@ -186,4 +186,38 @@ export const messages: Record<string, Message> = {
   },
   CREDENTIAL_CHANGED: { title: 'Your password changed during this request', action: 'Sign in again.' },
   ENROLMENT_CONSUMED: { title: 'This enrolment secret was already used', action: 'Ask the operator for a new one.' },
+}
+
+const unknownCode: Message = {
+  title: 'The gateway refused this',
+  action: 'This Dashboard has no description for this code; it is shown under More details for diagnosis.',
+}
+
+// message words a code, or says that this Dashboard has no description for
+// it, so a code is never shown without any explanation.
+export function message(code: string): Message {
+  return known(code) ?? known(code.toUpperCase()) ?? known(code.toLowerCase()) ?? unknownCode
+}
+
+// known reads only the table's own entries, so a code such as "constructor"
+// cannot return an inherited member.
+function known(code: string): Message | undefined {
+  return Object.hasOwn(messages, code) ? messages[code] : undefined
+}
+
+// committedMessage words a change the gateway recorded although its answer
+// reports a problem: its title always says it was applied.
+export function committedMessage(code: string): Message {
+  const known = message(code)
+  if (known.title.startsWith('Applied, but')) return known
+  return {
+    title: 'Applied, but the answer reports a problem',
+    action: `The gateway recorded the change, then could not finish its answer (${known.title.toLowerCase()}). Refresh to see the current state.`,
+  }
+}
+
+// explain is a code's message as one sentence, for hints and lists.
+export function explain(code: string): string {
+  const m = message(code)
+  return `${m.title}. ${m.action}`
 }

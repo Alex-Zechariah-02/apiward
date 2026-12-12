@@ -1,7 +1,8 @@
 // Unresolved administrative changes whose answers were lost or arrived after leaving the view.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { committedAnyway, committedMessage, describe, explain, type MutationRequest, type Reply } from '../shared/api'
+import { committedAnyway, describe, type MutationRequest, type Reply } from '../shared/api'
+import { committedMessage, explain } from '../shared/messages'
 import { anyBody, decodeHistoryEntry } from '../shared/decode'
 import type { Admin } from '../shared/http'
 import { type OutcomeRegister, type Unresolved } from '../shared/hooks'

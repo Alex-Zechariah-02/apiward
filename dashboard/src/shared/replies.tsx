@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { committedAnyway, committedMessage, message, type Outcome, type Reply } from './api'
+import { committedAnyway, type Outcome, type Reply } from './api'
+import { committedMessage, message } from './messages'
 import type { Mutation } from './hooks'
 import { Glyph, MoreDetails } from './ui'
 

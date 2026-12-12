@@ -1,6 +1,4 @@
-// Changes to trust and containment published without a policy change:
-// blocked accounts, blocked addresses and reloaded keys, each with its
-// receipt.
+// Block changes and the shared commit and replay path for control receipts.
 
 package controller
 
@@ -8,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -17,7 +14,6 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
@@ -103,67 +99,25 @@ func (c *Controller) finishControl(ctx context.Context, cmd command, now time.Ti
 	return body, status
 }
 
-func (c *Controller) reloadKeys(ctx context.Context, t store.TransitionRecord) (json.RawMessage, int) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if body, status, done := c.replayControl(ctx, t); done {
-		return body, status
+// checkUnblock runs under mu after replay. Missing entries take precedence over a stale tag.
+func checkUnblock[T store.BlockedAccount | store.BlockedAddress](ctx context.Context, c *Controller, t store.TransitionRecord, now time.Time, entry T, found bool, match *string) (json.RawMessage, int) {
+	if !found {
+		return c.rejectControl(ctx, t, reasonNotFound, now)
 	}
-	now := c.clock.Now()
-	if c.config.ReloadCertificate != nil {
-		c.config.ReloadCertificate()
+	if match == nil {
+		return nil, 0
 	}
-	loaded, warnings, err := c.readKeys()
+	tag, err := store.BlockTag(entry)
 	if err != nil {
-		c.logger.Warn("keys not reloaded", "error", err)
-		c.observations.KeyReloadFailed()
-		return c.rejectControl(ctx, t, reasonKeysInvalid, now)
+		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
 	}
-	for _, warning := range warnings {
-		c.logger.Warn("keys reloaded with settings left for a restart", "warning", warning)
+	if tag != *match {
+		return c.rejectControl(ctx, t, reasonPrecondition, now)
 	}
-	receipt := struct {
-		Items    []pipeline.KeyInfo `json:"items"`
-		Warnings []string           `json:"warnings,omitempty"`
-	}{loaded.Verifier.Keys(), warnings}
-	return c.finishControl(ctx, command{record: t, receipt: receipt, publish: func() {
-		loaded.Verifier.AdoptUses(c.Verifier())
-		c.keys.Store(&loaded)
-		if c.config.Reloaded != nil {
-			c.audit.Record(c.config.Reloaded())
-		}
-	}}, now)
+	return nil, 0
 }
 
-// readKeys reads the trust, upstream network and identity key settings again
-// and checks that they may replace the running ones: the issuer and audience
-// unchanged, and every upstream the served generation uses still reachable.
-// A reload that reads no signer keeps the current one.
-func (c *Controller) readKeys() (pipeline.KeySnapshot, []string, error) {
-	if c.config.ReloadKeys == nil {
-		return pipeline.KeySnapshot{}, nil, errors.New("this gateway has no settings file to reload")
-	}
-	trust, network, signer, warnings, err := c.config.ReloadKeys()
-	if err != nil {
-		return pipeline.KeySnapshot{}, nil, err
-	}
-	if g := c.generation(); g != nil {
-		if err := g.CheckNetwork(network); err != nil {
-			return pipeline.KeySnapshot{}, nil, err
-		}
-	}
-	current := c.Keys()
-	if trust.Issuer != current.Verifier.Issuer() || trust.Audience != current.Verifier.Audience() {
-		return pipeline.KeySnapshot{}, nil, errors.New("the issuer and audience take effect only at a restart")
-	}
-	if signer == nil {
-		signer = current.Signer
-	}
-	loaded, err := pipeline.LoadVerifier(trust)
-	return pipeline.KeySnapshot{Verifier: loaded, Network: network, Signer: signer}, warnings, err
-}
-
-func (c *Controller) changeBlock(ctx context.Context, t store.TransitionRecord, reason string) (json.RawMessage, int) {
+func (c *Controller) changeBlock(ctx context.Context, t store.TransitionRecord, reason string, match *string) (json.RawMessage, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if body, status, done := c.replayControl(ctx, t); done {
@@ -189,21 +143,24 @@ func (c *Controller) changeBlock(ctx context.Context, t store.TransitionRecord, 
 		cmd.receipt = entry
 		cmd.change = func(tx *sql.Tx) error { return store.SaveBlockedAccount(ctx, tx, entry) }
 	} else {
-		if !found {
-			return c.rejectControl(ctx, t, reasonNotFound, now)
+		if body, status := checkUnblock(ctx, c, t, now, previous, found, match); body != nil {
+			return body, status
 		}
 		next = current.Without(t.Target)
 		cmd.receipt = map[string]any{"subject": t.Target, "unblocked": true}
 		cmd.change = func(tx *sql.Tx) error { return store.DeleteBlockedAccount(ctx, tx, t.Target) }
 	}
-	cmd.publish = func() { c.blocked.Store(&next) }
+	cmd.publish = func() {
+		c.blocked.Store(&next)
+		c.changes.Add(1)
+	}
 	return c.finishControl(ctx, cmd, now)
 }
 
 // changeAddress blocks or unblocks one range. Expired entries are dropped
 // from the list and the store by the same write; an expired entry is not
 // found. Blocking again with the same reason and expiry keeps the entry.
-func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord, entry store.BlockedAddress) (json.RawMessage, int) {
+func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord, entry store.BlockedAddress, match *string) (json.RawMessage, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if body, status, done := c.replayControl(ctx, t); done {
@@ -235,14 +192,17 @@ func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord
 		cmd.receipt = entry
 		cmd.change = func(tx *sql.Tx) error { return store.SaveBlockedAddress(ctx, tx, entry, now) }
 	} else {
-		if !found {
-			return c.rejectControl(ctx, t, reasonNotFound, now)
+		if body, status := checkUnblock(ctx, c, t, now, previous, found, match); body != nil {
+			return body, status
 		}
 		delete(next, entry.Range)
 		cmd.receipt = map[string]any{"range": entry.Range, "unblocked": true}
 		cmd.change = func(tx *sql.Tx) error { return store.DeleteBlockedAddress(ctx, tx, entry.Range, now) }
 	}
-	cmd.publish = func() { c.publishAddresses(next) }
+	cmd.publish = func() {
+		c.publishAddresses(next)
+		c.changes.Add(1)
+	}
 	return c.finishControl(ctx, cmd, now)
 }
 
@@ -270,30 +230,23 @@ func sameExpiry(a, b *time.Time) bool {
 // itself, so a caller cannot run one change under another's name.
 func (c *Controller) Block(ctx context.Context, t store.TransitionRecord, reason string) (json.RawMessage, int) {
 	t.Kind = store.KindAccountBlock
-	return c.changeBlock(ctx, t, reason)
+	return c.changeBlock(ctx, t, reason, nil)
 }
 
-// Unblock removes t's subject from the blocked accounts.
-func (c *Controller) Unblock(ctx context.Context, t store.TransitionRecord) (json.RawMessage, int) {
+// Unblock removes t's subject if match is nil or names its current block.
+func (c *Controller) Unblock(ctx context.Context, t store.TransitionRecord, match *string) (json.RawMessage, int) {
 	t.Kind = store.KindAccountUnblock
-	return c.changeBlock(ctx, t, "")
+	return c.changeBlock(ctx, t, "", match)
 }
 
 // BlockAddress adds entry's range to the blocked address list.
 func (c *Controller) BlockAddress(ctx context.Context, t store.TransitionRecord, entry store.BlockedAddress) (json.RawMessage, int) {
 	t.Kind = store.KindAddressBlock
-	return c.changeAddress(ctx, t, entry)
+	return c.changeAddress(ctx, t, entry, nil)
 }
 
-// UnblockAddress removes entry's range from the blocked address list.
-func (c *Controller) UnblockAddress(ctx context.Context, t store.TransitionRecord, entry store.BlockedAddress) (json.RawMessage, int) {
+// UnblockAddress removes entry's range if match is nil or names its current block.
+func (c *Controller) UnblockAddress(ctx context.Context, t store.TransitionRecord, entry store.BlockedAddress, match *string) (json.RawMessage, int) {
 	t.Kind = store.KindAddressUnblock
-	return c.changeAddress(ctx, t, entry)
-}
-
-// ReloadKeys reads the verification keys again and publishes them when the
-// issuer and audience are unchanged.
-func (c *Controller) ReloadKeys(ctx context.Context, t store.TransitionRecord) (json.RawMessage, int) {
-	t.Kind = store.KindReload
-	return c.reloadKeys(ctx, t)
+	return c.changeAddress(ctx, t, entry, match)
 }

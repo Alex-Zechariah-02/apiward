@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { committedMessage, explain, message } from '../src/shared/api'
+import { committedMessage, explain, message } from '../src/shared/messages'
 import { uncheckedWords } from '../src/shared/checks'
 
 // Every error and refusal code the Admin API can send, read from the
