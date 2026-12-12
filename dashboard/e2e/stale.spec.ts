@@ -9,10 +9,9 @@
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test, type Page } from '@playwright/test'
-import type { Policy } from '../src/shared/api'
 import { activate, advanced, go } from './pages'
 import { admin, adminCall, finish, open, ready } from './setup'
-import { endTrial, keepChange, saveChange } from './elsewhere'
+import { endTrial, keepChange, saveChange, saveInexact } from './elsewhere'
 
 // holdStatus holds every status read of page until the returned release runs.
 async function holdStatus(page: Page): Promise<() => Promise<void>> {
@@ -138,20 +137,9 @@ test.describe.serial('pages after changes made elsewhere', () => {
   })
 
   test('Versions starts no change from a version holding a number the browser rounds', async () => {
-    const policy = await adminCall('GET', '/admin/policy')
-    const document = policy.body.document as Policy
-    const operation = document.operations.find((item) => item.body !== undefined)
-    if (!operation?.body) throw new Error('the policy has no endpoint with a request body')
-    const schema = operation.body.schema as { properties?: Record<string, unknown> }
-    operation.body.schema = { ...schema, properties: { ...schema.properties, probe: { type: 'number', minimum: 0, maximum: 0.4375 } } }
-    // JSON.stringify cannot write the long bound, so it replaces a placeholder in the text.
-    const text = JSON.stringify({ policy: document }).replace('"maximum":0.4375', '"maximum":0.99999999999999999')
-    const headers = { 'Content-Type': 'application/json', 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() }
-    const saved = await adminCall('POST', '/admin/candidates', text, headers)
-    expect(saved.status).toBe(201)
-    const candidate = (saved.body as { candidate: { id: number; checksum: string } }).candidate
+    const { candidate, etag } = await saveInexact()
     const body = { candidate: candidate.id, checksum: candidate.checksum, confirm_within_seconds: 600 }
-    const started = await adminCall('POST', '/admin/provisional', body, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
+    const started = await adminCall('POST', '/admin/provisional', body, { 'If-Match': etag, 'Idempotency-Key': crypto.randomUUID() })
     expect(started.status).toBeLessThan(300)
     await endTrial('confirm')
     await go(admin, 'Versions')

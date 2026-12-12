@@ -1,0 +1,133 @@
+// What pages show when a read fails, an answer is lost, a status lacks the
+// stored policy or a number cannot be kept exactly: the Access Checker after
+// its draft list fails, a save with no answer, a trial receipt from an
+// unreadable status, a review of a rounded change, an address block that
+// expires on screen and JSON text typed before the Designer turns read-only
+// (last: it activates a version holding a rounded number).
+// Each file starts its own gateway; setup.ts builds the state the tests read.
+
+import { expect, test } from '@playwright/test'
+import { activate, advanced, go } from './pages'
+import { admin, adminCall, finish, open, ready } from './setup'
+import { endTrial, saveChange, saveInexact } from './elsewhere'
+
+// minExpirySeconds is the gateway's shortest temporary address block, plus a margin.
+const minExpirySeconds = 62
+
+// reviewChange opens change id for review on Changes.
+async function reviewChange(id: number) {
+  // Opening Changes from another page reads its draft list again.
+  await go(admin, 'Overview')
+  await go(admin, 'Changes')
+  await admin.getByRole('main').getByRole('button', { name: `Review change ${id}`, exact: true }).click()
+}
+
+test.describe.serial('pages after failed reads and lost answers', () => {
+  test.beforeAll(async ({ browser }) => {
+    await open(browser)
+    await ready()
+  })
+
+  test.afterAll(finish)
+
+  test('the Access Checker checks the draft it shows after its draft list fails to load', async () => {
+    const { candidate } = await saveChange()
+    await go(admin, 'Access Checker')
+    const main = admin.getByRole('main')
+    const choice = main.getByLabel('Policy', { exact: true })
+    await choice.focus()
+    await choice.selectOption(String(candidate.id))
+    await admin.route('**/admin/candidates?*', (route) => route.fulfill({ status: 503, json: { error: 'unavailable' } }))
+    const role = main.getByLabel('Role', { exact: true })
+    await role.focus()
+    const failed = admin.waitForResponse((r) => r.url().includes('/admin/candidates?') && r.status() === 503)
+    // Entering the Policy field reads the draft list again.
+    await choice.focus()
+    await failed
+    await expect(choice).toHaveValue(String(candidate.id))
+    await expect(main.getByText('The draft change list could not be read again.', { exact: false })).toBeVisible()
+    await role.selectOption('OPERATIONS')
+    await main.getByLabel('Endpoint', { exact: true }).selectOption('reports.summary')
+    const asked = admin.waitForRequest((r) => r.url().endsWith('/admin/access-check'))
+    await main.getByRole('button', { name: 'Check Access' }).click()
+    expect((await asked).postDataJSON().candidate).toBe(candidate.id)
+    await admin.unroute('**/admin/candidates?*')
+  })
+
+  test('a save with no answer offers only the identical request again', async () => {
+    await go(admin, 'Changes')
+    const main = admin.getByRole('main')
+    await advanced(admin)
+    await main.getByLabel('Complete Policy Document (JSON)').fill('')
+    await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
+    // The gateway stores the change; the answer never reaches the browser.
+    await admin.route('**/admin/candidates', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await route.fetch()
+      await route.abort('failed')
+    })
+    await main.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
+    await expect(main.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
+    await expect(main.getByRole('button', { name: 'Save Draft and Check', exact: true })).toBeDisabled()
+    await expect(main.getByText('The last save of this document got no answer.', { exact: false })).toBeVisible()
+    await admin.unroute('**/admin/candidates')
+    await main.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
+    await expect(main.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
+  })
+
+  test('a trial receipt names no outcome from a status without the stored policy', async () => {
+    const { candidate } = await saveChange()
+    await reviewChange(candidate.id)
+    const revision = await activate(admin, 600)
+    await admin.route('**/admin/status', async (route) => {
+      const response = await route.fetch()
+      const kept = Object.entries(await response.json()).filter(([key]) => !['confirmed', 'provisional', 'deadline'].includes(key))
+      await route.fulfill({ response, json: { ...Object.fromEntries(kept), stored_authority: 'unreadable' } })
+    })
+    const unknown = `Version ${revision} was put on trial. Its state now is unknown: the gateway status did not name the active version.`
+    await expect(admin.getByRole('main').getByText(unknown, { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(admin.getByRole('main').getByText(/That trial has ended/)).toHaveCount(0)
+    await admin.unroute('**/admin/status')
+    await endTrial('rollback')
+  })
+
+  test('a review shows no comparison for a change holding a number the browser rounds', async () => {
+    const { candidate } = await saveInexact()
+    await reviewChange(candidate.id)
+    const main = admin.getByRole('main')
+    await expect(main.getByRole('heading', { name: 'Differences from the Active Version' })).toBeVisible()
+    await expect(main.getByText('Full Document', { exact: true })).toHaveCount(0)
+    await expect(main.getByText('cannot be shown exactly in this browser', { exact: false })).toBeVisible()
+  })
+
+  test('the Addresses view drops a temporary block once it expires', async () => {
+    test.setTimeout((minExpirySeconds + 60) * 1000)
+    const range = '198.51.100.0/24'
+    const expires = new Date(Date.now() + minExpirySeconds * 1000).toISOString()
+    const path = `/admin/blocked-addresses/${encodeURIComponent(range)}`
+    const blocked = await adminCall('PUT', path, { reason: 'expires on screen', expires_at: expires }, { 'Idempotency-Key': crypto.randomUUID() })
+    expect(blocked.status).toBe(200)
+    await go(admin, 'Blocking')
+    const main = admin.getByRole('main')
+    await main.getByRole('button', { name: 'Addresses', exact: true }).click()
+    const cell = main.getByRole('region', { name: 'Blocked Address List' }).getByRole('cell', { name: range, exact: true })
+    await expect(cell).toBeVisible()
+    await expect(cell).toHaveCount(0, { timeout: (minExpirySeconds + 30) * 1000 })
+  })
+
+  test('JSON text typed before the Designer turns read-only is kept', async () => {
+    await go(admin, 'Policy')
+    await admin.getByRole('tab', { name: 'JSON', exact: true }).click()
+    const editor = admin.getByLabel('Complete Policy Document (JSON)', { exact: true })
+    const typed = (await editor.inputValue()) + '\n'
+    await editor.fill(typed)
+    const { candidate, etag } = await saveInexact()
+    const body = { candidate: candidate.id, checksum: candidate.checksum, confirm_within_seconds: 600 }
+    const started = await adminCall('POST', '/admin/provisional', body, { 'If-Match': etag, 'Idempotency-Key': crypto.randomUUID() })
+    expect(started.status).toBeLessThan(300)
+    await endTrial('confirm')
+    await expect(admin.getByText('which this browser cannot keep exactly, so the Designer shows it read-only', { exact: false })).toBeVisible({ timeout: 10_000 })
+    await expect(editor).toHaveValue(typed)
+    await expect(admin.getByText('This JSON was not applied, and the Designer is read-only now.', { exact: false })).toBeVisible()
+  })
+})

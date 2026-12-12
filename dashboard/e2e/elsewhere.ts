@@ -1,5 +1,6 @@
 // Steps another administrator takes through the Admin API while a page is
-// open: save a changed policy, put it on trial, keep or undo the trial.
+// open: save a changed policy, one holding a number the browser rounds, put
+// it on trial, keep or undo the trial.
 
 import { expect } from '@playwright/test'
 import type { Policy } from '../src/shared/api'
@@ -18,6 +19,24 @@ export async function saveChange(change: (document: Policy) => void = dropPermit
   const document = policy.body.document as Policy
   change(document)
   const saved = await adminCall('POST', '/admin/candidates', { policy: document }, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
+  expect(saved.status).toBe(201)
+  return { candidate: (saved.body as { candidate: { id: number; checksum: string } }).candidate, etag: policy.etag }
+}
+
+// saveInexact saves, through the Admin API, the active policy with one more
+// body field whose bound the browser rounds. It returns the saved change and
+// the ETag of the version it is based on.
+export async function saveInexact() {
+  const policy = await adminCall('GET', '/admin/policy')
+  const document = policy.body.document as Policy
+  const operation = document.operations.find((item) => item.body !== undefined)
+  if (!operation?.body) throw new Error('the policy has no endpoint with a request body')
+  const schema = operation.body.schema as { properties?: Record<string, unknown> }
+  operation.body.schema = { ...schema, properties: { ...schema.properties, probe: { type: 'number', minimum: 0, maximum: 0.4375 } } }
+  // JSON.stringify cannot write the long bound, so it replaces a placeholder in the text.
+  const text = JSON.stringify({ policy: document }).replace('"maximum":0.4375', '"maximum":0.99999999999999999')
+  const headers = { 'Content-Type': 'application/json', 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() }
+  const saved = await adminCall('POST', '/admin/candidates', text, headers)
   expect(saved.status).toBe(201)
   return { candidate: (saved.body as { candidate: { id: number; checksum: string } }).candidate, etag: policy.etag }
 }

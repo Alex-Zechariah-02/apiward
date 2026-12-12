@@ -149,7 +149,11 @@ export function AccessCheckView({ admin }: ViewProps) {
     <>
       <PageHeader title="Access Checker" lede="Ask the gateway whether a role may call an endpoint, and which check decides." />
       <form className="section card card-pad log-form" onSubmit={check} aria-label="Check Access">
-        <Field id={`${id}-candidate`} label="Policy">
+        <Field
+          id={`${id}-candidate`}
+          label="Policy"
+          hint={drafts.failed ? 'The draft change list could not be read again. It shows the drafts from the last successful read.' : undefined}
+        >
           <select
             id={`${id}-candidate`}
             className="input"

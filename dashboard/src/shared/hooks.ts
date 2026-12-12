@@ -10,17 +10,16 @@ function sameDeps(a: unknown[], b: unknown[]): boolean {
   return a.length === b.length && a.every((value, i) => Object.is(value, b[i]))
 }
 
-// useResource loads one server read when the view opens and on refresh. A
-// newer load or leaving the view aborts the older one, so an earlier answer
-// can never replace a later one. It also keeps the last successful answer
-// and when it arrived, so a view can go on showing it, marked with its age,
-// after a later read fails. Reply and retained success are tagged with their
-// deps scope, so changing deps hides the previous scope's answer during the
-// first render instead of waiting for a passive effect.
+// useResource loads one server read when the view opens and on refresh. A newer
+// load or leaving the view aborts the older one, so an earlier answer can never
+// replace a later one. It keeps the last successful answer with when it started
+// and arrived, so a view can go on showing it, marked with its age, after a later
+// read fails. Reply and retained success are tagged with their deps scope, so
+// changing deps hides the previous scope's answer in the first render.
 export function useResource<T>(load: ((signal: AbortSignal) => Promise<Reply<T>>) | null, deps: unknown[]) {
   const enabled = load !== null
   const [tick, setTick] = useState(0)
-  const [state, setState] = useState<{ enabled: boolean; scope: unknown[]; tick: number; reply: Reply<T> | null; last: { body: T; at: Date; mono: number; date?: number } | null; loading: boolean }>({
+  const [state, setState] = useState<{ enabled: boolean; scope: unknown[]; tick: number; reply: Reply<T> | null; last: { body: T; at: Date; mono: number; started: number; date?: number } | null; loading: boolean }>({
     enabled, scope: deps, tick: 0, reply: null, last: null, loading: enabled,
   })
   if (state.enabled !== enabled || !sameDeps(state.scope, deps)) {
@@ -36,6 +35,7 @@ export function useResource<T>(load: ((signal: AbortSignal) => Promise<Reply<T>>
     const scope = currentDeps()
     const controller = new AbortController()
     reading.current = true
+    const started = performance.now()
     const pending = runLoad(controller.signal)
     if (!pending) {
       reading.current = false
@@ -50,7 +50,7 @@ export function useResource<T>(load: ((signal: AbortSignal) => Promise<Reply<T>>
         scope,
         tick,
         reply: r,
-        last: r.kind === 'ok' ? { body: r.body, at: new Date(), mono: performance.now(), date: r.date } : sameDeps(prev.scope, scope) ? prev.last : null,
+        last: r.kind === 'ok' ? { body: r.body, at: new Date(), mono: performance.now(), started, date: r.date } : sameDeps(prev.scope, scope) ? prev.last : null,
         loading: false,
       }))
     })

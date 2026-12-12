@@ -47,7 +47,9 @@ export function CandidateStatus({ status }: { status: string }) {
 }
 // CandidateFacts is the review step: what the draft change is based on, how it
 // differs from the active version, and its full document.
-export function CandidateFacts({ candidate, changes }: { candidate: Candidate; changes: Change[] | null }) {
+// inexact is a number in the change or the active version that the browser
+// rounded: a comparison or document shown from rounded numbers could mislead.
+export function CandidateFacts({ candidate, changes, inexact }: { candidate: Candidate; changes: Change[] | null; inexact?: string }) {
   return (
     <>
       <dl className="facts facts-inline">
@@ -74,7 +76,12 @@ export function CandidateFacts({ candidate, changes }: { candidate: Candidate; c
       </dl>
 
       <h3>Differences from the Active Version</h3>
-      {changes ? (
+      {inexact !== undefined ? (
+        <p className="notice tone-refused">
+          The number {inexact} cannot be shown exactly in this browser, so the differences and the full document are not shown. Review the stored
+          document with GET /admin/candidates/{candidate.id} before you put it on trial.
+        </p>
+      ) : changes ? (
         changes.length === 0 ? (
           <p className="hint">No differences.</p>
         ) : (
@@ -84,10 +91,12 @@ export function CandidateFacts({ candidate, changes }: { candidate: Candidate; c
         <p className="hint">No version is active to compare with.</p>
       )}
 
-      <details className="document">
-        <summary>Full Document</summary>
-        <CodeBlock label={`Change ${candidate.id} document`}>{JSON.stringify(candidate.document, null, 2)}</CodeBlock>
-      </details>
+      {inexact === undefined ? (
+        <details className="document">
+          <summary>Full Document</summary>
+          <CodeBlock label={`Change ${candidate.id} document`}>{JSON.stringify(candidate.document, null, 2)}</CodeBlock>
+        </details>
+      ) : null}
     </>
   )
 }
@@ -95,7 +104,8 @@ export function CandidateFacts({ candidate, changes }: { candidate: Candidate; c
 // OutcomeTitle says what an action on change id did. A trial's state is
 // told only from a status read after the answer (current) and the status's
 // versions on trial and active: an undone trial returns to an older version,
-// while a newer active version leaves how the trial ended unknown.
+// while a newer active version leaves how the trial ended unknown. A status
+// that names no active version (stored policy unreadable) tells nothing.
 export function OutcomeTitle(props: { outcome: Outcome; current: boolean; trial?: number; active?: number; withdrawn: boolean; id: number }) {
   const { outcome: o, active } = props
   if (o.provisional && (!props.current || props.trial === o.provisional)) {
@@ -104,6 +114,9 @@ export function OutcomeTitle(props: { outcome: Outcome; current: boolean; trial?
         Version {o.provisional} is on trial and active. Keep it before <Time value={o.deadline} />, at the top of this page, or it is undone.
       </p>
     )
+  }
+  if (o.provisional && active === undefined) {
+    return <p className="notice-title">Version {o.provisional} was put on trial. Its state now is unknown: the gateway status did not name the active version.</p>
   }
   if (o.provisional && active === o.provisional) return <p className="notice-title">Version {o.provisional} was put on trial and kept: it is the active policy.</p>
   if (o.provisional && active !== undefined && active < o.provisional) {

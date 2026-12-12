@@ -20,13 +20,15 @@ async function readCandidates(admin: Admin, signal: AbortSignal): Promise<Reply<
   }
 }
 
-// useValidatedCandidates lists the draft changes the gateway has validated;
-// read says the list has been read; refresh reads it again.
-export function useValidatedCandidates(admin: Admin): { items: Candidate[]; read: boolean; refresh: () => void } {
+// useValidatedCandidates lists the draft changes the gateway has validated,
+// from the last list read successfully, so a failed reread changes no choice
+// on screen; read says the latest read succeeded, failed that it did not;
+// refresh reads it again.
+export function useValidatedCandidates(admin: Admin): { items: Candidate[]; read: boolean; failed: boolean; refresh: () => void } {
   const drafts = useResource((signal) => readCandidates(admin, signal), [])
   const read = drafts.reply?.kind === 'ok'
-  const items = drafts.reply?.kind === 'ok' ? drafts.reply.body.items.filter((c) => c.status === 'validated') : []
-  return { items, read, refresh: drafts.refresh }
+  const items = drafts.last?.body.items.filter((c) => c.status === 'validated') ?? []
+  return { items, read, failed: drafts.failed, refresh: drafts.refresh }
 }
 
 export function parseCandidateChoice(value: string, candidates: readonly Candidate[]): number | null {
@@ -35,8 +37,12 @@ export function parseCandidateChoice(value: string, candidates: readonly Candida
   return candidates.some((c) => c.id === id) ? id : null
 }
 
-// candidateSaveRequest builds the POST /admin/candidates request with raw JSON text
-// so the gateway's strict decoder checks the exact document reviewed by the admin.
+// candidateBody is the save request body for raw JSON text, so the gateway's
+// strict decoder checks the exact document reviewed by the admin.
+export function candidateBody(rawPolicy: string): string {
+  return `{"policy":${rawPolicy}}`
+}
+
 export function candidateSaveRequest(rawPolicy: string, ifMatch?: string): MutationRequest {
-  return { method: 'POST', path: '/admin/candidates', rawBody: `{"policy":${rawPolicy}}`, ifMatch, key: newKey() }
+  return { method: 'POST', path: '/admin/candidates', rawBody: candidateBody(rawPolicy), ifMatch, key: newKey() }
 }

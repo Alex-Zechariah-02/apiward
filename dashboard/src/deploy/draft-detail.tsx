@@ -34,6 +34,8 @@ export function CandidateDetail(props: {
   id: number
   admin: ViewProps['admin']
   confirmed?: Revision
+  // confirmedInexact is a number in the active version that the browser rounded.
+  confirmedInexact?: string
   // trial and active are the gateway status's version on trial and active version.
   trial?: number
   active?: number
@@ -45,8 +47,7 @@ export function CandidateDetail(props: {
   const formId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   const detail = useResource((signal) => props.admin.get(`/admin/candidates/${props.id}`, decodeCandidate, signal), [props.id])
-  // replied is when the last answer arrived. Its changed() rereads the status
-  // and aborts a read begun earlier, so a status read after it is current.
+  // replied is when the last answer arrived: only a status read started after it is current.
   const [replied, setReplied] = useState<number>()
   const mutation = useMutation(props.admin, decodeOutcome, () => {
     setReplied(performance.now())
@@ -54,7 +55,7 @@ export function CandidateDetail(props: {
     props.changed()
   })
   const read = useGatewayState().last
-  const current = replied !== undefined && read !== null && read.mono > replied
+  const current = replied !== undefined && read !== null && read.started > replied
   const [seconds, setSeconds] = useState(String(defaultTrialSeconds))
   // step is where a usable change is in its guided path: review it, preview
   // its impact, then start its trial.
@@ -64,6 +65,7 @@ export function CandidateDetail(props: {
   const lastReply = mutation.phase.state === 'replied' ? mutation.phase.reply : undefined
   const secondsError = fieldError(lastReply, 'confirm_within_seconds')
   const candidate = detail.reply?.kind === 'ok' ? detail.reply.body : undefined
+  const inexact = (detail.reply?.kind === 'ok' ? detail.reply.inexact : undefined) ?? props.confirmedInexact
   const usable = candidate?.status === 'validated'
   const changes = props.confirmed?.document && candidate?.document ? differences(props.confirmed.document, candidate.document) : null
   // The riskiest trials are confirmed by typing a word: a policy that denies
@@ -126,7 +128,7 @@ export function CandidateDetail(props: {
       {candidate ? (
         <>
           {!guided || step === 0 ? (
-            <CandidateFacts candidate={candidate} changes={changes} />
+            <CandidateFacts candidate={candidate} changes={changes} inexact={inexact} />
           ) : null}
 
           {guided && step === 1 ? <ImpactPreview admin={props.admin} candidate={candidate.id} /> : null}

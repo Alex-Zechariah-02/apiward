@@ -217,8 +217,9 @@ export function Designer({
     setJsonError('')
   }
   const buffered = Object.keys(buffers).length > 0
-  // unapplied is JSON tab text not yet applied: leaving the tab applies it or stays on the tab.
-  const unapplied = editable && tab === 'json' && json !== serialised
+  // unapplied is JSON tab text not yet applied: leaving the tab applies it or
+  // stays on the tab. It is kept when the draft turns read-only, until discarded.
+  const unapplied = mode === 'draft' && tab === 'json' && json !== serialised
   // The confirmed policy moves on after an activation or a rollback. A draft
   // with nothing of its own to keep follows it, so no stale change is staged
   // later. A draft with its own changes, unapplied JSON or buffered field text
@@ -330,7 +331,11 @@ export function Designer({
     }
   }
   function applyJson(): boolean {
-    if (!editable || !draft || json === serialised) return true
+    if (!draft || json === serialised) return true
+    if (!editable) {
+      setJsonError('The Designer is read-only now, so this text cannot be applied. Copy it, then use Discard.')
+      return false
+    }
     const large = sizeProblem('document', new TextEncoder().encode(json).length, limit)
     if (large) {
       setJsonError(large)
@@ -516,7 +521,11 @@ export function Designer({
             </p>
           ) : null}
           {unapplied ? (
-            <p className="hint">Apply the JSON to update the draft before saving.</p>
+            <p className="hint">
+              {editable
+                ? 'Apply the JSON to update the draft before saving.'
+                : 'This JSON was not applied, and the Designer is read-only now. Copy it before you discard it.'}
+            </p>
           ) : null}
           {stale ? (
             <StaleNotice

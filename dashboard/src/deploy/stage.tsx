@@ -11,7 +11,7 @@ import { describedBy, Field } from '../shared/ui'
 import { Confirm } from '../shared/dialogs'
 import { MutationResult, Receipt } from '../shared/replies'
 import type { ViewProps } from '../app/views'
-import { candidateSaveRequest } from '../policy/candidates'
+import { candidateBody, candidateSaveRequest } from '../policy/candidates'
 
 export function StageForm(props: {
   admin: ViewProps['admin']
@@ -76,6 +76,10 @@ export function StageForm(props: {
   }, [shown])
   const editor = useRef<HTMLTextAreaElement>(null)
   const mutation = useMutation(props.admin, decodeStaged, props.changed)
+  // unresolved is a save of this same text that got no answer: a new save
+  // would carry a new request key and could store a second draft change.
+  const phase = mutation.phase
+  const unresolved = phase.state === 'replied' && phase.reply.kind === 'unknown' && phase.request.rawBody === candidateBody(text)
   // limit is the gateway's own policy size limit; until it is read, only the gateway checks the size.
   const limit = usePolicyLimit(props.admin)
   const [fileProblem, setFileProblem] = useState('')
@@ -204,10 +208,15 @@ export function StageForm(props: {
             </div>
           ) : null}
           <div className="actions">
-            <button type="submit" className="btn btn-primary" disabled={mutation.pending || base === undefined || empty}>
+            <button type="submit" className="btn btn-primary" disabled={mutation.pending || base === undefined || empty || unresolved}>
               {mutation.pending ? 'Saving…' : 'Save Draft and Check'}
             </button>
           </div>
+          {unresolved ? (
+            <p className="hint">
+              The last save of this document got no answer. Send the identical request again below, or change the document to save it as a new draft.
+            </p>
+          ) : null}
           </form>
       </details>
       <Confirm

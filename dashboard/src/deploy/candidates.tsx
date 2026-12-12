@@ -171,7 +171,7 @@ export function Candidates({ admin, can, handoff }: ViewProps & { handoff?: Hand
       </section>
 
       {selected !== null ? (
-        <CandidateDetail key={selected} id={selected} admin={admin} confirmed={confirmed} trial={status?.provisional} active={status?.confirmed} ifMatch={ifMatch} mode={status?.state} manage={manage} changed={refresh} />
+        <CandidateDetail key={selected} id={selected} admin={admin} confirmed={confirmed} confirmedInexact={policy.reply?.kind === 'ok' ? policy.reply.inexact : undefined} trial={status?.provisional} active={status?.confirmed} ifMatch={ifMatch} mode={status?.state} manage={manage} changed={refresh} />
       ) : null}
 
       {manage ? <StageForm admin={admin} ifMatch={ifMatch} handoff={handoff} confirmed={confirmed} inexact={policy.reply?.kind === 'ok' ? policy.reply.inexact : undefined} changed={refresh} review={setSelected} /> : null}

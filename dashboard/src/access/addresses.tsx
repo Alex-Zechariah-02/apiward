@@ -9,7 +9,7 @@ import { memoryKey, ViewMemory, type MemoryKey } from '../shared/memory'
 import { Badge, Field, TableScroll } from '../shared/ui'
 import { Confirm } from '../shared/dialogs'
 import { MutationResult, Problem } from '../shared/replies'
-import { Time, Zone } from '../shared/time'
+import { gatewayNow, Time, Zone } from '../shared/time'
 import type { ViewProps } from '../app/views'
 import { maxReasonChars, useBlockAction } from './block-action'
 import { decodeBlockedAddress, decodeListedAddress, decodeUnblockedAddress } from './decode'
@@ -88,6 +88,11 @@ export function BlockedSwitch({ view, onView }: { view: 'accounts' | 'addresses'
   )
 }
 
+// expiryMarginMs lets the gateway's clock pass a block's expiry before the reread.
+const expiryMarginMs = 1000
+// maxWaitMs is the longest wait setTimeout keeps; a later expiry is waited for in steps.
+const maxWaitMs = 2_147_483_647
+
 // Handed is an address another page asked to block: a new object for each
 // handover, so handing the same address over twice opens the dialog twice.
 export type Handed = { address: string }
@@ -99,6 +104,16 @@ export function useAddressList(admin: ViewProps['admin']) {
   const list = useResource((signal) => admin.get('/admin/blocked-addresses', decodeList(decodeListedAddress), signal), [])
   const state = useGatewayState()
   useRereadWhen(state.version, list.refresh)
+  // A temporary block that ends changes no status: the list is read again
+  // just after the earliest expiry it shows.
+  const read = list.last
+  useEffect(() => {
+    const ends = read?.body.items.flatMap((entry) => (entry.expires_at ? [Date.parse(entry.expires_at)] : [])).filter(Number.isFinite) ?? []
+    if (ends.length === 0) return
+    const wait = Math.min(Math.max(0, Math.min(...ends) - gatewayNow(read)) + expiryMarginMs, maxWaitMs)
+    const timer = window.setTimeout(list.refresh, wait)
+    return () => window.clearTimeout(timer)
+  }, [read, list.refresh])
   return list
 }
 
