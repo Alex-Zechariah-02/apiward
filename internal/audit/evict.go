@@ -127,7 +127,7 @@ func (r *archiver) underPressure(files []RotatedFile, seen uint64) eviction {
 		{r.dir, archiveDisk, archiveErr},
 	} {
 		state := r.log.currentHealth()
-		full := root.dir == r.live && (state == healthNoSpace || state == healthDown) && fails != seen
+		full := sameFolder(root.dir, r.live) && (state == healthNoSpace || state == healthDown) && fails != seen
 		if root.err != nil || !full && !root.space.Below(r.minFree, floor) {
 			continue
 		}

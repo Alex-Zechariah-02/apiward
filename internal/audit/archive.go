@@ -169,7 +169,7 @@ func (r *archiver) archive(f RotatedFile) error {
 	var e Event
 	var err error
 	where := placeLive
-	if r.usable.Load() && r.dir != r.live {
+	if r.usable.Load() && !sameFolder(r.dir, r.live) {
 		e, err = r.store(f)
 		switch {
 		case err == nil:

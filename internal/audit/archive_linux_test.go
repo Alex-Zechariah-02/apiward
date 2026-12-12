@@ -1,5 +1,6 @@
 // Linux archive folder tests: a folder the gateway can write to but not
-// list, and a folder it cannot search, which does not stop rotation.
+// list, and a folder it cannot search or resolve, which does not stop
+// rotation.
 
 //go:build linux
 
@@ -56,6 +57,30 @@ func TestRotationSkipsUnsearchableArchive(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	a := OpenAudit(path, Settings{MaxBytes: 4 << 10, MaxFiles: 8, WhenFull: FullEvict, Storage: Storage{Archive: archive}})
+	t.Cleanup(func() {
+		if err := a.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	commitUntil(t, a, func() bool { return len(stored(t, path, archive, dir)) >= 2 })
+}
+
+// An archive folder under a link loop resolves no names: rotation treats
+// it as unsearchable and keeps naming files in the log folder.
+func TestRotationSkipsLoopedArchive(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	loop := filepath.Join(dir, "loop")
+	back := filepath.Join(dir, "back")
+	if err := os.Symlink(back, loop); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(loop, back); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(loop, "archive")
 	a := OpenAudit(path, Settings{MaxBytes: 4 << 10, MaxFiles: 8, WhenFull: FullEvict, Storage: Storage{Archive: archive}})
 	t.Cleanup(func() {
 		if err := a.Close(context.Background()); err != nil {

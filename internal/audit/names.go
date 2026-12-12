@@ -220,8 +220,8 @@ func anyExists(dirs []string, names ...string) (bool, error) {
 			if err == nil {
 				return true, nil
 			}
-			// An archive folder this user cannot search hides its names; vacant keeps a different file there.
-			if i > 0 && errors.Is(err, fs.ErrPermission) {
+			// An archive folder this user cannot search, or whose path does not resolve (a link loop), hides its names; vacant keeps a different file there.
+			if i > 0 && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 				break
 			}
 			// A folder that is missing, or is a file, holds no such name.
