@@ -61,7 +61,7 @@ func (c *Controller) expire(g *compile.Generation) {
 	defer c.mu.Unlock()
 	now := c.clock.Now()
 	// After BeginStop no generation is published, so this is never g.
-	if c.current.Load() != g {
+	if c.generation() != g {
 		return
 	}
 	if !g.Expired(now) {
@@ -73,7 +73,7 @@ func (c *Controller) expire(g *compile.Generation) {
 	}
 	// The generation expired, so a stored deadline must have passed and been
 	// ended above. If none had, runtime and stored state disagree.
-	if c.current.Load() == g {
+	if c.generation() == g {
 		c.unavailable("deadline_mismatch", fmt.Sprintf("generation %s expired but no stored deadline has passed", g.ID()))
 	}
 }
@@ -137,7 +137,6 @@ func (c *Controller) endProvisional(ctx context.Context, t store.TransitionRecor
 	fault.CrashPoint(stage + "-after-commit")
 
 	c.publishGeneration(g)
-	c.state.Store(store.ModeNormal)
 	c.scheduleDeadline(g)
 	c.warn(g)
 	fault.CrashPoint(stage + "-after-swap")

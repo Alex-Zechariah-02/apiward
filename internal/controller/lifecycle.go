@@ -165,8 +165,7 @@ func (c *Controller) BeginStop() {
 	}
 	c.phase = phaseStopping
 	c.observations.Close()
-	c.state.Store(stateStopping)
-	c.current.Store(nil)
+	c.serve(stateStopping, nil)
 	if c.timer != nil {
 		c.timer.Stop()
 	}
@@ -193,7 +192,7 @@ func (c *Controller) shutdown(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.phase = phaseStopped
-	c.state.Store(stateStopped)
+	c.serve(stateStopped, nil)
 	errs := []error{err, saveErr}
 	// A controller stopped before Open finished holds no audit log; Open
 	// closes what it opened when it sees the stop.
@@ -239,15 +238,18 @@ const (
 // still refuse every request its policy denies, and the next request may
 // still fail; this is an observation, not a promise.
 func (c *Controller) Admission() string {
-	state := c.mode()
-	switch state {
+	snapshot := c.served.Load()
+	if snapshot == nil {
+		return AdmissionUnavailable
+	}
+	switch snapshot.state {
 	case store.ModeNormal:
 	case store.ModeBootstrap, store.ModeRecovery, stateStopping, stateStopped:
-		return state
+		return snapshot.state
 	default:
 		return AdmissionUnavailable
 	}
-	g := c.current.Load()
+	g := snapshot.generation
 	switch {
 	case g == nil:
 		return AdmissionUnavailable
@@ -264,8 +266,7 @@ func (c *Controller) Admission() string {
 // only to the log and the security record.
 // A state a later read can clear is retried (scheduleRetry).
 func (c *Controller) unavailable(code, detail string) {
-	c.state.Store(code)
-	c.current.Store(nil)
+	c.serve(code, nil)
 	c.logger.Error("protected admission unavailable", "reason", code, "detail", detail)
 	c.audit.Record(audit.Event{Kind: "controller.unavailable", Reason: code, Error: detail})
 	c.scheduleRetry(code)
@@ -285,13 +286,9 @@ func (c *Controller) State() string { return c.mode() }
 
 // mode reads the deployment mode; "" before the first is set.
 func (c *Controller) mode() string {
-	value := c.state.Load()
-	if value == nil {
+	snapshot := c.served.Load()
+	if snapshot == nil {
 		return ""
 	}
-	state, ok := value.(string)
-	if !ok {
-		return AdmissionUnavailable
-	}
-	return state
+	return snapshot.state
 }

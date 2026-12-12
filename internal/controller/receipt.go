@@ -101,7 +101,7 @@ func (c *Controller) replayGeneration(ctx context.Context, previous store.Transi
 	if !slices.Contains(kinds[:], previous.Kind) {
 		return "", nil
 	}
-	g := c.current.Load()
+	g := c.generation()
 	if g == nil {
 		return "", nil
 	}

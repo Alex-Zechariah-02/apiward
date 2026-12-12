@@ -18,7 +18,16 @@ import (
 )
 
 // Current returns the published generation, or nil when nothing may be served.
-func (c *Controller) Current() *compile.Generation { return c.current.Load() }
+func (c *Controller) Current() *compile.Generation { return c.generation() }
+
+// generation returns the published generation, or nil when none is served.
+func (c *Controller) generation() *compile.Generation {
+	snapshot := c.served.Load()
+	if snapshot == nil {
+		return nil
+	}
+	return snapshot.generation
+}
 
 // Clock returns the trusted clock shared by the publisher and its readers.
 func (c *Controller) Clock() *compile.Clock { return c.clock }

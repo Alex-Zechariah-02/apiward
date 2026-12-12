@@ -233,7 +233,6 @@ func (c *Controller) publishOverrides(ctx context.Context, t store.TransitionRec
 	fault.CrashPoint(stage + "-after-commit")
 
 	c.publishGeneration(g)
-	c.state.Store(store.ModeNormal)
 	c.scheduleDeadline(g)
 	fault.CrashPoint(stage + "-after-swap")
 	c.markPublished(ctx, t.ID, now)

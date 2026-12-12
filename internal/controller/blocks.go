@@ -147,7 +147,7 @@ func (c *Controller) readKeys() (pipeline.KeySnapshot, []string, error) {
 	if err != nil {
 		return pipeline.KeySnapshot{}, nil, err
 	}
-	if g := c.current.Load(); g != nil {
+	if g := c.generation(); g != nil {
 		if err := g.CheckNetwork(network); err != nil {
 			return pipeline.KeySnapshot{}, nil, err
 		}

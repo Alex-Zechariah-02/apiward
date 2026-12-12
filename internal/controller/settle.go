@@ -157,7 +157,6 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 	fault.CrashPoint(stage + "-after-commit")
 
 	c.publishGeneration(g)
-	c.state.Store(store.ModeNormal)
 	c.scheduleDeadline(g)
 	if d.timeout != nil {
 		c.warn(g)
@@ -190,7 +189,7 @@ func (c *Controller) settleIntents(ctx context.Context, records []store.Transiti
 	var recorded map[string]bool
 	// Before authority is restored, the previous attempt may have logged
 	// some intents and stopped without committing the endings.
-	if c.current.Load() == nil {
+	if c.generation() == nil {
 		wanted := make(map[string]audit.TransitionMatch, len(records))
 		for _, t := range records {
 			wanted[t.ID] = audit.TransitionMatch{Kind: audit.TransitionIntent}

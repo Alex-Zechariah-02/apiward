@@ -30,24 +30,28 @@ func (c *Controller) markPublished(ctx context.Context, id string, now time.Time
 	}
 }
 
+// serve publishes state and g as the one snapshot readers load.
+func (c *Controller) serve(state string, g *compile.Generation) {
+	c.served.Store(&served{state: state, generation: g})
+}
+
 func (c *Controller) publishGeneration(g *compile.Generation) {
 	c.observations.SetPermitted(g)
-	c.current.Store(g)
+	c.serve(store.ModeNormal, g)
 }
 
 // publishAuthority compiles committed authority, the active base with its
-// active overrides, and swaps it in.
-func (c *Controller) publishAuthority(a store.Authority) bool {
+// active overrides, swaps it in and returns it; nil when it does not compile.
+func (c *Controller) publishAuthority(a store.Authority) *compile.Generation {
 	g, err := authorityGenerationWith(c.Network(), a, a.Overrides, c.config.Limits, c.config.Modules)
 	if err != nil {
 		c.unavailable("policy_invalid", fmt.Sprintf("stored revision %d with overrides %v: %v", a.Revision, overrideIDs(a.Overrides), err))
-		return false
+		return nil
 	}
 	c.publishGeneration(g)
-	c.state.Store(store.ModeNormal)
 	c.scheduleDeadline(g)
 	c.warn(g)
-	return true
+	return g
 }
 
 // warn logs the compiler's warnings for a newly published base, so the start
@@ -121,7 +125,6 @@ func (c *Controller) publish(ctx context.Context, t store.TransitionRecord, poli
 
 	g := unlabelled.Relabel(revision, unlabelled.Overrides())
 	c.publishGeneration(g)
-	c.state.Store(store.ModeNormal)
 	c.scheduleDeadline(g)
 	c.warn(g)
 	fault.CrashPoint("after-swap")

@@ -32,11 +32,9 @@ const (
 	// activation. A shorter period only brings the automatic rollback forward;
 	// the upper bound limits how long an unconfirmed policy can serve.
 	minConfirmSeconds = 1
-	// MaxConfirmSeconds is the longest confirm period an activation may ask
-	// for, in seconds.
+	// MaxConfirmSeconds bounds the confirm period an activation may ask for, in seconds.
 	MaxConfirmSeconds = 24 * 60 * 60
-	// stateStopping is the state of a controller whose stop has begun, and
-	// stateStopped the state after Stop.
+	// stateStopping is published when the stop begins, stateStopped after it.
 	stateStopping = "stopping"
 	stateStopped  = "stopped"
 	// Unavailable states set in more than one place; see retryable.
@@ -53,8 +51,7 @@ type Config struct {
 	AdminListen          string
 	AdminIdleTimeout     time.Duration
 	AdminSessionLifetime time.Duration
-	// AdminSessions is how many sessions one administrator may hold; zero
-	// takes session.DefaultPerAdmin.
+	// AdminSessions bounds an administrator's sessions; zero takes session.DefaultPerAdmin.
 	AdminSessions int
 	AuditTimeout  time.Duration
 	AuditMaxBytes int64
@@ -114,6 +111,12 @@ type Config struct {
 	DataCertificateExpiry func() (time.Time, bool)
 }
 
+// served is the state and generation the controller publishes as one snapshot.
+type served struct {
+	state      string
+	generation *compile.Generation
+}
+
 // Controller is the only component that changes the effective policy. It owns
 // the database, compiles generations and publishes them by atomic pointer
 // swap. Request handlers only read the current pointer.
@@ -125,7 +128,7 @@ type Controller struct {
 	config Config
 	clock  *compile.Clock
 
-	current atomic.Pointer[compile.Generation]
+	served atomic.Pointer[served]
 
 	// Trust and account containment are published independently of policy;
 	// keys holds the trust material one request captures together.
@@ -145,10 +148,7 @@ type Controller struct {
 	// lifecycle changes of Start and Stop: one order of changes is what keeps
 	// the activation and override races decidable; AdminWriteTimeout bounds
 	// a waiting admin request.
-	mu sync.Mutex
-	// state holds a string: a deployment mode, or the reason no authority
-	// is served. Written under mu, read without it (see State).
-	state     atomic.Value
+	mu        sync.Mutex
 	phase     phase // the lifecycle; see phase
 	ownership *os.File
 	store     *store.DB

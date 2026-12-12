@@ -53,8 +53,11 @@ func (c *Controller) reconcile(now time.Time) {
 		}
 	}
 	// If nothing ended above, nothing is published yet.
-	if c.current.Load() == nil && !c.publishAuthority(a) {
-		return
+	g := c.generation()
+	if g == nil {
+		if g = c.publishAuthority(a); g == nil {
+			return
+		}
 	}
 	ids, err := c.store.Unpublished(ctx)
 	if err != nil {
@@ -71,7 +74,6 @@ func (c *Controller) reconcile(now time.Time) {
 		c.unavailable(stateStore, fmt.Sprintf("recording clock high-water mark: %v", err))
 		return
 	}
-	g := c.current.Load()
 	c.audit.Record(audit.Event{Kind: "controller.reconciled", Generation: g.ID(), Revision: g.Revision()})
 }
 
