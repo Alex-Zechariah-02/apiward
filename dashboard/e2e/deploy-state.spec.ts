@@ -1,6 +1,7 @@
 // What the change and temporary-rule pages keep when something else moves:
 // a policy file read that finishes around an edit, a temporary rule dialog
-// whose policy drops the role it showed, and a dialog open when a trial starts.
+// whose policy drops the role it showed, an Add button that waits for the policy
+// read of a kept version, and a dialog open when a trial starts.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
@@ -117,6 +118,8 @@ test.describe.serial('deploy state', () => {
     const closed = document.operations.find((operation) => !document.permits.some((permit) => permit.role === first && permit.operation === operation.id))
     if (!closed) throw new Error(`expected an endpoint ${first} may not call`)
     await wizard.getByLabel('Endpoint', { exact: true }).selectOption(closed.id)
+    const offered = wizard.getByLabel('Role', { exact: true }).locator('option')
+    expect(await offered.evaluateAll((options) => options.map((option) => option.getAttribute('value')))).toEqual(document.roles.map((role) => role.id))
     await wizard.getByRole('button', { name: 'Next', exact: true }).click()
     await wizard.getByRole('button', { name: 'Next', exact: true }).click()
     const facts = wizard.locator('.review-facts')
@@ -124,6 +127,32 @@ test.describe.serial('deploy state', () => {
     await expect(facts.getByText(dropped, { exact: true })).toHaveCount(0)
     await admin.keyboard.press('Escape')
     await expect(wizard).toHaveCount(0)
+  })
+
+  test('a temporary rule dialog opens only once the policy read matches the kept version', async () => {
+    await go(admin, 'Temporary Rules')
+    const main = admin.getByRole('main')
+    const add = main.getByRole('button', { name: 'Add a Temporary Rule', exact: true })
+    await expect(add).toBeEnabled()
+    const document = await activePolicy()
+    document.permits = document.permits.filter((permit) => permit !== document.permits[0])
+    // Policy reads wait for release, so the page shows the kept version's rules beside the policy before it.
+    let release = () => {}
+    const held = new Promise<void>((done) => {
+      release = done
+    })
+    await admin.route('**/admin/policy', async (route) => {
+      if (route.request().method() === 'GET') await held
+      // A read the page abandoned while held has no request left to continue.
+      await route.continue().catch(() => undefined)
+    })
+    await startTrial(document)
+    const kept = await resolveTrial('confirm')
+    await expect(main.getByText(`On version ${kept}`, { exact: true })).toBeVisible()
+    await expect(add).toBeDisabled()
+    release()
+    await admin.unroute('**/admin/policy')
+    await expect(add).toBeEnabled()
   })
 
   test('a trial starting closes an open temporary rule dialog', async () => {
