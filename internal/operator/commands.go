@@ -42,10 +42,14 @@ type Config struct {
 	AuditLog      string
 	AuditMaxBytes int64
 	AuditMaxFiles int
-	AuditWhenFull string
-	AuditAppend   bool
-	AuditTimeout  time.Duration
-	KeyFiles      []string
+	// AuditOutcomeWindow is the gateway's outcome window: a command that
+	// opens the audit log first records the outcomes an unclean stop left
+	// unknown.
+	AuditOutcomeWindow time.Duration
+	AuditWhenFull      string
+	AuditAppend        bool
+	AuditTimeout       time.Duration
+	KeyFiles           []string
 	// IdentityKey is the identity assertion's signing key file, which
 	// install creates when it is missing; empty when signing is off.
 	IdentityKey string
@@ -83,7 +87,7 @@ func (o *operatorContext) openAudit() error {
 	if err != nil {
 		return fmt.Errorf("loading the checkpoint signer: %w", err)
 	}
-	o.audit = audit.OpenAudit(o.config.AuditLog, audit.Settings{MaxBytes: o.config.AuditMaxBytes, MaxFiles: o.config.AuditMaxFiles, WhenFull: o.config.AuditWhenFull, Append: o.config.AuditAppend, Signer: signer})
+	o.audit = audit.OpenAudit(o.config.AuditLog, audit.Settings{MaxBytes: o.config.AuditMaxBytes, MaxFiles: o.config.AuditMaxFiles, WhenFull: o.config.AuditWhenFull, Append: o.config.AuditAppend, OutcomeWindow: o.config.AuditOutcomeWindow, Signer: signer})
 	return nil
 }
 
@@ -141,7 +145,7 @@ func randomHex(n int) string {
 func runInstall(o *operatorContext, flags map[string]string) (code int, err error) {
 	name := flags["admin"]
 	if !store.IsAdminName(name) {
-		return 1, fmt.Errorf("administrator name %q is not valid", name)
+		return 1, errors.New("administrator name is not valid")
 	}
 	// An installed deployment is refused before the key: a new key there
 	// would replace the identity its upstreams trust. CreateStore's

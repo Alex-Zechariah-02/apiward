@@ -3,7 +3,7 @@
 package store
 
 import (
-	"fmt"
+	"errors"
 	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
@@ -59,7 +59,7 @@ func ParsePermissions(list string) (Permission, error) {
 			}
 		}
 		if !found {
-			return 0, fmt.Errorf("unknown permission %q", name)
+			return 0, errors.New("unknown permission name")
 		}
 	}
 	return p, nil

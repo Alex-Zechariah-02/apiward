@@ -20,7 +20,7 @@ const enrolmentPrefix = "enrolment secret for "
 func runEnrol(o *operatorContext, flags map[string]string) (code int, err error) {
 	name := flags["admin"]
 	if !store.IsAdminName(name) {
-		return 1, fmt.Errorf("administrator name %q is not valid", name)
+		return 1, errors.New("administrator name is not valid")
 	}
 	permissions, err := store.ParsePermissions(flags["permissions"])
 	if err != nil {
@@ -65,7 +65,7 @@ func runEnrol(o *operatorContext, flags map[string]string) (code int, err error)
 func runDisable(o *operatorContext, flags map[string]string) (code int, err error) {
 	name := flags["admin"]
 	if !store.IsAdminName(name) {
-		return 1, fmt.Errorf("administrator name %q is not valid", name)
+		return 1, errors.New("administrator name is not valid")
 	}
 	st, err := store.OpenStore(o.ctx, o.config.Database)
 	if err != nil {

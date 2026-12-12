@@ -270,6 +270,7 @@ func operatorConfig(cfg nativeConfig) operator.Config {
 		keys[i] = key.PublicKeyFile
 	}
 	return operator.Config{Database: c.Database, AuditLog: c.AuditLog, AuditMaxBytes: c.AuditMaxBytes,
-		AuditMaxFiles: c.AuditMaxFiles, AuditWhenFull: c.AuditWhenFull, AuditAppend: c.AuditAppend, AuditTimeout: c.AuditTimeout, KeyFiles: keys,
+		AuditMaxFiles: c.AuditMaxFiles, AuditOutcomeWindow: c.AuditOutcomeWindow, AuditWhenFull: c.AuditWhenFull, AuditAppend: c.AuditAppend,
+		AuditTimeout: c.AuditTimeout, KeyFiles: keys,
 		IdentityKey: cfg.identityKey, Signer: cfg.checkpointSigner}
 }
