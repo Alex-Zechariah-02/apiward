@@ -199,16 +199,6 @@ export function Designer({
       })
     }
   }, [draft, current, policy.reply, setDraft])
-  // The confirmed policy moves on after an activation or a rollback. A draft
-  // with nothing of its own to keep follows it, so no stale change is staged
-  // later; a draft with its own changes is kept and the notice below says so.
-  useEffect(() => {
-    if (!draft || !current?.document || draft.baseRevision === current.id) return
-    const document = canonical(draft.document)
-    if (document === canonical(draft.base) || document === canonical(current.document)) {
-      setDraft({ document: copy(current.document), base: copy(current.document), baseRevision: current.id })
-    }
-  }, [draft, current, setDraft])
   const serialised = document ? JSON.stringify(document, null, 2) : ''
   // The JSON view shows the draft afresh whenever the draft or the shown version changes.
   const [synced, setSynced] = useState<{ serialised: string; mode: Mode } | null>(null)
@@ -218,15 +208,28 @@ export function Designer({
     setJsonError('')
   }
   const buffered = Object.keys(buffers).length > 0
+  // unapplied is JSON tab text not yet applied: leaving the tab applies it or stays on the tab.
+  const unapplied = editable && tab === 'json' && json !== serialised
+  // The confirmed policy moves on after an activation or a rollback. A draft
+  // with nothing of its own to keep follows it, so no stale change is staged
+  // later. A draft with its own changes, unapplied JSON or buffered field text
+  // is kept, and the notice below says so.
   useEffect(() => {
-    if ((!dirty || saved) && !buffered && !(editable && tab === 'json' && json !== serialised)) return
+    if (!draft || !current?.document || draft.baseRevision === current.id || unapplied || buffered) return
+    const document = canonical(draft.document)
+    if (document === canonical(draft.base) || document === canonical(current.document)) {
+      setDraft({ document: copy(current.document), base: copy(current.document), baseRevision: current.id })
+    }
+  }, [draft, current, setDraft, unapplied, buffered])
+  useEffect(() => {
+    if ((!dirty || saved) && !buffered && !unapplied) return
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault()
       event.returnValue = ''
     }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty, saved, buffered, editable, tab, json, serialised])
+  }, [dirty, saved, buffered, unapplied])
   if (mode === 'provisional' && pendingId === undefined) setMode('confirmed')
 
   const select = useCallback((key: BoxKey) => {
@@ -388,9 +391,9 @@ export function Designer({
     issues.length === 0 &&
     !mutation.pending &&
     !(phase.state === 'replied' && phase.reply.kind === 'unknown') &&
-    !(tab === 'json' && json !== serialised)
+    !unapplied
   const canDiscard =
-    !!draft && (dirty || draft.baseRevision !== current?.id || (tab === 'json' && json !== serialised) || Object.keys(buffers).length > 0)
+    !!draft && (dirty || draft.baseRevision !== current?.id || unapplied || buffered)
 
   return (
     <ProfilesContext.Provider value={profiles.last?.body.items ?? (profiles.failed ? null : undefined)}>
@@ -497,7 +500,7 @@ export function Designer({
               Read-only. Editing needs the “{permissionWords.manage_policy}” permission (manage_policy).
             </p>
           ) : null}
-          {tab === 'json' && editable && json !== serialised ? (
+          {unapplied ? (
             <p className="hint">Apply the JSON to update the draft before saving.</p>
           ) : null}
           {stale ? (

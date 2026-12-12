@@ -91,12 +91,17 @@ export function BlockedSwitch({ view, onView }: { view: 'accounts' | 'addresses'
 // handover, so handing the same address over twice opens the dialog twice.
 export type Handed = { address: string }
 
+// useAddressList reads the blocked addresses. The Blocking page owns the
+// read, so its Refresh and read time cover this view.
+export function useAddressList(admin: ViewProps['admin']) {
+  return useResource((signal) => admin.get('/admin/blocked-addresses', decodeList(decodeBlockedAddress), signal), [])
+}
+
 // AddressesPanel lists the blocked addresses. handed opens its block dialog
 // once; the Blocking page forgets it when the view changes, so coming back to
 // this panel does not open the dialog again.
-export function AddressesPanel({ admin, can, handed }: ViewProps & { handed: Handed | null }) {
+export function AddressesPanel({ admin, can, handed, list }: ViewProps & { handed: Handed | null; list: ReturnType<typeof useAddressList> }) {
   const id = useId()
-  const list = useResource((signal) => admin.get('/admin/blocked-addresses', decodeList(decodeBlockedAddress), signal), [])
   const action = useBlockAction({
     admin,
     endpoint: '/admin/blocked-addresses',

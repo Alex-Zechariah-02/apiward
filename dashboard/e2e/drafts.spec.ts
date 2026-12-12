@@ -77,7 +77,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await expect(page.getByText('endpoints: changed orders.all')).toBeVisible()
     expect(JSON.parse(await page.getByLabel('Complete Policy Document (JSON)').inputValue())).toEqual(mine)
     await capture('designer-stale-revision')
-    await page.getByRole('button', { name: `Keep my draft and base it on r${newRevision}`, exact: true }).click()
+    await page.getByRole('button', { name: `Keep My Draft and Base It on Version ${newRevision}`, exact: true }).click()
     const candidate = await stagedDraft()
     expect((await api('GET', `/admin/candidates/${candidate}`)).body.document).toEqual(mine)
     await restoreBaseline()

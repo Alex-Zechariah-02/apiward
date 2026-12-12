@@ -14,7 +14,7 @@ import { ReadStamp, Time, Zone } from '../shared/time'
 import type { ViewProps } from '../app/views'
 import { decodeRequestEvent } from '../monitor/decode'
 import { reasonOf, RequestLine, type RequestEvent } from '../monitor/requests'
-import { addressHandoff, AddressesPanel, BlockedSwitch, useHandoff, type Handed } from './addresses'
+import { addressHandoff, AddressesPanel, BlockedSwitch, useAddressList, useHandoff, type Handed } from './addresses'
 import { maxReasonChars, useBlockAction } from './block-action'
 import { decodeBlockedAccount, decodeUnblockedAccount } from './decode'
 
@@ -38,10 +38,17 @@ export function BlockingView(props: ViewProps) {
   const [query, setQuery] = useState('')
   const [show, setShow] = useState<'all' | 'blocked' | 'seen'>('all')
   const recent = useResource((signal) => admin.get(`/admin/events?limit=${recentLimit}`, decodePage(decodeRequestEvent), signal), [])
+  const addresses = useAddressList(admin)
+  // Refresh and the read time follow the view on show.
   const refresh = () => {
+    if (view === 'addresses') {
+      addresses.refresh()
+      return
+    }
     list.refresh()
     recent.refresh()
   }
+  const stamped = view === 'addresses' ? addresses : list
   const action = useBlockAction({
     admin,
     endpoint: '/admin/blocked-accounts',
@@ -87,7 +94,7 @@ export function BlockingView(props: ViewProps) {
   return (
     <>
       <PageHeader title="Blocking" lede="Block or unblock accounts and client addresses; a block applies at every endpoint at once.">
-        <ReadStamp okAt={list.last?.at ?? null} failed={list.failed} loading={list.loading} onRefresh={refresh} />
+        <ReadStamp okAt={stamped.last?.at ?? null} failed={stamped.failed} loading={stamped.loading} onRefresh={refresh} />
         {manage && view === 'accounts' ? (
           <button type="button" className="btn btn-primary btn-small" onClick={() => action.openBlock()}>
             Block an Account
@@ -101,7 +108,7 @@ export function BlockingView(props: ViewProps) {
           setHandedAddress(null)
         }}
       />
-      {view === 'addresses' ? <AddressesPanel {...props} handed={handedAddress} /> : null}
+      {view === 'addresses' ? <AddressesPanel {...props} handed={handedAddress} list={addresses} /> : null}
       {view === 'accounts' && list.reply && list.reply.kind !== 'ok' ? <Problem reply={list.reply} /> : null}
       {view === 'accounts' && recent.reply && recent.reply.kind !== 'ok' ? <Problem reply={recent.reply} /> : null}
       <MutationResult

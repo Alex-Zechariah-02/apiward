@@ -79,7 +79,7 @@ test.describe.serial('Saved draft changes', () => {
     await resolve(page, 'confirm')
     const newRevision = (await currentPolicy()).id
     await designer()
-    await page.getByRole('button', { name: `Keep my draft and base it on r${newRevision}`, exact: true }).click()
+    await page.getByRole('button', { name: `Keep My Draft and Base It on Version ${newRevision}`, exact: true }).click()
     await expect(page.getByText('Saved as a draft change', { exact: true })).toHaveCount(0)
     const second = await stagedDraft()
     expect(second).not.toBe(first)

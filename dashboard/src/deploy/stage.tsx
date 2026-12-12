@@ -25,6 +25,10 @@ export function StageForm(props: {
 }) {
   const id = useId()
   const [text, setText] = useState(props.handoff?.draft ?? '')
+  // base is the active version's ETag when the editor's text arrived: the
+  // version the text was written against. Saving sends it, so text written
+  // against an older version is refused instead of undoing a newer one.
+  const [base, setBase] = useState<string | undefined>(undefined)
   // replacing is the document waiting to replace typed text: the active
   // version, or a draft handed over while the editor held other text.
   const [replacing, setReplacing] = useState<{ from: 'confirmed' } | { from: 'handoff'; draft: string } | null>(null)
@@ -47,11 +51,17 @@ export function StageForm(props: {
     if (draft !== undefined && draft !== text) {
       if (text.trim() === '') {
         setText(draft)
+        setBase(props.ifMatch)
         setAdvanced(true)
         setShown(props.handoff)
       } else setReplacing({ from: 'handoff', draft })
     }
   }
+  const empty = text.trim() === ''
+  if (empty && base !== undefined) setBase(undefined)
+  if (!empty && base === undefined && props.ifMatch !== undefined) setBase(props.ifMatch)
+  const stale = base !== undefined && props.ifMatch !== undefined && base !== props.ifMatch
+  const started = base?.match(/^"r(\d+)"$/)?.[1]
   // A draft put in the editor outdates a file read still in flight and takes the focus.
   useEffect(() => {
     if (!shown) return
@@ -80,12 +90,15 @@ export function StageForm(props: {
     const read = await readPolicy(file, limit)
     if (turn !== reads.current) return
     setFileProblem('problem' in read ? read.problem : '')
-    if ('text' in read) setText(read.text)
+    if (!('text' in read)) return
+    setText(read.text)
+    setBase(props.ifMatch)
   }
 
   // show puts a document in the editor and opens it.
   function show(document: string) {
     edit(document)
+    setBase(props.ifMatch)
     setAdvanced(true)
     requestAnimationFrame(() => editor.current?.focus())
   }
@@ -100,10 +113,10 @@ export function StageForm(props: {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (localError || text.trim() === '') return
+    if (localError || empty) return
     // The document is sent as written, so the gateway's strict decoder sees
     // exactly what the administrator reviewed (repeated members included).
-    await mutation.run(candidateSaveRequest(text, props.ifMatch))
+    await mutation.run(candidateSaveRequest(text, base))
   }
 
   return (
@@ -155,8 +168,22 @@ export function StageForm(props: {
               onChange={(e) => edit(e.target.value)}
             />
           </Field>
+          {stale ? (
+            <div className="notice tone-pending" role="status">
+              <p>
+                This document was started {started === '0' ? 'before any version was active' : `on version ${started}`}. Version {props.confirmed?.id} is
+                now active, so the gateway refuses to save it as written. Start from version {props.confirmed?.id}, or base this document on it to
+                replace that version's changes.
+              </p>
+              <div className="actions">
+                <button type="button" className="btn btn-small" onClick={() => setBase(props.ifMatch)}>
+                  Keep My Document and Base It on Version {props.confirmed?.id}
+                </button>
+              </div>
+            </div>
+          ) : null}
           <div className="actions">
-            <button type="submit" className="btn btn-primary" disabled={mutation.pending || props.ifMatch === undefined || text.trim() === ''}>
+            <button type="submit" className="btn btn-primary" disabled={mutation.pending || base === undefined || empty}>
               {mutation.pending ? 'Saving…' : 'Save Draft and Check'}
             </button>
           </div>

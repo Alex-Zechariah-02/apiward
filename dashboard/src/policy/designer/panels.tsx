@@ -222,7 +222,7 @@ export function StaleNotice(props: {
             setShowChanges(false)
           }}
         >
-          Keep my draft and base it on r{current.id}
+          Keep My Draft and Base It on Version {current.id}
         </button>
       </div>
       {showChanges && confirmed ? <ChangeList changes={differences(draft.base, confirmed)} /> : null}
