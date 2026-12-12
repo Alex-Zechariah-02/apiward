@@ -1,10 +1,11 @@
-import type { Candidate } from '../shared/api'
+// Parts of a draft change: its status, its steps to a trial, its facts and the
+// title of an action's receipt.
+
+import type { Candidate, Outcome } from '../shared/api'
 import { type Change } from '../shared/diff'
 import { Badge, CodeBlock, MoreDetails } from '../shared/ui'
 import { ChangeList } from '../shared/review'
 import { Time } from '../shared/time'
-
-// Parts of a draft change shown in several places: its status, its steps to a trial and its facts.
 
 const stepNames = ['Review changes', 'Preview impact', 'Start trial']
 
@@ -89,4 +90,29 @@ export function CandidateFacts({ candidate, changes }: { candidate: Candidate; c
       </details>
     </>
   )
+}
+
+// OutcomeTitle says what an action on change id did. A trial's state is
+// told only from a status read after the answer (current) and the status's
+// versions on trial and active: an undone trial returns to an older version,
+// while a newer active version leaves how the trial ended unknown.
+export function OutcomeTitle(props: { outcome: Outcome; current: boolean; trial?: number; active?: number; withdrawn: boolean; id: number }) {
+  const { outcome: o, active } = props
+  if (o.provisional && (!props.current || props.trial === o.provisional)) {
+    return (
+      <p className="notice-title">
+        Version {o.provisional} is on trial and active. Keep it before <Time value={o.deadline} />, at the top of this page, or it is undone.
+      </p>
+    )
+  }
+  if (o.provisional && active === o.provisional) return <p className="notice-title">Version {o.provisional} was put on trial and kept: it is the active policy.</p>
+  if (o.provisional && active !== undefined && active < o.provisional) {
+    return <p className="notice-title">Version {o.provisional} was put on trial. That trial has ended and the change was undone.</p>
+  }
+  if (o.provisional) {
+    return <p className="notice-title">Version {o.provisional} was put on trial. That trial has ended, and version {active} has been made active since.</p>
+  }
+  if (o.revision) return <p className="notice-title">Established: version {o.revision} is the active policy.</p>
+  if (props.withdrawn) return <p className="notice-title">Withdrawn: change {props.id} can no longer be put on trial.</p>
+  return <p className="notice-title">Done.</p>
 }

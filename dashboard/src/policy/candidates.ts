@@ -1,16 +1,32 @@
 // Shared candidate helpers: validated draft queries, typed selection and save requests.
 
-import type { Candidate, MutationRequest } from '../shared/api'
+import type { Candidate, MutationRequest, Page, Reply } from '../shared/api'
 import { decodeCandidate, decodePage } from '../shared/decode'
 import { useResource } from '../shared/hooks'
 import { newKey, type Admin } from '../shared/http'
 
+// readCandidates reads every page of the draft list: the gateway keeps more
+// draft changes than one page holds, and lists the oldest first.
+async function readCandidates(admin: Admin, signal: AbortSignal): Promise<Reply<Page<Candidate>>> {
+  const items: Candidate[] = []
+  let after: string | undefined
+  for (;;) {
+    const cursor = after === undefined ? '' : `&after=${encodeURIComponent(after)}`
+    const reply = await admin.get(`/admin/candidates?limit=100${cursor}`, decodePage(decodeCandidate), signal)
+    if (reply.kind !== 'ok') return reply
+    items.push(...reply.body.items)
+    if (reply.body.next === undefined) return { ...reply, body: { items } }
+    after = reply.body.next
+  }
+}
+
 // useValidatedCandidates lists the draft changes the gateway has validated;
-// refresh reads the list again.
-export function useValidatedCandidates(admin: Admin): { items: Candidate[]; refresh: () => void } {
-  const drafts = useResource((signal) => admin.get('/admin/candidates', decodePage(decodeCandidate), signal), [])
+// read says the list has been read; refresh reads it again.
+export function useValidatedCandidates(admin: Admin): { items: Candidate[]; read: boolean; refresh: () => void } {
+  const drafts = useResource((signal) => readCandidates(admin, signal), [])
+  const read = drafts.reply?.kind === 'ok'
   const items = drafts.reply?.kind === 'ok' ? drafts.reply.body.items.filter((c) => c.status === 'validated') : []
-  return { items, refresh: drafts.refresh }
+  return { items, read, refresh: drafts.refresh }
 }
 
 export function parseCandidateChoice(value: string, candidates: readonly Candidate[]): number | null {

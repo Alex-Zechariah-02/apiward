@@ -3,7 +3,8 @@
 
 import { useId, useState } from 'react'
 import { decodeList, decodePage } from '../shared/decode'
-import { useResource } from '../shared/hooks'
+import { useRereadWhen, useResource } from '../shared/hooks'
+import { useGatewayState } from '../shared/context'
 import { memoryKey } from '../shared/memory'
 import { AccountLink, XRef } from '../shared/links'
 import { Badge, Field, ListToolbar, matches, TableScroll } from '../shared/ui'
@@ -39,6 +40,9 @@ export function BlockingView(props: ViewProps) {
   const [show, setShow] = useState<'all' | 'blocked' | 'seen'>('all')
   const recent = useResource((signal) => admin.get(`/admin/events?limit=${recentLimit}`, decodePage(decodeRequestEvent), signal), [])
   const addresses = useAddressList(admin)
+  // A block made elsewhere changes the gateway's status: the list is read again.
+  const state = useGatewayState()
+  useRereadWhen(state.version, list.refresh)
   // Refresh and the read time follow the view on show.
   const refresh = () => {
     if (view === 'addresses') {
@@ -106,6 +110,8 @@ export function BlockingView(props: ViewProps) {
         onView={(next) => {
           setView(next)
           setHandedAddress(null)
+          // A temporary block that ended changes no status: entering the view reads the list again.
+          if (next === 'addresses') addresses.refresh()
         }}
       />
       {view === 'addresses' ? <AddressesPanel {...props} handed={handedAddress} list={addresses} /> : null}

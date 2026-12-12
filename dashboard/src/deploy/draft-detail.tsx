@@ -6,15 +6,16 @@ import type { Outcome, Revision } from '../shared/api'
 import { decodeCandidate, decodeOutcome } from '../shared/decode'
 import { differences, removedApis } from '../shared/diff'
 import { useMutation, useResource } from '../shared/hooks'
+import { useGatewayState } from '../shared/context'
 import { ImpactPreview } from './impact'
 import { describedBy, Field, fieldError } from '../shared/ui'
 import { ChangeSet } from '../shared/review'
 import { Confirm, TypedConfirmation } from '../shared/dialogs'
-import { duration, Time } from '../shared/time'
+import { duration } from '../shared/time'
 import { permissionWords } from '../shared/checks'
 import { MutationResult, Problem, Receipt } from '../shared/replies'
 import type { ViewProps } from '../app/views'
-import { CandidateFacts, CandidateStatus, Stepper } from './draft'
+import { CandidateFacts, CandidateStatus, OutcomeTitle, Stepper } from './draft'
 
 type Action = 'activate' | 'withdraw' | 'genesis' | 'recovery'
 
@@ -44,10 +45,16 @@ export function CandidateDetail(props: {
   const formId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   const detail = useResource((signal) => props.admin.get(`/admin/candidates/${props.id}`, decodeCandidate, signal), [props.id])
+  // replied is when the last answer arrived. Its changed() rereads the status
+  // and aborts a read begun earlier, so a status read after it is current.
+  const [replied, setReplied] = useState<number>()
   const mutation = useMutation(props.admin, decodeOutcome, () => {
+    setReplied(performance.now())
     detail.refresh()
     props.changed()
   })
+  const read = useGatewayState().last
+  const current = replied !== undefined && read !== null && read.mono > replied
   const [seconds, setSeconds] = useState(String(defaultTrialSeconds))
   // step is where a usable change is in its guided path: review it, preview
   // its impact, then start its trial.
@@ -65,11 +72,6 @@ export function CandidateDetail(props: {
   const confirmWord = candidate?.deny_all ? 'deny all' : removed.length > 0 ? removed[0] : ''
   // typed is the word typed in the open confirmation; every opening, also of
   // the same confirmation after a cancel, starts empty.
-  // seen is the version on trial that the gateway status has reported since
-  // this change was put on trial: only after that can a missing trial mean it ended.
-  const [seen, setSeen] = useState<number>()
-  const started = lastReply?.kind === 'ok' ? lastReply.body.provisional : undefined
-  if (started !== undefined && props.trial === started && seen !== started) setSeen(started)
   const [typed, setTyped] = useState('')
   const [typedFor, setTypedFor] = useState(asking)
   if (typedFor !== asking) {
@@ -220,21 +222,7 @@ export function CandidateDetail(props: {
         }}
         success={(o) => (
           <>
-            {o.provisional && (seen !== o.provisional || props.trial === o.provisional) ? (
-              <p className="notice-title">
-                Version {o.provisional} is on trial and active. Keep it before <Time value={o.deadline} />, at the top of this page, or it is undone.
-              </p>
-            ) : o.provisional && props.active === o.provisional ? (
-              <p className="notice-title">Version {o.provisional} was put on trial and kept: it is the active policy.</p>
-            ) : o.provisional ? (
-              <p className="notice-title">Version {o.provisional} was put on trial. That trial has ended and the change was undone.</p>
-            ) : o.revision ? (
-              <p className="notice-title">Established: version {o.revision} is the active policy.</p>
-            ) : sent === 'withdraw' ? (
-              <p className="notice-title">Withdrawn: change {props.id} can no longer be put on trial.</p>
-            ) : (
-              <p className="notice-title">Done.</p>
-            )}
+            <OutcomeTitle outcome={o} current={current} trial={props.trial} active={props.active} withdrawn={sent === 'withdraw'} id={props.id} />
             <Receipt outcome={o} />
           </>
         )}

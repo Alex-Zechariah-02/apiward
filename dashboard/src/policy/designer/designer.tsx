@@ -3,7 +3,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { committedAnyway, type Candidate, type MutationRequest, type Policy, type Reply, type Revision } from '../../shared/api'
 import { decodeCandidate, decodeList, decodeOverrides, decodePage, decodeProvisional, decodeRevision, decodeStaged } from '../../shared/decode'
-import { useMutation, useResource } from '../../shared/hooks'
+import { useMutation, useRereadWhen, useResource } from '../../shared/hooks'
 import { useQuestion } from '../../shared/question'
 import { useGatewayState } from '../../shared/context'
 import { ViewMemory } from '../../shared/memory'
@@ -54,6 +54,11 @@ export function Designer({
   const facts = state.facts
   const policy = useResource((signal) => admin.get('/admin/policy', decodeRevision, signal), [])
   const overrides = useResource((signal) => admin.get('/admin/overrides', decodeOverrides, signal), [])
+  // A version kept or a temporary rule changed elsewhere changes the gateway's status: both are read again.
+  useRereadWhen(state.version, () => {
+    policy.refresh()
+    overrides.refresh()
+  })
   const pendingId = facts?.provisional
   // The trial is read again, and the earlier answer dropped, whenever the gateway status names another trial or none.
   const provisional = useResource((signal) => admin.get('/admin/provisional', decodeProvisional, signal), [pendingId])

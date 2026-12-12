@@ -31,6 +31,8 @@ export function RevisionDetail(props: {
   const heading = useRef<HTMLHeadingElement>(null)
   const detail = useResource((signal) => props.admin.get(`/admin/revisions/${props.id}`, decodeRevision, signal), [props.id])
   const isConfirmed = props.confirmed?.id === props.id
+  // inexact is a number in this version that the browser rounded: a change started from it would save the rounded number.
+  const inexact = detail.reply?.kind === 'ok' ? detail.reply.inexact : undefined
 
   // Opening a revision moves focus to it.
   useEffect(() => {
@@ -91,7 +93,7 @@ export function RevisionDetail(props: {
             </details>
             <div className="actions">
               {props.propose && r.document && !isConfirmed ? (
-                <button type="button" className="btn btn-primary" onClick={() => r.document && props.propose?.(r.document)}>
+                <button type="button" className="btn btn-primary" disabled={inexact !== undefined} onClick={() => r.document && props.propose?.(r.document)}>
                   Start a Draft Change from This Version
                 </button>
               ) : null}
@@ -99,7 +101,12 @@ export function RevisionDetail(props: {
                 Close
               </button>
             </div>
-            {props.propose && !isConfirmed ? (
+            {props.propose && !isConfirmed && inexact !== undefined ? (
+              <p className="hint">
+                Version {r.id} holds the number {inexact}, which this browser cannot keep exactly. Paste the complete document from your own copy in Changes
+                instead.
+              </p>
+            ) : props.propose && !isConfirmed ? (
               <p className="hint">
                 Opens in Changes. Nothing changes until it is saved, put on trial and kept.
               </p>

@@ -28,8 +28,11 @@ export function isView(id: string): id is View {
   return Object.hasOwn(viewTitles, id)
 }
 
+// Handoff is what another page hands to a view: a draft document with base,
+// the ETag of the active version that page showed when it handed it over.
 export interface Handoff {
   draft?: string
+  base?: string
   candidate?: number
 }
 

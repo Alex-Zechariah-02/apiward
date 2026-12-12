@@ -41,6 +41,11 @@ export function PolicyView({ admin, can, open }: ViewProps) {
   const state = useGatewayState()
   useRereadWhen(state.version, refresh)
   const revision = policy.reply?.kind === 'ok' ? policy.reply.body : undefined
+  // base is the active version's ETag as this page read it: a document handed
+  // to Changes is saved against it, so a version kept since then is not undone.
+  const base = policy.reply?.kind === 'ok' ? (policy.reply.etag ?? undefined) : undefined
+  // inexact is a number in the active version that the browser rounded.
+  const inexact = policy.reply?.kind === 'ok' ? policy.reply.inexact : undefined
   const none = policy.reply?.kind === 'refused' && policy.reply.error === 'no_confirmed_policy'
   const [part, setPart] = useState<Part>(versionLink !== null && !linkedRole ? 'history' : 'roles')
   // The chosen role outlives the Roles tab: a role link shows its role until
@@ -115,7 +120,7 @@ export function PolicyView({ admin, can, open }: ViewProps) {
           admin={admin}
           id={inspected}
           confirmed={revision}
-          propose={can('manage_policy') ? (document) => open('changes', { draft: JSON.stringify(document, null, 2) }) : undefined}
+          propose={can('manage_policy') ? (document) => open('changes', { draft: JSON.stringify(document, null, 2), base }) : undefined}
           close={() => setInspected(null)}
         />
       ) : null}
@@ -126,7 +131,12 @@ export function PolicyView({ admin, can, open }: ViewProps) {
     <>
       <PageHeader title="Versions" lede="The active policy in detail, and every version made active.">
         {revision && can('manage_policy') ? (
-          <button type="button" className="btn btn-small" onClick={() => open('changes', { draft: JSON.stringify(revision.document, null, 2) })}>
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={inexact !== undefined}
+            onClick={() => open('changes', { draft: JSON.stringify(revision.document, null, 2), base })}
+          >
             Start a Change from This
           </button>
         ) : null}
@@ -146,6 +156,12 @@ export function PolicyView({ admin, can, open }: ViewProps) {
         </Empty>
       ) : null}
       {policy.reply && policy.reply.kind !== 'ok' && !none ? <Problem reply={policy.reply} /> : null}
+      {inexact !== undefined && can('manage_policy') ? (
+        <p className="hint">
+          Version {revision?.id} holds the number {inexact}, which this browser cannot keep exactly, so no change starts from it here. Paste the complete
+          document from your own copy in Changes instead.
+        </p>
+      ) : null}
       {rules.reply && rules.reply.kind !== 'ok' ? <Problem reply={rules.reply} /> : null}
       {recent.reply && recent.reply.kind !== 'ok' ? <Problem reply={recent.reply} /> : null}
       {revision?.document ? (

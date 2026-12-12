@@ -3,7 +3,8 @@
 
 import { useContext, useEffect, useEffectEvent, useId, useState } from 'react'
 import { decodeList } from '../shared/decode'
-import { useResource } from '../shared/hooks'
+import { useRereadWhen, useResource } from '../shared/hooks'
+import { useGatewayState } from '../shared/context'
 import { memoryKey, ViewMemory, type MemoryKey } from '../shared/memory'
 import { Badge, Field, TableScroll } from '../shared/ui'
 import { Confirm } from '../shared/dialogs'
@@ -92,9 +93,13 @@ export function BlockedSwitch({ view, onView }: { view: 'accounts' | 'addresses'
 export type Handed = { address: string }
 
 // useAddressList reads the blocked addresses. The Blocking page owns the
-// read, so its Refresh and read time cover this view.
+// read, so its Refresh and read time cover this view. A block made elsewhere
+// changes the gateway's status, and the list is read again, also while hidden.
 export function useAddressList(admin: ViewProps['admin']) {
-  return useResource((signal) => admin.get('/admin/blocked-addresses', decodeList(decodeListedAddress), signal), [])
+  const list = useResource((signal) => admin.get('/admin/blocked-addresses', decodeList(decodeListedAddress), signal), [])
+  const state = useGatewayState()
+  useRereadWhen(state.version, list.refresh)
+  return list
 }
 
 // AddressesPanel lists the blocked addresses. handed opens its block dialog

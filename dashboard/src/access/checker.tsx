@@ -53,6 +53,7 @@ export function AccessCheckView({ admin }: ViewProps) {
   const setForm = (next: typeof form) => {
     question.reset()
     setFields(next)
+    setGone(null)
     setReply(null)
     setPending(false)
     setStale(false)
@@ -81,6 +82,16 @@ export function AccessCheckView({ admin }: ViewProps) {
   const [seenPolicy, setSeenPolicy] = useState(policyKey)
   if (seenPolicy !== policyKey) {
     setSeenPolicy(policyKey)
+    setReply(null)
+    setSent(null)
+    setPending(false)
+  }
+  // A draft withdrawn or established elsewhere leaves the list: the page then
+  // checks the policy in force, as the Policy field shows, and says why.
+  const [gone, setGone] = useState<number | null>(null)
+  if (form.candidate !== null && drafts.read && !open.some((c) => c.id === form.candidate)) {
+    setGone(form.candidate)
+    setFields({ ...form, candidate: null })
     setReply(null)
     setSent(null)
     setPending(false)
@@ -185,6 +196,7 @@ export function AccessCheckView({ admin }: ViewProps) {
         <p className="hint log-form-hint">The role stands for a role in a verified sign-in token. Give an account to also check the blocked list.</p>
       </form>
       {policy.reply && policy.reply.kind !== 'ok' ? <Problem reply={policy.reply} /> : null}
+      {gone !== null ? <p className="notice tone-pending">Draft change {gone} is no longer open, so the page checks the policy in force.</p> : null}
       {stale ? <p className="notice tone-pending">The policy in force changed since this page read it. The page reads it again: check again.</p> : null}
       {reply && reply.kind !== 'ok' ? <Problem reply={reply} /> : null}
       {reply?.kind === 'ok' ? <AccessResult answer={reply.body} sent={sent} /> : null}
