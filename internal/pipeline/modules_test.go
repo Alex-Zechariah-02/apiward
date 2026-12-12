@@ -202,8 +202,9 @@ func TestModuleFailures(t *testing.T) {
 		if !ok {
 			t.Fatalf("stages type %T, want map[string]any", record["stages"])
 		}
-		modules, _ := record["modules"].(map[string]any)
-		if code != tc.status || forwarded || record["stage"] != tc.stage || stages[tc.stage] != tc.result || record["error"] != tc.errorText ||
+		if modules, ok := record["modules"].(map[string]any); !ok {
+			t.Fatalf("modules type %T, want map[string]any", record["modules"])
+		} else if code != tc.status || forwarded || record["stage"] != tc.stage || stages[tc.stage] != tc.result || record["error"] != tc.errorText ||
 			modules["authorise_a"] != tc.result || modules["authorise_b"] != "NE" || modules["traffic_a"] != "NE" {
 			t.Errorf("%s: answer %d, forwarded %v, record %v", tc.action, code, forwarded, record)
 		}
@@ -224,8 +225,9 @@ func TestModuleFailures(t *testing.T) {
 // request as a failed check does, while the client is still waiting.
 func TestModulePastDeadline(t *testing.T) {
 	code, forwarded, record, _ := serve(t, map[string]string{"traffic_a": "slow"}, Limits{ModuleTimeout: 50 * time.Millisecond})
-	modules, _ := record["modules"].(map[string]any)
-	if code != http.StatusServiceUnavailable || forwarded || modules["traffic_a"] != "FAIL" || record["error"] != "module traffic_a: the phase ran out of time" {
+	if modules, ok := record["modules"].(map[string]any); !ok {
+		t.Fatalf("modules type %T, want map[string]any", record["modules"])
+	} else if code != http.StatusServiceUnavailable || forwarded || modules["traffic_a"] != "FAIL" || record["error"] != "module traffic_a: the phase ran out of time" {
 		t.Fatalf("answer %d, forwarded %v, record %v", code, forwarded, record)
 	}
 }

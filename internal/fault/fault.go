@@ -155,11 +155,19 @@ func holdAudit() {
 	if err := os.WriteFile(hold+".held", nil, 0o600); err != nil {
 		os.Exit(ExitCode)
 	}
-	for deadline := time.Now().Add(holdLimit); time.Now().Before(deadline); {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	timer := time.NewTimer(holdLimit)
+	defer timer.Stop()
+	for {
 		if _, err := os.Stat(hold); err != nil {
 			return
 		}
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case <-ticker.C:
+		case <-timer.C:
+			return
+		}
 	}
 }
 
@@ -241,12 +249,20 @@ func SignalCapture(path, generation string) {
 	if release == "" {
 		return
 	}
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	timer := time.NewTimer(10 * time.Second)
+	defer timer.Stop()
+	for {
 		if _, err := os.Stat(release); err == nil {
 			return
 		} else if !errors.Is(err, os.ErrNotExist) {
 			os.Exit(ExitCode)
 		}
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case <-ticker.C:
+		case <-timer.C:
+			return
+		}
 	}
 }

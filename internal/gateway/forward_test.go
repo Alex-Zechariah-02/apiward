@@ -86,10 +86,20 @@ func outcomeOf(e *gatewaytest.Env, requestID string) map[string]any {
 // failedOutcome reports whether ev records a forwarding failure answered
 // with status and code, with the given delivery reason.
 func failedOutcome(ev map[string]any, status int, code, reason string) bool {
-	got, _ := ev["reason"].(string)
+	got, ok := ev["reason"].(string)
 	return ev["kind"] == "request.forwarded" && ev["decision"] == "upstream_failure" &&
-		ev["status"] == float64(status) && ev["error"] == code && got == reason
+		ev["status"] == float64(status) && ev["error"] == code && ok == (reason != "") && got == reason
 }
+
+// timeoutError is a net.Error that timed out, as the transport's
+// response-header timeout error is.
+type timeoutError struct{}
+
+func (timeoutError) Error() string { return "timeout awaiting response headers" }
+
+func (timeoutError) Timeout() bool { return true }
+
+func (timeoutError) Temporary() bool { return true }
 
 // Every catalogue step runs through the native proxy against the three
 // fixture processes: each admitted request reaches exactly its fixture, which

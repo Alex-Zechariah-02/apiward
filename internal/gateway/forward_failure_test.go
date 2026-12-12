@@ -212,16 +212,6 @@ func TestNativeForwardingFailureClassification(t *testing.T) {
 	}
 }
 
-// timeoutError is a net.Error that timed out, as the transport's
-// response-header timeout error is.
-type timeoutError struct{}
-
-func (timeoutError) Error() string { return "timeout awaiting response headers" }
-
-func (timeoutError) Timeout() bool { return true }
-
-func (timeoutError) Temporary() bool { return true }
-
 // A write whose response is lost is sent once only: one the upstream applied
 // before closing the connection is applied once and recorded as of unknown
 // outcome, also a body-less write carrying an Idempotency-Key, which a
@@ -243,7 +233,11 @@ func TestNativeForwardingNeverResends(t *testing.T) {
 			applied.Add(1)
 		}
 		// Applied, then the response is lost.
-		conn, _, _ := http.NewResponseController(w).Hijack()
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return true
+		}
 		conn.Close()
 		return true
 	}

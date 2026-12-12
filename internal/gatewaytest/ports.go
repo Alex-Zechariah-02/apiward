@@ -104,7 +104,10 @@ func claimPorts(first, last int) error {
 
 // Port is the port of a host:port address.
 func Port(addr string) string {
-	_, p, _ := net.SplitHostPort(addr)
+	_, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		panic(fmt.Errorf("%q is not a host:port address: %w", addr, err))
+	}
 	return p
 }
 

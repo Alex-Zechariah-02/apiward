@@ -87,7 +87,7 @@ func CompileSchema(raw json.RawMessage, kind schemaKind, field string) (*jsonsch
 		return nil, nil, policy.Invalid(policy.CodeSchemaInvalid, "%s", field)
 	}
 	schema, err := compiler.Compile(schemaURL)
-	if err != nil {
+	if err != nil || schema == nil {
 		return nil, nil, policy.Invalid(policy.CodeSchemaInvalid, "%s", field)
 	}
 	return schema, root, nil
@@ -129,13 +129,12 @@ func (set schemaSet) compile(raw json.RawMessage, kind schemaKind, field string)
 }
 
 func compileHeaders(schemas schemaSet, raw json.RawMessage, field string) (*headerRule, error) {
-	schema, root, err := schemas.compile(raw, SchemaHeaders, field)
+	schema, _, err := schemas.compile(raw, SchemaHeaders, field)
 	if err != nil {
 		return nil, err
 	}
-	properties, _ := root["properties"].(map[string]any)
-	names := make([]string, 0, len(properties))
-	for name := range properties {
+	names := make([]string, 0, len(schema.Properties))
+	for name := range schema.Properties {
 		names = append(names, name)
 	}
 	slices.Sort(names)
@@ -210,7 +209,10 @@ func unforwardedHeader(name string) bool {
 // name, with a string schema, that reaches the upstream as validated: neither
 // a header the gateway sets nor an unforwarded one.
 func checkHeaderSchema(root map[string]any, field string) error {
-	properties, _ := root["properties"].(map[string]any)
+	properties, err := properties(root, field)
+	if err != nil {
+		return err
+	}
 	for name, value := range properties {
 		path := field + ".properties." + name
 		if !policyHeader(name) {

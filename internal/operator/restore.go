@@ -131,7 +131,7 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(o.ctx), timeout)
 	defer cancel()
 	if err := markAudited(ctx, live, t.ID); err != nil {
-		fmt.Fprintf(os.Stderr, "the restore's audit receipt was not saved (%v); the gateway records it at its next startup\n", err)
+		fmt.Fprintf(os.Stderr, "the restore's audit receipt step failed (%v); the gateway records a missing receipt at its next startup\n", err)
 	}
 	fmt.Printf("restored %s as %s in %s mode (episode %s)\n", backup, live, store.ModeRecovery, episode)
 	if retired != "" {
@@ -176,7 +176,13 @@ func markAudited(ctx context.Context, path, id string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(st.MarkAudited(ctx, id, time.Now()), st.Close())
+	if err := st.MarkAudited(ctx, id, time.Now()); err != nil {
+		return errors.Join(err, st.Close())
+	}
+	if err := st.Close(); err != nil {
+		return fmt.Errorf("the receipt was saved, but the database did not close cleanly: %w", err)
+	}
+	return nil
 }
 
 // present reports whether path exists; a stat error other than absence is

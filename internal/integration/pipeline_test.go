@@ -179,7 +179,7 @@ func TestValidationRefusalDuringPublication(t *testing.T) {
 	}
 	_, id := gatewaytest.RequestID(&http.Response{}, held.body)
 	ev := e.RequestEvents(id, 1)
-	if len(ev) != 1 || ev[0]["stage"] != "VALIDATION" || ev[0]["generation"] != first || stagesOf(ev[0])["RATE"] != audit.StagePass {
+	if len(ev) != 1 || ev[0]["stage"] != "VALIDATION" || ev[0]["generation"] != first || stagesOf(t, ev[0])["RATE"] != audit.StagePass {
 		t.Fatalf("held request event %v, want a VALIDATION refusal under %s after RATE passed", ev, first)
 	}
 	// The refused request counted: one more admission fits, then 429.

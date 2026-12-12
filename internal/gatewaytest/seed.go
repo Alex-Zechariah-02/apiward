@@ -183,7 +183,7 @@ func QueryInt(t *testing.T, path, query string, args ...any) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer closeQuery(t, db)
 	return Count(t, db, query, args...)
 }
 
@@ -194,7 +194,7 @@ func QueryString(t *testing.T, path, query string, args ...any) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer closeQuery(t, db)
 	var s sql.NullString
 	if err := db.QueryRow(query, args...).Scan(&s); err != nil {
 		t.Fatalf("%s: %v", query, err)
@@ -210,7 +210,7 @@ func QueryRows(t *testing.T, path, query string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer closeQuery(t, db)
 	rows, err := db.Query(query)
 	if err != nil {
 		t.Fatalf("%s: %v", query, err)
@@ -279,5 +279,15 @@ func AssertDeploymentFree(t testing.TB, database string) {
 	}
 	if err := st.Close(); err != nil {
 		t.Fatalf("closing the checked database: %v", err)
+	}
+}
+
+// closeQuery closes a query database before the helper returns, so the next
+// gateway start in the same test can take its exclusive lock; a close
+// failure fails the test.
+func closeQuery(t *testing.T, db *sql.DB) {
+	t.Helper()
+	if err := db.Close(); err != nil {
+		t.Errorf("closing the query database: %v", err)
 	}
 }

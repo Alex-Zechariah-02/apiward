@@ -21,6 +21,7 @@ type Endpoint struct {
 	field   string     // the policy member holding the destination, for refusals
 	scheme  string     // "http" or "https"
 	address string     // host:port to dial: a literal IP or, over https, a DNS name
+	port    string     // the port in address
 	name    string     // the TLS server name: the URL host without the port
 	ip      netip.Addr // the literal IP of the host; zero for a DNS name
 	profile string     // TLS profile ID; "" uses the system roots and no client certificate
@@ -171,7 +172,7 @@ func compileUpstream(u policy.Upstream, i, version int) (*Endpoint, error) {
 		}
 		dial := netip.MustParseAddrPort(u.Dial) // checked just above
 		addr := dial.Addr().Unmap()
-		return &Endpoint{field: fmt.Sprintf("upstreams[%d].dial", i), scheme: "http", address: netip.AddrPortFrom(addr, dial.Port()).String(), name: addr.String(), ip: addr}, nil
+		return &Endpoint{field: fmt.Sprintf("upstreams[%d].dial", i), scheme: "http", address: netip.AddrPortFrom(addr, dial.Port()).String(), port: strconv.Itoa(int(dial.Port())), name: addr.String(), ip: addr}, nil
 	}
 	if u.Dial != "" {
 		return nil, policy.Invalid(policy.CodeInvalidUpstream, "upstreams[%d].dial", i)
@@ -228,7 +229,7 @@ func parseUpstreamURL(raw string) (*Endpoint, bool) {
 	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > maxPort || strconv.Itoa(n) != port {
 		return nil, false
 	}
-	e := &Endpoint{scheme: u.Scheme, name: name, address: net.JoinHostPort(name, port)}
+	e := &Endpoint{scheme: u.Scheme, name: name, address: net.JoinHostPort(name, port), port: port}
 	if ip, err := netip.ParseAddr(name); err == nil {
 		if ip.Zone() != "" || Refused(ip) || ip.String() != name {
 			return nil, false
@@ -271,8 +272,7 @@ func isLabel(label string) bool {
 // hostHeader is the URL host with the port only when it is not the scheme's
 // default.
 func hostHeader(e *Endpoint) string {
-	_, port, _ := net.SplitHostPort(e.address)
-	if port == defaultPort(e.scheme) {
+	if e.port == defaultPort(e.scheme) {
 		if strings.Contains(e.name, ":") {
 			return "[" + e.name + "]"
 		}

@@ -125,6 +125,7 @@ func MainWith(args []string, modules *module.Registry) int {
 	code, err := operator.Run(command, operatorConfig(cfg), values)
 	if err != nil {
 		logger.Error("command failed", "command", command, "error", err)
+		return exitFailed
 	}
 	return code
 }

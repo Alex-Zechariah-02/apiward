@@ -117,7 +117,7 @@ func TestRoleMatrixAgainstCatalogue(t *testing.T) {
 				t.Errorf("%s: events %v", name, events)
 				continue
 			}
-			ev, stages := events[0], stagesOf(events[0])
+			ev, stages := events[0], stagesOf(t, events[0])
 			if ev["stage"] != "RBAC" || ev["reason"] != wantReason || ev["subject"] != s.ID || ev["generation"] != generation ||
 				stages["JWT"] != audit.StagePass || stages["RBAC"] != audit.StageReject || stages["BODY"] != audit.StageNotRun {
 				t.Errorf("%s: event %v, want RBAC rejection %s", name, ev, wantReason)
@@ -159,7 +159,7 @@ func TestObjectOwnershipStaysWithFixture(t *testing.T) {
 		}
 		events := e.RequestEvents(last.RequestID, 2)
 		admitted, forwarded := gatewaytest.FindEvent(events, "request.admitted", last.RequestID), gatewaytest.FindEvent(events, "request.forwarded", last.RequestID)
-		if admitted == nil || forwarded == nil || stagesOf(admitted)["RBAC"] != audit.StagePass || forwarded["status"] != float64(tc.status) {
+		if admitted == nil || forwarded == nil || stagesOf(t, admitted)["RBAC"] != audit.StagePass || forwarded["status"] != float64(tc.status) {
 			t.Fatalf("%s: gateway events %v", tc.subject, events)
 		}
 	}

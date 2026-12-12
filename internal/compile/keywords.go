@@ -78,18 +78,27 @@ func checkTypes(value any, field string) (map[string]bool, error) {
 	return types, nil
 }
 
+// properties returns the schema's properties member, nil when it is absent.
+func properties(schema map[string]any, field string) (map[string]any, error) {
+	value, present := schema["properties"]
+	if !present {
+		return nil, nil
+	}
+	properties, ok := value.(map[string]any)
+	if !ok || len(properties) > policy.MaxSchemaProperties {
+		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.properties", field)
+	}
+	return properties, nil
+}
+
 func checkObjectKeywords(schema map[string]any, field string) error {
 	if _, ok := schema["additionalProperties"].(bool); !ok {
 		return policy.Invalid(policy.CodeInvalidValue, "%s.additionalProperties", field)
 	}
 
-	var properties map[string]any
-	if value, present := schema["properties"]; present {
-		var ok bool
-		properties, ok = value.(map[string]any)
-		if !ok || len(properties) > policy.MaxSchemaProperties {
-			return policy.Invalid(policy.CodeInvalidValue, "%s.properties", field)
-		}
+	properties, err := properties(schema, field)
+	if err != nil {
+		return err
 	}
 	names := make([]string, 0, len(properties))
 	for name := range properties {

@@ -93,8 +93,7 @@ func Main(m *testing.M, first, last int) {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.RemoveAll(dir)
-		os.Exit(1)
+		os.Exit(finish(1, dir))
 	}
 	builds := []struct{ out, tags, dir, pkg string }{
 		{Binaries.Plain, "", root, programs + "apiward"},

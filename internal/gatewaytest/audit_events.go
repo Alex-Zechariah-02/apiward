@@ -52,7 +52,9 @@ func RequestID(resp *http.Response, body string) (int, string) {
 	var reply struct {
 		RequestID string `json:"request_id"`
 	}
-	json.Unmarshal([]byte(body), &reply)
+	if err := json.Unmarshal([]byte(body), &reply); err != nil {
+		return resp.StatusCode, ""
+	}
 	return resp.StatusCode, reply.RequestID
 }
 

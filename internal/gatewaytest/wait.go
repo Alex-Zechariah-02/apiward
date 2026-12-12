@@ -13,12 +13,19 @@ import (
 // WaitFor polls cond until it holds or the limit passes.
 func WaitFor(t *testing.T, limit time.Time, what string, cond func() bool) {
 	t.Helper()
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	timer := time.NewTimer(time.Until(limit))
+	defer timer.Stop()
 	for !cond() {
-		if time.Now().After(limit) {
-			t.Fatalf("timed out waiting for %s", what)
+		select {
+		case <-ticker.C:
+		case <-timer.C:
+			if !cond() {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+			return
 		}
-		// Poll every 25 ms: prompt for a test without spinning a CPU core.
-		time.Sleep(25 * time.Millisecond)
 	}
 }
 

@@ -47,7 +47,10 @@ const (
 func writeBlocks(out io.Writer, in io.Reader, header gzip.Header) (int64, error) {
 	data := make([]byte, blockSize)
 	var member bytes.Buffer
-	zw := gzip.NewWriter(&member)
+	zw, err := gzip.NewWriterLevel(&member, gzip.DefaultCompression)
+	if err != nil {
+		return 0, err
+	}
 	var total int64
 	for first := true; ; first = false {
 		n, err := io.ReadFull(in, data)

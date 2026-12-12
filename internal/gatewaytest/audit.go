@@ -122,10 +122,9 @@ const auditWait = 5 * time.Second
 // transient parse errors retry until auditWait and fail if they persist.
 func (e *Env) EventsWhen(done func([]map[string]any) bool) []map[string]any {
 	e.T.Helper()
-	limit := time.Now().Add(auditWait)
 	var lastErr error
 	var count int
-	for {
+	check := func() ([]map[string]any, bool) {
 		data, err := readLiveAudit(e.AuditLog)
 		if err == nil {
 			var events []map[string]any
@@ -133,19 +132,32 @@ func (e *Env) EventsWhen(done func([]map[string]any) bool) []map[string]any {
 			if err == nil {
 				count = len(events)
 				if done(events) {
-					return events
+					return events, true
 				}
 			}
 		}
 		lastErr = err
-		if time.Now().After(limit) {
+		return nil, false
+	}
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	timer := time.NewTimer(auditWait)
+	defer timer.Stop()
+	for {
+		if events, ok := check(); ok {
+			return events
+		}
+		select {
+		case <-ticker.C:
+		case <-timer.C:
+			if events, ok := check(); ok {
+				return events
+			}
 			if lastErr != nil {
 				e.T.Fatalf("the audit log did not become readable within %s: %v", auditWait, lastErr)
 			}
 			e.T.Fatalf("the audit log did not reach the awaited state within %s (%d records)", auditWait, count)
 		}
-		// Each pass re-reads the active file; 20 ms keeps that cheap.
-		time.Sleep(20 * time.Millisecond)
 	}
 }
 

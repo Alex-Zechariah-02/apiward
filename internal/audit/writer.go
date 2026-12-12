@@ -76,6 +76,7 @@ func (a *AuditLog) run() {
 			case healthFull:
 				a.retryStartup()
 				a.leaveFull()
+			case healthWriting, healthFailed:
 			}
 		}
 	}
@@ -185,6 +186,7 @@ func (a *AuditLog) write(batch []*auditEntry, scope batchScope) error {
 			a.lost.Add(scope.refused(batch))
 			return errStorageFull
 		}
+	case healthWriting:
 	}
 	if err := a.flushStartup(); err != nil {
 		a.lost.Add(scope.refused(batch))

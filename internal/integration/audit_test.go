@@ -172,7 +172,7 @@ func TestEventsCoverEveryDecisionClass(t *testing.T) {
 			t.Errorf("%s: time %v is not a current server UTC time", tc.name, ev["time"])
 		}
 		// Stages after the terminal one were not evaluated.
-		stages := stagesOf(ev)
+		stages := stagesOf(t, ev)
 		after := false
 		for _, name := range audit.StageNames() {
 			if name == tc.stage {

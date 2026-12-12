@@ -141,9 +141,9 @@ func TestConnectionCannotRemoveValidatedFields(t *testing.T) {
 		status, body := e.RawExchange(tc.request, false)
 		_, id := gatewaytest.RequestID(&http.Response{StatusCode: status}, body)
 		ev := eventOf(e, id, 1)
-		reason, _ := ev["reason"].(string)
+		reason, ok := ev["reason"].(string)
 		if status != http.StatusBadRequest || !strings.Contains(body, `"bad_request"`) ||
-			ev["kind"] != "request.rejected" || ev["stage"] != "VALIDATION" || reason != "connection_nominated" {
+			ev["kind"] != "request.rejected" || ev["stage"] != "VALIDATION" || !ok || reason != "connection_nominated" {
 			t.Errorf("%s: %d %s, event %v", tc.name, status, body, ev)
 		}
 		t.Logf("%s: %d, %s at %s (%s), receipts A %d", tc.name, status, ev["kind"], ev["stage"], reason, e.A.Count())

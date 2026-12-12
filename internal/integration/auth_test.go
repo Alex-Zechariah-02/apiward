@@ -28,8 +28,12 @@ func withoutRole(p policy.Policy, role string) policy.Policy {
 	return p
 }
 
-func stagesOf(ev map[string]any) map[string]any {
-	stages, _ := ev["stages"].(map[string]any)
+func stagesOf(t *testing.T, ev map[string]any) map[string]any {
+	t.Helper()
+	stages, ok := ev["stages"].(map[string]any)
+	if !ok {
+		t.Fatalf("event without stages: %v", ev)
+	}
 	return stages
 }
 
@@ -143,7 +147,7 @@ func TestAuthenticationThroughGateway(t *testing.T) {
 			t.Errorf("%s: events %v", v.name, events)
 			continue
 		}
-		ev, stages := events[0], stagesOf(events[0])
+		ev, stages := events[0], stagesOf(t, events[0])
 		_, hasSubject := ev["subject"]
 		if ev["stage"] != "JWT" || ev["reason"] != v.reason || ev["operation"] != "orders.list" || hasSubject ||
 			stages["JWT"] != audit.StageReject || stages["RBAC"] != audit.StageNotRun || stages["BODY"] != audit.StageNotRun || stages["AUDIT"] != audit.StageNotRun {

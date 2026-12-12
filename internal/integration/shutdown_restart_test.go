@@ -130,11 +130,18 @@ func TestNativeStopUnderLoad(t *testing.T) {
 	events := e.AuditEvents()
 	admitted, forwarded := map[string]int{}, map[string]int{}
 	for _, ev := range events {
-		id, _ := ev["request_id"].(string)
 		switch ev["kind"] {
 		case "request.admitted":
+			id, ok := ev["request_id"].(string)
+			if !ok {
+				t.Fatalf("request.admitted without request_id: %v", ev)
+			}
 			admitted[id]++
 		case "request.forwarded":
+			id, ok := ev["request_id"].(string)
+			if !ok {
+				t.Fatalf("request.forwarded without request_id: %v", ev)
+			}
 			forwarded[id]++
 		}
 	}

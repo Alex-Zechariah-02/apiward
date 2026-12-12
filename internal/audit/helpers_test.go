@@ -16,11 +16,16 @@ import (
 // waitFor polls cond until it holds or the limit passes.
 func waitFor(t *testing.T, limit time.Time, what string, cond func() bool) {
 	t.Helper()
+	tick := time.NewTicker(25 * time.Millisecond)
+	defer tick.Stop()
+	deadline := time.NewTimer(time.Until(limit))
+	defer deadline.Stop()
 	for !cond() {
-		if time.Now().After(limit) {
+		select {
+		case <-tick.C:
+		case <-deadline.C:
 			t.Fatalf("timed out waiting for %s", what)
 		}
-		time.Sleep(25 * time.Millisecond)
 	}
 }
 

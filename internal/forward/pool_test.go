@@ -177,6 +177,7 @@ func TestPoolSurvivesCloseRace(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { listener.Close() })
+	var written atomic.Int64
 	go func() {
 		for {
 			conn, err := listener.Accept()
@@ -188,7 +189,10 @@ func TestPoolSurvivesCloseRace(t *testing.T) {
 				if _, err := http.ReadRequest(bufio.NewReader(conn)); err != nil {
 					return
 				}
-				conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"))
+				if _, err := conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")); err != nil {
+					return
+				}
+				written.Add(1)
 			}()
 		}
 	}()
@@ -206,6 +210,9 @@ func TestPoolSurvivesCloseRace(t *testing.T) {
 		// A panic, not t.Fatal: the cleanup's pool close would wait on the
 		// same hung lock.
 		panic("the pool hung when a closing connection was taken")
+	}
+	if written.Load() == 0 {
+		t.Fatal("the upstream wrote no response")
 	}
 }
 
