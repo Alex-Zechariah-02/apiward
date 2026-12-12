@@ -46,10 +46,12 @@ type Config struct {
 	// opens the audit log first records the outcomes an unclean stop left
 	// unknown.
 	AuditOutcomeWindow time.Duration
-	AuditWhenFull      string
-	AuditAppend        bool
-	AuditTimeout       time.Duration
-	KeyFiles           []string
+	// AuditArchive is the folder rotated audit files move to: commands read it, they move nothing.
+	AuditArchive  string
+	AuditWhenFull string
+	AuditAppend   bool
+	AuditTimeout  time.Duration
+	KeyFiles      []string
 	// IdentityKey is the identity assertion's signing key file, which
 	// install creates when it is missing; empty when signing is off.
 	IdentityKey string
@@ -87,7 +89,7 @@ func (o *operatorContext) openAudit() error {
 	if err != nil {
 		return fmt.Errorf("loading the checkpoint signer: %w", err)
 	}
-	o.audit = audit.OpenAudit(o.config.AuditLog, audit.Settings{MaxBytes: o.config.AuditMaxBytes, MaxFiles: o.config.AuditMaxFiles, WhenFull: o.config.AuditWhenFull, Append: o.config.AuditAppend, OutcomeWindow: o.config.AuditOutcomeWindow, Signer: signer})
+	o.audit = audit.OpenAudit(o.config.AuditLog, audit.Settings{MaxBytes: o.config.AuditMaxBytes, MaxFiles: o.config.AuditMaxFiles, WhenFull: o.config.AuditWhenFull, Append: o.config.AuditAppend, OutcomeWindow: o.config.AuditOutcomeWindow, Signer: signer, Storage: audit.Storage{Archive: o.config.AuditArchive}, Passive: true})
 	return nil
 }
 

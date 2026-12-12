@@ -57,7 +57,7 @@ func runEnrol(o *operatorContext, flags map[string]string) (code int, err error)
 		return 1, err
 	}
 	if _, err := fmt.Printf(enrolmentPrefix+"%s (%v), valid until %s: %s\n", name, permissions.Names(), e.ExpiresAt.UTC().Format(time.RFC3339), secret); err != nil {
-		return 1, fmt.Errorf("the enrolment secret was not written (%w); enrol %s again for a new one", err, name)
+		return 1, fmt.Errorf("the enrolment secret was not written (%w); enrol again for a new one", err)
 	}
 	return 0, nil
 }
@@ -79,7 +79,7 @@ func runDisable(o *operatorContext, flags map[string]string) (code int, err erro
 	if _, found, err := st.Administrator(o.ctx, name); err != nil {
 		return 1, err
 	} else if !found {
-		return 1, fmt.Errorf("no administrator is named %q", name)
+		return 1, errors.New("no administrator has the given name")
 	}
 	if err := o.openAudit(); err != nil {
 		return 1, err
@@ -91,7 +91,7 @@ func runDisable(o *operatorContext, flags map[string]string) (code int, err erro
 	}
 	err = st.DisableAdministrator(o.ctx, t, name, time.Now())
 	if errors.Is(err, store.ErrNotUpdated) {
-		return 1, o.recordFailed(t.ID, name, fmt.Errorf("no administrator is named %q", name))
+		return 1, o.recordFailed(t.ID, name, errors.New("no administrator has the given name"))
 	}
 	if err != nil {
 		return 1, o.recordFailed(t.ID, name, err)
