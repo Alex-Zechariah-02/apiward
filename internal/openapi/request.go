@@ -1,12 +1,10 @@
-// Sign-in, parameters and request body of one operation.
+// Sign-in and parameters of one operation.
 
 package openapi
 
 import (
 	"encoding/json"
-	"mime"
 	"net/http"
-	"reflect"
 	"strconv"
 	"strings"
 
@@ -117,8 +115,10 @@ func (m *mapper) parameters(item, object map[string]any, itemPointer, pointer st
 	type parameter struct {
 		value   map[string]any
 		pointer string
+		name    string
+		in      string
 	}
-	var merged []parameter
+	merged := []parameter{}
 	index := map[string]int{}
 	for _, level := range []struct {
 		list    any
@@ -154,18 +154,18 @@ func (m *mapper) parameters(item, object map[string]any, itemPointer, pointer st
 			}
 			declared[in+" "+name] = true
 			if position, seen := index[in+" "+name]; seen {
-				merged[position] = parameter{value, at}
+				merged[position] = parameter{value, at, name, in}
 				continue
 			}
 			index[in+" "+name] = len(merged)
-			merged = append(merged, parameter{value, at})
+			merged = append(merged, parameter{value, at, name, in})
 		}
 	}
 
 	properties, required := map[string]any{}, []any{}
 	for _, p := range merged {
-		name, _ := p.value["name"].(string)
-		in, _ := p.value["in"].(string)
+		name := p.name
+		in := p.in
 		canonical := http.CanonicalHeaderKey(name)
 		// OpenAPI ignores header parameters named Accept, Content-Type and Authorization.
 		ignored := canonical == "Accept" || canonical == "Content-Type" || canonical == "Authorization"
@@ -208,89 +208,10 @@ func (m *mapper) parameters(item, object map[string]any, itemPointer, pointer st
 	if len(required) > 0 {
 		headers["required"] = required
 	}
-	c.op.Headers, _ = json.Marshal(headers)
+	encoded, err := json.Marshal(headers)
+	if err != nil {
+		return refuse(CodeKeyword, "", "The header rule cannot be encoded as JSON.")
+	}
+	c.op.Headers = encoded
 	return nil
-}
-
-// body maps a JSON request body to a body rule.
-func (m *mapper) body(object map[string]any, pointer string, c *candidate, s *schemas) *refusal {
-	raw, present := object["requestBody"]
-	if !present {
-		if c.maxBytes > 0 {
-			return refuse(CodeExtension, maxBytesExtension, maxBytesExtension+" needs a request body.")
-		}
-		return nil
-	}
-	at := located(raw, pointer+"/requestBody")
-	node, refused := follow(m.root, raw, at)
-	if refused != nil {
-		return refused
-	}
-	requestBody, _ := node.(map[string]any)
-	_, requiredOK := requestBody["required"].(bool)
-	if _, present := requestBody["required"]; present && !requiredOK {
-		return refuse(CodeKeyword, at+"/required", "The request body's required member must be true or false.")
-	}
-	content, _ := requestBody["content"].(map[string]any)
-	if len(content) == 0 {
-		return refuse(CodeMediaType, "", "The request body names no media type.")
-	}
-	// The JSON media types share one body rule; any other type is reported,
-	// since the gateway refuses a body it cannot validate with 415.
-	var types, others []string
-	for _, name := range sortedKeys(content) {
-		mediaType, params, err := mime.ParseMediaType(name)
-		if err == nil && (mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")) {
-			types = append(types, name)
-		}
-		// The data plane accepts only application/json with at most a UTF-8 charset.
-		jsonParams := len(params) == 0 || len(params) == 1 && strings.EqualFold(params["charset"], "utf-8")
-		if err != nil || mediaType != "application/json" || !jsonParams {
-			others = append(others, policy.Clip(name))
-		}
-	}
-	if len(types) == 0 {
-		return refuse(CodeMediaType, "", "Only JSON request bodies can be validated; found %q.", policy.Clip(sortedKeys(content)[0]))
-	}
-	first, _ := content[types[0]].(map[string]any)
-	for _, name := range types {
-		this, _ := content[name].(map[string]any)
-		if !reflect.DeepEqual(first["schema"], this["schema"]) {
-			return refuse(CodeMediaType, "", "The JSON media types have different schemas; one body rule cannot express both.")
-		}
-	}
-
-	if c.maxBytes == 0 {
-		c.maxBytes = m.options.MaxBodyBytes
-		c.assumed = append(c.assumed, Assumed{Operation: c.op.ID, Field: "body.max_bytes", Value: c.maxBytes})
-	}
-	// A null schema ("schema:" with no value in YAML) is no schema either.
-	schema := first["schema"]
-	if schema == nil {
-		return refuse(CodeSchemaMissing, at+"/content/"+escape(types[0]), "The JSON request body has no schema; the gateway validates every JSON body against one.")
-	}
-	converted, refused := s.convert(schema, at+"/content/"+escape(types[0])+"/schema", "body.schema", 1, nil)
-	if refused != nil {
-		return refused
-	}
-	c.op.Body = &policy.BodyRule{MaxBytes: c.maxBytes}
-	c.op.Body.Schema, _ = json.Marshal(converted)
-	if isRequired, isBool := requestBody["required"].(bool); !isBool || !isRequired {
-		c.changed = append(c.changed, Changed{Operation: c.op.ID, Field: "body", Note: emptyBodyNote})
-	}
-	if len(others) > 0 {
-		c.changed = append(c.changed, Changed{Operation: c.op.ID, Field: "body.media_type",
-			Note: "The gateway accepts only Content-Type application/json; a request sent as " + strings.Join(others, " or ") + " is refused with 415."})
-	}
-	return nil
-}
-
-// located is where an object is defined: its reference target, or pointer.
-func located(raw any, pointer string) string {
-	if object, ok := raw.(map[string]any); ok {
-		if ref, ok := object["$ref"].(string); ok {
-			return ref
-		}
-	}
-	return pointer
 }
