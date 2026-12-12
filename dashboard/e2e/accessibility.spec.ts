@@ -115,7 +115,10 @@ test.describe.serial('dashboard', () => {
     expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('Cancel')
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    expect(await status()).toEqual(before)
+    // The block moved only the status's change marker; the cancelled dialog changed nothing.
+    const after = await status()
+    expect({ ...after, changes: before.changes }).toEqual(before)
+    expect(after.changes).not.toBe(before.changes)
     expect((await adminCall('GET', '/admin/blocked-accounts')).body.items).toEqual([expect.objectContaining({ subject: 'cust-002' })])
     expect((await adminCall('DELETE', '/admin/blocked-accounts/cust-002', undefined, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
 

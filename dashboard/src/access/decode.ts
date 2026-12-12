@@ -8,8 +8,6 @@ export interface BlockedAccount {
   reason: string
   blocked_by: string
   blocked_at: string
-  // etag is the gateway's tag for this entry; an unblock sends it.
-  etag: string
 }
 
 export interface BlockedAddress {
@@ -18,8 +16,11 @@ export interface BlockedAddress {
   blocked_by: string
   blocked_at: string
   expires_at: string | null
-  etag: string
 }
+
+// Listed is a block entry as a list answers it: the entry and the gateway's
+// tag for it, which an unblock sends. A block's own answer has no tag.
+export type Listed<T> = T & { etag: string }
 
 export interface AccessAnswer {
   decision: 'allowed' | 'refused'
@@ -38,9 +39,8 @@ export interface AccessAnswer {
 export const decodeBlockedAccount: Decoder<BlockedAccount> = (raw) => {
   if (!isRecord(raw)) return bad
   const subject = str(raw.subject), reason = str(raw.reason), blocked_by = str(raw.blocked_by), blocked_at = str(raw.blocked_at)
-  const etag = str(raw.etag)
-  return subject !== undefined && reason !== undefined && blocked_by !== undefined && blocked_at !== undefined && etag !== undefined
-    ? ok({ subject, reason, blocked_by, blocked_at, etag }) : bad
+  return subject !== undefined && reason !== undefined && blocked_by !== undefined && blocked_at !== undefined
+    ? ok({ subject, reason, blocked_by, blocked_at }) : bad
 }
 
 export const decodeUnblockedAccount: Decoder<{ subject: string; unblocked: boolean }> = (raw) => {
@@ -52,9 +52,9 @@ export const decodeUnblockedAccount: Decoder<{ subject: string; unblocked: boole
 export const decodeBlockedAddress: Decoder<BlockedAddress> = (raw) => {
   if (!isRecord(raw)) return bad
   const range = str(raw.range), reason = str(raw.reason), blocked_by = str(raw.blocked_by), blocked_at = str(raw.blocked_at)
-  const expires_at = nullableStr(raw.expires_at), etag = str(raw.etag)
-  return range !== undefined && reason !== undefined && blocked_by !== undefined && blocked_at !== undefined && expires_at.ok && etag !== undefined
-    ? ok({ range, reason, blocked_by, blocked_at, expires_at: expires_at.value, etag }) : bad
+  const expires_at = nullableStr(raw.expires_at)
+  return range !== undefined && reason !== undefined && blocked_by !== undefined && blocked_at !== undefined && expires_at.ok
+    ? ok({ range, reason, blocked_by, blocked_at, expires_at: expires_at.value }) : bad
 }
 
 export const decodeUnblockedAddress: Decoder<{ range: string; unblocked: boolean }> = (raw) => {
@@ -62,6 +62,17 @@ export const decodeUnblockedAddress: Decoder<{ range: string; unblocked: boolean
   const range = str(raw.range), unblocked = bool(raw.unblocked)
   return range !== undefined && unblocked !== undefined ? ok({ range, unblocked }) : bad
 }
+
+function listed<T>(decode: Decoder<T>): Decoder<Listed<T>> {
+  return (raw) => {
+    const entry = decode(raw)
+    const etag = isRecord(raw) ? str(raw.etag) : undefined
+    return entry.ok && etag !== undefined ? ok({ ...entry.value, etag }) : bad
+  }
+}
+
+export const decodeListedAccount = listed(decodeBlockedAccount)
+export const decodeListedAddress = listed(decodeBlockedAddress)
 
 const checks = new Set(['route', 'access', 'blocked', 'role', 'forward'])
 

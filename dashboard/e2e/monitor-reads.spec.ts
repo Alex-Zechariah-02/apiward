@@ -50,14 +50,16 @@ test.describe.serial('monitor reads', () => {
     await admin.unroute('**/admin/events/stream')
   })
 
-  test('the Policy Timeline shows a block, which leaves the gateway status unchanged', async () => {
+  test('the Policy Timeline shows a block, which moves only the change marker of the gateway status', async () => {
     await go(admin, 'Overview')
     const timeline = admin.getByRole('main').getByRole('region', { name: 'Policy Timeline' })
     await expect(timeline.getByRole('listitem').first()).toBeVisible()
     const before = await status()
     const blocked = await adminCall('PUT', '/admin/blocked-accounts/cust-002', { reason: 'Timeline check' }, { 'Idempotency-Key': crypto.randomUUID() })
     expect(blocked.status).toBe(200)
-    expect(await status()).toEqual(before)
+    const after = await status()
+    expect({ ...after, changes: before.changes }).toEqual(before)
+    expect(after.changes).not.toBe(before.changes)
     await expect(timeline.getByRole('listitem').first()).toContainText('Blocked')
   })
 

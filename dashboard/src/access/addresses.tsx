@@ -11,7 +11,7 @@ import { MutationResult, Problem } from '../shared/replies'
 import { Time, Zone } from '../shared/time'
 import type { ViewProps } from '../app/views'
 import { maxReasonChars, useBlockAction } from './block-action'
-import { decodeBlockedAddress, decodeUnblockedAddress } from './decode'
+import { decodeBlockedAddress, decodeListedAddress, decodeUnblockedAddress } from './decode'
 
 // addressHandoff is the page memory's key for an address another page asks
 // to block; the Blocking page then opens this view and its block dialog.
@@ -94,7 +94,7 @@ export type Handed = { address: string }
 // useAddressList reads the blocked addresses. The Blocking page owns the
 // read, so its Refresh and read time cover this view.
 export function useAddressList(admin: ViewProps['admin']) {
-  return useResource((signal) => admin.get('/admin/blocked-addresses', decodeList(decodeBlockedAddress), signal), [])
+  return useResource((signal) => admin.get('/admin/blocked-addresses', decodeList(decodeListedAddress), signal), [])
 }
 
 // AddressesPanel lists the blocked addresses. handed opens its block dialog

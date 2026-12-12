@@ -16,7 +16,7 @@ import { decodeRequestEvent } from '../monitor/decode'
 import { reasonOf, RequestLine, type RequestEvent } from '../monitor/requests'
 import { addressHandoff, AddressesPanel, BlockedSwitch, useAddressList, useHandoff, type Handed } from './addresses'
 import { maxReasonChars, useBlockAction } from './block-action'
-import { decodeBlockedAccount, decodeUnblockedAccount } from './decode'
+import { decodeBlockedAccount, decodeListedAccount, decodeUnblockedAccount } from './decode'
 
 // blockHandoff is the page memory's key for an account another page asks to
 // block; this page then opens its usual block confirmation for it.
@@ -34,7 +34,7 @@ export function BlockingView(props: ViewProps) {
   const id = useId()
   const [view, setView] = useState<'accounts' | 'addresses'>('accounts')
   const [handedAddress, setHandedAddress] = useState<Handed | null>(null)
-  const list = useResource((signal) => admin.get('/admin/blocked-accounts', decodeList(decodeBlockedAccount), signal), [])
+  const list = useResource((signal) => admin.get('/admin/blocked-accounts', decodeList(decodeListedAccount), signal), [])
   const [query, setQuery] = useState('')
   const [show, setShow] = useState<'all' | 'blocked' | 'seen'>('all')
   const recent = useResource((signal) => admin.get(`/admin/events?limit=${recentLimit}`, decodePage(decodeRequestEvent), signal), [])

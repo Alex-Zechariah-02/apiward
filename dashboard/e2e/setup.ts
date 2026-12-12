@@ -72,6 +72,7 @@ export async function adminCall(method: string, path: string, body?: unknown, he
 }
 
 interface StatusBody {
+  changes: string
   state: string
   admission: string
   audit_failed: boolean

@@ -39,7 +39,10 @@ test.describe.serial('dashboard', () => {
     ])
     await shot(admin, '20-account-blocked')
 
-    expect(await status()).toEqual(before)
+    // A block is no policy change: only the status's change marker moves.
+    const after = await status()
+    expect({ ...after, changes: before.changes }).toEqual(before)
+    expect(after.changes).not.toBe(before.changes)
     const refused = await adjust('ops-01', -1)
     expect(refused.status).toBe(403)
     expect(refused.receipts).toHaveLength(0)
