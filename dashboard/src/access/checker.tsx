@@ -73,7 +73,9 @@ export function AccessCheckView({ admin }: ViewProps) {
     setPending(false)
   }
   const abortQuestion = useEffectEvent(() => question.reset())
-  useEffect(() => abortQuestion(), [policyKey])
+  useEffect(() => {
+    abortQuestion()
+  }, [policyKey])
   const document = policyBody?.document
   const operations = document?.operations ?? []
   // The role asked about is one the chosen policy defines: a role kept from

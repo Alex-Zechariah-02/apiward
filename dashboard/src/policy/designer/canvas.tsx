@@ -12,7 +12,7 @@ import {
 import { CornersIn, CornersOut } from '@phosphor-icons/react'
 import '@xyflow/react/dist/base.css'
 import { deleteReason, splitKey, type BoxKind } from './model'
-import { type CardNode, edgeTypes, nodeTypes } from './card'
+import { type CardNode, edgeTypes, nodeTypes, heightsOf, keepMeasured } from './card'
 import { buildGraph, type CanvasProps } from './graph'
 import { useZone } from '../../shared/zone'
 import { fitTo, focusOn, useCanvasHeight } from './camera'
@@ -105,13 +105,11 @@ function CanvasGraph(props: CanvasProps) {
       })
     })
   }
-  const heightsOf = (list: CardNode[]) =>
-    Object.fromEntries(list.flatMap((node) => (node.measured?.height ? [[node.id, node.measured.height]] : [])))
-  const keepMeasured = (laid: CardNode[], from: CardNode[]) =>
-    laid.map((node) => ({ ...node, measured: from.find((old) => old.id === node.id)?.measured }))
   const [nodes, setNodes] = useNodesState<CardNode>(laidOut({}))
   const relayout = useEffectEvent(() => setNodes((previous) => keepMeasured(laidOut(heightsOf(previous)), previous)))
-  useEffect(() => relayout(), [graph, open, props.editable])
+  useEffect(() => {
+    relayout()
+  }, [graph, open, props.editable])
   function onNodesChange(changes: NodeChangeset<CardNode>) {
     setNodes((previous) => {
       const updated = changes.applyTo(previous)

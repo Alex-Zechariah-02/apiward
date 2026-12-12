@@ -109,6 +109,13 @@ const Card = memo(function Card({ id, data }: NodeProps<CardNode>) {
 })
 export const nodeTypes = { card: Card }
 
+// heightsOf reads the heights React Flow measured for each card, so a new
+// layout starts from the sizes on screen; keepMeasured carries them onto it.
+export const heightsOf = (list: CardNode[]) =>
+  Object.fromEntries(list.flatMap((node) => (node.measured?.height ? [[node.id, node.measured.height]] : [])))
+export const keepMeasured = (laid: CardNode[], from: CardNode[]) =>
+  laid.map((node) => ({ ...node, measured: from.find((old) => old.id === node.id)?.measured }))
+
 // BusEdge joins two columns with straight lines and square, slightly rounded
 // bends on one shared vertical halfway between them. Every connection from
 // one card, or into one card, runs along the same line, so several of them

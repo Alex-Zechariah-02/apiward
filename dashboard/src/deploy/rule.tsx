@@ -87,7 +87,9 @@ export function AddRule(props: {
     setValidation((v) => ({ etag: props.etag, open: props.open, seq: v.seq + 1, check: null, checking: false }))
   }
   const abortCheck = useEffectEvent(() => question.reset())
-  useEffect(() => abortCheck(), [props.etag, props.open])
+  useEffect(() => {
+    abortCheck()
+  }, [props.etag, props.open])
   const mutation = useMutation(props.admin, decodeOutcome, props.created)
 
   const { control, type } = kindParts[kind]

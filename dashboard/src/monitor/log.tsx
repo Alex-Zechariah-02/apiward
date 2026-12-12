@@ -98,7 +98,9 @@ export function SecurityLogView({ admin }: ViewProps) {
     }
     resumed.current = true
   })
-  useEffect(() => resume(), [asked])
+  useEffect(() => {
+    resume()
+  }, [asked])
   const items = pages.flatMap((page) => page.items)
   const last = pages.at(-1)
   // An export uses the search's filters; the gateway caps it (10,000 rows), as the hint beside the buttons says.
