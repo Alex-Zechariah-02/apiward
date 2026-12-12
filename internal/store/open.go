@@ -91,8 +91,11 @@ func OpenStore(ctx context.Context, path string) (*DB, error) {
 // version, or a schema that differs from what the migrations create.
 func Verify(ctx context.Context, db *sql.DB) error {
 	var foreignKeys int
-	if err := db.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil || foreignKeys != 1 {
-		return fmt.Errorf("%w (%v)", ErrForeignKeys, err)
+	if err := db.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
+		return fmt.Errorf("%w: %w", ErrForeignKeys, err)
+	}
+	if foreignKeys != 1 {
+		return ErrForeignKeys
 	}
 	var check string
 	if err := db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&check); err != nil {
