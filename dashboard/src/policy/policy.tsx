@@ -1,6 +1,6 @@
 // The Versions page: the active policy in detail and every version put in force.
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { Operation } from '../shared/api'
 import { decodeOverrides, decodePage, decodeRevision } from '../shared/decode'
 import { usePaged, useRereadWhen, useResource } from '../shared/hooks'
@@ -25,7 +25,11 @@ export function PolicyView({ admin, can, open }: ViewProps) {
   const revisions = usePaged(admin, '/admin/revisions', decodeRevision, [])
   const rules = useResource((signal) => admin.get('/admin/overrides', decodeOverrides, signal), [])
   const recent = useResource((signal) => admin.get(`/admin/events?limit=${recentRequests}`, decodePage(decodeRequestEvent), signal), [])
-  const [inspected, setInspected] = useState<number | null>(null)
+  // A link from another page opens one version's detail or one role's tab.
+  const linkedVersion = useFocus('version')
+  const linkedRole = useFocus('role')
+  const versionLink = linkedVersion && /^\d+$/.test(linkedVersion) ? Number(linkedVersion) : null
+  const [inspected, setInspected] = useState<number | null>(versionLink)
   const refresh = () => {
     policy.refresh()
     revisions.refresh()
@@ -38,23 +42,20 @@ export function PolicyView({ admin, can, open }: ViewProps) {
   useRereadWhen(state.version, refresh)
   const revision = policy.reply?.kind === 'ok' ? policy.reply.body : undefined
   const none = policy.reply?.kind === 'refused' && policy.reply.error === 'no_confirmed_policy'
-  const [part, setPart] = useState<Part>('roles')
-  // A link from another page opens one version's detail or one role's tab.
-  const linkedVersion = useFocus('version')
-  const linkedRole = useFocus('role')
+  const [part, setPart] = useState<Part>(versionLink !== null && !linkedRole ? 'history' : 'roles')
   // The chosen role outlives the Roles tab: a role link shows its role until
   // another is chosen, and a link followed earlier never replaces that choice.
   const [choice, setChoice] = useState({ link: linkedRole, role: linkedRole })
   const role = choice.link === linkedRole ? choice.role : linkedRole
-  useEffect(() => {
-    if (linkedVersion && /^\d+$/.test(linkedVersion)) {
+  const [links, setLinks] = useState({ version: linkedVersion, role: linkedRole })
+  if (links.version !== linkedVersion || links.role !== linkedRole) {
+    setLinks({ version: linkedVersion, role: linkedRole })
+    if (links.version !== linkedVersion && versionLink !== null) {
       setPart('history')
-      setInspected(Number(linkedVersion))
+      setInspected(versionLink)
     }
-  }, [linkedVersion])
-  useEffect(() => {
-    if (linkedRole) setPart('roles')
-  }, [linkedRole])
+    if (links.role !== linkedRole && linkedRole) setPart('roles')
+  }
   const history = (
     <>
       <section className="section" aria-labelledby="versions-history">

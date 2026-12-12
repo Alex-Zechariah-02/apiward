@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import type { Policy } from '../../shared/api'
 import type { ApiEntry, Cors, ResponseHeaders } from '../../shared/rules'
 import { Field, describedBy } from '../../shared/ui'
@@ -14,9 +14,12 @@ function ListField(props: { label: string; hint: string; value: string[]; editab
   const id = useId()
   const joined = props.value.join('\n')
   const [text, setText] = useState(joined)
-  useEffect(() => {
+  // A change from elsewhere replaces the text, unless the text already says the same.
+  const [synced, setSynced] = useState(joined)
+  if (synced !== joined) {
+    setSynced(joined)
     if (text.split('\n').map((line) => line.trim()).filter(Boolean).join('\n') !== joined) setText(joined)
-  }, [joined])
+  }
   return (
     <Field id={id} label={props.label} hint={props.hint} wide>
       <textarea

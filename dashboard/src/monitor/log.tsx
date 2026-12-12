@@ -1,6 +1,6 @@
 // The Security Log page: a search over the gateway's recorded request outcomes.
 
-import { useContext, useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useContext, useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from 'react'
 import type { Reply } from '../shared/api'
 import { decodeLogPage, type LogPage } from './decode'
 import { EventRows } from './requests'
@@ -29,6 +29,9 @@ function logQuery(form: typeof blankLogForm, zone: string): URLSearchParams {
   return query
 }
 
+// LogRead is a read to run: a new search, or with more its next page.
+type LogRead = { params: URLSearchParams; more: boolean }
+
 // SecurityLogView keeps its last search in the page's memory while the
 // administrator moves between views; another page hands it a search the
 // same way, so an account never enters the address.
@@ -41,11 +44,12 @@ export function SecurityLogView({ admin }: ViewProps) {
   const [query, setQuery] = useState<URLSearchParams | null>(null)
   const [pages, setPages] = useState<LogPage[]>([])
   const [reply, setReply] = useState<Reply<LogPage> | null>(null)
-  const [loading, setLoading] = useState(false)
   const asked = useFocus('search')
   const resumed = useRef(false)
-  // request is the read to run: a new search, or with more its next page.
-  const [request, setRequest] = useState<{ params: URLSearchParams; more: boolean } | null>(null)
+  const [request, setRequest] = useState<LogRead | null>(null)
+  // answered is the read whose answer arrived; until then the request is loading.
+  const [answered, setAnswered] = useState<LogRead | null>(null)
+  const loading = request !== null && answered !== request
 
   // The effect owns the read of request: a newer read or leaving the page
   // aborts it, so an earlier search's answer never lands after a later one's.
@@ -55,15 +59,14 @@ export function SecurityLogView({ admin }: ViewProps) {
   useEffect(() => {
     if (!request) return
     const controller = new AbortController()
-    setLoading(true)
     void admin.get(`/admin/security-log?${request.params}`, decodeLogPage, controller.signal).then((answer) => {
       if (controller.signal.aborted || answer.kind === 'aborted') return
-      setLoading(false)
+      setAnswered(request)
       setReply(answer)
       if (answer.kind === 'ok') setPages((earlier) => (request.more ? [...earlier, answer.body] : [answer.body]))
     })
     return () => controller.abort()
-  }, [request])
+  }, [request, admin])
 
   // begin runs a new search. It empties the list first: after a search that
   // fails, no earlier search's rows or count stay on screen as if they
@@ -85,7 +88,7 @@ export function SecurityLogView({ admin }: ViewProps) {
   }
   // A handed-over search runs at once; otherwise, on returning to the page,
   // the last search runs again.
-  useEffect(() => {
+  const resume = useEffectEvent(() => {
     const handed = memory?.get(logSearch)
     if (handed) {
       memory?.delete(logSearch)
@@ -94,7 +97,8 @@ export function SecurityLogView({ admin }: ViewProps) {
       begin(new URLSearchParams(saved.query))
     }
     resumed.current = true
-  }, [asked])
+  })
+  useEffect(() => resume(), [asked])
   const items = pages.flatMap((page) => page.items)
   const last = pages.at(-1)
   // An export uses the search's filters; the gateway caps it (10,000 rows), as the hint beside the buttons says.

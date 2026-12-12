@@ -60,8 +60,10 @@ export function CandidateDetail(props: {
   // everything, or one that removes a whole API.
   const removed = changes ? removedApis(changes) : []
   const confirmWord = candidate?.deny_all ? 'deny all' : removed.length > 0 ? removed[0] : ''
-  const [typed, setTyped] = useState('')
-  useEffect(() => setTyped(''), [asking])
+  // typed is the word typed in the open confirmation; another confirmation starts empty.
+  const [typing, setTyping] = useState({ asking, text: '' })
+  const typed = typing.asking === asking ? typing.text : ''
+  const setTyped = (text: string) => setTyping({ asking, text })
 
   // Opening a change for review moves focus to it.
   useEffect(() => {

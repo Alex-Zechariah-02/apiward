@@ -1,6 +1,6 @@
 // The Changes page: the change on trial, saved draft changes, saving a new one, and trial history.
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { decodeCandidate, decodeRevision } from '../shared/decode'
 import { usePaged, useRereadWhen, useResource } from '../shared/hooks'
 import { useGatewayState } from '../shared/context'
@@ -25,17 +25,19 @@ export function Candidates({ admin, can, handoff }: ViewProps & { handoff?: Hand
   const state = useGatewayState()
   const list = usePaged(admin, '/admin/candidates', decodeCandidate, [])
   const policy = useResource((signal) => admin.get('/admin/policy', decodeRevision, signal), [])
-  const [selected, setSelected] = useState<number | null>(handoff?.candidate ?? null)
-  const [trials, setTrials] = useState(0)
-  const [query, setQuery] = useState('')
-  useEffect(() => {
-    if (handoff?.candidate !== undefined) setSelected(handoff.candidate)
-  }, [handoff])
   // A link from another page, such as the history, opens one draft change.
   const linked = useFocus('candidate')
-  useEffect(() => {
-    if (linked && /^\d+$/.test(linked)) setSelected(Number(linked))
-  }, [linked])
+  const linkedId = linked && /^\d+$/.test(linked) ? Number(linked) : null
+  const [selected, setSelected] = useState<number | null>(linkedId ?? handoff?.candidate ?? null)
+  const [trials, setTrials] = useState(0)
+  const [query, setQuery] = useState('')
+  // A new handoff or link selects its draft change; a choice made on this page stays until the next one.
+  const [followed, setFollowed] = useState({ handoff, linked })
+  if (followed.handoff !== handoff || followed.linked !== linked) {
+    setFollowed({ handoff, linked })
+    if (followed.handoff !== handoff && handoff?.candidate !== undefined) setSelected(handoff.candidate)
+    if (followed.linked !== linked && linkedId !== null) setSelected(linkedId)
+  }
   // The list, the confirmed policy and the past trials are read again
   // whenever the gateway's status changes (a trial confirmed, rolled back or
   // timed out, here or elsewhere) and whenever this page asks for a reread.

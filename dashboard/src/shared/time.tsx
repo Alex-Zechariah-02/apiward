@@ -2,7 +2,7 @@
 // and countdowns.
 
 import { ArrowsClockwise } from '@phosphor-icons/react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { activeZone, useZone } from './zone'
 
 // staleAfterMs is when a reading counts as out of date on screen and before
@@ -28,8 +28,8 @@ export function age(at: Date, now = Date.now()): string {
 
 // useNow is the browser's clock, updated every second, for ages and
 // countdowns.
-function useNow(): number {
-  const [now, setNow] = useState(Date.now())
+export function useNow(): number {
+  const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
@@ -204,17 +204,17 @@ const rereadsAfterEnd = [500, 2_000, 5_000, 10_000, 20_000]
 export function Remaining(props: { until: string; onPassed: () => void; format?: 'words' | 'clock' }) {
   const end = new Date(props.until).getTime()
   const now = useNow()
-  const rereads = useRef(0)
-  // A new instant starts its rereads afresh: a reused countdown never carries spent ones.
+  // due counts the rereads whose time has come for this instant, so a new
+  // instant starts with none and a reused countdown never carries spent ones.
+  const due = rereadsAfterEnd.filter((after) => now >= end + after).length
+  const passed = useEffectEvent(() => props.onPassed())
+  const asked = useRef({ until: props.until, count: 0 })
   useEffect(() => {
-    rereads.current = 0
-  }, [props.until])
-  useEffect(() => {
-    if (rereads.current < rereadsAfterEnd.length && now >= end + rereadsAfterEnd[rereads.current]) {
-      rereads.current++
-      props.onPassed()
-    }
-  })
+    if (asked.current.until !== props.until) asked.current = { until: props.until, count: 0 }
+    if (asked.current.count >= due) return
+    asked.current.count = due
+    passed()
+  }, [due, props.until])
   const seconds = Math.max(0, Math.round((end - now) / 1000))
   if (props.format === 'clock') {
     const pad = (n: number) => String(n).padStart(2, '0')
@@ -224,7 +224,7 @@ export function Remaining(props: { until: string; onPassed: () => void; format?:
   if (seconds > 0) return <span className="remaining">{duration(seconds)} left</span>
   return (
     <span className="remaining">
-      {rereads.current < rereadsAfterEnd.length ? 'time reached; waiting for the gateway to end it' : 'time reached, but the gateway has not reported it ended; refresh'}
+      {due < rereadsAfterEnd.length ? 'time reached; waiting for the gateway to end it' : 'time reached, but the gateway has not reported it ended; refresh'}
     </span>
   )
 }

@@ -1,6 +1,6 @@
 // The editor for one box of the draft: its ID, its fields, its permissions and its deletion.
 
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useState } from 'react'
 import { upstreamAddress, type Policy } from '../../shared/api'
 import { capital, copy, deleteReason, findBox, kindNames, patchApi, patchOperation, rename, sections, splitKey, type BoxKey } from './model'
 import { Confirm } from '../../shared/dialogs'
@@ -35,10 +35,17 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
   // The typed ID is applied only while it names no other object of its kind:
   // renaming onto an existing ID would merge the two objects' references.
   const [idText, setIdText] = useState(id)
-  useEffect(() => {
+  const [shown, setShown] = useState(selection)
+  if (shown !== selection) {
+    setShown(selection)
     setIdText(id)
     setSection(undefined)
-    return () => onBufferIssue(`${selection}.id`, null)
+  }
+  // Leaving a box drops the typed-ID problem it had raised.
+  const clearIssue = useEffectEvent((key: string) => onBufferIssue(key, null))
+  useEffect(() => {
+    const key = `${selection}.id`
+    return () => clearIssue(key)
   }, [selection])
   useEffect(() => {
     if (!section) return

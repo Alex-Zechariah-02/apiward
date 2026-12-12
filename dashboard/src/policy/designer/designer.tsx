@@ -210,10 +210,13 @@ export function Designer({
     }
   }, [draft, current, setDraft])
   const serialised = document ? JSON.stringify(document, null, 2) : ''
-  useEffect(() => {
+  // The JSON view shows the draft afresh whenever the draft or the shown version changes.
+  const [synced, setSynced] = useState<{ serialised: string; mode: Mode } | null>(null)
+  if (synced?.serialised !== serialised || synced.mode !== mode) {
+    setSynced({ serialised, mode })
     setJson(serialised)
     setJsonError('')
-  }, [serialised, mode])
+  }
   const buffered = Object.keys(buffers).length > 0
   useEffect(() => {
     if ((!dirty || saved) && !buffered && !(editable && tab === 'json' && json !== serialised)) return
@@ -224,9 +227,7 @@ export function Designer({
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty, saved, buffered, editable, tab, json, serialised])
-  useEffect(() => {
-    if (mode === 'provisional' && pendingId === undefined) setMode('confirmed')
-  }, [mode, pendingId])
+  if (mode === 'provisional' && pendingId === undefined) setMode('confirmed')
 
   const select = useCallback((key: BoxKey) => {
     setSelection(key)
@@ -238,12 +239,15 @@ export function Designer({
   const linked = useFocus('select')
   const linkedKey = linked ? boxKey(linked) : null
   const linkedFound = !!linkedKey && !!draft && findBox(draft.document, ...splitKey(linkedKey)) !== null
-  useEffect(() => {
-    if (!linkedKey || !linkedFound) return
-    setTab('canvas')
-    setShowTrace(false)
-    select(linkedKey)
-  }, [linkedKey, linkedFound, select])
+  const [followed, setFollowed] = useState<{ key: string | null; found: boolean }>({ key: null, found: false })
+  if (followed.key !== linkedKey || followed.found !== linkedFound) {
+    setFollowed({ key: linkedKey, found: linkedFound })
+    if (linkedKey && linkedFound) {
+      setTab('canvas')
+      setShowTrace(false)
+      select(linkedKey)
+    }
+  }
   // Another page asks for Connect an API once the draft can be edited.
   const memory = useContext(ViewMemory)
   useEffect(() => {

@@ -107,23 +107,27 @@ export function usePaged<T>(admin: Admin, path: string, decodeItem: Decoder<T>, 
   const first = useRef(0)
   const pageDecoder = decodePage(decodeItem)
   const resource = useResource((signal) => admin.get(path, pageDecoder, signal), deps)
-  useEffect(() => {
-    first.current++
+  const [listed, setListed] = useState({ reply: resource.reply, path })
+  if (listed.reply !== resource.reply) {
     setPageProblem(null)
     if (resource.reply?.kind === 'ok') {
       setItems(resource.reply.body.items)
       setNext(resource.reply.body.next)
       setCurrent(true)
     }
-  }, [resource.reply])
-  // Declared after the effect above, so when an answer for the old path and
-  // the new path arrive in one render, the list still ends empty.
-  useEffect(() => {
-    first.current++
+  }
+  // After the reply above, so when an answer for the old path and the new
+  // path arrive in one render, the list still ends empty.
+  if (listed.path !== path) {
     setItems([])
     setNext(undefined)
     setCurrent(false)
-  }, [path])
+  }
+  if (listed.reply !== resource.reply || listed.path !== path) setListed({ reply: resource.reply, path })
+  // A new first page or path ends the later-page reads of the list before it.
+  useEffect(() => {
+    first.current++
+  }, [resource.reply, path])
 
   // read appends up to pages further pages, stopping at the end of the list,
   // at a failed read or when a refresh starts a new list. The caller bounds

@@ -38,15 +38,26 @@ export function StageForm(props: {
     reads.current++
     setText(next)
   }
-  const seen = useRef(props.handoff)
-  useEffect(() => {
-    if (props.handoff === seen.current) return
-    seen.current = props.handoff
+  // taken is the handover this form has acted on; shown is the latest one put in the editor.
+  const [taken, setTaken] = useState(props.handoff)
+  const [shown, setShown] = useState<typeof props.handoff>(undefined)
+  if (taken !== props.handoff) {
+    setTaken(props.handoff)
     const draft = props.handoff?.draft
-    if (draft === undefined || draft === text) return
-    if (text.trim() === '') show(draft)
-    else setReplacing({ from: 'handoff', draft })
-  }, [props.handoff])
+    if (draft !== undefined && draft !== text) {
+      if (text.trim() === '') {
+        setText(draft)
+        setAdvanced(true)
+        setShown(props.handoff)
+      } else setReplacing({ from: 'handoff', draft })
+    }
+  }
+  // A draft put in the editor outdates a file read still in flight and takes the focus.
+  useEffect(() => {
+    if (!shown) return
+    reads.current++
+    editor.current?.focus()
+  }, [shown])
   const editor = useRef<HTMLTextAreaElement>(null)
   const mutation = useMutation(props.admin, decodeStaged, props.changed)
   // limit is the gateway's own policy size limit; until it is read, only the gateway checks the size.

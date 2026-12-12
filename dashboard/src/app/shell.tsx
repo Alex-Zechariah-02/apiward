@@ -1,6 +1,6 @@
 // The signed-in shell: the open page, its address, the gateway's status and the page banners.
 
-import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useContext, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { type Admin } from '../shared/http'
 import type { Permission, Reply, SessionInfo, Status } from '../shared/api'
 import { Problem } from '../shared/replies'
@@ -85,10 +85,13 @@ export function Shell(props: {
   usePoll([status], liveMs, critical)
   const factsKey = facts ? JSON.stringify(facts) : ''
   const [version, setVersion] = useState(0)
-  useEffect(() => {
+  const [counted, setCounted] = useState<string | null>(null)
+  if (counted !== factsKey) {
+    setCounted(factsKey)
     setVersion((v) => v + 1)
-    onStatus(facts)
-  }, [factsKey])
+  }
+  const report = useEffectEvent(() => onStatus(facts))
+  useEffect(() => report(), [factsKey])
   const gateway: Gateway = {
     ...status,
     facts,

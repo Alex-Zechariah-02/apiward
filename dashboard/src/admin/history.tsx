@@ -1,6 +1,6 @@
 // The History page: recorded administrative transitions, filtered and paged by the gateway.
 
-import { Fragment, useEffect, useId, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
 import { explain, historyPageSize } from '../shared/api'
 import { bad, decodeHistoryEntry, decodeList, isRecord, ok, str } from '../shared/decode'
 import { usePaged, useResource } from '../shared/hooks'
@@ -137,9 +137,7 @@ export function History({ admin }: ViewProps) {
   const history = usePaged(admin, path, decodeHistoryEntry, [path])
   // answered: the history was read once, so the filters exist to be used, also while another page is read or fails.
   const [answered, setAnswered] = useState(false)
-  useEffect(() => {
-    if (history.reply?.kind === 'ok') setAnswered(true)
-  }, [history.reply])
+  if (!answered && history.reply?.kind === 'ok') setAnswered(true)
   const team = useResource((signal) => admin.get('/admin/administrators', decodeList(decodeActorName), signal), [])
   const [selected, setSelected] = useState<string | null>(null)
   const { area, outcome, actor, newestFirst } = filters

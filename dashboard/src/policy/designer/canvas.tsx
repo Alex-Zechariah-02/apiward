@@ -34,8 +34,9 @@ function CanvasGraph(props: CanvasProps) {
   const flow = useReactFlow()
   // message is why the latest Delete was refused; it goes away at the next
   // key on the canvas, selection or edit.
-  const [message, setMessage] = useState('')
-  useEffect(() => setMessage(''), [props.selection, props.policy])
+  const [refusal, setRefusal] = useState({ text: '', selection: props.selection, policy: props.policy })
+  const message = refusal.selection === props.selection && refusal.policy === props.policy ? refusal.text : ''
+  const setMessage = (text: string) => setRefusal({ text, selection: props.selection, policy: props.policy })
   const measured = useNodesInitialized()
   const placed = useRef(false)
   // refit is set by Expand All and Collapse All: once the cards have their
@@ -51,10 +52,11 @@ function CanvasGraph(props: CanvasProps) {
   const focusedApi = props.policy.operations.find((operation) => operation.id === focusedOperation)?.api
   // The group follows the API list too: an endpoint whose API is added moves into that API's group.
   const focusedGroup = focusedApi === undefined ? undefined : props.policy.apis.some((api) => api.id === focusedApi) ? `api:${focusedApi}` : 'api:'
-  useEffect(() => {
-    if (focusedGroup === undefined) return
-    setOpen((previous) => (previous.has(focusedGroup) ? previous : new Set(previous).add(focusedGroup)))
-  }, [focusedGroup, focusedOperation])
+  const [focused, setFocused] = useState<{ group?: string; operation?: string }>({})
+  if (focused.group !== focusedGroup || focused.operation !== focusedOperation) {
+    setFocused({ group: focusedGroup, operation: focusedOperation })
+    if (focusedGroup !== undefined && !open.has(focusedGroup)) setOpen(new Set(open).add(focusedGroup))
+  }
 
   const { policy, selection, issues, overlays, provisional, refused, trace } = props
   const zone = useZone()
@@ -108,9 +110,8 @@ function CanvasGraph(props: CanvasProps) {
   const keepMeasured = (laid: CardNode[], from: CardNode[]) =>
     laid.map((node) => ({ ...node, measured: from.find((old) => old.id === node.id)?.measured }))
   const [nodes, setNodes] = useNodesState<CardNode>(laidOut({}))
-  useEffect(() => {
-    setNodes((previous) => keepMeasured(laidOut(heightsOf(previous)), previous))
-  }, [graph, open, props.editable])
+  const relayout = useEffectEvent(() => setNodes((previous) => keepMeasured(laidOut(heightsOf(previous)), previous)))
+  useEffect(() => relayout(), [graph, open, props.editable])
   function onNodesChange(changes: NodeChangeset<CardNode>) {
     setNodes((previous) => {
       const updated = changes.applyTo(previous)

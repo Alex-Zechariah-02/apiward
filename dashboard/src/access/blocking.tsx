@@ -14,7 +14,7 @@ import { ReadStamp, Time, Zone } from '../shared/time'
 import type { ViewProps } from '../app/views'
 import { decodeRequestEvent } from '../monitor/decode'
 import { reasonOf, RequestLine, type RequestEvent } from '../monitor/requests'
-import { addressHandoff, AddressesPanel, BlockedSwitch, useHandoff } from './addresses'
+import { addressHandoff, AddressesPanel, BlockedSwitch, useHandoff, type Handed } from './addresses'
 import { maxReasonChars, useBlockAction } from './block-action'
 import { decodeBlockedAccount, decodeUnblockedAccount } from './decode'
 
@@ -33,7 +33,7 @@ export function BlockingView(props: ViewProps) {
   const { admin, can } = props
   const id = useId()
   const [view, setView] = useState<'accounts' | 'addresses'>('accounts')
-  const [handedAddress, setHandedAddress] = useState<string | null>(null)
+  const [handedAddress, setHandedAddress] = useState<Handed | null>(null)
   const list = useResource((signal) => admin.get('/admin/blocked-accounts', decodeList(decodeBlockedAccount), signal), [])
   const [query, setQuery] = useState('')
   const [show, setShow] = useState<'all' | 'blocked' | 'seen'>('all')
@@ -55,7 +55,7 @@ export function BlockingView(props: ViewProps) {
   useHandoff(blockHandoff, (account) => manage && action.openBlock(account))
   useHandoff(addressHandoff, (address) => {
     setView('addresses')
-    setHandedAddress(address)
+    setHandedAddress({ address })
   })
   const submit = () => {
     action.submitBlock(action.target)
@@ -94,8 +94,14 @@ export function BlockingView(props: ViewProps) {
           </button>
         ) : null}
       </PageHeader>
-      <BlockedSwitch view={view} onView={setView} />
-      {view === 'addresses' ? <AddressesPanel {...props} handed={handedAddress} onTaken={() => setHandedAddress(null)} /> : null}
+      <BlockedSwitch
+        view={view}
+        onView={(next) => {
+          setView(next)
+          setHandedAddress(null)
+        }}
+      />
+      {view === 'addresses' ? <AddressesPanel {...props} handed={handedAddress} /> : null}
       {view === 'accounts' && list.reply && list.reply.kind !== 'ok' ? <Problem reply={list.reply} /> : null}
       {view === 'accounts' && recent.reply && recent.reply.kind !== 'ok' ? <Problem reply={recent.reply} /> : null}
       <MutationResult

@@ -7,7 +7,7 @@ import { useResource } from '../shared/hooks'
 import { decodeTraffic } from '../monitor/decode'
 import { reasonOf } from '../monitor/requests'
 import { maxTrafficWindow, trafficWindows, type Traffic, type TrafficWindow } from '../monitor/summary'
-import { age, gatewayNow, staleAfterMs, Time } from '../shared/time'
+import { age, gatewayNow, staleAfterMs, Time, useNow } from '../shared/time'
 import { Confirm } from '../shared/dialogs'
 import { controls } from './activation'
 
@@ -53,6 +53,7 @@ export type Check =
 export function TrialTraffic(props: { traffic: ReturnType<typeof useResource<Traffic>>; activatedAt: string }) {
   const { traffic, activatedAt } = props
   const last = traffic.last
+  const now = useNow()
   return (
     <section className="trial-traffic" aria-labelledby="trial-traffic-title">
       <h3 id="trial-traffic-title">Requests Since the Trial Started</h3>
@@ -65,7 +66,7 @@ export function TrialTraffic(props: { traffic: ReturnType<typeof useResource<Tra
         ) : (
           ''
         )}
-        {last && Date.now() - last.at.getTime() > staleAfterMs ? ` · ${age(last.at)}` : ''}
+        {last && now - last.at.getTime() > staleAfterMs ? ` · ${age(last.at, now)}` : ''}
         {traffic.failed ? `${last ? ' · ' : ''}latest read failed` : ''}
       </p>
     </section>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type CSSProperties } from 'react'
 import type { Status } from '../shared/api'
 import { Glyph } from '../shared/ui'
 import { time } from '../shared/time'
@@ -68,22 +68,25 @@ export function Notifications(props: { status: Status | undefined; view: View })
   const next = useRef(0)
   const previous = useRef<Status | undefined>(undefined)
 
-  useEffect(() => {
+  const announce = useEffectEvent((status: Status | undefined) => {
     const before = previous.current
-    previous.current = props.status
-    if (!before || !props.status) return
-    const fresh = statusNotices(before, props.status).map((notice) => ({ ...notice, id: ++next.current, view: props.view }))
+    previous.current = status
+    if (!before || !status) return
+    const fresh = statusNotices(before, status).map((notice) => ({ ...notice, id: ++next.current, view: props.view }))
     // A security log that works again withdraws the problem it had raised.
-    const recovered = auditBlocked(before) && !auditBlocked(props.status)
+    const recovered = auditBlocked(before) && !auditBlocked(status)
     // The 5 newest stay: a burst of changes cannot stack notices over the whole page.
     if (fresh.length > 0 || recovered) setShown((list) => [...list.filter((notice) => !(recovered && notice.ends === 'audit')), ...fresh].slice(-5))
-  }, [props.status])
+  })
+  useEffect(() => announce(props.status), [props.status])
 
   // Opening another page forgets the earlier page's notices; the render below
   // already hides them, so the page never moves after it appears.
-  useEffect(() => {
+  const [page, setPage] = useState(props.view)
+  if (page !== props.view) {
+    setPage(props.view)
     setShown((list) => list.filter((notice) => notice.tone === 'refused' || notice.view === props.view))
-  }, [props.view])
+  }
   const visible = shown.filter((notice) => notice.tone === 'refused' || notice.view === props.view)
 
   return (

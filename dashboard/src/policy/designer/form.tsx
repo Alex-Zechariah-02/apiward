@@ -146,7 +146,11 @@ export function FormView(
   // matrix shows the Permissions Matrix in place of the selected box; a box
   // selected anywhere, such as from the issues list, replaces it.
   const [matrix, setMatrix] = useState(false)
-  useEffect(() => setMatrix(false), [props.selection])
+  const [selected, setSelected] = useState(props.selection)
+  if (selected !== props.selection) {
+    setSelected(props.selection)
+    setMatrix(false)
+  }
   function pick(key: BoxKey) {
     setMatrix(false)
     props.onSelect(key)
@@ -162,12 +166,15 @@ export function FormView(
     }
   }, [props.policy])
   const shown = matrix ? 'permits' : props.selection && exists(props.policy, props.selection) ? props.selection : first
-  // Groups start closed, except the one holding the box being edited.
-  const [open, setOpen] = useState<Set<BoxKind>>(() => new Set(first ? [splitKey(first)[0]] : []))
   const openKind = shown && shown !== 'permits' ? splitKey(shown)[0] : undefined
-  useEffect(() => {
-    if (openKind && !open.has(openKind)) setOpen((previous) => new Set(previous).add(openKind))
-  }, [openKind])
+  // Groups start closed, except the one holding the box being edited; a newly
+  // edited box opens its group, and a group closed by hand stays closed until then.
+  const [open, setOpen] = useState<Set<BoxKind>>(() => new Set([...(first ? [splitKey(first)[0]] : []), ...(openKind ? [openKind] : [])]))
+  const [opened, setOpened] = useState(openKind)
+  if (opened !== openKind) {
+    setOpened(openKind)
+    if (openKind && !open.has(openKind)) setOpen(new Set(open).add(openKind))
+  }
   return (
     <div className="designer-form designer-form-split">
       <nav className="designer-form-list" aria-label="Policy objects">

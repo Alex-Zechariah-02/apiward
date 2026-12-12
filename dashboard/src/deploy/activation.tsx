@@ -1,12 +1,12 @@
 // A trial in place: the Overview tile, what it changed, its deadline bar, and the list of past trials.
 
-import { useEffect, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { Admin } from '../shared/http'
 import type { ProvisionalView } from '../shared/api'
 import { decodeActivation } from '../shared/decode'
 import { usePaged, type Mutation, type Resource } from '../shared/hooks'
 import { actorName, Problem, ShowMore } from '../shared/replies'
-import { Remaining, Time } from '../shared/time'
+import { Remaining, Time, useNow } from '../shared/time'
 import { Badge, Empty, TableScroll } from '../shared/ui'
 
 // ChangeSummary says in one line what the change on trial changes.
@@ -27,11 +27,7 @@ function ChangeSummary({ view }: { view: ProvisionalView }) {
 export function DeadlineBar(props: { from: string; until: string }) {
   const start = new Date(props.from).getTime()
   const end = new Date(props.until).getTime()
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
+  const now = useNow()
   const passed = end > start ? Math.min(1, Math.max(0, (now - start) / (end - start))) : 1
   // An SVG attribute, not a style: the content policy allows no inline style.
   return (

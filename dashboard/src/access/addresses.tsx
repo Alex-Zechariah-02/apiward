@@ -1,7 +1,7 @@
 // The Addresses view of the Blocking page: client address ranges the
 // gateway refuses at once, before any other check, with no policy change.
 
-import { useContext, useEffect, useId, useState } from 'react'
+import { useContext, useEffect, useEffectEvent, useId, useState } from 'react'
 import { decodeList } from '../shared/decode'
 import { useResource } from '../shared/hooks'
 import { memoryKey, ViewMemory, type MemoryKey } from '../shared/memory'
@@ -60,16 +60,17 @@ export function asRange(text: string): string {
 // drawer over this page hands off without the page being opened again.
 export function useHandoff(key: MemoryKey<string>, take: (value: string) => void) {
   const memory = useContext(ViewMemory)
+  const taken = useEffectEvent(take)
   useEffect(() => {
     const read = () => {
       const value = memory?.get(key)
       memory?.delete(key)
-      if (value !== undefined) take(value)
+      if (value !== undefined) taken(value)
     }
     read()
     window.addEventListener('hashchange', read)
     return () => window.removeEventListener('hashchange', read)
-  }, [])
+  }, [memory, key])
 }
 
 // BlockedSwitch chooses what the Blocking page lists: accounts or addresses.
@@ -86,10 +87,14 @@ export function BlockedSwitch({ view, onView }: { view: 'accounts' | 'addresses'
   )
 }
 
-// AddressesPanel lists the blocked addresses. handed is an address another
-// page asked to block: its dialog opens once, then onTaken forgets it, so
-// coming back to this panel does not open the dialog again.
-export function AddressesPanel({ admin, can, handed, onTaken }: ViewProps & { handed: string | null; onTaken: () => void }) {
+// Handed is an address another page asked to block: a new object for each
+// handover, so handing the same address over twice opens the dialog twice.
+export type Handed = { address: string }
+
+// AddressesPanel lists the blocked addresses. handed opens its block dialog
+// once; the Blocking page forgets it when the view changes, so coming back to
+// this panel does not open the dialog again.
+export function AddressesPanel({ admin, can, handed }: ViewProps & { handed: Handed | null }) {
   const id = useId()
   const list = useResource((signal) => admin.get('/admin/blocked-addresses', decodeList(decodeBlockedAddress), signal), [])
   const action = useBlockAction({
@@ -108,11 +113,11 @@ export function AddressesPanel({ admin, can, handed, onTaken }: ViewProps & { ha
     setUntil('')
     action.openBlock(value)
   }
-  useEffect(() => {
-    if (handed === null) return
-    if (manage) openBlock(handed)
-    onTaken()
-  }, [handed])
+  const [took, setTook] = useState<Handed | null>(null)
+  if (handed && handed !== took) {
+    setTook(handed)
+    if (manage) openBlock(handed.address)
+  }
   const resolved = resolveExpiry(expiry, until)
   const submit = () => {
     if (!resolved.ok) return

@@ -1,6 +1,6 @@
 // The change on trial: keep it or undo it, in full on Changes or as a tile on the Overview.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { newKey, type Admin } from '../shared/http'
 import type { Outcome, ProvisionalView, Reply } from '../shared/api'
 import { decodeOutcome, decodeProvisional } from '../shared/decode'
@@ -36,7 +36,7 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
   const seen = useRef<Seen | null>(null)
   // The trial the open confirmation is about. The dialog stays open on it
   // when the trial ends meanwhile, to say why it can no longer be confirmed.
-  const confirming = useRef<ProvisionalView | null>(null)
+  const [asked, setAsked] = useState<ProvisionalView | null>(null)
   // The trial the open undo is about, with the ETag read with it: the undo is
   // sent for this trial, and the gateway refuses it once another is on trial.
   const [undoing, setUndoing] = useState<{ view: ProvisionalView; etag: string | null } | null>(null)
@@ -83,7 +83,7 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
 
   function askConfirm() {
     if (!view) return
-    confirming.current = view
+    setAsked(view)
     seen.current = {
       revision: view.activation.revision,
       activatedAt: view.activation.activated_at,
@@ -100,9 +100,12 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
   // A status change while the confirmation is open is checked again, and
   // the administrator reviews the result before anything can be sent; one
   // during a check's reads is caught when the reads return (runCheck).
+  const recheck = useEffectEvent(() => {
+    if (asking === 'confirm' && check.phase === 'ready') void runCheck(true)
+  })
   useEffect(() => {
     latest.current = state.version
-    if (asking === 'confirm' && check.phase === 'ready') void runCheck(true)
+    recheck()
   }, [state.version])
 
   function cancel() {
@@ -158,7 +161,6 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
   )
 
   const ready = check.phase === 'ready' ? check : null
-  const asked = confirming.current
   const confirmDialog =
     variant === 'full' && asked ? (
       <KeepDialog
