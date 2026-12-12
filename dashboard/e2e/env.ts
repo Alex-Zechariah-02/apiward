@@ -1,5 +1,8 @@
+// The browser suite's environment: the Dashboard build it serves, the demo
+// deployment it drives and the shared Fetch helpers it reuses.
+
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { join, resolve } from 'node:path'
 // The shared helpers come from the Fetch repository checked out beside this one.
@@ -26,10 +29,21 @@ const exe = process.platform === 'win32' ? '.exe' : ''
 export function webRoot(): string {
   const dashboard = applicationDist
   if (!existsSync(join(dashboard, 'index.html'))) throw new Error('build the dashboard first (npm run build)')
+  if (process.env.E2E_APP_DIST === undefined && newestSource('src') > statSync(join(dashboard, 'index.html')).mtimeMs) {
+    throw new Error('the dashboard build is older than src/: build it again (npm run build), or the suite tests old code')
+  }
   const root = temporaryDir('dashboard-e2e-web-')
   cpSync(dashboard, join(root, 'admin'), { recursive: true })
   cpSync(process.env.WEBSITE_DIST ?? buildApplication(join(fetchRoot, 'client')), join(root, 'demo'), { recursive: true })
   return root
+}
+
+// newestSource is the latest change time of a file under folder. A given
+// E2E_APP_DIST is a build of another revision, so only dist/ is compared.
+function newestSource(folder: string): number {
+  return readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .reduce((newest, entry) => Math.max(newest, statSync(join(entry.parentPath, entry.name)).mtimeMs), 0)
 }
 
 // deployment returns a new, not yet set up demonstration. The backend
