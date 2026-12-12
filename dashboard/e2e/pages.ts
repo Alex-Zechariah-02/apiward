@@ -75,7 +75,12 @@ export async function stage(page: Page, document: { text?: string; file?: string
   await go(page, 'Changes')
   await advanced(page)
   if (document.file) await page.getByLabel('Load a Policy Document from a File (Optional)').setInputFiles(document.file)
-  if (document.text) await page.getByLabel('Complete Policy Document (JSON)').fill(document.text)
+  if (document.text) {
+    const editor = page.getByLabel('Complete Policy Document (JSON)')
+    // An emptied editor starts a new document based on the active version.
+    await editor.fill('')
+    await editor.fill(document.text)
+  }
   await page.getByRole('button', { name: 'Save Draft and Check' }).click()
   const staged = page.getByText(/^The gateway checked it: saved as draft change \d+/)
   await expect(staged).toBeVisible()
