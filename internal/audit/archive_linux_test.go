@@ -1,4 +1,5 @@
-// Linux archive folder test: a folder the gateway can write to but not list.
+// Linux archive folder tests: a folder the gateway can write to but not
+// list, and a folder it cannot search, which does not stop rotation.
 
 //go:build linux
 
@@ -35,4 +36,31 @@ func TestUnlistableArchiveIsUnavailable(t *testing.T) {
 	if state, _ := a.Archive(); state.Usable {
 		t.Fatal("an archive folder that cannot be listed is reported usable")
 	}
+}
+
+// An archive folder that cannot be searched holds none of the log's names
+// as far as rotation can tell: the log keeps rotating into its own folder.
+func TestRotationSkipsUnsearchableArchive(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores the folder's mode bits")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	archive := filepath.Join(dir, "archive")
+	if err := os.Mkdir(archive, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(archive, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	a := OpenAudit(path, Settings{MaxBytes: 4 << 10, MaxFiles: 8, WhenFull: FullEvict, Storage: Storage{Archive: archive}})
+	t.Cleanup(func() {
+		if err := a.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	commitUntil(t, a, func() bool { return len(stored(t, path, archive, dir)) >= 2 })
 }

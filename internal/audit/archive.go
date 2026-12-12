@@ -174,6 +174,8 @@ func (r *archiver) archive(f RotatedFile) error {
 		switch {
 		case err == nil:
 			where = placeArchive
+		case errors.Is(err, errNameTaken):
+			slog.Warn("security log file stays in the log folder: the archive holds a different file of that name", "file", f.Name)
 		case !errors.Is(err, errArchiveFull):
 			r.note(err)
 			return err

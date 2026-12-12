@@ -1,4 +1,4 @@
-// Archive transfers check capacity before publishing a copy and account for the replaced file.
+// Archive transfers check capacity before publishing a copy, account for the replaced file and never replace a different file of the same name.
 
 package audit
 
@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 )
@@ -16,6 +17,8 @@ import (
 const unboundedArchive = math.MaxInt64
 
 var errArchiveFull = errors.New("audit archive capacity exhausted")
+
+var errNameTaken = errors.New("audit archive holds a different file of that name")
 
 func (r *archiver) store(f RotatedFile) (Event, error) {
 	name := f.Name
@@ -48,6 +51,28 @@ func (r *archiver) store(f RotatedFile) (Event, error) {
 	return e, err
 }
 
+// vacant reports whether a copy of the original with SHA-256 digest may be published at target: the name is free, or it holds a copy of the same original.
+func vacant(target, digest string) error {
+	info, err := os.Lstat(target)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return err
+	case !info.Mode().IsRegular():
+		// No file holds the name: the rename that publishes the copy fails on it.
+		return nil
+	}
+	held, err := describeStored(RotatedFile{Name: filepath.Base(target), Dir: filepath.Dir(target), Packed: strings.HasSuffix(target, packedSuffix)})
+	if err != nil {
+		return errors.Join(errNameTaken, err)
+	}
+	if held.Digest != digest {
+		return errNameTaken
+	}
+	return nil
+}
+
 func archiveSize(path string) (int64, error) {
 	info, err := os.Lstat(path)
 	switch {
@@ -70,6 +95,9 @@ func place(f RotatedFile, dir string) (Event, error) {
 		return Event{}, err
 	}
 	target := filepath.Join(dir, f.Name)
+	if err := vacant(target, e.Digest); err != nil {
+		return Event{}, err
+	}
 	temporary := target + ".tmp"
 	if err := copyFile(f.Path(), temporary); err != nil {
 		return Event{}, errors.Join(err, os.Remove(temporary))

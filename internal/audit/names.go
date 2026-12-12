@@ -211,13 +211,18 @@ func (a *AuditLog) freeName(at time.Time) (string, error) {
 	}
 }
 
-// anyExists reports whether any of names exists in any of dirs.
+// anyExists reports whether any of names exists in any of dirs. A folder
+// after the first that this user cannot search holds none of names.
 func anyExists(dirs []string, names ...string) (bool, error) {
-	for _, dir := range dirs {
+	for i, dir := range dirs {
 		for _, name := range names {
 			_, err := os.Lstat(filepath.Join(dir, name))
 			if err == nil {
 				return true, nil
+			}
+			// An archive folder this user cannot search hides its names; vacant keeps a different file there.
+			if i > 0 && errors.Is(err, fs.ErrPermission) {
+				break
 			}
 			// A folder that is missing, or is a file, holds no such name.
 			if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
