@@ -191,6 +191,12 @@ test.describe.serial('dashboard: first policy', () => {
     // Establishing a policy that denies everything is confirmed by typing.
     await expect(dialogButton(admin, 'Establish')).toBeDisabled()
     await admin.getByRole('dialog').getByLabel('Type deny all to confirm').fill('deny all')
+    // A cancelled confirmation forgets the typed word: reopening it starts empty.
+    await dialogButton(admin, 'Cancel').click()
+    await admin.getByRole('button', { name: 'Establish as the First Policy' }).click()
+    await expect(admin.getByRole('dialog').getByLabel('Type deny all to confirm')).toHaveValue('')
+    await expect(dialogButton(admin, 'Establish')).toBeDisabled()
+    await admin.getByRole('dialog').getByLabel('Type deny all to confirm').fill('deny all')
     await dialogButton(admin, 'Establish').click()
     await expect(admin.getByText(/^Established: version 1 is the active policy\.$/)).toBeVisible()
     expect(await status()).toMatchObject({ state: 'normal', confirmed: 1 })

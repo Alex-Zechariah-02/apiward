@@ -91,7 +91,9 @@ export function Shell(props: {
     setVersion((v) => v + 1)
   }
   const report = useEffectEvent(() => onStatus(facts))
-  useEffect(() => report(), [factsKey])
+  useEffect(() => {
+    report()
+  }, [factsKey])
   const gateway: Gateway = {
     ...status,
     facts,

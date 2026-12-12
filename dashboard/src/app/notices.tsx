@@ -78,7 +78,9 @@ export function Notifications(props: { status: Status | undefined; view: View })
     // The 5 newest stay: a burst of changes cannot stack notices over the whole page.
     if (fresh.length > 0 || recovered) setShown((list) => [...list.filter((notice) => !(recovered && notice.ends === 'audit')), ...fresh].slice(-5))
   })
-  useEffect(() => announce(props.status), [props.status])
+  useEffect(() => {
+    announce(props.status)
+  }, [props.status])
 
   // Opening another page forgets the earlier page's notices; the render below
   // already hides them, so the page never moves after it appears.
