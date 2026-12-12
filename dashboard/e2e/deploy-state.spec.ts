@@ -26,11 +26,13 @@ async function startTrial(document: Policy) {
   expect(started.status).toBeLessThan(300)
 }
 
-async function resolveTrial(action: 'confirm' | 'rollback') {
+// resolveTrial keeps or undoes the trial and returns its version.
+async function resolveTrial(action: 'confirm' | 'rollback'): Promise<number> {
   const trial = await adminCall('GET', '/admin/provisional')
   const revision = (trial.body as { activation: { revision: number } }).activation.revision
   const reply = await adminCall('POST', `/admin/provisional/${action}`, { revision }, { 'If-Match': trial.etag, 'Idempotency-Key': crypto.randomUUID() })
   expect(reply.status).toBeLessThan(300)
+  return revision
 }
 
 async function activePolicy(): Promise<Policy> {
@@ -100,8 +102,10 @@ test.describe.serial('deploy state', () => {
     document.roles = document.roles.filter((role) => role.id !== dropped)
     document.permits = document.permits.filter((permit) => permit.role !== dropped)
     await startTrial(document)
-    await resolveTrial('confirm')
+    const kept = await resolveTrial('confirm')
     const main = admin.getByRole('main')
+    // A trial kept between two status reads is seen only as a new version; a dialog opened before then starts again.
+    await expect(main.getByText(`On version ${kept}`, { exact: true })).toBeVisible()
     const add = main.getByRole('button', { name: 'Add a Temporary Rule', exact: true })
     await expect(add).toBeEnabled()
     await add.click()

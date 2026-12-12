@@ -97,8 +97,9 @@ export function Overrides({ admin, can }: ViewProps) {
                 total={view.overrides.length}
                 noun={['active rule', 'active rules']}
               >
+                {/* The dialog opens only once the policy read matches the version the rules are on. */}
                 {manage && document ? (
-                  <button type="button" className="btn btn-primary" onClick={() => setGuided(true)} disabled={view.provisional !== undefined}>
+                  <button type="button" className="btn btn-primary" onClick={() => setGuided(true)} disabled={view.provisional !== undefined || etag === null}>
                     Add a Temporary Rule
                   </button>
                 ) : null}
