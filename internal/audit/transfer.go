@@ -20,13 +20,13 @@ var errArchiveFull = errors.New("audit archive capacity exhausted")
 
 var errNameTaken = errors.New("audit archive holds a different file of that name")
 
-func (r *archiver) store(f RotatedFile) (Event, error) {
+func (r *archiver) store(f RotatedFile, dir string) (Event, error) {
 	name := f.Name
 	compress := !f.Packed && !r.plain
 	if compress {
 		name += packedSuffix
 	}
-	occupied, err := archiveSize(filepath.Join(r.dir, name))
+	occupied, err := archiveSize(filepath.Join(dir, name))
 	if err != nil {
 		return Event{}, err
 	}
@@ -38,9 +38,9 @@ func (r *archiver) store(f RotatedFile) (Event, error) {
 	var e Event
 	switch {
 	case compress && room > 0:
-		e, err = pack(f.Path(), r.dir, room)
+		e, err = pack(f.Path(), dir, room)
 	case !compress && f.Bytes <= room:
-		e, err = place(f, r.dir)
+		e, err = place(f, dir)
 	default:
 		return Event{}, errArchiveFull
 	}

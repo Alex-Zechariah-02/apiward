@@ -74,22 +74,22 @@ func (r *archiver) overArchive(files []RotatedFile, seen uint64) eviction {
 	if r.budget <= 0 {
 		return eviction{at: -1, seen: seen}
 	}
-	return eviction{at: oldestOver(files, r.dir, r.budget), seen: seen}
+	return eviction{at: oldestOver(files, true, r.budget), seen: seen}
 }
 
 // overLive picks the oldest rotated file in the active folder while the
 // folder, the active file included, exceeds its bound, or -1.
 func (r *archiver) overLive(files []RotatedFile, seen uint64) eviction {
-	return eviction{at: oldestOver(files, r.live, r.log.budget()-r.log.snapshot().active), seen: seen}
+	return eviction{at: oldestOver(files, false, r.log.budget()-r.log.snapshot().active), seen: seen}
 }
 
-// oldestOver picks the oldest file in dir while the files there hold more
-// than bound bytes, or -1.
-func oldestOver(files []RotatedFile, dir string, bound int64) int {
+// oldestOver picks the oldest file of one folder (the archive when archived,
+// else the live folder) while that folder's files hold more than bound bytes, or -1.
+func oldestOver(files []RotatedFile, archived bool, bound int64) int {
 	var held int64
 	first := -1
 	for i, f := range files {
-		if f.Dir != dir {
+		if f.Archived != archived {
 			continue
 		}
 		held += f.Bytes
@@ -122,9 +122,10 @@ func (r *archiver) underPressure(files []RotatedFile, seen uint64) eviction {
 		dir   string
 		space disk.Space
 		err   error
+		live  bool
 	}{
-		{r.live, liveDisk, liveErr},
-		{r.dir, archiveDisk, archiveErr},
+		{r.live, liveDisk, liveErr, true},
+		{r.dir, archiveDisk, archiveErr, false},
 	} {
 		state := r.log.currentHealth()
 		full := sameFolder(root.dir, r.live) && (state == healthNoSpace || state == healthDown) && fails != seen
@@ -132,7 +133,7 @@ func (r *archiver) underPressure(files []RotatedFile, seen uint64) eviction {
 			continue
 		}
 		for i, f := range files {
-			if shared || f.Dir == root.dir {
+			if shared || f.Archived != root.live {
 				if full {
 					return eviction{at: i, seen: seen + 1}
 				}
@@ -156,7 +157,7 @@ func (r *archiver) evict(files []RotatedFile, at int, reason string) error {
 		return err
 	}
 	where := placeLive
-	if f.Dir == r.dir {
+	if f.Archived {
 		where = placeArchive
 	}
 	e.Kind, e.File, e.Bytes, e.Digest, e.Reason, e.Target, e.Archived = KindEvicted, f.Plain(), f.Bytes, digest, reason, where, 0
@@ -171,7 +172,7 @@ func (r *archiver) evict(files []RotatedFile, at int, reason string) error {
 	if err := os.Remove(f.Path()); err != nil {
 		return err
 	}
-	if f.Dir == r.dir {
+	if f.Archived {
 		r.stored.Add(-f.Bytes)
 	} else {
 		r.log.liveChanged()

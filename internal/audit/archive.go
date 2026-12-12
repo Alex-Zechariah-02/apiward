@@ -169,16 +169,23 @@ func (r *archiver) archive(f RotatedFile) error {
 	var e Event
 	var err error
 	where := placeLive
-	if r.usable.Load() && !sameFolder(r.dir, r.live) {
-		e, err = r.store(f)
-		switch {
-		case err == nil:
-			where = placeArchive
-		case errors.Is(err, errNameTaken):
-			slog.Warn("security log file stays in the log folder: the archive holds a different file of that name", "file", f.Name)
-		case !errors.Is(err, errArchiveFull):
+	if r.usable.Load() {
+		dir, err := resolveFolder(r.dir)
+		if err != nil {
 			r.note(err)
 			return err
+		}
+		if !sameFolder(dir, r.live) {
+			e, err = r.store(f, dir)
+			switch {
+			case err == nil:
+				where = placeArchive
+			case errors.Is(err, errNameTaken):
+				slog.Warn("security log file stays in the log folder: the archive holds a different file of that name", "file", f.Name)
+			case !errors.Is(err, errArchiveFull):
+				r.note(err)
+				return err
+			}
 		}
 	}
 	if where == placeLive {

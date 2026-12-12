@@ -51,7 +51,7 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := &archiver{log: &AuditLog{}, dir: archive, plain: mode == "plain"}
-			if _, err := r.store(RotatedFile{Name: name, Dir: live, Bytes: info.Size()}); err == nil {
+			if _, err := r.store(RotatedFile{Name: name, Dir: live, Bytes: info.Size()}, r.dir); err == nil {
 				t.Fatal("a copy replaced a different archived file of the same name")
 			}
 			after, err := os.ReadFile(target)

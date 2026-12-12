@@ -53,13 +53,14 @@ type Settings struct {
 	OutcomeWindow time.Duration
 	// Signer signs the chain's checkpoints; nil writes none.
 	Signer Signer
+	// Passive opens the log without an archiver: rotated files in Archive are read, none is moved or evicted (operator commands, which run while the gateway is stopped).
+	Passive bool
 	Storage
 }
 
 // Storage is where rotated files go and how the log keeps its disks from
 // filling. Archive is the folder rotated files move to; "" runs no
-// archiver, so rotated files stay where they are and nothing is evicted
-// (operator commands, which run while the gateway is stopped).
+// archiver, so rotated files stay where they are and nothing is evicted.
 // ArchiveBytes bounds the archive folder (0: no bound); Plain moves rotated
 // files uncompressed; MinFree is the free share of a disk, in percent,
 // below which the oldest files are evicted early (0: never); Reserve is the
@@ -104,7 +105,7 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		maxBytes:      s.MaxBytes,
 		maxFiles:      s.MaxFiles,
 		opener:        cfg.opener,
-		evict:         s.WhenFull == FullEvict && s.Archive != "",
+		evict:         s.WhenFull == FullEvict && s.Archive != "" && !s.Passive,
 		window:        s.Window,
 		prefill:       prefillSupported && !s.Append,
 		privacy:       Privacy{Mode: s.Privacy.Mode, Key: bytes.Clone(s.Privacy.Key)},
@@ -138,7 +139,7 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		a.reservePath = reserveName(path)
 		a.evictReservePath = evictReserveName(path)
 	}
-	if s.Archive != "" {
+	if s.Archive != "" && !s.Passive {
 		a.archive = newArchiver(a, s)
 		a.archive.pause = cfg.reservePause
 	}

@@ -56,6 +56,8 @@ type RotatedFile struct {
 	Number  int
 	Bytes   int64
 	Packed  bool
+	// Archived reports that the file was listed from the archive folder.
+	Archived bool
 }
 
 // Path is the file's full path.
@@ -84,9 +86,15 @@ func RotatedFiles(active, archive string) ([]RotatedFile, error) {
 		return nil, err
 	}
 	if archive != "" {
-		archived, err := listRotated(archive, filepath.Base(active))
+		dir, err := resolveFolder(archive)
 		if err == nil {
-			files = append(files, archived...)
+			archived, err := listRotated(dir, filepath.Base(active))
+			if err == nil {
+				for i := range archived {
+					archived[i].Archived = true
+				}
+				files = append(files, archived...)
+			}
 		}
 	}
 	slices.SortFunc(files, func(a, b RotatedFile) int {
@@ -95,6 +103,11 @@ func RotatedFiles(active, archive string) ([]RotatedFile, error) {
 			cmp.Compare(boolRank(a.Dir != live), boolRank(b.Dir != live)))
 	})
 	return slices.CompactFunc(files, func(a, b RotatedFile) bool { return a.Plain() == b.Plain() }), nil
+}
+
+// resolveFolder is dir with every link resolved, so a path joined to it names the file that os.Stat of dir names.
+func resolveFolder(dir string) (string, error) {
+	return filepath.EvalSymlinks(dir)
 }
 
 // listRotated lists the rotated files of base found in dir.
