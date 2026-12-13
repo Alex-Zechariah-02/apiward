@@ -175,7 +175,12 @@ func (r *archiver) archive(f RotatedFile) error {
 			r.note(err)
 			return err
 		}
-		if !sameFolder(dir, r.live) {
+		same, err := sameFolder(dir, r.live)
+		if err != nil {
+			r.note(err)
+			return err
+		}
+		if !same {
 			e, err = r.store(f, dir)
 			switch {
 			case err == nil:

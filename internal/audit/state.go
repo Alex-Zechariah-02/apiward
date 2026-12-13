@@ -69,7 +69,11 @@ func (r *archiver) measure() {
 		}
 		side.space.Store(&diskSpace{free: d.Free, total: d.Total})
 	}
-	if r.dir == "" || sameFolder(r.dir, r.live) {
+	if r.dir == "" {
+		return
+	}
+	same, err := sameFolder(r.dir, r.live)
+	if err != nil || same {
 		return
 	}
 	files, err := RotatedFiles(r.log.path, "")
@@ -132,15 +136,18 @@ func (r *archiver) keepReserve() {
 	r.held.Store(held)
 }
 
-// sameFolder reports whether a and b name one folder, also through a link, a junction or another spelling.
-func sameFolder(a, b string) bool {
+// sameFolder reports whether a and b name one folder, also through a link, a junction or another spelling. An identity it cannot read is an error, never a different folder: the archiver would copy a file onto itself and delete the copy.
+func sameFolder(a, b string) (bool, error) {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true, nil
+	}
 	ia, err := os.Stat(a)
 	if err != nil {
-		return false
+		return false, err
 	}
 	ib, err := os.Stat(b)
 	if err != nil {
-		return false
+		return false, err
 	}
-	return os.SameFile(ia, ib)
+	return os.SameFile(ia, ib), nil
 }

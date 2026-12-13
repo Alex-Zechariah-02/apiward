@@ -60,8 +60,8 @@ func vacant(target, digest string) error {
 	case err != nil:
 		return err
 	case !info.Mode().IsRegular():
-		// No file holds the name: the rename that publishes the copy fails on it.
-		return nil
+		// A directory or other special file holds the name: the copy cannot be published there, so the rotation stays in the log folder.
+		return errNameTaken
 	}
 	held, err := describeStored(RotatedFile{Name: filepath.Base(target), Dir: filepath.Dir(target), Packed: strings.HasSuffix(target, packedSuffix)})
 	if err != nil {

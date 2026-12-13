@@ -38,3 +38,21 @@ func TestArchiveAliasKeepsRotatedFile(t *testing.T) {
 		t.Fatalf("the rotated file holds %d bytes, want %d", info.Size(), len(content))
 	}
 }
+
+func TestSameFolderUnknownIdentity(t *testing.T) {
+	t.Parallel()
+	p := filepath.Join(t.TempDir(), "missing")
+	t.Run("spelled", func(t *testing.T) {
+		t.Parallel()
+		same, err := sameFolder(p, p)
+		if err != nil || !same {
+			t.Fatalf("sameFolder(%q, %q) = %v, %v; want true, nil", p, p, same, err)
+		}
+	})
+	t.Run("unknown", func(t *testing.T) {
+		t.Parallel()
+		if _, err := sameFolder(t.TempDir(), p); err == nil {
+			t.Fatal("a missing folder reported no error")
+		}
+	})
+}

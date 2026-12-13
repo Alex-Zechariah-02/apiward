@@ -5,6 +5,7 @@ package audit
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -62,5 +63,38 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 				t.Fatal("the archived file of that name changed")
 			}
 		})
+	}
+}
+
+func TestArchiveDirectoryNameKeepsPassGoing(t *testing.T) {
+	t.Parallel()
+	live := t.TempDir()
+	path := filepath.Join(live, "audit.log")
+	log := OpenAudit(path, Settings{MaxBytes: 1 << 20, MaxFiles: 8, WhenFull: FullRefuse, Append: true})
+	t.Cleanup(func() {
+		if err := log.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	archive := t.TempDir()
+	r := newArchiver(log, Settings{Storage: Storage{Archive: archive, Plain: false}})
+	t.Cleanup(r.cancel)
+	older := "audit-2026-11-20T01-00-00.000.log"
+	newer := "audit-2026-11-20T02-00-00.000.log"
+	if err := os.WriteFile(filepath.Join(live, older), []byte(`{"time":"2026-11-20T01:00:00Z","kind":"request.forwarded"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(live, newer), []byte(`{"time":"2026-11-20T02:00:00Z","kind":"request.forwarded"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(archive, older+packedSuffix), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.pass()
+	if info, err := os.Stat(filepath.Join(archive, newer+packedSuffix)); err != nil || !info.Mode().IsRegular() {
+		t.Fatal("the pass did not archive the rotated file after the blocked one")
+	}
+	if info, err := os.Stat(filepath.Join(live, older+packedSuffix)); err != nil || !info.Mode().IsRegular() {
+		t.Fatal("the blocked rotation did not stay packed in the log folder")
 	}
 }
