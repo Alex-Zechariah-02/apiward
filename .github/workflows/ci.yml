@@ -18,7 +18,7 @@ concurrency:
 
 env:
   # The Fetch commit these tests are known to pass with; move it on purpose.
-  FETCH_REF: 70fc3aec3e9df40f88728578c41f4adf399ceb23
+  FETCH_REF: 61701ff1cc0993d8643e571197fbbdba2d8149ff
 
 jobs:
   go:
@@ -160,7 +160,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           # The same release as the image build stage.
-          node-version: 26.14.0
+          node-version: 26.15.0
           cache: npm
           cache-dependency-path: |
             apiward/dashboard/package-lock.json
