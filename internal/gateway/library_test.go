@@ -217,10 +217,13 @@ func TestServerSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server = &http.Server{}
-	cfg.server().Apply(server)
-	if server.Protocols.HTTP2() {
-		t.Fatalf("data.http2 false still serves HTTP/2: %v", server.Protocols)
+	var plain http.Server
+	cfg.server().Apply(&plain)
+	if plain.Protocols.HTTP2() {
+		t.Fatalf("data.http2 false still serves HTTP/2: %v", plain.Protocols)
+	}
+	if plain.ReadHeaderTimeout != 3*time.Second {
+		t.Fatalf("data.http2 false lost the header timeout: %s", plain.ReadHeaderTimeout)
 	}
 }
 
