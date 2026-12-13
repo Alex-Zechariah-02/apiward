@@ -17,6 +17,13 @@ import (
 
 const enrolmentPrefix = "enrolment secret for "
 
+// deliverEnrolment writes a one-time enrolment secret to standard output for
+// the operator who ran the command: the one place a command prints a secret.
+func deliverEnrolment(label string, expires time.Time, secret string) error {
+	_, err := fmt.Printf(enrolmentPrefix+"%s, valid until %s: %s\n", label, expires.UTC().Format(time.RFC3339), secret)
+	return err
+}
+
 func runEnrol(o *operatorContext, flags map[string]string) (code int, err error) {
 	name := flags["admin"]
 	if !store.IsAdminName(name) {
@@ -56,7 +63,7 @@ func runEnrol(o *operatorContext, flags map[string]string) (code int, err error)
 	if err := o.markAudited(st, t.ID, time.Now()); err != nil {
 		return 1, err
 	}
-	if _, err := fmt.Printf(enrolmentPrefix+"%s (%v), valid until %s: %s\n", name, permissions.Names(), e.ExpiresAt.UTC().Format(time.RFC3339), secret); err != nil {
+	if err := deliverEnrolment(fmt.Sprintf("%s (%v)", name, permissions.Names()), e.ExpiresAt, secret); err != nil {
 		return 1, fmt.Errorf("the enrolment secret was not written (%w); enrol again for a new one", err)
 	}
 	return 0, nil
