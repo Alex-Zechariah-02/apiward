@@ -1,4 +1,4 @@
-// The Policy page's confirmations: save the draft, discard it, or delete one box.
+// The Policy page's confirmations: save the draft, discard it, delete one box, or make an endpoint public.
 
 import type { Dispatch, SetStateAction } from 'react'
 import type { MutationRequest, Policy, Revision } from '../../shared/api'
@@ -51,6 +51,53 @@ export function SaveDialog(props: {
         ))}
       </ul>
     </Confirm>
+  )
+}
+
+// PublicDialog confirms making one endpoint public. asked is the endpoint and its permissions as the dialog showed
+// them; when current differs (a newer version changed either), the dialog closes and says so instead of applying.
+export function PublicDialog(props: {
+  policy: Policy
+  id: string
+  asked: string | null
+  current: string | null
+  setAsked: (value: string | null) => void
+  onChange: (policy: Policy) => void
+}) {
+  const { policy, id, asked, current, setAsked, onChange } = props
+  const operation = policy.operations.find((entry) => entry.id === id)
+  const outdated = asked !== null && asked !== current
+  return (
+    <>
+      {outdated ? (
+        <p className="notice tone-pending" role="status">
+          This endpoint changed in a newer version while you were confirming, so it was not made public. Review it, then choose
+          Public (No Token) again.
+        </p>
+      ) : null}
+      <Confirm
+        open={asked !== null && !outdated}
+        title="Make this endpoint public?"
+        confirmLabel="Make Public"
+        onCancel={() => setAsked(null)}
+        onConfirm={() => {
+          const next = copy(policy)
+          const target = next.operations.find((entry) => entry.id === id)
+          if (!target) return
+          target.auth = 'none'
+          // A public operation keeps its limit, counted per client address.
+          if (target.rate) target.rate.key = 'client_address'
+          next.permits = next.permits.filter((permit) => permit.operation !== id)
+          onChange(next)
+          setAsked(null)
+        }}
+      >
+        <p>
+          Making it public removes its {policy.permits.filter((permit) => permit.operation === id).length} permissions
+          {operation?.rate ? ' and counts its rate limit per client address' : ''}. Continue?
+        </p>
+      </Confirm>
+    </>
   )
 }
 

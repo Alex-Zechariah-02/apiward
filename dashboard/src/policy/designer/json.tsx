@@ -9,7 +9,9 @@ import { readPolicy } from '../../shared/limits'
 
 // JsonTools copies or downloads the document shown, or loads one from a
 // file into the editor; loading changes nothing until Apply JSON.
-function JsonTools(props: { text: string; name: string; editable: boolean; limit: number | undefined; onLoad: (text: string) => void }) {
+// inexact is a number in the shown version that this browser rounded: a copy or a download would carry the rounded
+// number, so both are off.
+function JsonTools(props: { text: string; name: string; editable: boolean; limit: number | undefined; inexact?: string; onLoad: (text: string) => void }) {
   // copied is the text last copied: Copied shows only while that text is the one shown.
   const [copied, setCopied] = useState<string | null>(null)
   const [href, setHref] = useState('')
@@ -36,6 +38,7 @@ function JsonTools(props: { text: string; name: string; editable: boolean; limit
       <button
         type="button"
         className="btn btn-small"
+        disabled={props.inexact !== undefined}
         onClick={() =>
           navigator.clipboard.writeText(props.text).then(
             () => setCopied(props.text),
@@ -45,9 +48,15 @@ function JsonTools(props: { text: string; name: string; editable: boolean; limit
       >
         {copied === props.text ? 'Copied' : 'Copy'}
       </button>
-      <a className="btn btn-small" href={href || undefined} download={props.name}>
-        Download JSON
-      </a>
+      {props.inexact === undefined ? (
+        <a className="btn btn-small" href={href || undefined} download={props.name}>
+          Download JSON
+        </a>
+      ) : (
+        <button type="button" className="btn btn-small" disabled>
+          Download JSON
+        </button>
+      )}
       {props.editable ? (
         <>
           <button type="button" className="btn btn-small" onClick={() => file.current?.click()}>
@@ -72,6 +81,12 @@ function JsonTools(props: { text: string; name: string; editable: boolean; limit
           />
         </>
       ) : null}
+      {props.inexact !== undefined ? (
+        <p className="hint">
+          This version holds the number {props.inexact}, which this browser cannot keep exactly, so it is not copied or downloaded here.
+          Use your own copy of the document.
+        </p>
+      ) : null}
       {fileProblem ? (
         <p role="alert" className="field-error">
           {fileProblem}
@@ -94,9 +109,10 @@ export function JsonView(props: {
   editable: boolean
   // limit is the gateway's policy size limit, if read.
   limit: number | undefined
+  inexact?: string
   applyJson: () => boolean
 }) {
-  const { draft, pendingId, mode, json, setJson, jsonError, setJsonError, current, editable, limit, applyJson } = props
+  const { draft, pendingId, mode, json, setJson, jsonError, setJsonError, current, editable, limit, inexact, applyJson } = props
   return (
     <div className="designer-json">
       <JsonTools
@@ -104,6 +120,7 @@ export function JsonView(props: {
         name={mode === 'draft' ? `gateway-policy-draft-r${draft.baseRevision}.json` : `gateway-policy-r${mode === 'confirmed' ? current.id : pendingId}.json`}
         editable={editable}
         limit={limit}
+        inexact={inexact}
         onLoad={(text) => {
           setJson(text)
           setJsonError('')

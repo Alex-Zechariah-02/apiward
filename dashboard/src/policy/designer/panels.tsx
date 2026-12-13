@@ -170,7 +170,9 @@ export function DesignerBar(props: {
             <p className={`designer-draft-state${dirty && !saved ? ' is-dirty' : ''}`} role="status">
               {mode !== 'draft'
                 ? 'Edits go to the draft.'
-                : saved
+                : draft.savingKey !== undefined && !draft.unresolved
+                  ? 'Saving as a draft change…'
+                  : saved
                   ? 'Saved as a draft change'
                   : dirty
                   ? `${changed.length} unsaved ${changed.length === 1 ? 'change' : 'changes'}`

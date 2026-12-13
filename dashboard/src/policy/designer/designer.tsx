@@ -116,6 +116,9 @@ export function Designer({
   // save would store the rounded number in its place.
   const inexact = policy.reply?.kind === 'ok' ? policy.reply.inexact : undefined
   const editable = can('manage_policy') && mode === 'draft' && fresh && inexact === undefined
+  // The trial version is read on its own, so its rounded numbers are checked on their own too.
+  const trialInexact = provisionalDocument.reply?.kind === 'ok' ? provisionalDocument.reply.inexact : undefined
+  const shownInexact = mode === 'provisional' ? trialInexact : inexact
   // A selection or trace role the document no longer has (deleted, or replaced
   // by JSON, a discard or a refresh) selects nothing.
   const chosen = selection !== null && document && findBox(document, ...splitKey(selection)) ? selection : null
@@ -184,6 +187,8 @@ export function Designer({
       )
       return
     }
+    // A refusal settles the save: the draft can be saved again once the refusal is dealt with.
+    setDraft((previous) => (previous && previous.savingKey === request.key ? { ...previous, savingKey: undefined } : previous))
     const field = reply.outcome?.field ?? reply.field ?? ''
     const code = reply.outcome?.reason ?? reply.error
     if (reply.status === 412) {
@@ -403,13 +408,15 @@ export function Designer({
     ? { policy: document, editable, onChange: update, onRename: renameBox, onDelete: setDeleteKey, onBufferIssue }
     : null
   // Save needs all of: may edit, something not yet saved, no issue, no save in flight or unanswered, and the JSON tab
-  // applied. Each one missing would save something other than what is on screen, or save it twice.
+  // applied. Each one missing would save something other than what is on screen, or save it twice. A save sent
+  // before the page was left is in flight too: savingKey stays with the draft until its answer arrives.
   const canStage =
     editable &&
     dirty &&
     !saved &&
     issues.length === 0 &&
     !mutation.pending &&
+    draft?.savingKey === undefined &&
     !unresolved &&
     !(phase.state === 'replied' && phase.reply.kind === 'unknown') &&
     !unapplied
@@ -464,6 +471,12 @@ export function Designer({
             <p className="notice tone-refused">
               Version {current.id} holds the number {inexact}, which this browser cannot keep exactly, so the Designer shows it read-only. Change the
               policy from your own copy of the complete document on the Changes page.
+            </p>
+          ) : null}
+          {mode === 'provisional' && trialInexact !== undefined ? (
+            <p className="notice tone-refused">
+              Version {pendingId} on trial holds the number {trialInexact}, which this browser cannot keep exactly, so this view may show
+              it rounded.
             </p>
           ) : null}
           {pending ? (
@@ -684,6 +697,7 @@ export function Designer({
                 current={current}
                 editable={editable}
                 limit={limit}
+                inexact={shownInexact}
                 applyJson={applyJson}
               />
             ) : null}

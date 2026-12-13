@@ -164,6 +164,65 @@ test.describe.serial('Saved draft changes', () => {
     await discard()
   })
 
+  test('a save still waiting for its answer blocks a second save after the page is left', async () => {
+    const document = structuredClone(baseline)
+    setSummaryRate(document, 9)
+    await applyJson(document)
+    const before = (await candidates()).length
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    // The gateway's answer to the save is held until the page has been left and opened again.
+    await page.route('**/admin/candidates', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await held
+      await route.continue()
+    })
+    try {
+      await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
+      await dialogButton(page, 'Save Draft Change').click()
+      await page.getByRole('link', { name: 'Access Checker', exact: true }).click()
+      await designer()
+      await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeDisabled()
+      await expect(page.getByText('Saving as a draft change…', { exact: true })).toBeVisible()
+      release()
+      await expect(page.getByText('Saved as a draft change', { exact: true })).toBeVisible()
+    } finally {
+      release()
+      await page.unroute('**/admin/candidates')
+    }
+    expect((await candidates()).length).toBe(before + 1)
+    await discard()
+  })
+
+  test('a Make Public confirmation closes when a newer version changes the endpoint', async () => {
+    const target = baseline.permits[0].operation
+    await designer()
+    await page.getByRole('tab', { name: 'Form', exact: true }).click()
+    await formItem(`Endpoint ${target}`)
+    // The choice asks first, so the radio stays as it was until Make Public is confirmed.
+    await page.getByLabel('Public (No Token)', { exact: true }).click()
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Make this endpoint public?' })
+    await expect(dialog).toBeVisible()
+    // Another administrator changes that endpoint and keeps the change while the confirmation is open.
+    const other = structuredClone(baseline)
+    const operation = other.operations.find((item) => item.id === target)!
+    operation.access = operation.access === 'deny' ? 'allow' : 'deny'
+    const policy = await api('GET', '/admin/policy')
+    const saved = await api('POST', '/admin/candidates', { policy: other }, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
+    expect(saved.status).toBe(201)
+    const body = { candidate: saved.body.candidate.id, checksum: saved.body.candidate.checksum, confirm_within_seconds: 600 }
+    expect((await api('POST', '/admin/provisional', body, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })).status).toBeLessThan(300)
+    const trial = await api('GET', '/admin/provisional')
+    const kept = await api('POST', '/admin/provisional/confirm', { revision: trial.body.activation.revision }, { 'If-Match': trial.etag, 'Idempotency-Key': crypto.randomUUID() })
+    expect(kept.status).toBeLessThan(300)
+    await expect(dialog).toBeHidden({ timeout: 10_000 })
+    await expect(page.getByText('This endpoint changed in a newer version while you were confirming', { exact: false })).toBeVisible()
+    await page.getByRole('tab', { name: 'Canvas', exact: true }).click()
+    await restoreBaseline()
+  })
+
   test('an issue shown from the Form view opens its box there', async () => {
     const document = structuredClone(baseline)
     const upstream = document.upstreams[0]

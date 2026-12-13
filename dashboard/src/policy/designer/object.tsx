@@ -3,12 +3,12 @@
 import { useEffect, useEffectEvent, useId, useState } from 'react'
 import { upstreamAddress, type Policy } from '../../shared/api'
 import { capital, copy, deleteReason, findBox, kindNames, patchApi, patchOperation, rename, sections, splitKey, type BoxKey } from './model'
-import { Confirm } from '../../shared/dialogs'
 import { Field, describedBy } from '../../shared/ui'
 import { checks, OperationFields } from './fields'
 import { ApiFields } from './api-fields'
 import { withAddress } from './edits'
 import { secure, TransportFields } from './transport'
+import { PublicDialog } from './prompts'
 
 export interface FormProps {
   policy: Policy
@@ -28,7 +28,9 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
   const [kind, id] = splitKey(selection)
   const box = findBox(policy, kind, id)
   const prefix = useId()
-  const [makingPublic, setMakingPublic] = useState(false)
+  // asked is the endpoint and its permissions as Make Public showed them. A newer version that changes either closes
+  // the confirmation, so it never removes permissions the administrator did not review.
+  const [asked, setAsked] = useState<string | null>(null)
   // section is the check last chosen in the endpoint's check list; its
   // control takes the focus.
   const [section, setSection] = useState<string>()
@@ -58,6 +60,7 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
   }, [selection, section, prefix])
   if (!box) return <p className="hint">Select a box to see and change it.</p>
   const operation = box.kind === 'operation' ? box.item : null
+  const definition = operation ? JSON.stringify([operation, policy.permits.filter((permit) => permit.operation === id)]) : null
   // Endpoints a role can be granted: public ones take no role permission.
   const signedIn = policy.operations.filter((entry) => entry.auth !== 'none')
   const blockedDelete = deleteReason(policy, selection)
@@ -197,7 +200,7 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
             patch={(update) => onChange(patchOperation(policy, id, update))}
             onChange={onChange}
             onBufferIssue={onBufferIssue}
-            setMakingPublic={setMakingPublic}
+            askPublic={() => setAsked(definition)}
           />
         ) : null}
       </div>
@@ -265,30 +268,7 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
           {blockedDelete ? <p className="hint">{blockedDelete}</p> : null}
         </div>
       ) : null}
-      {operation ? (
-        <Confirm
-          open={makingPublic}
-          title="Make this endpoint public?"
-          confirmLabel="Make Public"
-          onCancel={() => setMakingPublic(false)}
-          onConfirm={() => {
-            const next = copy(policy)
-            const target = next.operations.find((entry) => entry.id === id)
-            if (!target) return
-            target.auth = 'none'
-            // A public operation keeps its limit, counted per client address.
-            if (target.rate) target.rate.key = 'client_address'
-            next.permits = next.permits.filter((permit) => permit.operation !== id)
-            onChange(next)
-            setMakingPublic(false)
-          }}
-        >
-          <p>
-            Making it public removes its {policy.permits.filter((permit) => permit.operation === id).length} permissions
-            {operation?.rate ? ' and counts its rate limit per client address' : ''}. Continue?
-          </p>
-        </Confirm>
-      ) : null}
+      {operation ? <PublicDialog policy={policy} id={id} asked={asked} current={definition} setAsked={setAsked} onChange={onChange} /> : null}
     </section>
   )
 }

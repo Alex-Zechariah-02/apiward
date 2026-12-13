@@ -25,9 +25,10 @@ export function OperationFields(props: {
   patch: (update: Partial<Operation>) => void
   onChange: (policy: Policy) => void
   onBufferIssue: (key: string, issue: string | null) => void
-  setMakingPublic: (value: boolean) => void
+  // askPublic opens the Make Public confirmation for the endpoint as it is now.
+  askPublic: () => void
 }) {
-  const { operation, policy, editable, id, selection, fieldId, input, select, patch, onChange, onBufferIssue, setMakingPublic } = props
+  const { operation, policy, editable, id, selection, fieldId, input, select, patch, onChange, onBufferIssue, askPublic } = props
   const rate = operation.rate
   const body = operation.body
   return (
@@ -80,7 +81,7 @@ export function OperationFields(props: {
               onChange={() => {
                 const rateChanges = operation.rate && operation.rate.key !== 'client_address'
                 if (auth.value === 'none' && (rateChanges || policy.permits.some((permit) => permit.operation === id)))
-                  setMakingPublic(true)
+                  askPublic()
                 else patch({ auth: auth.value })
               }}
             />{' '}
