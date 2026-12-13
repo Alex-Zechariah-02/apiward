@@ -121,7 +121,9 @@ func (s *Service) write(w http.ResponseWriter, res result) {
 	w.Header().Set(serviceHeader, s.name)
 	w.Header().Set("X-Fixture-Instance", s.instance)
 	w.WriteHeader(res.status)
-	json.NewEncoder(w).Encode(res.body)
+	if err := json.NewEncoder(w).Encode(res.body); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // decodeBody parses a JSON request body into value, rejecting another media
@@ -148,7 +150,9 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(value)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // allValues joins every line of one header as one field value (RFC 9110

@@ -67,11 +67,6 @@ func FreeAddr(t testing.TB) string {
 // whose loopback ports are shared, each take one share of its block.
 const portShares = 10
 
-// portLock holds the first port of this process's share for the life of the
-// process; the operating system releases it when the process ends, even
-// after a crash, so no share stays claimed.
-var portLock net.Listener
-
 type narrowBlockError struct {
 	first, last, minimum int
 }
@@ -81,11 +76,13 @@ func (e narrowBlockError) Error() string {
 }
 
 // claimPorts gives this process the first share of first-last whose first
-// port no other process holds, and draws from the rest of that share.
-func claimPorts(first, last int) error {
+// port no other process holds, and draws from the rest of that share. The
+// listener it returns holds that first port; the operating system releases
+// it when the process ends, even after a crash, so no share stays claimed.
+func claimPorts(first, last int) (net.Listener, error) {
 	// A share holds one port for the lock and needs at least one to draw.
 	if last-first+1 < 2*portShares {
-		return narrowBlockError{first: first, last: last, minimum: 2 * portShares}
+		return nil, narrowBlockError{first: first, last: last, minimum: 2 * portShares}
 	}
 	span := (last - first + 1) / portShares
 	for start := first; start+span-1 <= last; start += span {
@@ -93,13 +90,12 @@ func claimPorts(first, last int) error {
 		if err != nil {
 			continue // another process holds this share, or the host reserves the port
 		}
-		portLock = l
 		issuedPorts.Lock()
 		defer issuedPorts.Unlock()
 		issuedPorts.first, issuedPorts.last = start+1, start+span-1
-		return nil
+		return l, nil
 	}
-	return fmt.Errorf("every share of test ports %d-%d is held by another test process", first, last)
+	return nil, fmt.Errorf("every share of test ports %d-%d is held by another test process", first, last)
 }
 
 // Port is the port of a host:port address.

@@ -88,7 +88,9 @@ func (rc *Receiver) serve(w http.ResponseWriter, r *http.Request) {
 	if handle != nil && handle(w, r) {
 		return
 	}
-	fmt.Fprintf(w, "%s ok", rc.Name)
+	if _, err := fmt.Fprintf(w, "%s ok", rc.Name); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // Receipts is a copy of every request the receiver has recorded.

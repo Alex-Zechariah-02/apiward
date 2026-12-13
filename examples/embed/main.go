@@ -10,7 +10,7 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -68,7 +68,9 @@ func run(ctx context.Context, config string, listener net.Listener, logger *slog
 	// Policy targets are the paths below /api: /items here is /api/items.
 	mux.Handle("/api/", http.StripPrefix("/api", gw))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, "Host page. The API is served under /api/.")
+		if _, err := io.WriteString(w, "Host page. The API is served under /api/.\n"); err != nil {
+			panic(http.ErrAbortHandler)
+		}
 	})
 	server := gw.Server(mux)
 

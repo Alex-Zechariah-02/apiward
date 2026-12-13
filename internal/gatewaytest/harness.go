@@ -5,7 +5,9 @@
 package gatewaytest
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,7 +67,8 @@ func Main(m *testing.M, first, last int) {
 	if first < MinPort || first > last || last > MaxPort {
 		panic(fmt.Sprintf("test port block %d-%d is not within %d-%d", first, last, MinPort, MaxPort))
 	}
-	if err := claimPorts(first, last); err != nil {
+	lock, err := claimPorts(first, last)
+	if err != nil {
 		panic(err)
 	}
 	dir, err := os.MkdirTemp("", "apiward-bin")
@@ -93,7 +96,7 @@ func Main(m *testing.M, first, last int) {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(finish(1, dir))
+		os.Exit(finish(1, dir, lock))
 	}
 	builds := []struct{ out, tags, dir, pkg string }{
 		{Binaries.Plain, "", root, programs + "apiward"},
@@ -110,18 +113,17 @@ func Main(m *testing.M, first, last int) {
 		cmd.Dir = build.dir
 		if out, err := cmd.CombinedOutput(); err != nil {
 			fmt.Fprintf(os.Stderr, "building %s: %v\n%s", build.pkg, err, out)
-			os.Exit(finish(1, dir))
+			os.Exit(finish(1, dir, lock))
 		}
 	}
-	code := finish(m.Run(), dir)
-	portLock.Close()
-	os.Exit(code)
+	os.Exit(finish(m.Run(), dir, lock))
 }
 
-// finish removes the build folder; a folder it cannot remove fails the run.
-func finish(code int, dir string) int {
-	if err := os.RemoveAll(dir); err != nil {
-		fmt.Fprintf(os.Stderr, "removing %s: %v\n", dir, err)
+// finish removes the build folder and releases the port lock; a folder it
+// cannot remove or a lock it cannot release fails the run.
+func finish(code int, dir string, lock io.Closer) int {
+	if err := errors.Join(os.RemoveAll(dir), lock.Close()); err != nil {
+		fmt.Fprintf(os.Stderr, "cleaning up after the tests in %s: %v\n", dir, err)
 		return max(code, 1)
 	}
 	return code

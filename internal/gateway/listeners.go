@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -249,12 +250,16 @@ func printJWKS(configPath string, logger *slog.Logger) int {
 func health(metrics http.Handler, ready func() bool) http.Handler {
 	answer := func(w http.ResponseWriter, ok bool) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		body := "ok\n"
 		if !ok {
 			w.WriteHeader(http.StatusServiceUnavailable)
-			fmt.Fprint(w, "unavailable\n")
-			return
+			body = "unavailable\n"
 		}
-		fmt.Fprint(w, "ok\n")
+		// A body that cannot be written ends the connection, as net/http
+		// does for a handler that panics with ErrAbortHandler.
+		if _, err := io.WriteString(w, body); err != nil {
+			panic(http.ErrAbortHandler)
+		}
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) { answer(w, true) })

@@ -147,9 +147,11 @@ func TestPortBlockChild(t *testing.T) {
 	if _, err := fmt.Sscanf(spec, "%d-%d", &first, &last); err != nil {
 		t.Fatal(err)
 	}
-	if err := claimPorts(first, last); err != nil {
+	lock, err := claimPorts(first, last)
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer closeChecked(t, lock)
 	issuedPorts.Lock()
 	fmt.Printf("block %d-%d\n", issuedPorts.first, issuedPorts.last)
 	issuedPorts.Unlock()
@@ -170,7 +172,7 @@ func TestPortBlockChild(t *testing.T) {
 // give each share a lock port and one to draw, so it must be refused rather
 // than leave the share loop with a span under 2.
 func TestClaimPortsRejectsANarrowBlock(t *testing.T) {
-	err := claimPorts(30600, 30609)
+	_, err := claimPorts(30600, 30609)
 	if err == nil {
 		t.Fatal("claimPorts accepted a block narrower than the minimum")
 	}

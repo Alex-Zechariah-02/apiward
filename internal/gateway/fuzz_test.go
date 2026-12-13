@@ -5,11 +5,12 @@
 package gateway
 
 import (
+	"reflect"
 	"testing"
 )
 
 // FuzzSettings checks that no settings document makes decoding or checking
-// panic.
+// panic, and that a refused document yields no configuration to run with.
 func FuzzSettings(f *testing.F) {
 	for _, seed := range []string{
 		`{"version":1,"gateway":{"database":"state.db","audit_log":"audit.log","admin_listen":"127.0.0.1:9440","jwt":{"issuer":"i","audience":"g","keys":[{"kid":"a","public_key_file":"k.pem"}]}},"data":{"listen":"127.0.0.2:9480"}}`,
@@ -23,6 +24,9 @@ func FuzzSettings(f *testing.F) {
 		if err != nil {
 			return
 		}
-		_, _ = settings.check()
+		cfg, err := settings.check()
+		if err != nil && !reflect.DeepEqual(cfg, nativeConfig{}) {
+			t.Fatalf("refused settings returned a configuration: %v", err)
+		}
 	})
 }

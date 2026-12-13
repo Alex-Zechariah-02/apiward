@@ -125,10 +125,16 @@ func stopDemoGroup(t *testing.T, group *processGroup, exited <-chan error) {
 	if err := group.kill(); err != nil {
 		// A failed kill can still race an exit already under way: wait once, bounded.
 		select {
-		case <-exited:
+		case waited := <-exited:
+			t.Fatalf("stopping the demo process group: %v (the demo exited: %v)", err, waited)
 		case <-time.After(demoStopWait):
 		}
 		t.Fatalf("stopping the demo process group: %v", err)
 	}
-	<-exited
+	// A killed demo ends with an exit status; any other wait error is a fault
+	// of the test, such as its output copy failing.
+	waited := <-exited
+	if _, killed := errors.AsType[*exec.ExitError](waited); waited != nil && !killed {
+		t.Errorf("waiting for the killed demo: %v", waited)
+	}
 }
