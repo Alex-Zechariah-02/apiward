@@ -29,9 +29,9 @@ func takeModules(document []byte, ids []string) ([]byte, []map[string]json.RawMe
 	if json.Unmarshal(document, &root) != nil {
 		return nil, nil, Invalid(CodeSchemaInvalid, "")
 	}
-	var operations []map[string]json.RawMessage
+	operations, ok := operationsOf(root)
 	// A malformed operations member is left for the strict decoding to refuse.
-	if json.Unmarshal(root[operationsMember], &operations) != nil {
+	if !ok {
 		return document, nil, nil
 	}
 	taken := make([]map[string]json.RawMessage, len(operations))
@@ -152,4 +152,14 @@ func canonicalValue(raw json.RawMessage) ([]byte, error) {
 		return nil, errors.New("module value not encodable: " + reason)
 	}
 	return json.Marshal(value)
+}
+
+// operationsOf reads the operations member as a list of objects; ok is false
+// when it is missing or another shape.
+func operationsOf(root map[string]json.RawMessage) ([]map[string]json.RawMessage, bool) {
+	var operations []map[string]json.RawMessage
+	if json.Unmarshal(root[operationsMember], &operations) != nil {
+		return nil, false
+	}
+	return operations, true
 }
