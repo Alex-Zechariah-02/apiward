@@ -1,7 +1,7 @@
 // The Dashboard's root: it resumes or starts a session, then shows sign-in or the signed-in shell.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { adminClient, request } from '../shared/http'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { adminClient, request, type Admin } from '../shared/http'
 import { decodeSession } from '../shared/decode'
 import type { Reply, SessionInfo, Status } from '../shared/api'
 import { Outcomes } from '../shared/hooks'
@@ -13,7 +13,9 @@ import { SignIn } from './signin'
 import { Shell } from './shell'
 
 export function App() {
-  const [session, setSession] = useState<SessionInfo | null>(null)
+  // signed is the session this page holds and the Admin API client made for it.
+  const [signed, setSigned] = useState<{ session: SessionInfo; admin: Admin } | null>(null)
+  const session = signed?.session ?? null
   // entry is the sign-in screen's state: checking for a session, done (the
   // sign-in form), or the check's answer when it did not arrive.
   const [entry, setEntry] = useState<'checking' | 'done' | Extract<Reply<SessionInfo>, { kind: 'unknown' }>>('checking')
@@ -48,7 +50,7 @@ export function App() {
       setEntry('done')
       lastStatus.current = undefined
       live.current = null
-      setSession(null)
+      setSigned(null)
       setNotice(message + trial)
       setEpoch((e) => e + 1)
       window.history.replaceState(null, '', window.location.pathname)
@@ -56,40 +58,42 @@ export function App() {
     [clearOutcomes],
   )
 
-  const signedIn = useCallback((info: SessionInfo) => {
-    setNotice('')
-    attempt.current++
-    live.current = info
-    setSession(info)
-    setEpoch((e) => e + 1)
-  }, [])
+  // ended runs on a refusal that says the session ended; a session that is
+  // no longer this page's own changes nothing.
+  const ended = useCallback(
+    (info: SessionInfo) => {
+      if (live.current === info) signedOut('Your session has ended. Sign in again.')
+    },
+    [signedOut],
+  )
 
-  const admin = useMemo(
-    () =>
-      session
-        ? adminClient(session.csrf_token, () => {
-            if (live.current === session) signedOut('Your session has ended. Sign in again.')
-          })
-        : null,
-    [session, signedOut],
+  const signedIn = useCallback(
+    (info: SessionInfo) => {
+      setNotice('')
+      attempt.current++
+      live.current = info
+      setSigned({ session: info, admin: adminClient(info.csrf_token, () => ended(info)) })
+      setEpoch((e) => e + 1)
+    },
+    [ended],
   )
 
   // resume asks the gateway whether this browser still holds a live session;
   // the browser cannot read the HttpOnly cookie itself.
-  const resume = useCallback(async () => {
+  const resume = useCallback(() => {
     const mine = ++attempt.current
-    setEntry('checking')
-    const reply = await request('GET', '/admin/session', decodeSession)
-    if (mine !== attempt.current) return
-    setEntry(reply.kind === 'unknown' ? reply : 'done')
-    if (reply.kind === 'ok') {
-      signedIn(reply.body)
-    } else if (reply.kind === 'refused' && live.current) {
-      // A page restored from the back-forward cache learns here that its session ended.
-      signedOut('Your session has ended. Sign in again.')
-    } else {
-      setSession(null)
-    }
+    return request('GET', '/admin/session', decodeSession).then((reply) => {
+      if (mine !== attempt.current) return
+      setEntry(reply.kind === 'unknown' ? reply : 'done')
+      if (reply.kind === 'ok') {
+        signedIn(reply.body)
+      } else if (reply.kind === 'refused' && live.current) {
+        // A page restored from the back-forward cache learns here that its session ended.
+        signedOut('Your session has ended. Sign in again.')
+      } else {
+        setSigned(null)
+      }
+    })
   }, [signedIn, signedOut])
 
   useEffect(() => {
@@ -97,16 +101,18 @@ export function App() {
     // A page restored from the browser's back-forward cache may show a
     // session that has since ended, so it asks the gateway again.
     const onShow = (event: PageTransitionEvent) => {
-      if (event.persisted) resume()
+      if (!event.persisted) return
+      setEntry('checking')
+      resume()
     }
     window.addEventListener('pageshow', onShow)
     return () => window.removeEventListener('pageshow', onShow)
   }, [resume])
 
-  if (session && admin) {
+  if (signed) {
     return (
       <Outcomes.Provider value={outcomes}>
-        <Shell key={epoch} admin={admin} session={session} signedOut={signedOut} onStatus={(facts) => (lastStatus.current = facts)} />
+        <Shell key={epoch} admin={signed.admin} session={signed.session} signedOut={signedOut} onStatus={(facts) => (lastStatus.current = facts)} />
       </Outcomes.Provider>
     )
   }

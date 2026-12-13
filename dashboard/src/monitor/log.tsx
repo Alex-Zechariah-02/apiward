@@ -1,6 +1,6 @@
 // The Security Log page: a search over the gateway's recorded request outcomes.
 
-import { useContext, useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from 'react'
+import { useContext, useEffect, useEffectEvent, useId, useState, type FormEvent } from 'react'
 import type { Reply } from '../shared/api'
 import { decodeLogPage, type LogPage } from './decode'
 import { EventRows } from './requests'
@@ -45,7 +45,6 @@ export function SecurityLogView({ admin }: ViewProps) {
   const [pages, setPages] = useState<LogPage[]>([])
   const [reply, setReply] = useState<Reply<LogPage> | null>(null)
   const asked = useFocus('search')
-  const resumed = useRef(false)
   const [request, setRequest] = useState<LogRead | null>(null)
   // answered is the read whose answer arrived; until then the request is loading.
   const [answered, setAnswered] = useState<LogRead | null>(null)
@@ -87,20 +86,31 @@ export function SecurityLogView({ admin }: ViewProps) {
     start(form)
   }
   // A handed-over search runs at once; otherwise, on returning to the page,
-  // the last search runs again.
-  const resume = useEffectEvent(() => {
+  // the last search runs again. Both start during render, when the page
+  // opens or another page hands a search over; taken is the handed-over
+  // search, which the effect below saves and removes from the page memory.
+  const [seen, setSeen] = useState<{ asked: typeof asked } | null>(null)
+  const [taken, setTaken] = useState<{ form: typeof blankLogForm; query: string } | null>(null)
+  if (seen === null || seen.asked !== asked) {
+    setSeen({ asked })
     const handed = memory?.get(logSearch)
     if (handed) {
-      memory?.delete(logSearch)
-      start({ ...blankLogForm, ...handed })
-    } else if (!resumed.current && saved.query) {
+      const next = { ...blankLogForm, ...handed }
+      const params = logQuery(next, zone)
+      setForm(next)
+      setTaken({ form: next, query: params.toString() })
+      begin(params)
+    } else if (seen === null && saved.query) {
       begin(new URLSearchParams(saved.query))
     }
-    resumed.current = true
+  }
+  const keep = useEffectEvent((search: { form: typeof blankLogForm; query: string }) => {
+    memory?.delete(logSearch)
+    remember(search)
   })
   useEffect(() => {
-    resume()
-  }, [asked])
+    if (taken) keep(taken)
+  }, [taken])
   const items = pages.flatMap((page) => page.items)
   const last = pages.at(-1)
   // An export uses the search's filters; the gateway caps it (10,000 rows), as the hint beside the buttons says.

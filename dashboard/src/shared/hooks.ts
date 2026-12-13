@@ -27,12 +27,11 @@ export function useResource<T>(load: ((signal: AbortSignal) => Promise<Reply<T>>
   }
   // reading says a read is in flight; poll leaves it to finish instead of aborting it.
   const reading = useRef(false)
-  const currentDeps = useEffectEvent(() => deps)
+  const scope = state.scope
   const runLoad = useEffectEvent((signal: AbortSignal) => load?.(signal))
 
   useEffect(() => {
     if (!enabled) return
-    const scope = currentDeps()
     const controller = new AbortController()
     reading.current = true
     const started = performance.now()
@@ -58,7 +57,7 @@ export function useResource<T>(load: ((signal: AbortSignal) => Promise<Reply<T>>
       controller.abort()
       reading.current = false
     }
-  }, [enabled, ...deps, tick])
+  }, [enabled, scope, tick])
 
   const match = enabled && state.enabled && sameDeps(state.scope, deps)
   const reply = match ? state.reply : null

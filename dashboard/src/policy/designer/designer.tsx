@@ -274,11 +274,16 @@ export function Designer({
   }
   // Another page asks for Connect an API once the draft can be edited.
   const memory = useContext(ViewMemory)
-  useEffect(() => {
-    if (!draft || !editable || !memory?.get(connectHandoff)) return
-    memory.delete(connectHandoff)
+  // A Connect an API handoff read at mount opens the wizard once the draft
+  // can be edited; the handoff is dropped only after the wizard opened.
+  const [handoff, setHandoff] = useState(() => Boolean(memory?.get(connectHandoff)))
+  if (handoff && draft && editable) {
+    setHandoff(false)
     setWizard({ task: 'connect' })
-  }, [draft, editable, memory])
+  }
+  useEffect(() => {
+    if (wizard?.task === 'connect') memory?.delete(connectHandoff)
+  }, [wizard, memory])
   function update(next: Policy) {
     if (editable) {
       setDraft((previous) => (previous ? { ...previous, document: next } : previous))

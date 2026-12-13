@@ -105,7 +105,7 @@ test.describe.serial('dashboard', () => {
     await admin.getByRole('tab', { name: 'JSON' }).click()
     const code = main.getByLabel('Complete Policy Document (JSON)')
     expect(JSON.parse(await code.inputValue())).toEqual(policy.document)
-    const [download] = await Promise.all([admin.waitForEvent('download'), main.getByRole('link', { name: 'Download JSON' }).click()])
+    const [download] = await Promise.all([admin.waitForEvent('download'), main.getByRole('button', { name: 'Download JSON' }).click()])
     expect(download.suggestedFilename()).toBe(`gateway-policy-r${policy.id}.json`)
     expect(JSON.parse(readFileSync((await download.path())!, 'utf8'))).toEqual(policy.document)
     // Scripts are shown the product's own Admin API, not a repository tool.

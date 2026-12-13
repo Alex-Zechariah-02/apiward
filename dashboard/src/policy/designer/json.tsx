@@ -14,7 +14,6 @@ import { readPolicy } from '../../shared/limits'
 function JsonTools(props: { text: string; name: string; editable: boolean; limit: number | undefined; inexact?: string; onLoad: (text: string) => void }) {
   // copied is the text last copied: Copied shows only while that text is the one shown.
   const [copied, setCopied] = useState<string | null>(null)
-  const [href, setHref] = useState('')
   const [fileProblem, setFileProblem] = useState('')
   const file = useRef<HTMLInputElement>(null)
   // reads counts file choices and changes of the shown text: a file read
@@ -26,13 +25,16 @@ function JsonTools(props: { text: string; name: string; editable: boolean; limit
     },
     [props.text, props.editable],
   )
-  // The download link is a blob URL of the shown text, released when the
-  // text changes or the page closes.
-  useEffect(() => {
+  // download saves the shown text through a blob URL made for this click and
+  // released once the browser has started the download.
+  function download() {
     const url = URL.createObjectURL(new Blob([props.text], { type: 'application/json' }))
-    setHref(url)
-    return () => URL.revokeObjectURL(url)
-  }, [props.text])
+    const link = document.createElement('a')
+    link.href = url
+    link.download = props.name
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url))
+  }
   return (
     <div className="json-tools">
       <button
@@ -48,15 +50,9 @@ function JsonTools(props: { text: string; name: string; editable: boolean; limit
       >
         {copied === props.text ? 'Copied' : 'Copy'}
       </button>
-      {props.inexact === undefined ? (
-        <a className="btn btn-small" href={href || undefined} download={props.name}>
-          Download JSON
-        </a>
-      ) : (
-        <button type="button" className="btn btn-small" disabled>
-          Download JSON
-        </button>
-      )}
+      <button type="button" className="btn btn-small" disabled={props.inexact !== undefined} onClick={download}>
+        Download JSON
+      </button>
       {props.editable ? (
         <>
           <button type="button" className="btn btn-small" onClick={() => file.current?.click()}>
