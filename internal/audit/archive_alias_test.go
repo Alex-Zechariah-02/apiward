@@ -44,9 +44,10 @@ func TestSameFolderUnknownIdentity(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "missing")
 	t.Run("spelled", func(t *testing.T) {
 		t.Parallel()
-		same, err := sameFolder(p, p)
+		dir := t.TempDir()
+		same, err := sameFolder(dir, dir+string(filepath.Separator))
 		if err != nil || !same {
-			t.Fatalf("sameFolder(%q, %q) = %v, %v; want true, nil", p, p, same, err)
+			t.Fatalf("sameFolder(%q, %q) = %v, %v; want true, nil", dir, dir+string(filepath.Separator), same, err)
 		}
 	})
 	t.Run("unknown", func(t *testing.T) {
