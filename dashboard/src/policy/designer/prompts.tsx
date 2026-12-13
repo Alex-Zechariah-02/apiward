@@ -1,6 +1,7 @@
 // The Policy page's confirmations: save the draft, discard it, delete one box, or make an endpoint public.
 
-import type { Dispatch, SetStateAction } from 'react'
+import { useState, type Dispatch, type SetStateAction } from 'react'
+import { canonical } from '../../shared/diff'
 import type { MutationRequest, Policy, Revision } from '../../shared/api'
 import type { Mutation } from '../../shared/hooks'
 import { changes, copy, remove, splitKey, type BoxKey, type DesignerDraft } from './model'
@@ -151,9 +152,25 @@ export function DeleteDialog(props: {
   update: (next: Policy) => void
 }) {
   const { selection, setSelection, setBuffers, deleteKey, setDeleteKey, document, update } = props
+  // asked is the draft as the confirmation showed it: a newer version arriving while it is open closes it, so a delete
+  // never applies to a box or permissions the administrator did not review.
+  const [asked, setAsked] = useState<{ key: BoxKey; document: string } | null>(null)
+  const shown = canonical(document)
+  if (deleteKey !== null && asked?.key !== deleteKey) setAsked({ key: deleteKey, document: shown })
+  if (deleteKey === null && asked !== null) setAsked(null)
+  const outdated = deleteKey !== null && asked?.key === deleteKey && asked.document !== shown
   return (
+    <>
+      {outdated ? (
+        <div className="notice tone-pending" role="status">
+          <p>The policy changed in a newer version while you were confirming, so nothing was deleted. Review the draft, then delete again.</p>
+          <button className="btn" type="button" onClick={() => setDeleteKey(null)}>
+            Dismiss
+          </button>
+        </div>
+      ) : null}
     <Confirm
-      open={deleteKey !== null}
+      open={deleteKey !== null && !outdated}
       title={`Delete ${deleteKey ? splitKey(deleteKey).join(' ') : 'box'}?`}
       confirmLabel="Delete Box"
       danger
@@ -171,5 +188,6 @@ export function DeleteDialog(props: {
         Removes the box and its permissions from this draft. The gateway is unchanged until the draft is saved and put on trial.
       </p>
     </Confirm>
+    </>
   )
 }

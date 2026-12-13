@@ -19,7 +19,7 @@ function sameDeps(a: unknown[], b: unknown[]): boolean {
 export function useResource<T>(load: ((signal: AbortSignal) => Promise<Reply<T>>) | null, deps: unknown[]) {
   const enabled = load !== null
   const [tick, setTick] = useState(0)
-  const [state, setState] = useState<{ enabled: boolean; scope: unknown[]; tick: number; reply: Reply<T> | null; last: { body: T; at: Date; mono: number; started: number; date?: number } | null; loading: boolean }>({
+  const [state, setState] = useState<{ enabled: boolean; scope: unknown[]; tick: number; reply: Reply<T> | null; last: { body: T; at: Date; mono: number; started: number; date?: number; inexact?: string } | null; loading: boolean }>({
     enabled, scope: deps, tick: 0, reply: null, last: null, loading: enabled,
   })
   if (state.enabled !== enabled || !sameDeps(state.scope, deps)) {
@@ -50,7 +50,7 @@ export function useResource<T>(load: ((signal: AbortSignal) => Promise<Reply<T>>
         scope,
         tick,
         reply: r,
-        last: r.kind === 'ok' ? { body: r.body, at: new Date(), mono: performance.now(), started, date: r.date } : sameDeps(prev.scope, scope) ? prev.last : null,
+        last: r.kind === 'ok' ? { body: r.body, at: new Date(), mono: performance.now(), started, date: r.date, inexact: r.inexact } : sameDeps(prev.scope, scope) ? prev.last : null,
         loading: false,
       }))
     })

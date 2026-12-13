@@ -113,11 +113,11 @@ export function Designer({
           ? provisionalDocument.reply.body.document
           : undefined
   // A version holding a number this browser rounds cannot be edited here: any
-  // save would store the rounded number in its place.
-  const inexact = policy.reply?.kind === 'ok' ? policy.reply.inexact : undefined
+  // save would store the rounded number in its place. A failed reread shows the last read, so its flag stays.
+  const inexact = policy.reply?.kind === 'ok' ? policy.reply.inexact : policy.last?.inexact
   const editable = can('manage_policy') && mode === 'draft' && fresh && inexact === undefined
   // The trial version is read on its own, so its rounded numbers are checked on their own too.
-  const trialInexact = provisionalDocument.reply?.kind === 'ok' ? provisionalDocument.reply.inexact : undefined
+  const trialInexact = provisionalDocument.reply?.kind === 'ok' ? provisionalDocument.reply.inexact : provisionalDocument.last?.inexact
   const shownInexact = mode === 'provisional' ? trialInexact : inexact
   // A selection or trace role the document no longer has (deleted, or replaced
   // by JSON, a discard or a refresh) selects nothing.

@@ -254,6 +254,13 @@ test.describe.serial('changes made elsewhere', () => {
     await expect(main.getByText('holds the number 0.99999999999999999, which this browser cannot keep exactly, so the Designer shows it read-only', { exact: false })).toBeVisible()
     await main.getByRole('tab', { name: 'JSON', exact: true }).click()
     await expect(main.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled()
+    // A failed reread shows the last read document, which still holds the rounded number.
+    await admin.route('**/admin/policy', (route) => route.fulfill({ status: 503, json: { error: 'unavailable' } }), { times: 1 })
+    const failed = admin.waitForResponse((r) => r.url().endsWith('/admin/policy') && r.status() === 503)
+    expect((await adminCall('PUT', '/admin/blocked-accounts/cust-002', { reason: 'Reread check' }, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
+    await failed
+    await expect(main.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled()
+    expect((await adminCall('DELETE', '/admin/blocked-accounts/cust-002', undefined, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
     await go(admin, 'Changes')
     await expect(main.getByRole('button', { name: /^Start from Version \d+$/ })).toBeDisabled()
   })

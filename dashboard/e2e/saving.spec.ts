@@ -223,6 +223,33 @@ test.describe.serial('Saved draft changes', () => {
     await restoreBaseline()
   })
 
+  test('a Delete confirmation closes when a newer version changes the policy', async () => {
+    const target = baseline.permits[0].operation
+    await designer()
+    await page.getByRole('tab', { name: 'Form', exact: true }).click()
+    await formItem(`Endpoint ${target}`)
+    await page.getByRole('button', { name: 'Delete endpoint', exact: true }).click()
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Removes the box and its permissions' })
+    await expect(dialog).toBeVisible()
+    // Another administrator changes that endpoint and keeps the change while the confirmation is open.
+    const other = structuredClone(baseline)
+    const operation = other.operations.find((item) => item.id === target)!
+    operation.access = operation.access === 'deny' ? 'allow' : 'deny'
+    const policy = await api('GET', '/admin/policy')
+    const saved = await api('POST', '/admin/candidates', { policy: other }, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
+    expect(saved.status).toBe(201)
+    const body = { candidate: saved.body.candidate.id, checksum: saved.body.candidate.checksum, confirm_within_seconds: 600 }
+    expect((await api('POST', '/admin/provisional', body, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })).status).toBeLessThan(300)
+    const trial = await api('GET', '/admin/provisional')
+    const kept = await api('POST', '/admin/provisional/confirm', { revision: trial.body.activation.revision }, { 'If-Match': trial.etag, 'Idempotency-Key': crypto.randomUUID() })
+    expect(kept.status).toBeLessThan(300)
+    await expect(dialog).toBeHidden({ timeout: 10_000 })
+    await expect(page.getByText('so nothing was deleted', { exact: false })).toBeVisible()
+    await page.getByRole('button', { name: 'Dismiss', exact: true }).click()
+    await page.getByRole('tab', { name: 'Canvas', exact: true }).click()
+    await restoreBaseline()
+  })
+
   test('an issue shown from the Form view opens its box there', async () => {
     const document = structuredClone(baseline)
     const upstream = document.upstreams[0]
