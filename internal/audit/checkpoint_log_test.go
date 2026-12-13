@@ -18,7 +18,8 @@ func TestCheckpointSignerFailureIsLogged(t *testing.T) {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
-	failure := errors.New("signing key unavailable")
+	const unavailable = "signing key unavailable"
+	failure := errors.New(unavailable)
 	signer := func([]byte) (string, []byte, error) { return "", nil, failure }
 	a := OpenAudit(filepath.Join(t.TempDir(), "audit.log"), Settings{MaxBytes: DefaultAuditBytes, MaxFiles: 1, Append: true, Signer: signer})
 	if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: NewRequestID()}); err != nil {
@@ -39,7 +40,7 @@ func TestCheckpointSignerFailureIsLogged(t *testing.T) {
 		if err := json.Unmarshal(line, &event); err != nil {
 			t.Fatalf("log line is not JSON: %q (%v)", line, err)
 		}
-		if event.Level == slog.LevelError.String() && event.Message == "audit checkpoint not signed" && event.Error == failure.Error() {
+		if event.Level == slog.LevelError.String() && event.Message == "audit checkpoint not signed" && event.Error == unavailable {
 			return
 		}
 	}

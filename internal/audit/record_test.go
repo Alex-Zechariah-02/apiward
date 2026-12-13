@@ -108,7 +108,9 @@ func fill(t *testing.T, v reflect.Value, at time.Time) {
 		fill(t, key, at)
 		fill(t, element, at)
 		v.SetMapIndex(key, element)
-	default:
+	case reflect.Invalid, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32,
+		reflect.Uintptr, reflect.Float32, reflect.Complex64, reflect.Complex128, reflect.Chan, reflect.Func, reflect.Interface,
+		reflect.Pointer, reflect.UnsafePointer:
 		t.Fatalf("no value for a field of kind %s", v.Kind())
 	}
 }

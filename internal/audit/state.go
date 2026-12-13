@@ -51,11 +51,20 @@ func (a *AuditLog) Archive() (ArchiveState, bool) {
 	if r == nil {
 		return ArchiveState{}, false
 	}
-	logSpace := r.logSpace.Load()
-	archiveSpace := r.archiveSpace.Load()
+	freeLog, totalLog := r.logSpace.Load().reading()
+	freeArchive, totalArchive := r.archiveSpace.Load().reading()
 	return ArchiveState{Folder: r.dir, Usable: r.usable.Load(), Bytes: r.stored.Load(), Budget: r.budget, Waiting: r.waiting.Load(),
-		FreeLog: logSpace.free, FreeArchive: archiveSpace.free, TotalLog: logSpace.total, TotalArchive: archiveSpace.total, MinFree: r.minFree, Reserve: r.held.Load(),
+		FreeLog: freeLog, FreeArchive: freeArchive, TotalLog: totalLog, TotalArchive: totalArchive, MinFree: r.minFree, Reserve: r.held.Load(),
 		ReserveSize: r.reserve, Pressure: r.pressure.Load()}, true
+}
+
+// reading is the disk's free and total bytes; a disk not measured yet reads
+// free -1 (unknown) and total 0.
+func (d *diskSpace) reading() (free, total int64) {
+	if d == nil {
+		return -1, 0
+	}
+	return d.free, d.total
 }
 
 func (r *archiver) measure() {

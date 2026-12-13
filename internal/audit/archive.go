@@ -89,8 +89,6 @@ func newArchiver(log *AuditLog, s Settings) *archiver {
 	r.usable.Store(true)
 	// The first probe starts from usable so note logs a failure once.
 	r.note(r.probe())
-	r.logSpace.Store(&diskSpace{free: -1})
-	r.archiveSpace.Store(&diskSpace{free: -1})
 	return r
 }
 

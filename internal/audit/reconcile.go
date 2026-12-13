@@ -62,18 +62,28 @@ func closedTail(file io.ReaderAt, end int64) (bool, error) {
 		} else {
 			line, tail = tail, nil
 		}
-		var r struct {
-			Kind string `json:"kind"`
-		}
-		if json.Unmarshal(bytes.TrimSpace(line), &r) != nil {
+		kind, ok := recordKind(line)
+		if !ok {
 			return false, nil
 		}
-		if r.Kind == KindChain {
+		if kind == KindChain {
 			continue
 		}
-		return r.Kind == closedKind, nil
+		return kind == closedKind, nil
 	}
 	return false, nil
+}
+
+// recordKind reads the kind of one security log line; ok is false for a line
+// that is not a JSON object, which a log closed cleanly never ends with.
+func recordKind(line []byte) (string, bool) {
+	var r struct {
+		Kind string `json:"kind"`
+	}
+	if json.Unmarshal(bytes.TrimSpace(line), &r) != nil {
+		return "", false
+	}
+	return r.Kind, true
 }
 
 // Recovery work survives a storage outage instead of entering the lossy queue.
