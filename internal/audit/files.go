@@ -117,9 +117,9 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		done:          make(chan struct{}),
 	}
 	incomplete, err := a.open()
-	var files []RotatedFile
+	var files, history []RotatedFile
 	if err == nil && (a.size == 0 || a.outcomeWindow > 0) {
-		files, err = RotatedFiles(path, s.Archive)
+		files, history, err = startFiles(path, s.Archive)
 	}
 	if err != nil {
 		if a.file != nil {
@@ -143,7 +143,7 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		a.archive = newArchiver(a, s)
 		a.archive.pause = cfg.reservePause
 	}
-	if err := a.reconcile(incomplete, files...); err != nil && !errors.Is(err, errNoSpace) && !errors.Is(err, errDown) && !errors.Is(err, errStorageFull) {
+	if err := a.reconcile(incomplete, history...); err != nil && !errors.Is(err, errNoSpace) && !errors.Is(err, errDown) && !errors.Is(err, errStorageFull) {
 		a.openErr = err
 		a.Fail(fmt.Errorf("reconciling the audit log: %w", err))
 	}

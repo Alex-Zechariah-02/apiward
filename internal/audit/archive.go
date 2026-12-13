@@ -229,9 +229,8 @@ func (r *archiver) probe() error {
 	if err := r.measureArchive(); err != nil {
 		return err
 	}
-	path := filepath.Join(r.dir, ".probe")
-	// #nosec G304 -- the probe in the configured archive folder
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, fileMode)
+	// A new name: a fixed one may be the active file when the archive folder is the log folder.
+	file, err := os.CreateTemp(r.dir, ".probe-*")
 	if err != nil {
 		return err
 	}
@@ -239,7 +238,7 @@ func (r *archiver) probe() error {
 	if err == nil {
 		err = file.Sync()
 	}
-	return errors.Join(err, file.Close(), os.Remove(path))
+	return errors.Join(err, file.Close(), os.Remove(file.Name()))
 }
 
 // note publishes the archive's health, nil err meaning usable, and logs

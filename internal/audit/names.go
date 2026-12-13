@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -77,18 +78,35 @@ func rotatedName(active string, at time.Time) string {
 // in archive ("" for none), oldest first, one entry per plain name: while a
 // file is being compressed both copies exist, and the original is listed.
 // Between copies in the same format, the live one takes precedence.
-// An archive folder that cannot be read (unmounted, removed) adds nothing;
-// the archiver's probe marks it unavailable, so nothing is moved there.
+// An archive folder that cannot be listed adds nothing: the archiver's probe marks it unavailable.
 func RotatedFiles(active, archive string) ([]RotatedFile, error) {
-	live := filepath.Dir(active)
-	files, err := listRotated(live, filepath.Base(active))
+	found, err := listFiles(active, archive)
 	if err != nil {
 		return nil, err
 	}
+	return found.files, nil
+}
+
+// listing is the rotated files of a log, and unlisted, the error that kept
+// an existing archive folder from being listed (its files are then missing).
+type listing struct {
+	files    []RotatedFile
+	unlisted error
+}
+
+// listFiles is RotatedFiles that also reports an unlisted archive folder.
+func listFiles(active, archive string) (listing, error) {
+	live := filepath.Dir(active)
+	files, err := listRotated(live, filepath.Base(active))
+	if err != nil {
+		return listing{}, err
+	}
+	var unlisted error
 	if archive != "" {
 		dir, err := resolveFolder(archive)
 		if err == nil {
-			archived, err := listRotated(dir, filepath.Base(active))
+			var archived []RotatedFile
+			archived, err = listRotated(dir, filepath.Base(active))
 			if err == nil {
 				for i := range archived {
 					archived[i].Archived = true
@@ -96,13 +114,34 @@ func RotatedFiles(active, archive string) ([]RotatedFile, error) {
 				files = append(files, archived...)
 			}
 		}
+		// ENOTDIR (a file in the path) is unlisted although Windows also reports it as ErrNotExist.
+		if err != nil && (!errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)) {
+			unlisted = err
+		}
 	}
 	slices.SortFunc(files, func(a, b RotatedFile) int {
 		return cmp.Or(compareAge(a, b),
 			cmp.Compare(boolRank(a.Packed), boolRank(b.Packed)),
 			cmp.Compare(boolRank(a.Dir != live), boolRank(b.Dir != live)))
 	})
-	return slices.CompactFunc(files, func(a, b RotatedFile) bool { return a.Plain() == b.Plain() }), nil
+	return listing{files: slices.CompactFunc(files, func(a, b RotatedFile) bool { return a.Plain() == b.Plain() }), unlisted: unlisted}, nil
+}
+
+// startFiles lists the rotated files at a start and the history the start
+// reconciliation reads. An unlisted archive leaves no history: an archived
+// file may hold the outcome of an admission in a live one, while the active
+// file follows every rotated file.
+func startFiles(active, archive string) (files, history []RotatedFile, err error) {
+	found, err := listFiles(active, archive)
+	if err != nil {
+		return nil, nil, err
+	}
+	history = found.files
+	if found.unlisted != nil {
+		slog.Error("audit archive folder not listed: the start reconciliation reads the active file only", "archive", archive, "error", found.unlisted)
+		history = nil
+	}
+	return found.files, history, nil
 }
 
 // resolveFolder is dir with every link resolved, so a path joined to it names the file that os.Stat of dir names.
