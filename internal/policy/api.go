@@ -38,7 +38,7 @@ type CORS struct {
 	Expose      []string `json:"expose,omitempty"`
 	Credentials bool     `json:"credentials,omitempty"`
 	// MaxAgeSeconds is how long browsers may cache a preflight answer;
-	// absent means DefaultCORSMaxAge.
+	// absent means DefaultCORSAge.
 	MaxAgeSeconds *int64 `json:"max_age_seconds,omitempty"`
 }
 
@@ -59,8 +59,8 @@ type ResponseHeaders struct {
 // MaxRemoveHeaders bounds the names deleted from an API's response headers.
 // MaxAllowAddresses bounds the ranges checked against each client address.
 const (
-	DefaultCORSMaxAge = 600
-	MaxCORSMaxAge     = 86_400
+	DefaultCORSAge    = 600
+	MaxCORSAge        = 86_400
 	MaxCORSOrigins    = 32
 	MaxCORSHeaders    = 32
 	MaxCORSExpose     = 16

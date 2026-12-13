@@ -97,7 +97,7 @@ func TestNativeConfigSettings(t *testing.T) {
 		listen:            "127.0.0.2:9480",
 		metricsListen:     "127.0.0.1:9450",
 		identityKey:       filepath.Join(dir, "identity.pem"),
-		limits:            pipeline.Limits{MaxBodyBytes: 16 << 10, MaxInFlight: 1024, MaxInFlightPerUpstream: 768, IPv6RatePrefix: 64, ModuleTimeout: 30 * time.Second},
+		limits:            pipeline.Limits{MaxBodyBytes: 16 << 10, MaxInFlight: 1024, MaxPerUpstream: 768, IPv6RatePrefix: 64, ModuleTimeout: 30 * time.Second},
 		maxConnections:    1024,
 		http2:             true,
 		headerLimit:       16 << 10,
@@ -152,7 +152,7 @@ func TestNativeConfigSettings(t *testing.T) {
 	if c.AdminIdleTimeout != 10*time.Minute || c.AdminSessionLifetime != time.Hour || c.AdminSessions != 3 || c.AuditTimeout != time.Second ||
 		c.AuditMaxBytes != 1<<20 || c.AuditMaxFiles != 4 || cfg.adminUI != site || c.Database != filepath.Join(dir, "${state}.db") ||
 		c.AuditWhenFull != "evict_oldest" || c.AuditQueue != 2048 || c.AuditSyncWindow != 2*time.Millisecond || !c.AuditAppend || cfg.shutdownGrace != 30*time.Second || cfg.shutdownDelay != 2*time.Second ||
-		!reflect.DeepEqual(cfg.limits, pipeline.Limits{MaxBodyBytes: 2048, MaxInFlight: 512, MaxInFlightPerUpstream: 384, IPv6RatePrefix: 56, ModuleTimeout: 4 * time.Second, TrustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.7/32")}}) || cfg.maxConnections != 100 || cfg.http2 || cfg.headerLimit != 32768 || cfg.readHeaderTimeout != 2*time.Second ||
+		!reflect.DeepEqual(cfg.limits, pipeline.Limits{MaxBodyBytes: 2048, MaxInFlight: 512, MaxPerUpstream: 384, IPv6RatePrefix: 56, ModuleTimeout: 4 * time.Second, TrustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.7/32")}}) || cfg.maxConnections != 100 || cfg.http2 || cfg.headerLimit != 32768 || cfg.readHeaderTimeout != 2*time.Second ||
 		cfg.readTimeout != 3*time.Second || cfg.writeTimeout != 4*time.Second || cfg.idleTimeout != time.Minute ||
 		cfg.upstream != (forward.UpstreamTimeouts{Dial: time.Second, ResponseHeader: 3 * time.Second, ReadIdle: 2 * time.Minute}) ||
 		cfg.pool != (forward.PoolSettings{MaxIdle: 0, IdleTimeout: 5 * time.Second}) ||

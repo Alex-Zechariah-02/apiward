@@ -62,7 +62,7 @@ func Search(ctx context.Context, files []string, start *Cursor, query Query, lim
 			result.Next = &Cursor{File: name, First: head.ID, Offset: offset}
 			return result, nil
 		}
-		done, err := scanSecurityLogFile(ctx, file, name, offset, query, limit, &budget, &result)
+		done, err := scanLogFile(ctx, file, name, offset, query, limit, &budget, &result)
 		err = errors.Join(err, file.Close())
 		file = nil
 		result.Searched = append(result.Searched, name)
@@ -100,10 +100,10 @@ func openCursor(files []string, start Cursor) (audit.LogReader, int, error) {
 	return nil, 0, ErrCursorGone
 }
 
-// scanSecurityLogFile searches one file backwards from end (-1: its logical
+// scanLogFile searches one file backwards from end (-1: its logical
 // size). It reports done when the search stops inside the file, with
 // result.next set where it stopped.
-func scanSecurityLogFile(ctx context.Context, file audit.LogReader, name string, end int64, query Query, limit int, budget *int64, result *Result) (bool, error) {
+func scanLogFile(ctx context.Context, file audit.LogReader, name string, end int64, query Query, limit int, budget *int64, result *Result) (bool, error) {
 	head, err := readHead(file)
 	if err != nil {
 		return false, err

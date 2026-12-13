@@ -49,7 +49,7 @@ func TestUpstreamSlotBeforeAssertion(t *testing.T) {
 		Limiter:      NewLimiter(policy.DefaultRateCounters),
 		Clock:        NewClock(),
 		AuditTimeout: time.Second,
-		Limits:       Limits{MaxInFlightPerUpstream: 1},
+		Limits:       Limits{MaxPerUpstream: 1},
 		Forward: func(w http.ResponseWriter, r *http.Request) error {
 			if r.URL.Path == "/a/held" {
 				close(held)

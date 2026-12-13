@@ -190,7 +190,7 @@ func sessionView(admin store.Administrator, s session.Session) sessionAnswer {
 	return sessionAnswer{CSRF: s.CSRF, Expires: s.Expires.UTC(), Name: admin.Name, Permissions: admin.Permissions.Names()}
 }
 
-func (s *Server) handleWhoAmI(w http.ResponseWriter, r *http.Request, who caller) {
+func (s *Server) handleCaller(w http.ResponseWriter, r *http.Request, who caller) {
 	pipeline.WriteJSON(w, http.StatusOK, sessionView(who.admin, who.session))
 }
 

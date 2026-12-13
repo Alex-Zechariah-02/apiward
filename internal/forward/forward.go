@@ -133,7 +133,7 @@ func NewUpstreamProxy(timeouts UpstreamTimeouts, pool PoolSettings, network func
 		DisableCompression: true,
 		// Without a bound the transport reads up to 10 MiB of response
 		// header per exchange from an upstream.
-		MaxResponseHeaderBytes: MaxResponseHeaderBytes,
+		MaxResponseHeaderBytes: MaxHeaderBytes,
 		Protocols:              protocols,
 	}
 	if pool.MaxIdle > 0 {
@@ -143,10 +143,10 @@ func NewUpstreamProxy(timeouts UpstreamTimeouts, pool PoolSettings, network func
 	return p, nil
 }
 
-// MaxResponseHeaderBytes bounds the response header an upstream may send;
+// MaxHeaderBytes bounds the response header an upstream may send;
 // a longer one fails the exchange. Envoy's default for HTTP/1 response
 // headers is 80 KiB, NGINX's proxy_buffer_size 4 or 8 KiB.
-const MaxResponseHeaderBytes = 64 << 10
+const MaxHeaderBytes = 64 << 10
 
 // Stats returns the connection pool's figures; zero without a pool.
 func (p *upstreamProxy) Stats() Stats {

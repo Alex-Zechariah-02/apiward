@@ -86,9 +86,9 @@ func limitsOf(l policy.Limits) Limits {
 	return Limits{PolicyBytes: l.PolicyBytes, APIs: l.APIs, Operations: l.Operations, Roles: l.Roles, Permits: l.Permits}
 }
 
-// NoteDefaultSignIn notes an operation whose description states no security:
+// NoteSignIn notes an operation whose description states no security:
 // the import requires sign-in, which is stricter than the description.
-const NoteDefaultSignIn = "no security stated; sign-in required by default"
+const NoteSignIn = "no security stated; sign-in required by default"
 
 func (m *Mapped) addNote(note string) {
 	if m.Note == "" {

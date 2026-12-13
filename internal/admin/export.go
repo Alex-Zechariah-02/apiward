@@ -47,11 +47,11 @@ func securityLogColumns() [16]column {
 	}
 }
 
-// writeSecurityLogCSV writes the rows as CSV, with coverage in headers. A
+// writeLogCSV writes the rows as CSV, with coverage in headers. A
 // client-chosen value a spreadsheet would read as a formula is prefixed with
 // an apostrophe; the other columns are the gateway's own values or IDs an
 // administrator wrote in the policy.
-func writeSecurityLogCSV(w http.ResponseWriter, result monitor.Result, next *string, missing []string, complete bool) {
+func writeLogCSV(w http.ResponseWriter, result monitor.Result, next *string, missing []string, complete bool) {
 	header := w.Header()
 	header.Set("Content-Type", "text/csv; charset=utf-8")
 	header.Set("Content-Disposition", `attachment; filename="security-log.csv"`)

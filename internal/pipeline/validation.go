@@ -92,7 +92,7 @@ func readBody(r *http.Request, body []byte, rule *compile.BodyRule) (any, *rejec
 	if int64(len(body)) > rule.MaxBytes() {
 		return nil, &rejection{http.StatusRequestEntityTooLarge, codeTooLarge, reasonTooLarge}
 	}
-	if !IsJSONMediaType(r.Header.Values("Content-Type")) {
+	if !IsJSONMedia(r.Header.Values("Content-Type")) {
 		return nil, &rejection{http.StatusUnsupportedMediaType, unsupportedMediaType, "media_type"}
 	}
 	if !identityCoded(r.Header.Values("Content-Encoding")) {
@@ -126,9 +126,9 @@ func identityCoded(fields []string) bool {
 	return len(fields) == 0 || len(fields) == 1 && strings.EqualFold(strings.TrimSpace(fields[0]), "identity")
 }
 
-// IsJSONMediaType accepts exactly one Content-Type field naming
+// IsJSONMedia accepts exactly one Content-Type field naming
 // application/json, optionally with the parameter charset=utf-8.
-func IsJSONMediaType(fields []string) bool {
+func IsJSONMedia(fields []string) bool {
 	if len(fields) != 1 {
 		return false
 	}

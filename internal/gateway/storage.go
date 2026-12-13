@@ -39,10 +39,10 @@ func auditStorage(g gatewaySettings) (audit.Storage, error) {
 		s.Archive = *g.AuditArchive
 	}
 	var err error
-	if s.ArchiveBytes, err = numberSetting("gateway.audit_archive_max_bytes", g.AuditArchiveMaxBytes, defaultArchiveBytes, minArchiveBytes, maxArchiveBytes); err != nil {
+	if s.ArchiveBytes, err = numberSetting("gateway.audit_archive_max_bytes", g.AuditArchiveMax, defaultArchiveBytes, minArchiveBytes, maxArchiveBytes); err != nil {
 		return audit.Storage{}, err
 	}
-	if s.MinFree, err = numberSetting("gateway.audit_min_free_percent", g.AuditMinFreePercent, defaultMinFree, 1, maxMinFree); err != nil {
+	if s.MinFree, err = numberSetting("gateway.audit_min_free_percent", g.AuditMinFree, defaultMinFree, 1, maxMinFree); err != nil {
 		return audit.Storage{}, err
 	}
 	if s.Reserve, err = numberSetting("gateway.audit_reserve_bytes", g.AuditReserveBytes, defaultReserve, minReserve, maxReserve); err != nil {

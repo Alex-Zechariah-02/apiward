@@ -23,7 +23,7 @@ import (
 // media type, an oversized body, repeated or non-lowercase members, unknown
 // fields and trailing data, and answers the request itself when it does.
 func decodeBody(w http.ResponseWriter, r *http.Request, limit int64, value any) bool {
-	if !pipeline.IsJSONMediaType(r.Header.Values("Content-Type")) {
+	if !pipeline.IsJSONMedia(r.Header.Values("Content-Type")) {
 		adminError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "")
 		return false
 	}

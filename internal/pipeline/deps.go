@@ -24,12 +24,12 @@ import (
 // Traefik set no ceiling. policy.MaxBodyLimit (1 MiB) bounds the setting.
 const DefaultMaxBody = 16 << 10
 
-// DefaultMaxInFlight bounds the requests inside enforcement at once. On one
+// DefaultInFlight bounds the requests inside enforcement at once. On one
 // vCPU, up to 500 requests in flight raised resident memory by about 70 MiB
 // (about 140 KiB each), so the default bounds overload to about 140 MiB. With
 // 256 a one-core host refused from about 90 % CPU; with 1,024, as Envoy's
 // per-upstream request limit, only past the CPU's limit.
-const DefaultMaxInFlight = 1024
+const DefaultInFlight = 1024
 
 // DefaultModuleTimeout bounds a module phase when the host sets no write
 // limit: the data listener's default write_timeout.
@@ -49,25 +49,25 @@ func DefaultPerUpstream(maxInFlight int64) int64 {
 	return max(1, whole+remainder)
 }
 
-// DefaultIPv6RatePrefix is the prefix an IPv6 client's rate key is masked
+// DefaultIPv6Prefix is the prefix an IPv6 client's rate key is masked
 // to: one /64 is what a single subscriber is usually given, so a client
 // rotating addresses inside it shares one counter.
-const DefaultIPv6RatePrefix = 64
+const DefaultIPv6Prefix = 64
 
-// MinIPv6RatePrefix is the widest IPv6 rate key: a /48 is a whole site.
-const MinIPv6RatePrefix = 48
+// MinIPv6Prefix is the widest IPv6 rate key: a /48 is a whole site.
+const MinIPv6Prefix = 48
 
-// MaxIPv6RatePrefix is the narrowest IPv6 rate key: one address.
-const MaxIPv6RatePrefix = 128
+// MaxIPv6Prefix is the narrowest IPv6 rate key: one address.
+const MaxIPv6Prefix = 128
 
 // Limits bound the handler's work; a zero member selects its default.
 type Limits struct {
 	MaxBodyBytes int64
 	MaxInFlight  int64
-	// MaxInFlightPerUpstream bounds the requests in flight to one upstream;
+	// MaxPerUpstream bounds the requests in flight to one upstream;
 	// zero is three quarters of MaxInFlight.
-	MaxInFlightPerUpstream int64
-	IPv6RatePrefix         int
+	MaxPerUpstream int64
+	IPv6RatePrefix int
 	// ModuleTimeout bounds each module phase: data.write_timeout. Zero is
 	// DefaultModuleTimeout.
 	ModuleTimeout time.Duration
@@ -170,16 +170,16 @@ func New(d Deps) (*Handler, error) {
 		limits.MaxBodyBytes = DefaultMaxBody
 	}
 	if limits.MaxInFlight <= 0 {
-		limits.MaxInFlight = DefaultMaxInFlight
+		limits.MaxInFlight = DefaultInFlight
 	}
-	if limits.MaxInFlightPerUpstream <= 0 {
-		limits.MaxInFlightPerUpstream = DefaultPerUpstream(limits.MaxInFlight)
+	if limits.MaxPerUpstream <= 0 {
+		limits.MaxPerUpstream = DefaultPerUpstream(limits.MaxInFlight)
 	}
 	if limits.IPv6RatePrefix == 0 {
-		limits.IPv6RatePrefix = DefaultIPv6RatePrefix
+		limits.IPv6RatePrefix = DefaultIPv6Prefix
 	}
-	if limits.IPv6RatePrefix < MinIPv6RatePrefix || limits.IPv6RatePrefix > MaxIPv6RatePrefix {
-		return nil, fmt.Errorf("the IPv6 rate prefix must be %d to %d", MinIPv6RatePrefix, MaxIPv6RatePrefix)
+	if limits.IPv6RatePrefix < MinIPv6Prefix || limits.IPv6RatePrefix > MaxIPv6Prefix {
+		return nil, fmt.Errorf("the IPv6 rate prefix must be %d to %d", MinIPv6Prefix, MaxIPv6Prefix)
 	}
 	extensions := d.Modules.Extensions()
 	ingress, err := compileIngress(extensions)
@@ -192,7 +192,7 @@ func New(d Deps) (*Handler, error) {
 		maxBodyBytes: limits.MaxBodyBytes, maxInFlight: limits.MaxInFlight, ipv6Prefix: limits.IPv6RatePrefix, proxies: slices.Clone(limits.TrustedProxies),
 		forward: d.Forward, ingress: ingress,
 	}
-	h.upstreams.max = limits.MaxInFlightPerUpstream
+	h.upstreams.max = limits.MaxPerUpstream
 	h.moduleTimeout = limits.ModuleTimeout
 	if h.moduleTimeout <= 0 {
 		h.moduleTimeout = DefaultModuleTimeout

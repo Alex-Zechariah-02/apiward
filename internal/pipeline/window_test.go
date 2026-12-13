@@ -125,7 +125,7 @@ func (m *referenceCounter) admit(n, w, now int64) bool {
 // The limiter agrees with the reference model on random request sequences
 // with fixed seeds, across several quotas and windows.
 func TestSlidingWindowAgainstReferenceModel(t *testing.T) {
-	configs := []struct{ n, w int64 }{{1, 1000}, {3, 1000}, {7, 10000}, {10, 60000}, {100, 3600000}, {compile.MaxRateCount, compile.MaxRateWindowSec * 1000}}
+	configs := []struct{ n, w int64 }{{1, 1000}, {3, 1000}, {7, 10000}, {10, 60000}, {100, 3600000}, {compile.MaxRateCount, compile.MaxWindowSec * 1000}}
 	for _, c := range configs {
 		for seed := uint64(1); seed <= 5; seed++ {
 			random := rand.New(rand.NewPCG(seed, uint64(c.n)))

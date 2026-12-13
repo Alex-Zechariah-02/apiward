@@ -27,7 +27,7 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	for _, entry := range []route{
-		{"GET /admin/session", 0, byMethod, s.handleWhoAmI},
+		{"GET /admin/session", 0, byMethod, s.handleCaller},
 		{"DELETE /admin/session", 0, byMethod, s.handleLogout},
 		{"PUT /admin/password", 0, byMethod, s.handlePassword},
 		{"GET /admin/status", store.PermRead, byMethod, s.handleStatus},

@@ -236,7 +236,7 @@ func TestPermitUseKeptThirtyDays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	window := monitor.PermitUseWindowDays * 24 * time.Hour
+	window := monitor.UseWindowDays * 24 * time.Hour
 	recent := [2]string{"READER", "read-a"}
 	inside := [2]string{"WRITER", "write-a"}
 	outside := [2]string{"READER", "read-b"}
@@ -268,9 +268,9 @@ func TestPermitUseKeptThirtyDays(t *testing.T) {
 		pairs[[2]string{r.Role, r.Operation}] = true
 	}
 	if len(kept.Used) != 2 || !pairs[recent] || !pairs[inside] {
-		t.Fatalf("after a stop: %+v, want use within the %d-day window kept", kept.Used, monitor.PermitUseWindowDays)
+		t.Fatalf("after a stop: %+v, want use within the %d-day window kept", kept.Used, monitor.UseWindowDays)
 	}
 	if pairs[outside] {
-		t.Fatalf("after a stop: %+v kept use outside the %d-day window", kept.Used, monitor.PermitUseWindowDays)
+		t.Fatalf("after a stop: %+v kept use outside the %d-day window", kept.Used, monitor.UseWindowDays)
 	}
 }

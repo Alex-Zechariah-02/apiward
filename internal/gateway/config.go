@@ -40,21 +40,21 @@ const (
 // make ordinary requests fail, and has an upper bound, so none leaves a phase
 // practically unbounded.
 const (
-	minServerTimeout     = time.Second
-	maxServerTimeout     = 10 * time.Minute
-	maxShutdownDelay     = time.Minute
-	maxSyncWindow        = 10 * time.Millisecond
-	minUpstreamTimeout   = time.Second
-	maxUpstreamTimeout   = 5 * time.Minute
-	defaultHeaderBytes   = 16 << 10
-	minHeaderBytes       = 8 << 10 // a token of maxTokenBytes and ordinary headers fit
-	maxHeaderBytes       = 1 << 20
-	defaultReadHeader    = 5 * time.Second
-	defaultRead          = 10 * time.Second
-	defaultWrite         = 30 * time.Second
-	defaultIdleKeepAlive = 5 * time.Minute
-	defaultDial          = 2 * time.Second
-	defaultUpstreamWait  = 5 * time.Second
+	minServerTimeout    = time.Second
+	maxServerTimeout    = 10 * time.Minute
+	maxShutdownDelay    = time.Minute
+	maxSyncWindow       = 10 * time.Millisecond
+	minUpstreamTimeout  = time.Second
+	maxUpstreamTimeout  = 5 * time.Minute
+	defaultHeaderBytes  = 16 << 10
+	minHeaderBytes      = 8 << 10 // a token of maxTokenBytes and ordinary headers fit
+	maxHeaderBytes      = 1 << 20
+	defaultReadHeader   = 5 * time.Second
+	defaultRead         = 10 * time.Second
+	defaultWrite        = 30 * time.Second
+	defaultKeepAlive    = 5 * time.Minute
+	defaultDial         = 2 * time.Second
+	defaultUpstreamWait = 5 * time.Second
 	// Upstream connection reuse: idle connections per endpoint, closed
 	// after defaultIdleConn, which must stay below the upstream server's
 	// own idle timeout (an upstream with a shorter one needs a lower
@@ -63,14 +63,14 @@ const (
 	// of resident memory, so the default bounds them to about 43 MiB.
 	defaultMaxConnections = 1024
 	maxConnectionsLimit   = 65536
-	maxInFlightLimit      = 65536
+	maxInFlight           = 65536
 	// Equal to data.max_in_flight's default, so while that cap holds a
 	// returned connection is never closed for lack of room: closing them
 	// made the gateway redial mutual TLS hundreds of times a second.
-	defaultMaxIdle     = pipeline.DefaultMaxInFlight
+	defaultMaxIdle     = pipeline.DefaultInFlight
 	defaultEjectAfter  = 5 // Envoy outlier detection's consecutive_5xx default
 	maxEjectAfter      = 1000
-	maxIdlePerUpstream = 1024
+	maxIdleConns       = 1024
 	defaultIdleConn    = 30 * time.Second
 	defaultSessionLife = time.Hour
 	minSessionLife     = time.Minute
@@ -121,11 +121,11 @@ type gatewaySettings struct {
 	AuditPrefill         *bool   `json:"audit_prefill"`
 	// Where rotated files go and how the disks are kept from filling
 	// (storage.go).
-	AuditArchive         *string `json:"audit_archive"`
-	AuditArchiveMaxBytes *int64  `json:"audit_archive_max_bytes"`
-	AuditCompress        *bool   `json:"audit_compress"`
-	AuditMinFreePercent  *int    `json:"audit_min_free_percent"`
-	AuditReserveBytes    *int64  `json:"audit_reserve_bytes"`
+	AuditArchive      *string `json:"audit_archive"`
+	AuditArchiveMax   *int64  `json:"audit_archive_max_bytes"`
+	AuditCompress     *bool   `json:"audit_compress"`
+	AuditMinFree      *int    `json:"audit_min_free_percent"`
+	AuditReserveBytes *int64  `json:"audit_reserve_bytes"`
 	// AuditClientAddress is how the log records client addresses: "full"
 	// (default), "prefix" or "hash" with AuditAddressKey.
 	AuditClientAddress *string              `json:"audit_client_address"`
@@ -149,33 +149,33 @@ type dataSettings struct {
 	MaxBodyBytes        *int64            `json:"max_body_bytes"`
 	MaxHeaderBytes      *int              `json:"max_header_bytes"`
 	MaxConnections      *int              `json:"max_connections"`
-	// MaxConnectionsPerAddress bounds one client address's open data
+	// MaxPerAddress bounds one client address's open data
 	// connections; 0 (the default) leaves only max_connections.
-	MaxConnectionsPerAddress *int     `json:"max_connections_per_address"`
-	MaxInFlight              *int64   `json:"max_in_flight"`
-	HTTP2                    *bool    `json:"http2"`
-	IPv6RatePrefix           *int     `json:"ipv6_rate_prefix"`
-	TrustedProxies           []string `json:"trusted_proxies"`
-	ReadHeaderTimeout        *string  `json:"read_header_timeout"`
-	ReadTimeout              *string  `json:"read_timeout"`
-	WriteTimeout             *string  `json:"write_timeout"`
-	IdleTimeout              *string  `json:"idle_timeout"`
+	MaxPerAddress     *int     `json:"max_connections_per_address"`
+	MaxInFlight       *int64   `json:"max_in_flight"`
+	HTTP2             *bool    `json:"http2"`
+	IPv6RatePrefix    *int     `json:"ipv6_rate_prefix"`
+	TrustedProxies    []string `json:"trusted_proxies"`
+	ReadHeaderTimeout *string  `json:"read_header_timeout"`
+	ReadTimeout       *string  `json:"read_timeout"`
+	WriteTimeout      *string  `json:"write_timeout"`
+	IdleTimeout       *string  `json:"idle_timeout"`
 }
 
 // upstreamSettings bound each exchange with an upstream and say which
 // destinations upstreams may use: public addresses only when allowed, and
 // the TLS profiles policies name.
 type upstreamSettings struct {
-	DialTimeout            *string                   `json:"dial_timeout"`
-	ResponseHeaderTimeout  *string                   `json:"response_header_timeout"`
-	ReadIdleTimeout        *string                   `json:"read_idle_timeout"`
-	MaxIdlePerUpstream     *int                      `json:"max_idle_per_upstream"`
-	MaxInFlightPerUpstream *int64                    `json:"max_in_flight_per_upstream"`
-	EjectAfter             *int                      `json:"eject_after"`
-	IdleConnTimeout        *string                   `json:"idle_conn_timeout"`
-	TLSSessionLifetime     *string                   `json:"tls_session_lifetime"`
-	AllowPublicAddresses   bool                      `json:"allow_public_addresses"`
-	TLSProfiles            []forward.ProfileSettings `json:"tls_profiles"`
+	DialTimeout           *string                   `json:"dial_timeout"`
+	ResponseHeaderTimeout *string                   `json:"response_header_timeout"`
+	ReadIdleTimeout       *string                   `json:"read_idle_timeout"`
+	IdlePerUpstream       *int                      `json:"max_idle_per_upstream"`
+	MaxPerUpstream        *int64                    `json:"max_in_flight_per_upstream"`
+	EjectAfter            *int                      `json:"eject_after"`
+	IdleConnTimeout       *string                   `json:"idle_conn_timeout"`
+	TLSSessionLifetime    *string                   `json:"tls_session_lifetime"`
+	AllowPublicAddresses  bool                      `json:"allow_public_addresses"`
+	TLSProfiles           []forward.ProfileSettings `json:"tls_profiles"`
 	// IdentityKey is the private key file the gateway signs an identity
 	// assertion with for each forwarded request; omitted, identity.pem
 	// beside the database, which apiward install creates.

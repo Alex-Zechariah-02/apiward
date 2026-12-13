@@ -47,18 +47,18 @@ const (
 
 	// A refusal spike: at least spikeMinRefusals in the last spikeWindow and
 	// a refused share at least spikeFactor times that of the spikeBaseline
-	// before it, or at least spikeLowTrafficShare when that period had fewer
+	// before it, or at least spikeLowShare when that period had fewer
 	// than spikeMinRefusals requests.
 	// The window is the minute the alert names.
 	// The quarter hour before gives the refusal share to compare with.
 	// Below twenty refusals in the minute nothing is raised, so a handful stays quiet.
 	// Three times the baseline share marks a jump rather than ordinary drift.
 	// With a thin baseline, half the minute refused raises the finding.
-	spikeWindow          = time.Minute
-	spikeBaseline        = 15 * time.Minute
-	spikeMinRefusals     = 20
-	spikeFactor          = 3.0
-	spikeLowTrafficShare = 0.5
+	spikeWindow      = time.Minute
+	spikeBaseline    = 15 * time.Minute
+	spikeMinRefusals = 20
+	spikeFactor      = 3.0
+	spikeLowShare    = 0.5
 
 	// NearlyFull is the share of a store that raises an alert; Filling, the
 	// share of the security log budget that raises an earlier one.
@@ -164,11 +164,11 @@ type UnusedReport struct {
 }
 
 // UnusedPermissions lists permits with no admitted request in the last
-// PermitUseWindowDays (or since tracking began, when shorter), once tracking
+// UseWindowDays (or since tracking began, when shorter), once tracking
 // covers at least unusedMinSpan and unusedMinRequests admitted requests.
 func UnusedPermissions(g *compile.Generation, snap PermitSnapshot, now time.Time) UnusedReport {
 	report := UnusedReport{
-		Requests: snap.Requests, WindowDays: PermitUseWindowDays, Items: []Finding{},
+		Requests: snap.Requests, WindowDays: UseWindowDays, Items: []Finding{},
 		MinMinute: int(unusedMinSpan / time.Minute), MinCount: unusedMinRequests,
 	}
 	if !snap.Since.IsZero() {
@@ -188,7 +188,7 @@ func UnusedPermissions(g *compile.Generation, snap PermitSnapshot, now time.Time
 		for _, role := range r.Roles() {
 			last, ok := snap.Used[[2]string{role, r.Operation()}]
 			if !ok || last.Before(cutoff) {
-				report.Items = append(report.Items, Finding{"U1", SeverityLow, role + " → " + r.Operation(), "No admitted request in the last " + strconv.Itoa(PermitUseWindowDays) + " days used this permission. Review whether the role still needs it."})
+				report.Items = append(report.Items, Finding{"U1", SeverityLow, role + " → " + r.Operation(), "No admitted request in the last " + strconv.Itoa(UseWindowDays) + " days used this permission. Review whether the role still needs it."})
 			}
 		}
 	}
@@ -229,7 +229,7 @@ func RefusalSpike(o *Observations, now time.Time) *Finding {
 		return nil
 	}
 	share := float64(recentRefused) / float64(recent)
-	spiking := share >= spikeLowTrafficShare
+	spiking := share >= spikeLowShare
 	if before >= spikeMinRefusals {
 		spiking = share >= spikeFactor*float64(beforeRefused)/float64(before)
 	}

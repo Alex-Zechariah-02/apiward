@@ -145,7 +145,7 @@ func TestSettingBounds(t *testing.T) {
 			t.Errorf("a handler without its %s was accepted", name)
 		}
 	}
-	for _, prefix := range []int{MinIPv6RatePrefix, 128} {
+	for _, prefix := range []int{MinIPv6Prefix, 128} {
 		exchangeLimits := Limits{IPv6RatePrefix: prefix}
 		if _, _, recovered := exchange(t, setup{ops: []policy.Operation{public("GET", "/a/x")}, limits: exchangeLimits}, httptest.NewRequest(http.MethodGet, "/a/x", nil)); recovered != nil {
 			t.Fatalf("prefix %d: %v", prefix, recovered)

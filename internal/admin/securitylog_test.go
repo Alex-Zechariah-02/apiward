@@ -19,7 +19,7 @@ import (
 func TestSecurityLogCSV(t *testing.T) {
 	subject := "=HYPERLINK(1)"
 	w := httptest.NewRecorder()
-	writeSecurityLogCSV(w, monitor.Result{Items: []monitor.RequestView{{RequestID: "r", Method: "-2+3", Path: "+1", Subject: &subject, Roles: []string{"-A"}, Truncated: true}}, Searched: []string{"audit.log"}}, nil, []string{}, true)
+	writeLogCSV(w, monitor.Result{Items: []monitor.RequestView{{RequestID: "r", Method: "-2+3", Path: "+1", Subject: &subject, Roles: []string{"-A"}, Truncated: true}}, Searched: []string{"audit.log"}}, nil, []string{}, true)
 	body := w.Body.String()
 	if !strings.Contains(body, "'-2+3") || !strings.Contains(body, "'+1") || !strings.Contains(body, "'=HYPERLINK(1)") || !strings.Contains(body, "'-A") || w.Header().Get("X-Security-Log-Complete") != "true" {
 		t.Errorf("csv: %s %v", body, w.Header())
@@ -32,7 +32,7 @@ func TestSecurityLogCSV(t *testing.T) {
 func TestSecurityLogCSVMissingFile(t *testing.T) {
 	missing := []string{"audit.log.2"}
 	w := httptest.NewRecorder()
-	writeSecurityLogCSV(w, monitor.Result{Missing: missing}, nil, missing, false)
+	writeLogCSV(w, monitor.Result{Missing: missing}, nil, missing, false)
 	if got := w.Header().Get("X-Security-Log-Complete"); got != "false" {
 		t.Errorf("complete header: %q", got)
 	}

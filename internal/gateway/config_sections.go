@@ -114,7 +114,7 @@ func (f nativeFile) checkDurations(cfg *nativeConfig) error {
 		{"data.read_header_timeout", d.ReadHeaderTimeout, defaultReadHeader, minServerTimeout, maxServerTimeout, &cfg.readHeaderTimeout},
 		{"data.read_timeout", d.ReadTimeout, defaultRead, minServerTimeout, maxServerTimeout, &cfg.readTimeout},
 		{"data.write_timeout", d.WriteTimeout, defaultWrite, minServerTimeout, maxServerTimeout, &cfg.writeTimeout},
-		{"data.idle_timeout", d.IdleTimeout, defaultIdleKeepAlive, minServerTimeout, maxServerTimeout, &cfg.idleTimeout},
+		{"data.idle_timeout", d.IdleTimeout, defaultKeepAlive, minServerTimeout, maxServerTimeout, &cfg.idleTimeout},
 		{"upstream.dial_timeout", u.DialTimeout, defaultDial, minUpstreamTimeout, maxUpstreamTimeout, &cfg.upstream.Dial},
 		{"upstream.response_header_timeout", u.ResponseHeaderTimeout, defaultUpstreamWait, minUpstreamTimeout, maxUpstreamTimeout, &cfg.upstream.ResponseHeader},
 		{"upstream.read_idle_timeout", u.ReadIdleTimeout, defaultUpstreamWait, minUpstreamTimeout, maxUpstreamTimeout, &cfg.upstream.ReadIdle},
@@ -159,7 +159,7 @@ func (f nativeFile) checkCapacities(cfg *nativeConfig) error {
 	if cfg.limits.MaxBodyBytes, err = numberSetting("data.max_body_bytes", d.MaxBodyBytes, pipeline.DefaultMaxBody, 1, policy.MaxBodyLimit); err != nil {
 		return err
 	}
-	if cfg.limits.MaxInFlight, err = numberSetting("data.max_in_flight", d.MaxInFlight, pipeline.DefaultMaxInFlight, 1, maxInFlightLimit); err != nil {
+	if cfg.limits.MaxInFlight, err = numberSetting("data.max_in_flight", d.MaxInFlight, pipeline.DefaultInFlight, 1, maxInFlight); err != nil {
 		return err
 	}
 	cfg.controller.AuditQueue = audit.QueueSize(cfg.limits.MaxInFlight)
@@ -174,7 +174,7 @@ func (f nativeFile) checkCapacities(cfg *nativeConfig) error {
 	if cfg.controller.IgnoredReads, err = ignoredReads(g.AuditIgnoreReads); err != nil {
 		return err
 	}
-	if cfg.limits.IPv6RatePrefix, err = numberSetting("data.ipv6_rate_prefix", d.IPv6RatePrefix, pipeline.DefaultIPv6RatePrefix, pipeline.MinIPv6RatePrefix, pipeline.MaxIPv6RatePrefix); err != nil {
+	if cfg.limits.IPv6RatePrefix, err = numberSetting("data.ipv6_rate_prefix", d.IPv6RatePrefix, pipeline.DefaultIPv6Prefix, pipeline.MinIPv6Prefix, pipeline.MaxIPv6Prefix); err != nil {
 		return err
 	}
 	if cfg.limits.TrustedProxies, err = pipeline.ParseProxies(d.TrustedProxies); err != nil {
@@ -183,7 +183,7 @@ func (f nativeFile) checkCapacities(cfg *nativeConfig) error {
 	if cfg.maxConnections, err = numberSetting("data.max_connections", d.MaxConnections, defaultMaxConnections, 16, maxConnectionsLimit); err != nil {
 		return err
 	}
-	if cfg.perAddress, err = numberSetting("data.max_connections_per_address", d.MaxConnectionsPerAddress, 0, 0, cfg.maxConnections); err != nil {
+	if cfg.perAddress, err = numberSetting("data.max_connections_per_address", d.MaxPerAddress, 0, 0, cfg.maxConnections); err != nil {
 		return err
 	}
 	if cfg.headerLimit, err = numberSetting("data.max_header_bytes", d.MaxHeaderBytes, defaultHeaderBytes, minHeaderBytes, maxHeaderBytes); err != nil {
@@ -201,11 +201,11 @@ func (f nativeFile) checkUpstream(cfg *nativeConfig) error {
 	if cfg.pool.EjectAfter, err = numberSetting("upstream.eject_after", u.EjectAfter, defaultEjectAfter, 0, maxEjectAfter); err != nil {
 		return err
 	}
-	if cfg.pool.MaxIdle, err = numberSetting("upstream.max_idle_per_upstream", u.MaxIdlePerUpstream, defaultMaxIdle, 0, maxIdlePerUpstream); err != nil {
+	if cfg.pool.MaxIdle, err = numberSetting("upstream.max_idle_per_upstream", u.IdlePerUpstream, defaultMaxIdle, 0, maxIdleConns); err != nil {
 		return err
 	}
 	perUpstream := pipeline.DefaultPerUpstream(cfg.limits.MaxInFlight)
-	if cfg.limits.MaxInFlightPerUpstream, err = numberSetting("upstream.max_in_flight_per_upstream", u.MaxInFlightPerUpstream, perUpstream, 1, cfg.limits.MaxInFlight); err != nil {
+	if cfg.limits.MaxPerUpstream, err = numberSetting("upstream.max_in_flight_per_upstream", u.MaxPerUpstream, perUpstream, 1, cfg.limits.MaxInFlight); err != nil {
 		return err
 	}
 	if u.UnsignedIdentity && u.IdentityKey != nil {

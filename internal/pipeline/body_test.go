@@ -118,7 +118,7 @@ func TestMediaTypes(t *testing.T) {
 		{[]string{"multipart/form-data; boundary=x"}, false},
 	}
 	for _, tc := range cases {
-		if got := IsJSONMediaType(tc.fields); got != tc.ok {
+		if got := IsJSONMedia(tc.fields); got != tc.ok {
 			t.Errorf("%q: %v, want %v", tc.fields, got, tc.ok)
 		}
 	}

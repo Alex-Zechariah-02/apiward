@@ -69,11 +69,11 @@ func compileCORS(c *policy.CORS, i int) (*CORS, error) {
 	if out.expose, err = headerList(c.Expose, policy.MaxCORSExpose, map[string]bool{}, field+".expose"); err != nil {
 		return nil, err
 	}
-	maxAge := int64(policy.DefaultCORSMaxAge)
+	maxAge := int64(policy.DefaultCORSAge)
 	if c.MaxAgeSeconds != nil {
 		maxAge = *c.MaxAgeSeconds
 	}
-	if maxAge < 0 || maxAge > policy.MaxCORSMaxAge {
+	if maxAge < 0 || maxAge > policy.MaxCORSAge {
 		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.max_age_seconds", field)
 	}
 	out.maxAge = strconv.FormatInt(maxAge, 10)

@@ -95,7 +95,7 @@ func TestSecurityLogScanKeepsOpenedIdentity(t *testing.T) {
 	writeAuditFile(t, active, 3, 4, "")
 	var result Result
 	budget := int64(PageScan)
-	done, err := scanSecurityLogFile(t.Context(), file, "audit.log", -1, Query{}, 1, &budget, &result)
+	done, err := scanLogFile(t.Context(), file, "audit.log", -1, Query{}, 1, &budget, &result)
 	if err != nil || !done || result.Next == nil || len(result.Items) != 1 {
 		t.Fatalf("scan = %+v, done %t, error %v", result, done, err)
 	}

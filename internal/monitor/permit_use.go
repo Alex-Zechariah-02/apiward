@@ -11,11 +11,11 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 )
 
-// PermitUseWindowDays is the sliding window over which unused permissions are
+// UseWindowDays is the sliding window over which unused permissions are
 // evaluated and persisted rows are retained.
-const PermitUseWindowDays = 30
+const UseWindowDays = 30
 
-const permitUseWindow = PermitUseWindowDays * 24 * time.Hour
+const permitUseWindow = UseWindowDays * 24 * time.Hour
 
 // PermitSnapshot is an immutable copy of the tracked permission-use window.
 type PermitSnapshot struct {

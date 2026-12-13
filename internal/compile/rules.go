@@ -17,9 +17,9 @@ const (
 	// MaxRateCount is far above any per-account rate a small team's API
 	// serves, so it refuses only a mistyped count, not a real limit.
 	MaxRateCount = 1_000_000
-	// MaxRateWindowSec is one day: a longer window is a quota, which the
+	// MaxWindowSec is one day: a longer window is a quota, which the
 	// sliding-window limiter does not keep across restarts.
-	MaxRateWindowSec = 86_400
+	MaxWindowSec = 86_400
 	// SweepInterval is how many admissions pass between removals of expired
 	// counters: often enough to bound memory, rarely enough to cost little.
 	SweepInterval = 1024
@@ -58,7 +58,7 @@ func CompileRate(rule policy.RateRule, field string) (*RateRule, error) {
 	if !RateCountValid(rule.Count) {
 		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.count", field)
 	}
-	if rule.WindowSeconds < 1 || rule.WindowSeconds > MaxRateWindowSec {
+	if rule.WindowSeconds < 1 || rule.WindowSeconds > MaxWindowSec {
 		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.window_seconds", field)
 	}
 	return &RateRule{count: rule.Count, window: rule.WindowSeconds * time.Second.Milliseconds()}, nil

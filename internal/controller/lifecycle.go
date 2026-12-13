@@ -88,11 +88,11 @@ func (c *Controller) Start(admin http.Handler) error {
 		return err
 	}
 	c.phase = phaseStarted
-	c.startPermitUseSaver()
+	c.startUseSaver()
 	return nil
 }
 
-func (c *Controller) startPermitUseSaver() {
+func (c *Controller) startUseSaver() {
 	stop := make(chan struct{})
 	c.permitStop = stop
 	c.permitWG.Go(func() {
@@ -128,7 +128,7 @@ func (c *Controller) savePermitUse(parent context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), ShutdownWait)
 	defer cancel()
-	return st.ReplacePermitUse(ctx, state, now.Add(-monitor.PermitUseWindowDays*24*time.Hour))
+	return st.ReplacePermitUse(ctx, state, now.Add(-monitor.UseWindowDays*24*time.Hour))
 }
 
 // Stop begins the stop (see BeginStop), shuts the Admin API down, waiting at

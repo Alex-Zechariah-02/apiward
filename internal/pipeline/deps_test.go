@@ -92,7 +92,7 @@ func TestDefaultPerUpstreamPreservesFraction(t *testing.T) {
 			t.Errorf("global cap %d: got %d, want %d", scenario.global, got, scenario.upstream)
 		}
 	}
-	for _, ceiling := range []int64{DefaultMaxInFlight, math.MaxInt64 / upstreamNumerator, math.MaxInt64/upstreamNumerator + 1, math.MaxInt64} {
+	for _, ceiling := range []int64{DefaultInFlight, math.MaxInt64 / upstreamNumerator, math.MaxInt64/upstreamNumerator + 1, math.MaxInt64} {
 		fraction := new(big.Int).Mul(big.NewInt(ceiling), big.NewInt(upstreamNumerator))
 		fraction.Quo(fraction, big.NewInt(upstreamDenominator))
 		if !fraction.IsInt64() {

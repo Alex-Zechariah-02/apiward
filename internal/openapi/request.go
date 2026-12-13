@@ -25,7 +25,7 @@ func (m *mapper) security(object map[string]any, c *candidate) *refusal {
 	switch {
 	case !stated:
 		c.op.Auth = policy.AuthRequired
-		c.entry.addNote(NoteDefaultSignIn)
+		c.entry.addNote(NoteSignIn)
 		return nil
 	case !isList:
 		// A malformed requirement must never read as the empty list (public).

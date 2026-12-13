@@ -90,7 +90,7 @@ func times(n, status int) []int {
 func TestRateLimitThroughGateway(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
-	gatewaytest.Seed(t, e.Database, ratePolicy(e, gatewaytest.Rate(3, compile.MaxRateWindowSec), gatewaytest.Rate(2, compile.MaxRateWindowSec)), gatewaytest.SeedOptions{})
+	gatewaytest.Seed(t, e.Database, ratePolicy(e, gatewaytest.Rate(3, compile.MaxWindowSec), gatewaytest.Rate(2, compile.MaxWindowSec)), gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 
 	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 4); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {

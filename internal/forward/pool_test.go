@@ -54,7 +54,7 @@ func requireIdle(t *testing.T, p *connPool, want int64) {
 // of being read into memory.
 func TestOversizeResponseHeaderFails(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("X-Large", strings.Repeat("a", MaxResponseHeaderBytes))
+		w.Header().Set("X-Large", strings.Repeat("a", MaxHeaderBytes))
 	}))
 	t.Cleanup(s.Close)
 	_, send := forwarder(t, closed(), testPool, policy.Upstream{ID: "u", Dial: s.Listener.Addr().String()}, http.MethodGet)

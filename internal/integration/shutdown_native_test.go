@@ -138,7 +138,7 @@ func TestNativeStopDrainsQueuedEvents(t *testing.T) {
 		lost   int
 	}{
 		{"events behind a held writer", 300, 0},
-		{"more events than refusals may queue", audit.RecordRoom(audit.QueueSize(pipeline.DefaultMaxInFlight)) + 10, 10},
+		{"more events than refusals may queue", audit.RecordRoom(audit.QueueSize(pipeline.DefaultInFlight)) + 10, 10},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)

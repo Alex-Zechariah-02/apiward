@@ -64,7 +64,7 @@ func TestUnusedPermissions(t *testing.T) {
 	g := adviceGeneration(t)
 	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
 	few := PermitSnapshot{Used: map[[2]string]time.Time{}, Requests: 10, Since: now.Add(-2 * time.Hour)}
-	if report := UnusedPermissions(g, few, now); report.Withheld == nil || len(report.Items) != 0 || report.WindowDays != PermitUseWindowDays {
+	if report := UnusedPermissions(g, few, now); report.Withheld == nil || len(report.Items) != 0 || report.WindowDays != UseWindowDays {
 		t.Errorf("too few requests: %+v", report)
 	}
 	recent := PermitSnapshot{Used: map[[2]string]time.Time{}, Requests: unusedMinRequests, Since: now.Add(-time.Minute)}
@@ -73,7 +73,7 @@ func TestUnusedPermissions(t *testing.T) {
 	}
 	enough := PermitSnapshot{Used: map[[2]string]time.Time{}, Requests: unusedMinRequests, Since: now.Add(-2 * time.Hour)}
 	report := UnusedPermissions(g, enough, now)
-	if report.Withheld != nil || !slices.Equal(ids(report.Items), []string{"U1:READER → read"}) || report.WindowDays != PermitUseWindowDays {
+	if report.Withheld != nil || !slices.Equal(ids(report.Items), []string{"U1:READER → read"}) || report.WindowDays != UseWindowDays {
 		t.Errorf("unused: %+v", report)
 	}
 	enough.Used[[2]string{"READER", "read"}] = now.Add(-permitUseWindow - time.Hour)

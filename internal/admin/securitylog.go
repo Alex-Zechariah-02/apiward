@@ -118,7 +118,7 @@ func (s *Server) handleSecurityLog(w http.ResponseWriter, r *http.Request, who c
 	}
 	complete := next == nil && len(missing) == 0
 	if format == "csv" {
-		writeSecurityLogCSV(w, result, next, missing, complete)
+		writeLogCSV(w, result, next, missing, complete)
 		return
 	}
 	if format == "json" {

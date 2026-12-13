@@ -44,7 +44,7 @@ func TestRateRuleCompilation(t *testing.T) {
 		{"count above the bound", policy.RateRule{Algorithm: "sliding-window", Count: compile.MaxRateCount + 1, WindowSeconds: 60, Key: "subject"}, "INVALID_VALUE", "operations[0].rate.count"},
 		{"zero window", policy.RateRule{Algorithm: "sliding-window", Count: 10, WindowSeconds: 0, Key: "subject"}, "INVALID_VALUE", "operations[0].rate.window_seconds"},
 		{"negative window", policy.RateRule{Algorithm: "sliding-window", Count: 10, WindowSeconds: -60, Key: "subject"}, "INVALID_VALUE", "operations[0].rate.window_seconds"},
-		{"window above the bound", policy.RateRule{Algorithm: "sliding-window", Count: 10, WindowSeconds: compile.MaxRateWindowSec + 1, Key: "subject"}, "INVALID_VALUE", "operations[0].rate.window_seconds"},
+		{"window above the bound", policy.RateRule{Algorithm: "sliding-window", Count: 10, WindowSeconds: compile.MaxWindowSec + 1, Key: "subject"}, "INVALID_VALUE", "operations[0].rate.window_seconds"},
 		{"token bucket", policy.RateRule{Algorithm: "token-bucket", Count: 10, WindowSeconds: 60, Key: "subject"}, "UNSUPPORTED_FEATURE", "operations[0].rate.algorithm"},
 		{"fixed window", policy.RateRule{Algorithm: "fixed-window", Count: 10, WindowSeconds: 60, Key: "subject"}, "UNSUPPORTED_FEATURE", "operations[0].rate.algorithm"},
 		{"missing algorithm", policy.RateRule{Algorithm: "", Count: 10, WindowSeconds: 60, Key: "subject"}, "UNSUPPORTED_FEATURE", "operations[0].rate.algorithm"},

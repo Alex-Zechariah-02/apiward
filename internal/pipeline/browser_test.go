@@ -55,7 +55,7 @@ func TestNearPreflightIsRouted(t *testing.T) {
 		header := rec.Header()
 		if tc.preflight {
 			if rec.Code != http.StatusNoContent || header.Get("Access-Control-Allow-Origin") != tc.origin ||
-				header.Get("Access-Control-Allow-Methods") != tc.method || header.Get("Access-Control-Max-Age") != strconv.Itoa(policy.DefaultCORSMaxAge) {
+				header.Get("Access-Control-Allow-Methods") != tc.method || header.Get("Access-Control-Max-Age") != strconv.Itoa(policy.DefaultCORSAge) {
 				t.Errorf("%s: preflight answer %d %v, want 204 with the allow headers", tc.name, rec.Code, header)
 			}
 			continue
