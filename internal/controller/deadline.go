@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -14,39 +15,51 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
+// deadline is the controller's deadline timer. mu guards timer.
+type deadline struct {
+	timer *time.Timer
+	// expiring is set while a request-triggered deadline check is pending, so
+	// requests that see an expired generation start at most one.
+	expiring atomic.Bool
+	// life bounds the work the timer starts after the request that armed it
+	// has ended; BeginStop ends it.
+	life context.Context
+	end  context.CancelFunc
+}
+
 // scheduleDeadline arms the timer that wakes the controller at the earliest
 // deadline the generation depends on. The timer only wakes the controller:
 // every deadline is persisted and is also enforced on every request by the
 // generation itself.
 func (c *Controller) scheduleDeadline(g *compile.Generation) {
-	if c.timer != nil {
-		c.timer.Stop()
-		c.timer = nil
+	if c.deadline.timer != nil {
+		c.deadline.timer.Stop()
+		c.deadline.timer = nil
 	}
 	if g.NotAfter().IsZero() || fault.TimerFault() {
 		return
 	}
-	c.timer = time.AfterFunc(g.NotAfter().Sub(c.clock.Now()), func() { c.expire(g) })
+	c.deadline.timer = time.AfterFunc(g.NotAfter().Sub(c.clock.Now()), func() { c.expire(g) })
 }
 
 // Expired is called by the request path when the generation it
 // captured has expired. It starts at most one check at a time, so a late or
 // missing timer cannot keep the gateway refusing every request.
 func (c *Controller) Expired(g *compile.Generation) {
-	if !c.expiring.CompareAndSwap(false, true) {
+	if !c.deadline.expiring.CompareAndSwap(false, true) {
 		return
 	}
 	c.mu.Lock()
 	if c.stopped() {
 		c.mu.Unlock()
-		c.expiring.Store(false)
+		c.deadline.expiring.Store(false)
 		return
 	}
 	c.expiryWG.Add(1)
 	c.mu.Unlock()
 	go func() {
 		defer c.expiryWG.Done()
-		defer c.expiring.Store(false)
+		defer c.deadline.expiring.Store(false)
 		c.expire(g)
 	}()
 }
@@ -68,7 +81,7 @@ func (c *Controller) expire(g *compile.Generation) {
 		c.scheduleDeadline(g)
 		return
 	}
-	if _, settled := c.settle(context.Background(), now, withProvisional); !settled {
+	if _, settled := c.settle(c.deadline.life, now, withProvisional); !settled {
 		return
 	}
 	// The generation expired, so a stored deadline must have passed and been

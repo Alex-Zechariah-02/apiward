@@ -230,8 +230,8 @@ func TestStopBeforeRollback(t *testing.T) {
 func settleAt(c *Controller, now time.Time, scope settlement) (store.Authority, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.timer != nil {
-		c.timer.Stop()
+	if c.deadline.timer != nil {
+		c.deadline.timer.Stop()
 	}
 	return c.settle(context.Background(), now, scope)
 }

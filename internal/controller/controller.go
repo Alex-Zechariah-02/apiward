@@ -154,7 +154,7 @@ type Controller struct {
 	ownership *os.File
 	store     *store.DB
 	audit     *audit.AuditLog
-	timer     *time.Timer
+	deadline  deadline
 	admin     *http.Server
 	logger    *slog.Logger
 
@@ -163,9 +163,6 @@ type Controller struct {
 	stopOnce sync.Once
 	stopErr  error
 
-	// expiring is set while a request-triggered deadline check is pending, so
-	// requests that see an expired generation start at most one.
-	expiring atomic.Bool
 	// expiryWG and adminWG own the expiry and admin workers; shutdown drains them.
 	expiryWG, adminWG sync.WaitGroup
 
@@ -213,6 +210,7 @@ func Prepare(cfg Config, logger *slog.Logger) (*Controller, error) {
 		sessions:     session.New(cfg.AdminIdleTimeout, cfg.AdminSessionLifetime, cfg.AdminSessions),
 		logger:       logger,
 	}
+	c.deadline.life, c.deadline.end = context.WithCancel(context.Background())
 	c.keys.Store(&pipeline.KeySnapshot{Verifier: verifier, Network: cfg.Network, Signer: cfg.Signer})
 	return c, nil
 }

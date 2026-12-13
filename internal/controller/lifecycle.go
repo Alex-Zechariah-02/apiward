@@ -164,10 +164,11 @@ func (c *Controller) BeginStop() {
 		return
 	}
 	c.phase = phaseStopping
+	c.deadline.end()
 	c.observations.Close()
 	c.serve(stateStopping, nil)
-	if c.timer != nil {
-		c.timer.Stop()
+	if c.deadline.timer != nil {
+		c.deadline.timer.Stop()
 	}
 	c.stopRetry()
 	if c.permitStop != nil {
