@@ -30,13 +30,14 @@ func RunScenarios(t *testing.T, e *Env, fixtures map[string]*FixtureProcess, c f
 	for _, op := range c.Operations {
 		apiOf[op.ID] = op.API
 	}
+	targets := scenarioTargets(t, fixtures, apiOf, c.Scenarios)
 	roles := CatalogueRoles(c)
 	generation := e.Status().Generation
 
 	var results []StepResult
 	// One step at a time: the receipt counts taken around a step belong to that step.
-	for _, sc := range c.Scenarios {
-		target := fixtures[apiOf[sc.Operation]]
+	for i, sc := range c.Scenarios {
+		target := targets[i]
 		before := ReceiptCounts(fixtures)
 		stateBefore := target.State().SHA256
 
@@ -128,6 +129,26 @@ func RunScenarios(t *testing.T, e *Env, fixtures map[string]*FixtureProcess, c f
 		results = append(results, StepResult{resp.StatusCode, receipt.Operation, receipt.Effect})
 	}
 	return results
+}
+
+// scenarioTargets resolves each scenario's fixture through its operation's
+// API before any step runs, failing the test on an unknown operation or an
+// API that no fixture serves.
+func scenarioTargets(t *testing.T, fixtures map[string]*FixtureProcess, apiOf map[string]string, scenarios []fixture.Scenario) []*FixtureProcess {
+	t.Helper()
+	targets := make([]*FixtureProcess, 0, len(scenarios))
+	for _, sc := range scenarios {
+		api, ok := apiOf[sc.Operation]
+		if !ok {
+			t.Fatalf("%s: operation %q is not in the catalogue", sc.Name, sc.Operation)
+		}
+		target, ok := fixtures[api]
+		if !ok || target == nil {
+			t.Fatalf("%s: no fixture serves API %q", sc.Name, api)
+		}
+		targets = append(targets, target)
+	}
+	return targets
 }
 
 // checkGatewayRefusal checks a step the gateway must refuse: the expected

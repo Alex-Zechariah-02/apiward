@@ -218,7 +218,7 @@ func TestSchemaKeywordsThroughGateway(t *testing.T) {
 			forwarded++
 			continue
 		}
-		_, id := gatewaytest.RequestID(&http.Response{StatusCode: status}, body)
+		_, id := gatewaytest.RequestID(gatewaytest.Reply{StatusCode: status}, body)
 		if events := e.RequestEvents(id, 1); len(events) != 1 || events[0]["reason"] != tc.reason {
 			t.Errorf("%s: events %v, want reason %s", tc.name, events, tc.reason)
 		}

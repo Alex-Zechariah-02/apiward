@@ -177,7 +177,7 @@ func TestValidationRefusalDuringPublication(t *testing.T) {
 	if held.status != http.StatusBadRequest {
 		t.Fatalf("held request: %d %s", held.status, held.body)
 	}
-	_, id := gatewaytest.RequestID(&http.Response{}, held.body)
+	_, id := gatewaytest.RequestID(gatewaytest.Reply{}, held.body)
 	ev := e.RequestEvents(id, 1)
 	if len(ev) != 1 || ev[0]["stage"] != "VALIDATION" || ev[0]["generation"] != first || stagesOf(t, ev[0])["RATE"] != audit.StagePass {
 		t.Fatalf("held request event %v, want a VALIDATION refusal under %s after RATE passed", ev, first)

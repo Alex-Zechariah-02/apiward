@@ -4,6 +4,7 @@
 package gatewaytest
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -41,9 +42,9 @@ func FixturePolicy(fixtures map[string]*FixtureProcess) policy.Policy {
 		SchemaVersion: policy.SchemaVersion,
 		Profile:       policy.ProfileCore,
 		Upstreams: []policy.Upstream{
-			{ID: "orders-svc", Dial: fixtures["orders"].Addr},
-			{ID: "inventory-svc", Dial: fixtures["inventory"].Addr},
-			{ID: "reports-svc", Dial: fixtures["reports"].Addr},
+			{ID: "orders-svc", Dial: fixtureAddr(fixtures, "orders")},
+			{ID: "inventory-svc", Dial: fixtureAddr(fixtures, "inventory")},
+			{ID: "reports-svc", Dial: fixtureAddr(fixtures, "reports")},
 		},
 		APIs: []policy.API{
 			{ID: "orders", Upstream: "orders-svc"},
@@ -78,6 +79,16 @@ func FixturePolicy(fixtures map[string]*FixtureProcess) policy.Policy {
 			{Role: "MANAGER", Operation: "reports.summary"},
 		},
 	}
+}
+
+// fixtureAddr is the API address of the named fixture. A set without it is
+// a test setup error, so it panics as MustJSON does.
+func fixtureAddr(fixtures map[string]*FixtureProcess, name string) string {
+	f, ok := fixtures[name]
+	if !ok || f == nil {
+		panic(fmt.Sprintf("FixturePolicy: no %s fixture", name))
+	}
+	return f.Addr
 }
 
 // Bearer is the Authorization header pair carrying a valid token for subject.

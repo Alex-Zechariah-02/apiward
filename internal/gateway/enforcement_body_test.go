@@ -60,7 +60,7 @@ func TestEnforcementBodyCeiling(t *testing.T) {
 					continue
 				}
 				stage, reason := gatewaytest.SizeRefusal(size, global)
-				_, id := gatewaytest.RequestID(&http.Response{StatusCode: status}, reply)
+				_, id := gatewaytest.RequestID(gatewaytest.Reply{StatusCode: status}, reply)
 				if stage == "INGRESS" {
 					summarised[reason]++
 					ingressIDs = append(ingressIDs, id)

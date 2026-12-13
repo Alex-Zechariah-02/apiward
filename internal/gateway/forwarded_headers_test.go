@@ -88,7 +88,7 @@ func TestValidatedHeadersReachUpstream(t *testing.T) {
 	before := e.A.Count()
 	for _, tc := range refused {
 		status, body := e.RawExchange(tc.request, false)
-		_, id := gatewaytest.RequestID(&http.Response{StatusCode: status}, body)
+		_, id := gatewaytest.RequestID(gatewaytest.Reply{StatusCode: status}, body)
 		ev := eventOf(e, id, 1)
 		reason, ok := ev["reason"].(string)
 		if !ok {
@@ -139,7 +139,7 @@ func TestConnectionCannotRemoveValidatedFields(t *testing.T) {
 	}
 	for _, tc := range nominations {
 		status, body := e.RawExchange(tc.request, false)
-		_, id := gatewaytest.RequestID(&http.Response{StatusCode: status}, body)
+		_, id := gatewaytest.RequestID(gatewaytest.Reply{StatusCode: status}, body)
 		ev := eventOf(e, id, 1)
 		reason, ok := ev["reason"].(string)
 		if status != http.StatusBadRequest || !strings.Contains(body, `"bad_request"`) ||

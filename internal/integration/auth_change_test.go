@@ -63,12 +63,12 @@ func TestRoleChangeAppliesToNewRequestsOnly(t *testing.T) {
 	}
 
 	// New requests: alice is refused without reaching A; bob now may write.
-	resp, body := e.Exchange(http.MethodPost, "/a/item", "application/json", `{"n":1}`, "Authorization", "Bearer "+aliceToken)
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("alice after removal: %d %s", resp.StatusCode, body)
+	refused, body := e.Exchange(http.MethodPost, "/a/item", "application/json", `{"n":1}`, "Authorization", "Bearer "+aliceToken)
+	if refused.StatusCode != http.StatusForbidden {
+		t.Fatalf("alice after removal: %d %s", refused.StatusCode, body)
 	}
 	e.AssertReceipts(1, 0, 0)
-	_, refusedID := gatewaytest.RequestID(resp, body)
+	_, refusedID := gatewaytest.RequestID(refused, body)
 	if code, _ := e.Request(http.MethodPost, "/a/item", "application/json", `{"n":2}`, "Authorization", "Bearer "+bobToken); code != http.StatusOK {
 		t.Fatalf("bob after the new permit: %d", code)
 	}

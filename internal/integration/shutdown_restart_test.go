@@ -85,7 +85,7 @@ func TestNativeStopUnderLoad(t *testing.T) {
 					}
 					continue
 				}
-				if _, id := gatewaytest.RequestID(resp, string(body)); id != "" {
+				if _, id := gatewaytest.RequestID(gatewaytest.Reply{StatusCode: resp.StatusCode}, string(body)); id != "" {
 					mu.Lock()
 					refusals = append(refusals, id)
 					mu.Unlock()

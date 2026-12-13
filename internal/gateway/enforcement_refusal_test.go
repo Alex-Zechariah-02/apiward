@@ -107,7 +107,7 @@ func TestEnforcementRefusals(t *testing.T) {
 	}
 	summarised, ingressIDs := map[string]int{}, []string{}
 	for _, tc := range cases {
-		var resp *http.Response
+		var resp gatewaytest.Reply
 		var body string
 		if tc.raw != "" {
 			resp, body = e.RawResponse(tc.raw)

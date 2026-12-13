@@ -224,7 +224,7 @@ func TestBeginStopEndsAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, later := gatewaytest.RequestID(second, string(data))
+	_, later := gatewaytest.RequestID(gatewaytest.Reply{StatusCode: second.StatusCode}, string(data))
 	if second.StatusCode != http.StatusServiceUnavailable || len(f.handed()) != 1 {
 		t.Fatalf("request on the kept connection after BeginStop: %d %s", second.StatusCode, data)
 	}

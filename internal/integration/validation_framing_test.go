@@ -76,7 +76,7 @@ func TestBodyCeilingAtFixtures(t *testing.T) {
 
 				stage, _ := gatewaytest.SizeRefusal(size, c.global)
 				want := gatewaytest.ExpectedStages(authenticated, "BODY", audit.StageReject)
-				_, id := gatewaytest.RequestID(&http.Response{StatusCode: status}, reply)
+				_, id := gatewaytest.RequestID(gatewaytest.Reply{StatusCode: status}, reply)
 				if stage == "INGRESS" {
 					ingressIDs = append(ingressIDs, id)
 					if status != http.StatusRequestEntityTooLarge {

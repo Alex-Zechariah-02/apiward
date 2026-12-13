@@ -50,7 +50,7 @@ func TestConnectionCannotRemoveValidatedHeaders(t *testing.T) {
 	}
 	for _, tc := range cases {
 		status, body := e.RawExchange(tc.request, false)
-		_, id := gatewaytest.RequestID(&http.Response{StatusCode: status}, body)
+		_, id := gatewaytest.RequestID(gatewaytest.Reply{StatusCode: status}, body)
 		events := e.RequestEvents(id, 1)
 		if status != http.StatusBadRequest || len(events) != 1 || events[0]["stage"] != "VALIDATION" || events[0]["reason"] != "connection_nominated" {
 			t.Errorf("%s: status %d (%s), events %v", tc.name, status, body, events)

@@ -103,7 +103,7 @@ func TestValidatedHeadersWithAuthentication(t *testing.T) {
 	}
 	for _, tc := range refused {
 		status, body := write(tc.subject, tc.lines)
-		_, id := gatewaytest.RequestID(&http.Response{StatusCode: status}, body)
+		_, id := gatewaytest.RequestID(gatewaytest.Reply{StatusCode: status}, body)
 		ev := eventOf(e, id, 1)
 		reason, ok := ev["reason"].(string)
 		if !ok {

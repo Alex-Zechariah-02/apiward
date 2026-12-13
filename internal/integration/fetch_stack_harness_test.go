@@ -118,7 +118,7 @@ func (s *fetchStack) loadPolicy(name string) policy.Policy {
 
 // call sends a request through the gateway with token (empty: none) and
 // requires status want and a request ID.
-func (s *fetchStack) call(method, path, body, token string, want int) (*http.Response, string) {
+func (s *fetchStack) call(method, path, body, token string, want int) (gatewaytest.Reply, string) {
 	s.t.Helper()
 	headers := []string{}
 	if token != "" {

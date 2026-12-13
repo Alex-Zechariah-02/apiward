@@ -6,7 +6,6 @@ package gatewaytest
 import (
 	"bytes"
 	"encoding/json"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -48,14 +47,14 @@ func Unrated(stages map[string]any) map[string]any {
 
 // RequestID returns a data-plane response's status and the request_id its
 // JSON body names, empty when the body names none.
-func RequestID(resp *http.Response, body string) (int, string) {
-	var reply struct {
+func RequestID(reply Reply, body string) (int, string) {
+	var parsed struct {
 		RequestID string `json:"request_id"`
 	}
-	if err := json.Unmarshal([]byte(body), &reply); err != nil {
-		return resp.StatusCode, ""
+	if err := json.Unmarshal([]byte(body), &parsed); err != nil {
+		return reply.StatusCode, ""
 	}
-	return resp.StatusCode, reply.RequestID
+	return reply.StatusCode, parsed.RequestID
 }
 
 // SameStages reports whether two stage maps encode to the same JSON.
