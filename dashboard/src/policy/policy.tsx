@@ -120,6 +120,7 @@ export function PolicyView({ admin, can, open }: ViewProps) {
           admin={admin}
           id={inspected}
           confirmed={revision}
+          confirmedInexact={inexact}
           propose={can('manage_policy') ? (document) => open('changes', { draft: JSON.stringify(document, null, 2), base }) : undefined}
           close={() => setInspected(null)}
         />

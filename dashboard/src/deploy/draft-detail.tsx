@@ -68,6 +68,8 @@ export function CandidateDetail(props: {
   const inexact = (detail.reply?.kind === 'ok' ? detail.reply.inexact : undefined) ?? props.confirmedInexact
   const usable = candidate?.status === 'validated'
   const changes = props.confirmed?.document && candidate?.document ? differences(props.confirmed.document, candidate.document) : null
+  // compared is what the trial confirmation may show: nothing when a number was rounded, as the review shows nothing.
+  const compared = inexact === undefined ? changes : null
   // The riskiest trials are confirmed by typing a word: a policy that denies
   // everything, or one that removes a whole API.
   const removed = changes ? removedApis(changes) : []
@@ -239,19 +241,25 @@ export function CandidateDetail(props: {
         onConfirm={() => act('activate')}
       >
         <p>It is enforced from the next request.</p>
-        {changes && changes.length > 0 ? <ChangeSet changes={changes} /> : null}
+        {compared && compared.length > 0 ? <ChangeSet changes={compared} /> : null}
         <p>
           Unless someone keeps it within {Number.isInteger(period) && period > 0 ? duration(period) : `${seconds} seconds`}, the gateway undoes it and
           returns to the active version now
           {props.confirmed ? `, version ${props.confirmed.id}` : ''}.
         </p>
-        {changes ? (
+        {compared ? (
           <p className="hint">
-            {changes.length === 0
+            {compared.length === 0
               ? 'No differences from the active version.'
-              : changes.length === 1
+              : compared.length === 1
                 ? 'One difference from the active version.'
-                : `${changes.length} differences from the active version.`}
+                : `${compared.length} differences from the active version.`}
+          </p>
+        ) : null}
+        {inexact !== undefined ? (
+          <p className="notice tone-refused">
+            The number {inexact} cannot be shown exactly in this browser, so the differences from the active version are not shown. Review the
+            stored document with GET /admin/candidates/{props.id} before you put it on trial.
           </p>
         ) : null}
         {shortTrial ? <p className="notice tone-pending">{shortTrialAdvice}</p> : null}

@@ -1,7 +1,7 @@
 // The Policy page's confirmations: save the draft, discard it, or delete one box.
 
 import type { Dispatch, SetStateAction } from 'react'
-import type { Policy, Revision } from '../../shared/api'
+import type { MutationRequest, Policy, Revision } from '../../shared/api'
 import type { Mutation } from '../../shared/hooks'
 import { changes, copy, remove, splitKey, type BoxKey, type DesignerDraft } from './model'
 import { Confirm } from '../../shared/dialogs'
@@ -15,12 +15,14 @@ export function SaveDialog(props: {
   stageConfirm: boolean
   setStageConfirm: (value: boolean) => void
   onSubmit: (document: Policy, key: string) => void
+  // onUnknown receives a save that got no answer, with the document it sent.
+  onUnknown: (request: MutationRequest, document: Policy) => void
   changed: ReturnType<typeof changes>
   mutation: Mutation<Staged>
   canStage: boolean
   setTemplateNote: (value: string) => void
 }) {
-  const { draft, stageConfirm, setStageConfirm, onSubmit, changed, mutation, canStage, setTemplateNote } = props
+  const { draft, stageConfirm, setStageConfirm, onSubmit, onUnknown, changed, mutation, canStage, setTemplateNote } = props
   return (
     <Confirm
       open={stageConfirm}
@@ -31,10 +33,13 @@ export function SaveDialog(props: {
         setStageConfirm(false)
         if (!canStage) return
         const request = candidateSaveRequest(JSON.stringify(draft.document), `"r${draft.baseRevision}"`)
-        onSubmit(copy(draft.document), request.key ?? '')
+        const document = copy(draft.document)
+        onSubmit(document, request.key ?? '')
         // The note said nothing was saved yet; the save's own answer replaces it.
         setTemplateNote('')
-        void mutation.run(request)
+        void mutation.run(request).then((reply) => {
+          if (reply?.kind === 'unknown') onUnknown(request, document)
+        })
       }}
     >
       <p>The gateway checks the whole document. Nothing is active until the draft change is put on trial and kept.</p>

@@ -1,6 +1,9 @@
 // The saved state of the Policy page follows the gateway: a change withdrawn
-// elsewhere no longer blocks saving, and a change stored without its audit
-// record still counts as saved so no duplicate is sent.
+// elsewhere no longer blocks saving, a change stored without its audit
+// record still counts as saved so no duplicate is sent, a save with no answer
+// offers only the same request after the page is left, a trial that ended
+// between two status reads leaves the page, and a failed policy reread keeps
+// unfinished text.
 
 import { expect, test } from '@playwright/test'
 import { api, applyJson, baseline, candidates, currentPolicy, designer, discard, finish, formItem, open, page, ready, restoreBaseline, stagedDraft } from './designer'
@@ -85,6 +88,80 @@ test.describe.serial('Saved draft changes', () => {
     expect(second).not.toBe(first)
     expect((await api('GET', `/admin/candidates/${second}`)).body.document).toEqual(document)
     await restoreBaseline()
+  })
+
+  test('a save with no answer offers only the same request after the page is left', async () => {
+    const document = structuredClone(baseline)
+    setSummaryRate(document, 7)
+    await applyJson(document)
+    const before = (await candidates()).length
+    // The gateway stores the change; the answer never reaches the browser.
+    await page.route('**/admin/candidates', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await route.fetch()
+      await route.abort('failed')
+    })
+    const unknown = page.getByText('No answer from the gateway: the draft may or may not have been saved.', { exact: true })
+    try {
+      await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
+      await dialogButton(page, 'Save Draft Change').click()
+      await expect(unknown).toBeVisible()
+    } finally {
+      await page.unroute('**/admin/candidates')
+    }
+    await page.getByRole('link', { name: 'Access Checker', exact: true }).click()
+    await designer()
+    await expect(unknown).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeDisabled()
+    await page.getByRole('button', { name: 'Send the Same Request Again', exact: true }).click()
+    await expect(page.getByText(/^The gateway checked it: saved as draft change \d+\./)).toBeVisible()
+    expect((await candidates()).length).toBe(before + 1)
+    await discard()
+  })
+
+  test('the trial notice leaves once a trial that ended between two status reads is read again', async () => {
+    const document = structuredClone(baseline)
+    setSummaryRate(document, 8)
+    const policy = await api('GET', '/admin/policy')
+    const saved = await api('POST', '/admin/candidates', { policy: document }, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
+    expect(saved.status).toBe(201)
+    const body = { candidate: saved.body.candidate.id, checksum: saved.body.candidate.checksum, confirm_within_seconds: 600 }
+    expect((await api('POST', '/admin/provisional', body, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })).status).toBeLessThan(300)
+    const trial = await api('GET', '/admin/provisional')
+    const revision = trial.body.activation.revision
+    const undone = await api('POST', '/admin/provisional/rollback', { revision }, { 'If-Match': trial.etag, 'Idempotency-Key': crypto.randomUUID() })
+    expect(undone.status).toBeLessThan(300)
+    // The page's own read of the trial ran before the undo: it gets the ended trial once.
+    await page.route('**/admin/provisional', (route) => route.fulfill({ status: 200, json: trial.body }), { times: 1 })
+    await page.getByRole('link', { name: 'Access Checker', exact: true }).click()
+    await designer()
+    const notice = page.getByText(`Version ${revision} is on trial until`, { exact: false })
+    await expect(notice).toBeVisible()
+    // A block elsewhere moves the gateway's change marker.
+    expect((await api('PUT', '/admin/blocked-accounts/cust-002', { reason: 'Trial notice check' }, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
+    await expect(notice).toHaveCount(0, { timeout: 10_000 })
+    expect((await api('DELETE', '/admin/blocked-accounts/cust-002', undefined, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
+  })
+
+  test('a failed policy reread keeps unfinished schema text', async () => {
+    await designer()
+    await page.getByRole('tab', { name: 'Form', exact: true }).click()
+    await formItem('Endpoint orders.create')
+    const editor = page.getByLabel('Body Schema (JSON)', { exact: true })
+    const typed = '{"type": "object",'
+    await editor.fill(typed)
+    await page.route('**/admin/policy', (route) => route.fulfill({ status: 503, json: { error: 'unavailable' } }), { times: 1 })
+    const failed = page.waitForResponse((r) => r.url().endsWith('/admin/policy') && r.status() === 503)
+    // A block elsewhere moves the gateway's change marker, so the page reads the policy again.
+    expect((await api('PUT', '/admin/blocked-accounts/cust-002', { reason: 'Reread check' }, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
+    await failed
+    await expect(editor).toHaveValue(typed)
+    await page.getByRole('button', { name: 'Retry', exact: true }).click()
+    await expect(editor).toHaveValue(typed)
+    await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeDisabled()
+    expect((await api('DELETE', '/admin/blocked-accounts/cust-002', undefined, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
+    await page.getByRole('tab', { name: 'Canvas', exact: true }).click()
+    await discard()
   })
 
   test('an issue shown from the Form view opens its box there', async () => {

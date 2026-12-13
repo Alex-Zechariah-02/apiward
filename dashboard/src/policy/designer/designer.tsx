@@ -54,11 +54,6 @@ export function Designer({
   const facts = state.facts
   const policy = useResource((signal) => admin.get('/admin/policy', decodeRevision, signal), [])
   const overrides = useResource((signal) => admin.get('/admin/overrides', decodeOverrides, signal), [])
-  // A version kept or a temporary rule changed elsewhere changes the gateway's status: both are read again.
-  useRereadWhen(state.version, () => {
-    policy.refresh()
-    overrides.refresh()
-  })
   const pendingId = facts?.provisional
   // The trial is read again, and the earlier answer dropped, whenever the gateway status names another trial or none.
   const provisional = useResource((signal) => admin.get('/admin/provisional', decodeProvisional, signal), [pendingId])
@@ -68,6 +63,13 @@ export function Designer({
     (signal) => (pendingId !== undefined ? admin.get(`/admin/revisions/${pendingId}`, decodeRevision, signal) : Promise.resolve({ kind: 'aborted' })),
     [pendingId],
   )
+  // A version kept, a trial started or ended, or a temporary rule changed elsewhere changes the gateway's status: all are read again.
+  useRereadWhen(state.version, () => {
+    policy.refresh()
+    overrides.refresh()
+    provisional.refresh()
+    if (pendingId !== undefined) provisionalDocument.refresh()
+  })
   // The page opens on the draft, which is what it edits; the active and trial versions are one click away.
   const [mode, setMode] = useState<Mode>('draft')
   const [tab, setTab] = useState<Tab>('canvas')
@@ -97,7 +99,9 @@ export function Designer({
   const candidatesCheck = useQuestion()
   const submitted = useRef<Policy | null>(null)
 
-  const current = policy.reply?.kind === 'ok' ? policy.reply.body : undefined
+  // A failed reread keeps the last policy read, so the editors and their unfinished text stay; editing waits for a fresh read.
+  const fresh = policy.reply?.kind === 'ok'
+  const current = policy.reply?.kind === 'ok' ? policy.reply.body : policy.last?.body
   const confirmed = current?.document
   const none = policy.reply?.kind === 'refused' && policy.reply.error === 'no_confirmed_policy'
   const document =
@@ -111,7 +115,7 @@ export function Designer({
   // A version holding a number this browser rounds cannot be edited here: any
   // save would store the rounded number in its place.
   const inexact = policy.reply?.kind === 'ok' ? policy.reply.inexact : undefined
-  const editable = can('manage_policy') && mode === 'draft' && inexact === undefined
+  const editable = can('manage_policy') && mode === 'draft' && fresh && inexact === undefined
   // A selection or trace role the document no longer has (deleted, or replaced
   // by JSON, a discard or a refresh) selects nothing.
   const chosen = selection !== null && document && findBox(document, ...splitKey(selection)) ? selection : null
@@ -120,6 +124,7 @@ export function Designer({
   const dirty = !!draft && canonical(draft.document) !== canonical(draft.base)
   // The saved change is read back from the gateway: a withdrawal there, from any page or tab, ends the saved state.
   const savedId = draft?.savedId
+  const unresolved = draft?.unresolved
   const savedChange = useResource<Candidate>(
     (signal) => (savedId !== undefined ? admin.get(`/admin/candidates/${savedId}`, decodeCandidate, signal) : Promise.resolve({ kind: 'aborted' })),
     [savedId],
@@ -153,6 +158,7 @@ export function Designer({
   }
   function onMutationSettled(reply: Reply<Staged>, request: MutationRequest) {
     refresh()
+    setDraft((previous) => (previous && previous.unresolved?.request.key === request.key ? { ...previous, unresolved: undefined } : previous))
     if (reply.kind === 'ok') {
       const document = submitted.current
       const id = reply.body.candidate.id
@@ -404,8 +410,27 @@ export function Designer({
     !saved &&
     issues.length === 0 &&
     !mutation.pending &&
+    !unresolved &&
     !(phase.state === 'replied' && phase.reply.kind === 'unknown') &&
     !unapplied
+  // unresolved is a save with no answer, kept with the draft: leaving the page and coming back still offers only the same request.
+  function resend() {
+    if (!unresolved) return
+    submitted.current = unresolved.document
+    void mutation.run(unresolved.request)
+  }
+  const unknownNotice = unresolved ? (
+    <div role="alert" className="notice tone-unknown">
+      <p>No answer from the gateway: the draft may or may not have been saved.</p>
+      <button className="btn" type="button" onClick={() => void checkCandidates()}>
+        Check
+      </button>{' '}
+      <button className="btn" type="button" onClick={resend}>
+        Send the Same Request Again
+      </button>
+      {checkMessage ? <p>{checkMessage}</p> : null}
+    </div>
+  ) : undefined
   const canDiscard =
     !!draft && (dirty || draft.baseRevision !== current?.id || unapplied || buffered)
 
@@ -427,6 +452,7 @@ export function Designer({
       {policy.reply && policy.reply.kind !== 'ok' && !none ? (
         <>
           <Problem reply={policy.reply} />
+          {current ? <p className="hint">Your draft and the text you typed are kept. Editing and saving resume once the policy is read again.</p> : null}
           <button className="btn" type="button" onClick={refresh}>
             Retry
           </button>
@@ -538,23 +564,11 @@ export function Designer({
               mutation={mutation}
             />
           ) : null}
+          {phase.state === 'idle' ? unknownNotice : null}
           <MutationResult
             mutation={mutation}
             onRefresh={refresh}
-            unknown={
-              phase.state === 'replied' && phase.reply.kind === 'unknown' ? (
-                <div role="alert" className="notice tone-unknown">
-                  <p>No answer from the gateway: the draft may or may not have been saved.</p>
-                  <button className="btn" type="button" onClick={() => void checkCandidates()}>
-                    Check
-                  </button>{' '}
-                  <button className="btn" type="button" onClick={() => void mutation.run(phase.request)}>
-                    Send the Same Request Again
-                  </button>
-                  {checkMessage ? <p>{checkMessage}</p> : null}
-                </div>
-              ) : undefined
-            }
+            unknown={phase.state === 'replied' && phase.reply.kind === 'unknown' ? unknownNotice : undefined}
             success={(body) => (
               <>
                 <p className="notice-title">The gateway checked it: saved as draft change {body.candidate.id}. Nothing is active yet.</p>
@@ -682,6 +696,9 @@ export function Designer({
               submitted.current = doc
               setDraft((previous) => (previous ? { ...previous, savingKey: key } : previous))
             }}
+            onUnknown={(request, doc) =>
+              setDraft((previous) => (previous && previous.savingKey === request.key ? { ...previous, unresolved: { request, document: doc } } : previous))
+            }
             changed={changed}
             mutation={mutation}
             canStage={canStage}

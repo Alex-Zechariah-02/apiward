@@ -1,13 +1,13 @@
 // What pages show when a read fails, an answer is lost, a status lacks the
 // stored policy or a number cannot be kept exactly: the Access Checker after
 // its draft list fails, a save with no answer, a trial receipt from an
-// unreadable status, a review of a rounded change, an address block that
+// unreadable status, a review and a trial confirmation of a rounded change, an address block that
 // expires on screen and JSON text typed before the Designer turns read-only
 // (last: it activates a version holding a rounded number).
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
-import { activate, advanced, go } from './pages'
+import { activate, advanced, go, trialStep } from './pages'
 import { admin, adminCall, finish, open, ready } from './setup'
 import { endTrial, saveChange, saveInexact } from './elsewhere'
 
@@ -98,6 +98,17 @@ test.describe.serial('pages after failed reads and lost answers', () => {
     await expect(main.getByRole('heading', { name: 'Differences from the Active Version' })).toBeVisible()
     await expect(main.getByText('Full Document', { exact: true })).toHaveCount(0)
     await expect(main.getByText('cannot be shown exactly in this browser', { exact: false })).toBeVisible()
+  })
+
+  test('a trial confirmation shows no comparison for a change holding a number the browser rounds', async () => {
+    const { candidate } = await saveInexact()
+    await reviewChange(candidate.id)
+    await trialStep(admin)
+    await admin.getByRole('main').getByRole('button', { name: 'Put on Trial', exact: true }).click()
+    const dialog = admin.getByRole('dialog')
+    await expect(dialog.getByText('cannot be shown exactly in this browser', { exact: false })).toBeVisible()
+    await expect(dialog.getByText(/differences? from the active version\.$/)).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   })
 
   test('the Addresses view drops a temporary block once it expires', async () => {

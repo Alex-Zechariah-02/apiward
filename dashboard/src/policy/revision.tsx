@@ -25,6 +25,8 @@ export function RevisionDetail(props: {
   admin: ViewProps['admin']
   id: number
   confirmed?: Revision
+  // confirmedInexact is a number in the active version that the browser rounded.
+  confirmedInexact?: string
   propose?: (document: Policy) => void
   close: () => void
 }) {
@@ -33,6 +35,8 @@ export function RevisionDetail(props: {
   const isConfirmed = props.confirmed?.id === props.id
   // inexact is a number in this version that the browser rounded: a change started from it would save the rounded number.
   const inexact = detail.reply?.kind === 'ok' ? detail.reply.inexact : undefined
+  // rounded is a number either compared version holds that the browser rounded: their comparison would not be exact.
+  const rounded = inexact ?? props.confirmedInexact
 
   // Opening a revision moves focus to it.
   useEffect(() => {
@@ -80,17 +84,25 @@ export function RevisionDetail(props: {
             ) : props.confirmed?.document && r.document ? (
               <>
                 <h3>Changes from the Active Version (Version {props.confirmed.id}) to this version</h3>
-                <p className="hint">Computed by this page for review.</p>
-                {(() => {
-                  const changes = differences(props.confirmed.document, r.document)
-                  return changes.length === 0 ? <p>No differences.</p> : <ChangeList changes={changes} />
-                })()}
+                {rounded !== undefined ? (
+                  <p className="notice tone-refused">The number {rounded} cannot be shown exactly in this browser, so the changes are not shown.</p>
+                ) : (
+                  <>
+                    <p className="hint">Computed by this page for review.</p>
+                    {(() => {
+                      const changes = differences(props.confirmed.document, r.document)
+                      return changes.length === 0 ? <p>No differences.</p> : <ChangeList changes={changes} />
+                    })()}
+                  </>
+                )}
               </>
             ) : null}
-            <details className="document">
-              <summary>Full Document</summary>
-              <CodeBlock label={`Version ${r.id} document`}>{JSON.stringify(r.document, null, 2)}</CodeBlock>
-            </details>
+            {inexact === undefined ? (
+              <details className="document">
+                <summary>Full Document</summary>
+                <CodeBlock label={`Version ${r.id} document`}>{JSON.stringify(r.document, null, 2)}</CodeBlock>
+              </details>
+            ) : null}
             <div className="actions">
               {props.propose && r.document && !isConfirmed ? (
                 <button type="button" className="btn btn-primary" disabled={inexact !== undefined} onClick={() => r.document && props.propose?.(r.document)}>
