@@ -97,7 +97,7 @@ test.describe.serial('pages after failed reads and lost answers', () => {
     const main = admin.getByRole('main')
     await expect(main.getByRole('heading', { name: 'Differences from the Active Version' })).toBeVisible()
     await expect(main.getByText('Full Document', { exact: true })).toHaveCount(0)
-    await expect(main.getByText('cannot be shown exactly in this browser', { exact: false })).toBeVisible()
+    await expect(main.getByText('so the differences and the full document are not shown', { exact: false })).toBeVisible()
   })
 
   test('a trial confirmation shows no comparison for a change holding a number the browser rounds', async () => {
