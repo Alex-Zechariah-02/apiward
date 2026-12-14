@@ -126,6 +126,28 @@ func checkKeySnapshot(t *testing.T, pooled bool) {
 	}
 }
 
+// A reload that reads no upstream network is refused, and the served
+// network stays.
+func TestKeysReloadRefusesMissingNetwork(t *testing.T) {
+	t.Parallel()
+	e := gatewaytest.NewEnv(t)
+	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
+	previous := snapshotNetwork(t, "")
+	cfg := controllerConfig(e)
+	cfg.Network = previous
+	cfg.ReloadKeys = func() (pipeline.TrustConfig, *forward.Network, *pipeline.Signer, []string, error) {
+		return pipeline.TrustConfig{}, nil, nil, nil, nil
+	}
+	c, _ := own(e, cfg)
+	record := store.TransitionRecord{ID: "missing-network-reload", Actor: "operator"}
+	if body, status := c.ReloadKeys(t.Context(), record); status == http.StatusOK {
+		t.Fatalf("reload without a network answered %d %s, want a refusal", status, body)
+	}
+	if c.Keys().Network != previous {
+		t.Fatal("a refused reload replaced the served network")
+	}
+}
+
 func snapshotUpstream(t *testing.T, dir string) (*httptest.Server, string) {
 	t.Helper()
 	cert, key := filepath.Join(dir, "upstream.crt"), filepath.Join(dir, "upstream.key")

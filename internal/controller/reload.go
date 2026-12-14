@@ -62,6 +62,9 @@ func (c *Controller) readKeys() (pipeline.KeySnapshot, []string, error) {
 	if err != nil {
 		return pipeline.KeySnapshot{}, nil, err
 	}
+	if network == nil {
+		return pipeline.KeySnapshot{}, nil, errors.New("the reload read no upstream network settings")
+	}
 	if g := c.generation(); g != nil {
 		if err := g.CheckNetwork(network); err != nil {
 			return pipeline.KeySnapshot{}, nil, err
