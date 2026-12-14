@@ -3,6 +3,8 @@
 
 package pipeline
 
+import "slices"
+
 // expiryQueue orders counters by the time they become removable.
 type expiryQueue []*counter
 
@@ -27,8 +29,7 @@ func (q *expiryQueue) remove(i int) {
 	old := *q
 	last := len(old) - 1
 	q.swap(i, last)
-	old[last] = nil
-	*q = old[:last]
+	*q = slices.Delete(old, last, last+1)
 	if i < len(*q) {
 		q.fix(i)
 	}

@@ -235,5 +235,8 @@ func (dir rootDir) Open(name string) (file fs.File, err error) {
 
 func hasIndex(files fs.FS) bool {
 	info, err := fs.Stat(files, indexFile)
-	return err == nil && info.Mode().IsRegular()
+	if err != nil {
+		return false
+	}
+	return info.Mode().IsRegular()
 }

@@ -100,7 +100,7 @@ func CompileWith(p policy.Policy, revision int64, deadline time.Time, limits pol
 		return nil, err
 	}
 
-	apis, err := compileAPIs(p, endpoints)
+	apis, ordered, err := compileAPIs(p, endpoints)
 	if err != nil {
 		return nil, err
 	}
@@ -112,11 +112,11 @@ func CompileWith(p policy.Policy, revision int64, deadline time.Time, limits pol
 	if !deadline.IsZero() {
 		g.notAfter = deadline.Round(0).Truncate(time.Millisecond)
 	}
-	targets, rules, err := compileOperations(p, apis, endpoints, modules)
+	targets, rules, operations, err := compileOperations(p, apis, endpoints, modules)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkAPIs(p, apis, rules); err != nil {
+	if err := checkAPIs(p, ordered, operations); err != nil {
 		return nil, err
 	}
 	if g.roles, err = checkPermits(p, rules); err != nil {
@@ -134,23 +134,24 @@ func CompileWith(p policy.Policy, revision int64, deadline time.Time, limits pol
 }
 
 // compileOperations compiles each operation into its rule, keyed by
-// operation ID, and groups the rules by target: a conditioned rule among its
+// operation ID and in policy order, and groups the rules by target: a conditioned rule among its
 // method's variants, an unconditioned one as the method's rule.
-func compileOperations(p policy.Policy, apis map[string]*apiRule, endpoints map[string]*Endpoint, modules *module.Registry) (map[string]*target, map[string]*Rule, error) {
+func compileOperations(p policy.Policy, apis map[string]*apiRule, endpoints map[string]*Endpoint, modules *module.Registry) (map[string]*target, map[string]*Rule, []*Rule, error) {
 	targets := map[string]*target{}
 	rules := map[string]*Rule{}
+	ordered := make([]*Rule, 0, len(p.Operations))
 	schemas := schemaSet{}
 	extensions := modules.Extensions()
 	for i, op := range p.Operations {
 		if err := policy.CheckID(op.ID, "operations[%d].id", i); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if _, exists := rules[op.ID]; exists {
-			return nil, nil, policy.Invalid(policy.CodeDuplicateID, "operations[%d].id", i)
+			return nil, nil, nil, policy.Invalid(policy.CodeDuplicateID, "operations[%d].id", i)
 		}
 		api, prefix, err := checkOperation(op, i, apis)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		t := targets[op.Target]
 		if t == nil {
@@ -158,7 +159,7 @@ func compileOperations(p policy.Policy, apis map[string]*apiRule, endpoints map[
 			targets[op.Target] = t
 		}
 		if _, exists := t.methods[op.Method]; exists && op.When == nil {
-			return nil, nil, policy.Invalid("DUPLICATE_OPERATION", "operations[%d]", i)
+			return nil, nil, nil, policy.Invalid("DUPLICATE_OPERATION", "operations[%d]", i)
 		}
 		r := &Rule{
 			operation: op.ID,
@@ -174,10 +175,10 @@ func compileOperations(p policy.Policy, apis map[string]*apiRule, endpoints map[
 			roles:     map[string]bool{},
 		}
 		if err := compileControls(op, i, r, schemas); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if err := compileModules(op, i, r, extensions); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if op.When == nil {
 			t.methods[op.Method] = r
@@ -185,8 +186,9 @@ func compileOperations(p policy.Policy, apis map[string]*apiRule, endpoints map[
 			t.variants[op.Method] = append(t.variants[op.Method], r)
 		}
 		rules[op.ID] = r
+		ordered = append(ordered, r)
 	}
-	return targets, rules, nil
+	return targets, rules, ordered, nil
 }
 
 // checkOperation checks an operation's API reference, method, target,

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
@@ -153,9 +154,10 @@ func (s *Server) traffic(window int) summary {
 		return true
 	})
 	byAPI := []monitor.TrafficGroup{}
-	for _, name := range slices.Sorted(maps.Keys(apis)) {
-		byAPI = append(byAPI, apis[name].Settle())
+	for _, group := range apis {
+		byAPI = append(byAPI, group.Settle())
 	}
+	slices.SortFunc(byAPI, func(a, b monitor.TrafficGroup) int { return strings.Compare(a.API, b.API) })
 	byOperation := []monitor.TrafficGroup{}
 	for _, group := range operations {
 		byOperation = append(byOperation, group.Settle())

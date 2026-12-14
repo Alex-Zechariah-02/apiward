@@ -79,16 +79,15 @@ func DecodeBounded(data []byte, maxDepth, maxValues int) (any, string) {
 				stack = append(stack, opened)
 				continue
 			}
-			// The container is complete. top still points at its element:
-			// shortening the slice keeps the backing array.
+			closed := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
 			switch {
-			case top.members != nil:
-				value = top.members
-			case top.items == nil:
+			case closed.members != nil:
+				value = closed.members
+			case closed.items == nil:
 				value = []any{}
 			default:
-				value = top.items
+				value = closed.items
 			}
 		case json.Number:
 			values++

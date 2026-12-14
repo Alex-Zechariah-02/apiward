@@ -22,7 +22,7 @@ func write(outPath string, output any, reportPath string, report any) error {
 	if outPath == reportPath {
 		return errors.New("the output and the report must be different files")
 	}
-	var files []newFile
+	files := make([]newFile, 0, 2)
 	for _, f := range []struct {
 		path  string
 		value any

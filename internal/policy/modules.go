@@ -29,6 +29,10 @@ func takeModules(document []byte, ids []string) ([]byte, []map[string]json.RawMe
 	if json.Unmarshal(document, &root) != nil {
 		return nil, nil, Invalid(CodeSchemaInvalid, "")
 	}
+	// A null document has no operations member: the strict decoding refuses it.
+	if root == nil {
+		return document, nil, nil
+	}
 	operations, ok := operationsOf(root)
 	// A malformed operations member is left for the strict decoding to refuse.
 	if !ok {

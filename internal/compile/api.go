@@ -22,38 +22,40 @@ type apiRule struct {
 }
 
 // compileAPIs checks the policy's APIs against the upstream inventory and
-// compiles each API's own settings.
-func compileAPIs(p policy.Policy, endpoints map[string]*Endpoint) (map[string]*apiRule, error) {
+// compiles each API's own settings, keyed by API ID and in policy order.
+func compileAPIs(p policy.Policy, endpoints map[string]*Endpoint) (map[string]*apiRule, []*apiRule, error) {
 	apis := map[string]*apiRule{}
+	ordered := make([]*apiRule, 0, len(p.APIs))
 	for i, a := range p.APIs {
 		if err := policy.CheckID(a.ID, "apis[%d].id", i); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if _, exists := apis[a.ID]; exists {
-			return nil, policy.Invalid(policy.CodeDuplicateID, "apis[%d].id", i)
+			return nil, nil, policy.Invalid(policy.CodeDuplicateID, "apis[%d].id", i)
 		}
 		if _, ok := endpoints[a.Upstream]; !ok {
-			return nil, policy.Invalid(policy.CodeUnknownReference, "apis[%d].upstream", i)
+			return nil, nil, policy.Invalid(policy.CodeUnknownReference, "apis[%d].upstream", i)
 		}
 		api := &apiRule{upstream: a.Upstream, limited: a.AllowAddresses != nil}
 		var err error
 		if api.forward, err = compileForward(a.Forward, i); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if api.cors, err = compileCORS(a.CORS, i); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if api.response, err = compileResponse(a.ResponseHeaders, i); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		prefixes, err := compileAddresses(a.AllowAddresses, i)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		api.addresses = newRanges(prefixes)
 		apis[a.ID] = api
+		ordered = append(ordered, api)
 	}
-	return apis, nil
+	return apis, ordered, nil
 }
 
 // compileAddresses checks an allow list: 1 to 256 distinct ranges in
@@ -86,20 +88,21 @@ func compileAddresses(ranges []string, i int) ([]netip.Prefix, error) {
 // operations' rules, so no public operation's quota is looser for a
 // preflight than for the request it announces; on an API without public
 // operations, the strictest of all its operations' rules, so a client
-// without a token cannot send it preflights without limit.
-func checkAPIs(p policy.Policy, apis map[string]*apiRule, rules map[string]*Rule) error {
+// without a token cannot send it preflights without limit. apis and rules
+// hold the compiled APIs and operations in policy order.
+func checkAPIs(p policy.Policy, apis []*apiRule, rules []*Rule) error {
 	for i, a := range p.APIs {
-		api := apis[a.ID]
+		api := apis[i]
 		methods, public, open := map[string]bool{}, true, false
 		var strictest *RateRule
-		for _, op := range p.Operations {
+		for k, op := range p.Operations {
 			if op.API != a.ID {
 				continue
 			}
 			methods[op.Method] = true
 			public = public && op.Auth == policy.AuthNone
 			open = open || op.Auth == policy.AuthNone
-			rate := rules[op.ID].rate
+			rate := rules[k].rate
 			if rate != nil && (strictest == nil || rate.stricter(strictest)) {
 				strictest = rate
 			}

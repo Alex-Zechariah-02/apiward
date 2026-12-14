@@ -159,8 +159,8 @@ func (c *condition) overlaps(o *condition) bool {
 // It sorts each variant list most conditions first and points each variant
 // with an unconditioned sibling at that sibling's rate counter.
 func checkVariants(targets map[string]*target, ops []policy.Operation) error {
-	for _, pattern := range slices.Sorted(maps.Keys(targets)) {
-		t := targets[pattern]
+	sorted := slices.SortedFunc(maps.Values(targets), func(a, b *target) int { return strings.Compare(a.pattern, b.pattern) })
+	for _, t := range sorted {
 		for _, method := range slices.Sorted(maps.Keys(t.variants)) {
 			variants := t.variants[method]
 			slices.SortStableFunc(variants, func(a, b *Rule) int { return b.when.count() - a.when.count() })
