@@ -40,11 +40,14 @@ func TestAdmissionWaitsForDurableAudit(t *testing.T) {
 		// The writer waits before its sync until the hold file goes. Then the
 		// admission record becomes durable, followed by the AUDIT rejection,
 		// never by a forwarded outcome.
+		if _, err := os.Stat(hold + ".held"); err != nil {
+			t.Fatalf("the writer is not held before its sync: %v", err)
+		}
 		if err := os.Remove(hold); err != nil {
 			t.Fatal(err)
 		}
 		events := e.RequestEvents(id, 2)
-		if len(events) != 2 || events[0]["kind"] != "request.admitted" || events[1]["kind"] != "request.rejected" || events[1]["stage"] != "AUDIT" {
+		if len(events) != 2 || events[0]["kind"] != "request.admitted" || events[1]["kind"] != "request.rejected" || events[1]["stage"] != "AUDIT" || events[1]["reason"] != "audit_timeout" {
 			t.Fatalf("events %v", events)
 		}
 		if gatewaytest.FindEvent(e.AuditEvents(), "request.forwarded", id) != nil {
