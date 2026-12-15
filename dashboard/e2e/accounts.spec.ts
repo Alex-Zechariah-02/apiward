@@ -105,6 +105,8 @@ test.describe.serial('dashboard', () => {
       await go(other.page, 'Blocking')
       const otherMain = other.page.getByRole('main')
       await expect(otherMain.getByRole('row').filter({ hasText: 'ops-01' }).getByText('Blocked', { exact: true })).toBeVisible()
+      // Hold the other page's status reads: its once-a-second poll would drop the stale row before its Unblock.
+      await other.page.route('**/admin/status', () => new Promise<void>(() => {}))
       await go(admin, 'Blocking')
       await blockedList.getByRole('button', { name: 'Unblock ops-01' }).click()
       await expect(admin.getByRole('dialog')).toContainText('ops-01 can use Fetch again at once')
@@ -117,6 +119,7 @@ test.describe.serial('dashboard', () => {
       await expect(stale).toBeVisible()
       await expect(stale).toHaveClass(/tone-refused/)
       staleText = await stale.textContent()
+      await other.page.unroute('**/admin/status')
       await other.page.getByRole('button', { name: 'Refresh', exact: true }).click()
       await expect(otherMain.getByRole('row').filter({ has: other.page.getByText('Blocked', { exact: true }) })).toHaveCount(0)
     } finally {
