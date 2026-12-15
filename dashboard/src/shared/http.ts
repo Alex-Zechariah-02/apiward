@@ -3,7 +3,7 @@
 // HttpOnly session cookie and the Origin header, and this module adds the
 // CSRF token to state-changing calls.
 
-import type { MutationRequest, Reply } from './api'
+import { committedAnyway, type MutationRequest, type Reply } from './api'
 import { decodeRefusal, decodeSession, type Decoder } from './decode'
 import { inexactIn } from './json'
 
@@ -28,12 +28,21 @@ export interface Question {
 
 const unencodable: Reply<never> = { kind: 'unknown', message: 'the request body could not be encoded as JSON' }
 
-// undecided keeps a keyed change unresolved when the gateway answers
-// STORE_ERROR: it could not read its records, so an earlier send of the same
-// key may have been applied, and a new key could apply the change twice.
-function undecided<T>(reply: Reply<T>): Reply<T> {
-  if (reply.kind !== 'refused' || (reply.outcome?.reason ?? reply.error) !== 'STORE_ERROR') return reply
-  return { kind: 'unknown', message: `the gateway answered HTTP ${reply.status} STORE_ERROR`, code: 'STORE_ERROR' }
+// sent holds each keyed request once sent: sending the same request again is a resend.
+const sent = new WeakSet<MutationRequest>()
+
+// undecided keeps a keyed change unresolved unless its answer settles it: a
+// success, a committed receipt, a rejection the gateway recorded for this
+// key, or a 4xx refusal of a first send. A 5xx (store, readiness, security
+// log) may follow an applied earlier send of the same key, and a resend can be
+// refused before the gateway looks the key up, so neither says whether the
+// change was applied, and a new key could apply it twice.
+function undecided<T>(reply: Reply<T>, resend: boolean): Reply<T> {
+  if (reply.kind !== 'refused' || committedAnyway(reply)) return reply
+  const code = reply.outcome?.reason ?? reply.error
+  const recorded = reply.outcome?.outcome === 'rejected' && code.toUpperCase() !== 'STORE_ERROR'
+  if (recorded || (reply.status < 500 && !resend)) return reply
+  return { kind: 'unknown', message: `the gateway answered HTTP ${reply.status} ${code}`, code }
 }
 
 // newKey returns a fresh Idempotency-Key (16 to 64 of A-Z a-z 0-9 _ -).
@@ -95,8 +104,10 @@ export function adminClient(csrf: string, signedOut: () => void): Admin {
     send: async (r, decode) => {
       const init = prepare(r)
       if (!init) return unencodable
-      const reply = await call(r.method, r.path, decode, init)
-      return r.key === undefined ? reply : undecided(reply)
+      if (r.key === undefined) return call(r.method, r.path, decode, init)
+      const resend = sent.has(r)
+      sent.add(r)
+      return undecided(await call(r.method, r.path, decode, init), resend)
     },
     ask: (q, decode, signal) => {
       const init = prepare(q)

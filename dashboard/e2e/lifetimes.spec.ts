@@ -1,5 +1,5 @@
 // What outlives a session, a list, a layout or an instant: a session replaced
-// in another tab, a page restored from the back-forward cache, the page
+// in another tab, an outcome History found when a later resend cannot settle it, a page restored from the back-forward cache, the page
 // scrollbar after signing out, later pages of a list whose question changed,
 // the menu, tip and explanation of a control that content moves, and a
 // countdown whose instant changes.
@@ -7,8 +7,8 @@
 import { expect, test, type Locator } from '@playwright/test'
 import { adminURL } from './env'
 import { drawer, openLink, send } from './drawer'
-import { go, signIn } from './pages'
-import { admin, adminContext, finish, open, password, ready } from './setup'
+import { advanced, enrol, go, signIn } from './pages'
+import { admin, adminContext, demo, finish, handedOut, newContext, open, password, ready } from './setup'
 
 // shift puts a block above the page's content, moving it down without a scroll or resize.
 async function shift(height: number) {
@@ -57,6 +57,47 @@ test.describe('lifetimes', () => {
     })
     await ended()
     await admin.unroute('**/admin/status')
+  })
+
+  test('an outcome History found outlives a later resend that the gateway could not settle', async ({ browser }) => {
+    const secret = await demo.enrol('saver', 'read,read_history,manage_policy')
+    handedOut.push(secret)
+    const context = await newContext(browser)
+    const page = await context.newPage()
+    await page.goto(adminURL + '/')
+    await enrol(page, 'saver', secret, password)
+    await signIn(page, 'saver', password)
+    await go(page, 'Changes')
+    const main = page.getByRole('main')
+    await advanced(page)
+    const editor = main.getByLabel('Complete Policy Document (JSON)')
+    await editor.fill('')
+    await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
+    await editor.fill((await editor.inputValue()) + '\n')
+    const unresolved = page.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found)$/ })
+    let posts = 0
+    // First send: stored, answer lost; History then finds it. Second: the gateway cannot read its record.
+    await page.route('**/admin/candidates', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      posts++
+      if (posts > 1) return route.fulfill({ status: 503, json: { error: 'STORE_ERROR' } })
+      await route.fetch()
+      await route.abort('failed')
+    })
+    try {
+      await main.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
+      await expect(unresolved).toContainText('Applied: the gateway recorded it')
+      const answered = page.waitForResponse((r) => r.url().endsWith('/admin/candidates') && r.status() === 503)
+      await main.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
+      await answered
+      await expect(unresolved.getByRole('heading')).toHaveText('Outcome found')
+      await expect(unresolved).toContainText('Applied: the gateway recorded it')
+      await expect(main.getByText('Outcome unknown: the answer did not say whether it was applied')).toBeVisible()
+    } finally {
+      await page.unroute('**/admin/candidates')
+    }
+    expect(posts).toBe(2)
+    await context.close()
   })
 
   test('a page restored from the back-forward cache whose session ended says so', async () => {

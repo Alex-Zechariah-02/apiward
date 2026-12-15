@@ -20,7 +20,7 @@ export function Problem<T>(props: { reply: Reply<T> }) {
           {r.code === undefined ? 'No answer from the gateway' : undecidedTitle}
         </p>
         <p>
-          {r.code === undefined ? 'Check that the gateway is running, then refresh.' : 'The gateway answered, but it could not read its records.'} If you were
+          {r.code === undefined ? 'Check that the gateway is running, then refresh.' : 'The gateway answered, but not whether it applied the change.'} If you were
           making a change, check whether it was applied before sending it again.
         </p>
         <MoreDetails facts={[['Reason', r.message], ['Error code', r.code]]} />
@@ -53,8 +53,8 @@ export function Problem<T>(props: { reply: Reply<T> }) {
   )
 }
 
-// undecidedTitle names an answer that left the outcome unknown: the gateway answered, but could not read its records.
-const undecidedTitle = 'Outcome unknown: the gateway could not read its records'
+// undecidedTitle names an answer that left the outcome unknown: the gateway answered, but not whether it applied the change.
+const undecidedTitle = 'Outcome unknown: the answer did not say whether it was applied'
 
 // ShowMore reads the next page of a list, and says why when it cannot.
 export function ShowMore(props: { list: { next?: string; paging: boolean; pageProblem: Reply<unknown> | null; more: () => void } }) {
@@ -138,7 +138,7 @@ export function MutationResult<T>(props: {
                 {phase.reply.code === undefined ? 'No answer from the gateway: outcome unknown' : undecidedTitle}
               </p>
               <p>
-                {phase.reply.code === undefined ? 'The request was sent but no answer arrived.' : 'The gateway answered, but it could not read its records.'} The
+                {phase.reply.code === undefined ? 'The request was sent but no answer arrived.' : 'The gateway answered, but not whether it applied the request.'} The
                 gateway may or may not have applied it. Refresh to see the current state before doing anything else.
               </p>
               {phase.request.key !== undefined ? (

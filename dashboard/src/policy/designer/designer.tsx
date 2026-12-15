@@ -434,7 +434,7 @@ export function Designer({
   const unknownNotice = unresolved ? (
     <div role="alert" className="notice tone-unknown">
       <p>
-        {unresolved.code === undefined ? 'No answer from the gateway' : `The gateway answered ${unresolved.code} and could not read its records`}: the draft may
+        {unresolved.code === undefined ? 'No answer from the gateway' : `The gateway answered ${unresolved.code}`}: the draft may
         or may not have been saved.
       </p>
       <button className="btn" type="button" onClick={() => void checkCandidates()}>

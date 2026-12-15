@@ -127,18 +127,23 @@ test.describe.serial('pages after failed reads and lost answers', () => {
     await editor.fill((await editor.inputValue()) + '\n\n')
     const before = (await listAll<{ id: number }>('/admin/candidates')).length
     const keys: string[] = []
-    // First send: stored, answer lost. Second: the gateway cannot read the first one's record. Third: answered.
+    let stored = 0
+    // History cannot be read, so only an answer to the same request can settle it.
+    await admin.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
+    // First send: stored, answer lost. Second: the gateway cannot read the first one's record. Third: the
+    // gateway cannot read the session, before it looks the key up. Fourth: answered.
     await admin.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       const key = route.request().headers()['idempotency-key']
       keys.push(key)
       if (keys.length === 1) {
-        await route.fetch()
+        stored = (await route.fetch()).status()
         return route.abort('failed')
       }
       if (keys.length === 2) {
         return route.fulfill({ status: 503, json: { transition_id: `admin:${key}`, outcome: 'rejected', reason: 'STORE_ERROR' } })
       }
+      if (keys.length === 3) return route.fulfill({ status: 503, json: { error: 'unavailable' } })
       return route.continue()
     })
     const save = main.getByRole('button', { name: 'Save Draft and Check', exact: true })
@@ -150,15 +155,69 @@ test.describe.serial('pages after failed reads and lost answers', () => {
       await resend.click()
       await answered
       await expect(save).toBeDisabled()
-      await expect(main.getByText('Outcome unknown: the gateway could not read its records')).toBeVisible()
+      await expect(main.getByText('Outcome unknown: the answer did not say whether it was applied')).toBeVisible()
       await shot(admin, 'changes-store-error-on-resend')
+      // The register, not this visit's answer, keeps the save unresolved once the page is left.
+      const text = await editor.inputValue()
+      await go(admin, 'Overview')
+      await go(admin, 'Changes')
+      await advanced(admin)
+      await editor.fill(text)
+      await expect(save).toBeDisabled()
+      const refused = admin.waitForResponse((r) => r.url().endsWith('/admin/candidates') && r.status() === 503)
+      await resend.click()
+      await refused
+      await expect(save).toBeDisabled()
       await resend.click()
       await expect(main.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
     } finally {
       await admin.unroute('**/admin/candidates')
+      await admin.unroute('**/admin/history/admin*')
     }
-    expect(keys).toHaveLength(3)
+    expect(stored).toBe(201)
+    expect(keys).toHaveLength(4)
     expect(new Set(keys).size).toBe(1)
+    expect((await listAll<{ id: number }>('/admin/candidates')).length).toBe(before + 1)
+  })
+
+  test('a save still waiting for its answer blocks a fresh save after Changes is left and opened again', async () => {
+    await go(admin, 'Changes')
+    const main = admin.getByRole('main')
+    await advanced(admin)
+    const editor = main.getByLabel('Complete Policy Document (JSON)')
+    await editor.fill('')
+    await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
+    const text = (await editor.inputValue()) + '\n\n\n'
+    await editor.fill(text)
+    const before = (await listAll<{ id: number }>('/admin/candidates')).length
+    let posts = 0
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    // The gateway's answer to the save is held until the page has been left and opened again.
+    await admin.route('**/admin/candidates', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      posts++
+      await held
+      await route.continue()
+    })
+    const save = main.getByRole('button', { name: 'Save Draft and Check', exact: true })
+    try {
+      await save.click()
+      await go(admin, 'Overview')
+      await go(admin, 'Changes')
+      await advanced(admin)
+      await editor.fill(text)
+      await expect(main.getByText("A save of this document sent earlier is still waiting for the gateway's answer.")).toBeVisible()
+      await expect(save).toBeDisabled()
+      release()
+      await expect(main.getByText("A save of this document sent earlier is still waiting for the gateway's answer.")).toHaveCount(0)
+    } finally {
+      release()
+      await admin.unroute('**/admin/candidates')
+    }
+    expect(posts).toBe(1)
     expect((await listAll<{ id: number }>('/admin/candidates')).length).toBe(before + 1)
   })
 

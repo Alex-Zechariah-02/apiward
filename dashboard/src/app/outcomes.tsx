@@ -20,7 +20,7 @@ function transitionOf(admin: string, request: MutationRequest): string {
 
 // unsettledText says what a gateway answer that left the outcome unknown means.
 function unsettledText(code: string): string {
-  return `The gateway answered ${code}: it could not read its records, so it could not say whether this change was applied.`
+  return `The gateway answered ${code}, which does not say whether this change was applied.`
 }
 
 // settlement says what a definite answer to a tracked change means.
@@ -53,7 +53,11 @@ export function useOutcomeRegister(admin: string | null): OutcomeRegister & { cl
     (request: MutationRequest, since: number, entry: Partial<Unresolved>) => {
       if (!admin || since !== lifetime.current) return
       const id = transitionOf(admin, request)
-      setItems((items) => [...items.filter((item) => item.id !== id), { id, admin, label: describe(request), request, sentAt: new Date(), ...entry }])
+      setItems((items) => {
+        // A definite result is final for its transition: a later inconclusive answer never replaces it.
+        if (!entry.settled && items.some((item) => item.id === id && item.settled)) return items
+        return [...items.filter((item) => item.id !== id), { id, admin, label: describe(request), request, sentAt: new Date(), ...entry }]
+      })
     },
     [admin],
   )
