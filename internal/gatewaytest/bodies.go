@@ -39,15 +39,16 @@ func ChunkedBody(body string, size int) string {
 // holds name/value pairs.
 func (e *Env) SendBody(framing, path, body string, header ...string) (int, string) {
 	e.T.Helper()
-	head := "POST " + path + " HTTP/1.1\r\nHost: gw\r\nConnection: close\r\nContent-Type: application/json\r\n"
+	var head strings.Builder
+	head.WriteString("POST " + path + " HTTP/1.1\r\nHost: gw\r\nConnection: close\r\nContent-Type: application/json\r\n")
 	for i := 0; i+1 < len(header); i += 2 {
-		head += header[i] + ": " + header[i+1] + "\r\n"
+		head.WriteString(header[i] + ": " + header[i+1] + "\r\n")
 	}
 	if framing == "declared" {
-		return e.RawExchange(fmt.Sprintf("%sContent-Length: %d\r\n\r\n%s", head, len(body), body), false)
+		return e.RawExchange(fmt.Sprintf("%sContent-Length: %d\r\n\r\n%s", head.String(), len(body), body), false)
 	}
 	// Chunks of 4096 split a larger body into several frames rather than one.
-	return e.RawExchange(head+"Transfer-Encoding: chunked\r\n\r\n"+ChunkedBody(body, 4096), false)
+	return e.RawExchange(head.String()+"Transfer-Encoding: chunked\r\n\r\n"+ChunkedBody(body, 4096), false)
 }
 
 // SizeRefusal returns the stage and reason expected when a body one byte over

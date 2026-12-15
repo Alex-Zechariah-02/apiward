@@ -26,9 +26,8 @@ func TestReloadableSettingsAreNativeTags(t *testing.T) {
 		if typ.Kind() != reflect.Struct {
 			return nil, false
 		}
-		for i := 0; i < typ.NumField(); i++ {
-			field := typ.Field(i)
-			name := strings.Split(field.Tag.Get("json"), ",")[0]
+		for field := range typ.Fields() {
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 			if name == tag {
 				return field.Type, true
 			}
@@ -36,9 +35,9 @@ func TestReloadableSettingsAreNativeTags(t *testing.T) {
 		return nil, false
 	}
 	for _, setting := range reloadableSettings() {
-		typ := reflect.TypeOf(nativeFile{})
+		typ := reflect.TypeFor[nativeFile]()
 		found := true
-		for _, part := range strings.Split(setting, ".") {
+		for part := range strings.SplitSeq(setting, ".") {
 			typ, found = fieldType(typ, part)
 			if !found {
 				break

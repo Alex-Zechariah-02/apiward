@@ -194,7 +194,7 @@ type AuditLine struct {
 func AuditLines(t *testing.T, path string) []AuditLine {
 	t.Helper()
 	var events []AuditLine
-	for _, line := range strings.Split(strings.TrimSpace(string(ReadAudit(t, path))), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(ReadAudit(t, path))), "\n") {
 		if line == "" {
 			continue
 		}

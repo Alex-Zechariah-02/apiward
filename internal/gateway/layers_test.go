@@ -173,8 +173,7 @@ func TestNoExampleImports(t *testing.T) {
 			ctx := build.Default
 			ctx.BuildTags = tags
 			pkg, err := ctx.ImportDir(path, 0)
-			var none *build.NoGoError
-			if errors.As(err, &none) {
+			if _, ok := errors.AsType[*build.NoGoError](err); ok {
 				return nil
 			}
 			if err != nil {

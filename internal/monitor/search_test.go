@@ -106,7 +106,7 @@ func TestSecurityLogSearch(t *testing.T) {
 	}{{3, PageScan}, {100, 400}} {
 		got := []string{}
 		var cursor *Cursor
-		for page := 0; page < 50; page++ {
+		for range 50 {
 			result, err := Search(t.Context(), files, cursor, Query{}, tc.limit, tc.scan)
 			if err != nil {
 				t.Fatal(err)

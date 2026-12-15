@@ -165,16 +165,14 @@ func TestNewRegistry(t *testing.T) {
 		var bad atomic.Int32
 		var wait sync.WaitGroup
 		for range 8 {
-			wait.Add(1)
-			go func() {
-				defer wait.Done()
+			wait.Go(func() {
 				for range 100 {
 					if len(registry.Registered()) != len(builtins())+1 || len(registry.Extensions()) != 1 {
 						bad.Add(1)
 						return
 					}
 				}
-			}()
+			})
 		}
 		wait.Wait()
 		if bad.Load() != 0 {

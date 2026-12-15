@@ -149,7 +149,7 @@ func resolve(root map[string]any, ref any, pointer string) (string, any, *refusa
 	}
 	path = fragment
 	var node any = root
-	for _, part := range strings.Split(path, "/") {
+	for part := range strings.SplitSeq(path, "/") {
 		part = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
 		switch container := node.(type) {
 		case map[string]any:

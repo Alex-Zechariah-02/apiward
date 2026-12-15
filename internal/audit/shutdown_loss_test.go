@@ -162,8 +162,7 @@ func TestAuditCloseWritesLossCountedWhileClosing(t *testing.T) {
 	closeCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	err := a.Close(closeCtx)
-	var timeout *drainTimeout
-	if !errors.As(err, &timeout) {
+	if _, ok := errors.AsType[*drainTimeout](err); !ok {
 		t.Fatalf("beginning the close: %v", err)
 	}
 	for range 3 {

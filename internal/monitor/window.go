@@ -94,7 +94,7 @@ func (o *Observations) walk(from time.Time, keep func(*Entry) bool, visit func(*
 		ended = sequence <= oldest
 		if !ended {
 			slot := o.ring.slot(sequence)
-			for read := 0; read < readBatch; read++ {
+			for range readBatch {
 				entry := o.ring.at(slot)
 				if !from.IsZero() && entry.Time.Before(horizon) {
 					ended = true

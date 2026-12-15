@@ -108,7 +108,7 @@ func TestNativeDemoCommands(t *testing.T) {
 		if code != 0 {
 			t.Fatal("demo token failed")
 		}
-		token := strings.SplitN(tokenOutput, "\n", 2)[0]
+		token, _, _ := strings.Cut(tokenOutput, "\n")
 		e := &gatewaytest.Env{T: t, DataAddr: gatewaytest.DemoTestAddress(t, "127.0.0.2:9480"), Admin: gatewaytest.DemoTestAddress(t, "127.0.0.1:9440")}
 		if code, _ := e.Get("/orders", "Authorization", "Bearer "+token); code != http.StatusServiceUnavailable {
 			t.Fatalf("bootstrap data plane returned %d", code)

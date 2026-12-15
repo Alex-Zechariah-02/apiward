@@ -85,7 +85,7 @@ func fileEvents(t *testing.T, path string) []fileRecord {
 		t.Fatal(err)
 	}
 	var events []fileRecord
-	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
 		if line == "" {
 			continue
 		}

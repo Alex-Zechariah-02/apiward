@@ -171,7 +171,7 @@ func allRecords(t *testing.T, name string) []Event {
 		t.Fatal(err)
 	}
 	var events []Event
-	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
+	for line := range bytes.SplitSeq(bytes.TrimSpace(data), []byte("\n")) {
 		var e Event
 		if err := json.Unmarshal(line, &e); err != nil {
 			t.Fatal(err)

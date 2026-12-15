@@ -5,6 +5,7 @@
 package pipeline
 
 import (
+	"maps"
 	"net/http"
 	"strings"
 
@@ -50,9 +51,7 @@ func (h *Handler) preflight(q *request, g *compile.Generation, path string, in c
 	if rule != nil && rule.CORS() != nil {
 		allowed = rule.CORS().Preflight(header.Get("Origin"), header.Get("Access-Control-Request-Method"), header.Values("Access-Control-Request-Headers"))
 	}
-	for name, values := range allowed {
-		q.w.Header()[name] = values
-	}
+	maps.Copy(q.w.Header(), allowed)
 	q.answerPreflight(allowed != nil)
 	return true
 }

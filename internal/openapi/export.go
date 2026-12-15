@@ -120,9 +120,7 @@ func Export(p policy.Policy, options ExportOptions) (map[string]any, *ExportRepo
 		document["components"] = map[string]any{"securitySchemes": map[string]any{
 			scheme: map[string]any{"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}}}
 	}
-	for name, value := range apiSettings(p.APIs[index]) {
-		document[name] = value
-	}
+	maps.Copy(document, apiSettings(p.APIs[index]))
 	upstream := p.APIs[index].Upstream
 	if options.WithUpstream {
 		for _, u := range p.Upstreams {

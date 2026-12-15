@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -163,16 +164,16 @@ func LogFiles(active, archive string) (files, missing []string, err error) {
 }
 
 func logFiles(active, archive string, rotated []audit.RotatedFile) (files, missing []string, err error) {
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := range 2 {
 		evicted, err := audit.Tombstones(active)
 		if err != nil {
 			return nil, nil, err
 		}
 		present := map[string]bool{}
 		files = []string{active}
-		for i := len(rotated) - 1; i >= 0; i-- {
-			files = append(files, rotated[i].Path())
-			present[rotated[i].Plain()] = true
+		for _, r := range slices.Backward(rotated) {
+			files = append(files, r.Path())
+			present[r.Plain()] = true
 		}
 		missing = []string{}
 		recheck := false

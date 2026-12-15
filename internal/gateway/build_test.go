@@ -162,8 +162,8 @@ func TestRunRefusalDiagnostics(t *testing.T) {
 				t.Fatalf("run exited %d, stderr %q", code, stderr)
 			}
 			first := stderr
-			if end := strings.IndexByte(stderr, '\n'); end >= 0 {
-				first = stderr[:end]
+			if before, _, ok := strings.Cut(stderr, "\n"); ok {
+				first = before
 			}
 			var event struct {
 				Message string `json:"msg"`
