@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // A database migrated from the previous schema version keeps exactly the
@@ -171,8 +171,8 @@ func TestHistoryPruning(t *testing.T) {
 		{"a transition without its audit record", `DELETE FROM transition WHERE id = 'undo-0'`, "a transition without its audit record is kept"},
 	}
 	for _, r := range refusals {
-		if _, err := db.Exec(r.query); err == nil || !strings.Contains(err.Error(), r.failure) {
-			t.Errorf("deleting %s: %v, want %q", r.name, err, r.failure)
+		if _, err := db.Exec(r.query); !gatewaytest.Refused(err, sqlite3.SQLITE_CONSTRAINT_TRIGGER, r.failure) {
+			t.Errorf("deleting %s: %v, want code %d and %q", r.name, err, sqlite3.SQLITE_CONSTRAINT_TRIGGER, r.failure)
 		}
 	}
 	if _, err := db.Exec(`DELETE FROM transition WHERE id = 'rejected'`); err != nil {

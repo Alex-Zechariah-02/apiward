@@ -82,8 +82,8 @@ func TestTrustMaterialValidation(t *testing.T) {
 	for _, tc := range cases {
 		if v, err := LoadVerifier(tc.config); err == nil {
 			t.Errorf("%s: accepted (key %s)", tc.name, v.fingerprint)
-		} else if strings.Contains(err.Error(), "PRIVATE") || issuertest.Discloses(err.Error(), privateDER) || issuertest.Discloses(err.Error(), pkcs1DER) {
-			t.Errorf("%s: error discloses key material: %v", tc.name, err)
+		} else if diagnostic := err.Error(); strings.Contains(diagnostic, "PRIVATE") || issuertest.Discloses(diagnostic, privateDER) || issuertest.Discloses(diagnostic, pkcs1DER) {
+			t.Errorf("%s: error discloses key material", tc.name)
 		}
 	}
 

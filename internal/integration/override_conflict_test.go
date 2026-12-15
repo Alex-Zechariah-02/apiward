@@ -12,6 +12,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // At most one active override governs a control and target: a second one is
@@ -115,14 +116,14 @@ func TestOverrideConflicts(t *testing.T) {
 	db := gatewaytest.Inspect(t, e.Database)
 	_, err := db.Exec(`INSERT INTO override (id, type, control, operation, count, target, base, created_at, expires_at, actor, creation, status)
 		VALUES (100, 'containment', 'rate', 'read-a', 1, 'rate:read-a', 1, 1, 2, 'x', ?, 'active')`, "admin:harness:conflict-refused-00")
-	if err == nil || !strings.Contains(err.Error(), "UNIQUE constraint failed: override.target") {
+	if !gatewaytest.Refused(err, sqlite3.SQLITE_CONSTRAINT_UNIQUE, "UNIQUE constraint failed: override.target") {
 		t.Fatalf("second active override of rate:read-a: %v", err)
 	}
 	// It also refuses a target that does not match the override.
 	_, err = db.Exec(`INSERT INTO override (id, type, control, operation, count, target, base, created_at, expires_at, actor, creation, status, resolved_at, resolved_by, resolution)
 		VALUES (101, 'containment', 'rate', 'read-b', 1, 'rate:read-a', 1, 1, 2, 'x', ?, 'revoked', 2, 'x', ?)`,
 		"admin:harness:conflict-refused-01", "admin:harness:conflict-refused-02")
-	if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed: target = control") {
+	if !gatewaytest.Refused(err, sqlite3.SQLITE_CONSTRAINT_CHECK, "CHECK constraint failed: target = control") {
 		t.Fatalf("override with a target naming another operation: %v", err)
 	}
 	db.Close()
