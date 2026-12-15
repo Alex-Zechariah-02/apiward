@@ -24,9 +24,10 @@ export interface DesignerDraft {
   // savingKey identifies the in-flight save owned by this draft version so a
   // delayed reply from a previous mount or superseded save cannot overwrite it.
   savingKey?: string
-  // unresolved is a save that got no answer, with the document it sent: until
-  // an answer settles it, only that identical request may be sent again.
-  unresolved?: { request: MutationRequest; document: Policy }
+  // unresolved is a save with no definite answer, with the document it sent and
+  // the gateway's code when it answered without settling it: until an answer
+  // settles it, only that identical request may be sent again.
+  unresolved?: { request: MutationRequest; document: Policy; code?: string }
 }
 export interface Issue {
   id: string

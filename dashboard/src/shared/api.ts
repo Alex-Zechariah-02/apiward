@@ -217,7 +217,8 @@ export type Reply<T> =
   // inexact is the first number in the answer that the browser rounded.
   | { kind: 'ok'; status: number; body: T; etag: string | null; date?: number; inexact?: string }
   | { kind: 'refused'; status: number; error: string; field?: string; outcome?: Outcome; etag: string | null }
-  | { kind: 'unknown'; message: string }
+  // code is the gateway's answer when one arrived but could not say whether the change was applied.
+  | { kind: 'unknown'; message: string; code?: string }
   | { kind: 'aborted' }
 
 // MutationRequest is a complete state-changing call. Resending the same

@@ -1,14 +1,15 @@
 // What pages show when a read fails, an answer is lost, a status lacks the
 // stored policy or a number cannot be kept exactly: the Access Checker after
-// its draft list fails, a save with no answer, a trial receipt from an
+// its draft list fails, a save with no answer (also after Changes is left, and
+// after a store failure answers its resend), a trial receipt from an
 // unreadable status, a review and a trial confirmation of a rounded change, an address block that
 // expires on screen and JSON text typed before the Designer turns read-only
 // (last: it activates a version holding a rounded number).
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
-import { activate, advanced, go, trialStep } from './pages'
-import { admin, adminCall, finish, open, ready } from './setup'
+import { activate, advanced, go, shot, trialStep } from './pages'
+import { admin, adminCall, finish, listAll, open, ready } from './setup'
 import { endTrial, saveChange, saveInexact } from './elsewhere'
 
 // minExpirySeconds is the gateway's shortest temporary address block, plus a margin.
@@ -69,10 +70,96 @@ test.describe.serial('pages after failed reads and lost answers', () => {
     await main.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
     await expect(main.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
     await expect(main.getByRole('button', { name: 'Save Draft and Check', exact: true })).toBeDisabled()
-    await expect(main.getByText('The last save of this document got no answer.', { exact: false })).toBeVisible()
+    await expect(main.getByText('The last save of this document has an unknown outcome.', { exact: false })).toBeVisible()
     await admin.unroute('**/admin/candidates')
     await main.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
     await expect(main.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
+  })
+
+  test('a save with no answer stays the only offer after Changes is left and opened again', async () => {
+    await go(admin, 'Changes')
+    const main = admin.getByRole('main')
+    await advanced(admin)
+    const editor = main.getByLabel('Complete Policy Document (JSON)')
+    await editor.fill('')
+    await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
+    const text = (await editor.inputValue()) + '\n'
+    await editor.fill(text)
+    const before = (await listAll<{ id: number }>('/admin/candidates')).length
+    const keys: string[] = []
+    // The gateway stores the change; the answer never reaches the browser, and History cannot be read to settle it.
+    await admin.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
+    await admin.route('**/admin/candidates', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      keys.push(route.request().headers()['idempotency-key'])
+      if (keys.length > 1) return route.continue()
+      await route.fetch()
+      await route.abort('failed')
+    })
+    try {
+      await main.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
+      await expect(main.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
+      await go(admin, 'Overview')
+      await go(admin, 'Changes')
+      await advanced(admin)
+      await editor.fill(text)
+      await expect(main.getByRole('button', { name: 'Save Draft and Check', exact: true })).toBeDisabled()
+      await expect(main.getByText('The last save of this document has an unknown outcome.', { exact: false })).toBeVisible()
+      await shot(admin, 'changes-unknown-save-after-leaving')
+      await main.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
+      await expect(main.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
+    } finally {
+      await admin.unroute('**/admin/candidates')
+      await admin.unroute('**/admin/history/admin*')
+    }
+    expect(keys).toHaveLength(2)
+    expect(keys[1]).toBe(keys[0])
+    expect((await listAll<{ id: number }>('/admin/candidates')).length).toBe(before + 1)
+  })
+
+  test('a store failure answering a resend leaves the save unresolved', async () => {
+    await go(admin, 'Changes')
+    const main = admin.getByRole('main')
+    await advanced(admin)
+    const editor = main.getByLabel('Complete Policy Document (JSON)')
+    await editor.fill('')
+    await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
+    await editor.fill((await editor.inputValue()) + '\n\n')
+    const before = (await listAll<{ id: number }>('/admin/candidates')).length
+    const keys: string[] = []
+    // First send: stored, answer lost. Second: the gateway cannot read the first one's record. Third: answered.
+    await admin.route('**/admin/candidates', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      const key = route.request().headers()['idempotency-key']
+      keys.push(key)
+      if (keys.length === 1) {
+        await route.fetch()
+        return route.abort('failed')
+      }
+      if (keys.length === 2) {
+        return route.fulfill({ status: 503, json: { transition_id: `admin:${key}`, outcome: 'rejected', reason: 'STORE_ERROR' } })
+      }
+      return route.continue()
+    })
+    const save = main.getByRole('button', { name: 'Save Draft and Check', exact: true })
+    const resend = main.getByRole('button', { name: 'Send the Identical Request Again', exact: true })
+    try {
+      await save.click()
+      await expect(main.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
+      const answered = admin.waitForResponse((r) => r.url().endsWith('/admin/candidates') && r.status() === 503)
+      await resend.click()
+      await answered
+      await expect(save).toBeDisabled()
+      await expect(main.getByText('Outcome unknown: the gateway could not read its records')).toBeVisible()
+      await shot(admin, 'changes-store-error-on-resend')
+      await resend.click()
+      await expect(main.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
+    } finally {
+      await admin.unroute('**/admin/candidates')
+    }
+    expect(keys).toHaveLength(3)
+    expect(new Set(keys).size).toBe(1)
+    expect((await listAll<{ id: number }>('/admin/candidates')).length).toBe(before + 1)
   })
 
   test('a trial receipt names no outcome from a status without the stored policy', async () => {

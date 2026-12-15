@@ -5,7 +5,7 @@ import { committedAnyway, describe, type MutationRequest, type Reply } from '../
 import { committedMessage, explain } from '../shared/messages'
 import { anyBody, decodeHistoryEntry } from '../shared/decode'
 import type { Admin } from '../shared/http'
-import { type OutcomeRegister, type Unresolved } from '../shared/hooks'
+import { type OutcomeRegister, type Unresolved } from '../shared/register'
 import { useGatewayState } from '../shared/context'
 import { Glyph } from '../shared/ui'
 import { Time } from '../shared/time'
@@ -16,6 +16,11 @@ import { historyEntryPath } from '../admin/entry'
 // under: the administrator's name and the request key.
 function transitionOf(admin: string, request: MutationRequest): string {
   return `admin:${admin}:${request.key}`
+}
+
+// unsettledText says what a gateway answer that left the outcome unknown means.
+function unsettledText(code: string): string {
+  return `The gateway answered ${code}: it could not read its records, so it could not say whether this change was applied.`
 }
 
 // settlement says what a definite answer to a tracked change means.
@@ -43,17 +48,28 @@ export function useOutcomeRegister(admin: string | null): OutcomeRegister & { cl
   const [items, setItems] = useState<Unresolved[]>([])
   const lifetime = useRef(0)
   const current = useCallback(() => lifetime.current, [])
-  const add = useCallback(
-    (request: MutationRequest, since: number, refusal?: Reply<unknown>) => {
+  // list puts one entry for request in place of any earlier entry for the same transition.
+  const list = useCallback(
+    (request: MutationRequest, since: number, entry: Partial<Unresolved>) => {
       if (!admin || since !== lifetime.current) return
       const id = transitionOf(admin, request)
-      const answer = refusal ? { answered: true, settled: settlement(refusal) } : {}
-      setItems((list) => [
-        ...list.filter((item) => item.id !== id),
-        { id, admin, label: describe(request), request, sentAt: new Date(), ...answer },
-      ])
+      setItems((items) => [...items.filter((item) => item.id !== id), { id, admin, label: describe(request), request, sentAt: new Date(), ...entry }])
     },
     [admin],
+  )
+  const track = useCallback((request: MutationRequest, since: number) => list(request, since, { sending: true }), [list])
+  const add = useCallback(
+    (request: MutationRequest, since: number, reply: Reply<unknown>) => {
+      if (reply.kind === 'refused') list(request, since, { answered: true, settled: settlement(reply) })
+      else if (reply.kind === 'unknown' && reply.code !== undefined) {
+        list(request, since, { code: reply.code, checked: { at: new Date(), text: unsettledText(reply.code) } })
+      } else list(request, since, {})
+    },
+    [list],
+  )
+  const find = useCallback(
+    (match: (request: MutationRequest) => boolean) => items.find((item) => item.admin === admin && !item.settled && match(item.request)),
+    [items, admin],
   )
   const update = useCallback((id: string, change: Partial<Unresolved>) => {
     setItems((list) => list.map((item) => (item.id === id ? { ...item, ...change } : item)))
@@ -71,7 +87,10 @@ export function useOutcomeRegister(admin: string | null): OutcomeRegister & { cl
     lifetime.current++
     setItems([])
   }, [])
-  return useMemo(() => ({ items, lifetime: current, add, settle, update, forget, clear }), [items, current, add, settle, update, forget, clear])
+  return useMemo(
+    () => ({ items, lifetime: current, track, add, settle, find, update, forget, clear }),
+    [items, current, track, add, settle, find, update, forget, clear],
+  )
 }
 
 // UnresolvedChanges lists, at the top of every page, the administrator's
@@ -81,7 +100,8 @@ export function useOutcomeRegister(admin: string | null): OutcomeRegister & { cl
 export function UnresolvedChanges(props: { admin: Admin; name: string; register: OutcomeRegister; canReadHistory: boolean }) {
   const { admin, register, canReadHistory } = props
   const state = useGatewayState()
-  const items = register.items.filter((item) => item.admin === props.name)
+  // A change still waiting for its answer is not listed: its own view shows it.
+  const items = register.items.filter((item) => item.admin === props.name && !item.sending)
   // busy holds the changes being looked up or sent again, each until its own answer.
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
   const mark = (id: string, on: boolean) =>
@@ -146,7 +166,8 @@ export function UnresolvedChanges(props: { admin: Admin; name: string; register:
     const reply = await admin.send(item.request, anyBody)
     mark(item.id, false)
     if (reply.kind === 'unknown') {
-      register.update(item.id, { checked: { at: new Date(), text: `Sent again, and again no answer came (${reply.message}).` } })
+      const text = reply.code === undefined ? `Sent again, and again no answer came (${reply.message}).` : `Sent again. ${unsettledText(reply.code)}`
+      register.update(item.id, { checked: { at: new Date(), text } })
     } else if (reply.kind !== 'aborted') {
       register.update(item.id, { settled: settlement(reply) })
       state.refresh()
@@ -187,7 +208,7 @@ export function UnresolvedChanges(props: { admin: Admin; name: string; register:
             <p>
               <strong>{item.label}</strong> <span className="muted">
                 sent <Time value={item.sentAt.toISOString()} />
-                {item.answered ? '' : ', no answer arrived'}
+                {item.answered ? '' : item.code !== undefined ? `, answered ${item.code}` : ', no answer arrived'}
               </span>
             </p>
             {item.settled ? (

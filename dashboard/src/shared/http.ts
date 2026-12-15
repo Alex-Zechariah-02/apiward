@@ -28,6 +28,14 @@ export interface Question {
 
 const unencodable: Reply<never> = { kind: 'unknown', message: 'the request body could not be encoded as JSON' }
 
+// undecided keeps a keyed change unresolved when the gateway answers
+// STORE_ERROR: it could not read its records, so an earlier send of the same
+// key may have been applied, and a new key could apply the change twice.
+function undecided<T>(reply: Reply<T>): Reply<T> {
+  if (reply.kind !== 'refused' || (reply.outcome?.reason ?? reply.error) !== 'STORE_ERROR') return reply
+  return { kind: 'unknown', message: `the gateway answered HTTP ${reply.status} STORE_ERROR`, code: 'STORE_ERROR' }
+}
+
 // newKey returns a fresh Idempotency-Key (16 to 64 of A-Z a-z 0-9 _ -).
 export function newKey(): string {
   return crypto.randomUUID()
@@ -84,9 +92,11 @@ export function adminClient(csrf: string, signedOut: () => void): Admin {
 
   return {
     get: (path, decode, signal) => call('GET', path, decode, {}, signal),
-    send: (r, decode) => {
+    send: async (r, decode) => {
       const init = prepare(r)
-      return init ? call(r.method, r.path, decode, init) : Promise.resolve(unencodable)
+      if (!init) return unencodable
+      const reply = await call(r.method, r.path, decode, init)
+      return r.key === undefined ? reply : undecided(reply)
     },
     ask: (q, decode, signal) => {
       const init = prepare(q)

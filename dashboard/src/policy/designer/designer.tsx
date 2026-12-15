@@ -433,7 +433,10 @@ export function Designer({
   }
   const unknownNotice = unresolved ? (
     <div role="alert" className="notice tone-unknown">
-      <p>No answer from the gateway: the draft may or may not have been saved.</p>
+      <p>
+        {unresolved.code === undefined ? 'No answer from the gateway' : `The gateway answered ${unresolved.code} and could not read its records`}: the draft may
+        or may not have been saved.
+      </p>
       <button className="btn" type="button" onClick={() => void checkCandidates()}>
         Check
       </button>{' '}
@@ -715,8 +718,8 @@ export function Designer({
               submitted.current = doc
               setDraft((previous) => (previous ? { ...previous, savingKey: key } : previous))
             }}
-            onUnknown={(request, doc) =>
-              setDraft((previous) => (previous && previous.savingKey === request.key ? { ...previous, unresolved: { request, document: doc } } : previous))
+            onUnknown={(request, doc, code) =>
+              setDraft((previous) => (previous && previous.savingKey === request.key ? { ...previous, unresolved: { request, document: doc, code } } : previous))
             }
             changed={changed}
             mutation={mutation}

@@ -17,10 +17,13 @@ export function Problem<T>(props: { reply: Reply<T> }) {
       <div role="alert" className="notice tone-unknown">
         <p className="notice-title">
           <Glyph name="unknown" />
-          No answer from the gateway
+          {r.code === undefined ? 'No answer from the gateway' : undecidedTitle}
         </p>
-        <p>Check that the gateway is running, then refresh. If you were making a change, check whether it was applied before sending it again.</p>
-        <MoreDetails facts={[['Reason', r.message]]} />
+        <p>
+          {r.code === undefined ? 'Check that the gateway is running, then refresh.' : 'The gateway answered, but it could not read its records.'} If you were
+          making a change, check whether it was applied before sending it again.
+        </p>
+        <MoreDetails facts={[['Reason', r.message], ['Error code', r.code]]} />
       </div>
     )
   }
@@ -49,6 +52,9 @@ export function Problem<T>(props: { reply: Reply<T> }) {
     </div>
   )
 }
+
+// undecidedTitle names an answer that left the outcome unknown: the gateway answered, but could not read its records.
+const undecidedTitle = 'Outcome unknown: the gateway could not read its records'
 
 // ShowMore reads the next page of a list, and says why when it cannot.
 export function ShowMore(props: { list: { next?: string; paging: boolean; pageProblem: Reply<unknown> | null; more: () => void } }) {
@@ -129,11 +135,11 @@ export function MutationResult<T>(props: {
             <div role="alert" className="notice tone-unknown">
               <p className="notice-title">
                 <Glyph name="unknown" />
-                No answer from the gateway: outcome unknown
+                {phase.reply.code === undefined ? 'No answer from the gateway: outcome unknown' : undecidedTitle}
               </p>
               <p>
-                The request was sent but no answer arrived. The gateway may or may not have applied it. Refresh to see the current state before doing
-                anything else.
+                {phase.reply.code === undefined ? 'The request was sent but no answer arrived.' : 'The gateway answered, but it could not read its records.'} The
+                gateway may or may not have applied it. Refresh to see the current state before doing anything else.
               </p>
               {phase.request.key !== undefined ? (
                 <p>
@@ -154,6 +160,7 @@ export function MutationResult<T>(props: {
               <MoreDetails
                 facts={[
                   ['Reason', phase.reply.message],
+                  ['Error code', phase.reply.code],
                   ['Request key', phase.request.key],
                 ]}
               />

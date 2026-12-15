@@ -2,10 +2,11 @@
 // page, or the whole document pasted, loaded from a file or started from the
 // active version, then sent to the gateway to check and save.
 
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useContext, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import type { Candidate, Outcome, Revision } from '../shared/api'
 import { decodeStaged } from '../shared/decode'
 import { useMutation } from '../shared/hooks'
+import { Outcomes } from '../shared/register'
 import { readPolicy, sizeProblem, usePolicyLimit } from '../shared/limits'
 import { describedBy, Field } from '../shared/ui'
 import { Confirm } from '../shared/dialogs'
@@ -76,10 +77,14 @@ export function StageForm(props: {
   }, [shown])
   const editor = useRef<HTMLTextAreaElement>(null)
   const mutation = useMutation(props.admin, decodeStaged, props.changed)
-  // unresolved is a save of this same text that got no answer: a new save
-  // would carry a new request key and could store a second draft change.
+  // unresolved is a save of this same text with no definite answer, from this
+  // visit or one before it (the register outlives the page): a new save would
+  // carry a new request key and could store a second draft change.
   const phase = mutation.phase
-  const unresolved = phase.state === 'replied' && phase.reply.kind === 'unknown' && phase.request.rawBody === candidateBody(text)
+  const body = candidateBody(text)
+  const shownUnknown = phase.state === 'replied' && phase.reply.kind === 'unknown' && phase.request.rawBody === body
+  const earlier = useContext(Outcomes)?.find((request) => request.method === 'POST' && request.path === '/admin/candidates' && request.rawBody === body)
+  const unresolved = shownUnknown || earlier !== undefined
   // limit is the gateway's own policy size limit; until it is read, only the gateway checks the size.
   const limit = usePolicyLimit(props.admin)
   const [fileProblem, setFileProblem] = useState('')
@@ -212,10 +217,21 @@ export function StageForm(props: {
               {mutation.pending ? 'Saving…' : 'Save Draft and Check'}
             </button>
           </div>
-          {unresolved ? (
-            <p className="hint">
-              The last save of this document got no answer. Send the identical request again below, or change the document to save it as a new draft.
+          {earlier?.sending && !mutation.pending ? (
+            <p className="hint" role="status">
+              A save of this document sent earlier is still waiting for the gateway's answer.
             </p>
+          ) : unresolved && !mutation.pending ? (
+            <div className="hint">
+              <p>The last save of this document has an unknown outcome. Send the identical request again, or change the document to save it as a new draft.</p>
+              {earlier && !shownUnknown ? (
+                <div className="actions">
+                  <button type="button" className="btn" onClick={() => void mutation.run(earlier.request)}>
+                    Send the Identical Request Again
+                  </button>
+                </div>
+              ) : null}
+            </div>
           ) : null}
           </form>
       </details>

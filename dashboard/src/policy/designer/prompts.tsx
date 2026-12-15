@@ -16,8 +16,8 @@ export function SaveDialog(props: {
   stageConfirm: boolean
   setStageConfirm: (value: boolean) => void
   onSubmit: (document: Policy, key: string) => void
-  // onUnknown receives a save that got no answer, with the document it sent.
-  onUnknown: (request: MutationRequest, document: Policy) => void
+  // onUnknown receives a save with no definite answer, with the document it sent and the gateway's code if it answered.
+  onUnknown: (request: MutationRequest, document: Policy, code?: string) => void
   changed: ReturnType<typeof changes>
   mutation: Mutation<Staged>
   canStage: boolean
@@ -39,7 +39,7 @@ export function SaveDialog(props: {
         // The note said nothing was saved yet; the save's own answer replaces it.
         setTemplateNote('')
         void mutation.run(request).then((reply) => {
-          if (reply?.kind === 'unknown') onUnknown(request, document)
+          if (reply?.kind === 'unknown') onUnknown(request, document, reply.code)
         })
       }}
     >

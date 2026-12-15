@@ -1,10 +1,12 @@
 // Shared Dashboard hooks: scoped server reads, paged lists, polling with
-// inactivity pause, serialized mutations and the outcome register.
+// inactivity pause, and serialized mutations that report keyed changes to the
+// outcome register (register.ts).
 
-import { createContext, useCallback, useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { Admin } from './http'
 import type { MutationRequest, Outcome, Reply } from './api'
 import { decodePage, type Decoder } from './decode'
+import { Outcomes } from './register'
 
 function sameDeps(a: unknown[], b: unknown[]): boolean {
   return a.length === b.length && a.every((value, i) => Object.is(value, b[i]))
@@ -216,9 +218,10 @@ type Phase<T> =
 // server's reply only; after any definite reply the view rereads its data.
 // An unanswered request stays "outcome unknown" until the administrator
 // refreshes or deliberately resends the identical request, and one that
-// carries a request key is also listed on every page until its outcome is
-// known (Outcomes). A refusal that arrives after its view was left is listed
-// there too, because the view that would have shown it is gone. run resolves
+// carries a request key is tracked by the register while it waits and listed
+// on every page until its outcome is known (Outcomes). A refusal that arrives
+// after its view was left is listed there too, because the view that would
+// have shown it is gone. run resolves
 // with the reply (nothing when another request was already in flight), also
 // after the view was left.
 export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSettled: (reply: Reply<T>, request: MutationRequest) => void) {
@@ -242,14 +245,14 @@ export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSet
     // administrator signs out before the answer arrives, the answer belongs
     // to a page state that no longer exists and changes nothing on screen.
     const since = outcomes?.lifetime()
+    if (outcomes && since !== undefined && request.key !== undefined) outcomes.track(request, since)
     const reply = await admin.send(request, decode)
     busy.current = false
     if (outcomes && since !== outcomes.lifetime()) return reply
     setPhase({ state: 'replied', request, reply })
     if (outcomes && since !== undefined && request.key !== undefined) {
-      if (reply.kind === 'unknown') outcomes.add(request, since)
-      else if (reply.kind === 'refused' && !shown.current) outcomes.add(request, since, reply)
-      else if (reply.kind === 'ok' || reply.kind === 'refused') outcomes.settle(request, since)
+      if (reply.kind === 'unknown' || (reply.kind === 'refused' && !shown.current)) outcomes.add(request, since, reply)
+      else outcomes.settle(request, since)
     }
     if (reply.kind !== 'unknown') onSettled(reply, request)
     return reply
@@ -264,36 +267,3 @@ export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSet
 }
 
 export type Mutation<T> = ReturnType<typeof useMutation<T>>
-
-// Unresolved is a change that was sent but got no answer, or whose refusal
-// arrived after its view was left. It is kept in this page's memory only,
-// never in browser storage.
-export interface Unresolved {
-  // id is the transition the gateway records it under.
-  id: string
-  admin: string
-  label: string
-  request: MutationRequest
-  sentAt: Date
-  // answered says the gateway did answer, after the view was left.
-  answered?: boolean
-  // checked is the latest look-up that could not settle it.
-  checked?: { at: Date; text: string }
-  settled?: { tone: 'ok' | 'pending' | 'refused'; text: ReactNode }
-}
-
-export interface OutcomeRegister {
-  items: Unresolved[]
-  // lifetime changes each time the register is cleared by signing out. A
-  // request records it when sent and passes it back with its answer, so an
-  // answer from before the clear is ignored.
-  lifetime(): number
-  // add lists a change with no answer, or with the refusal its view missed.
-  add(request: MutationRequest, since: number, refusal?: Reply<unknown>): void
-  // settle drops a change whose view received a definite answer.
-  settle(request: MutationRequest, since: number): void
-  update(id: string, change: Partial<Unresolved>): void
-  forget(id: string): void
-}
-
-export const Outcomes = createContext<OutcomeRegister | null>(null)
