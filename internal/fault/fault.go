@@ -74,11 +74,12 @@ func CrashPoint(name string) {
 // exists), a failed sync after any write,
 // and, for a batch holding an admission, a write of half the data, a crash
 // after half the data (a torn write), a crash between write and sync, or a
-// sync delayed past the acknowledgement wait; or a failed write of a batch
-// holding a request outcome or the outcome of a publishing transition. The
-// writer may also be held before it writes; see holdAudit.
+// sync held while the file GATEWAY_SYNC_HOLD names exists; or a failed write
+// of a batch holding a request outcome or the outcome of a publishing
+// transition. The writer may also be held before it writes, while the file
+// GATEWAY_AUDIT_HOLD names exists; see hold.
 func WriteAudit(file *os.File, data []byte, offset int64, sync func(*os.File) error) error {
-	holdAudit()
+	hold("GATEWAY_AUDIT_HOLD")
 	admission := bytes.Contains(data, []byte(`"kind":"request.admitted"`))
 	outcome := bytes.Contains(data, []byte(`"kind":"request.forwarded"`))
 	published := false
@@ -113,7 +114,7 @@ func WriteAudit(file *os.File, data []byte, offset int64, sync func(*os.File) er
 		case faultEnabled("audit-crash-before-sync") && admission:
 			os.Exit(ExitCode)
 		case faultEnabled("audit-slow-sync") && admission:
-			time.Sleep(3 * time.Second)
+			hold("GATEWAY_SYNC_HOLD")
 		}
 		return sync(file)
 	})
@@ -139,20 +140,19 @@ func reserveExists(file *os.File, suffix string) bool {
 // what the test counted.
 const holdLimit = 2 * time.Minute
 
-// holdAudit holds the writer before a write while the file GATEWAY_AUDIT_HOLD
-// names exists, so a test can queue events behind a writer held at a known
-// point and decide when it continues. Once held, the writer creates the
-// file's ".held" companion and waits, for at most holdLimit, for the hold
-// file to go away.
-func holdAudit() {
-	hold := os.Getenv("GATEWAY_AUDIT_HOLD")
-	if hold == "" {
+// hold holds the audit writer while the file the environment variable
+// names exists, so a test can stop the writer at a known point and decide
+// when it continues. Once held, the writer creates the file's ".held"
+// companion and waits, for at most holdLimit, for the hold file to go away.
+func hold(variable string) {
+	path := os.Getenv(variable)
+	if path == "" {
 		return
 	}
-	if _, err := os.Stat(hold); err != nil {
+	if _, err := os.Stat(path); err != nil {
 		return
 	}
-	if err := os.WriteFile(hold+".held", nil, 0o600); err != nil {
+	if err := os.WriteFile(path+".held", nil, 0o600); err != nil {
 		os.Exit(ExitCode)
 	}
 	ticker := time.NewTicker(10 * time.Millisecond)
@@ -160,7 +160,7 @@ func holdAudit() {
 	timer := time.NewTimer(holdLimit)
 	defer timer.Stop()
 	for {
-		if _, err := os.Stat(hold); err != nil {
+		if _, err := os.Stat(path); err != nil {
 			return
 		}
 		select {

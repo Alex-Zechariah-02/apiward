@@ -17,6 +17,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/forward"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/timetest"
 )
 
 // Failures before any response are answered by the gateway with a bounded,
@@ -276,7 +277,10 @@ func TestNativeForwardingRecordsUpstreamTime(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	serveNative(e, e.Policy(e.A, false), forwardTimeouts)
 	e.A.Handle = func(w http.ResponseWriter, r *http.Request) bool {
-		time.Sleep(35 * time.Millisecond)
+		if err := timetest.Elapse(r.Context(), 35*time.Millisecond); err != nil {
+			t.Errorf("the upstream pause ended early: %v", err)
+			return true
+		}
 		w.WriteHeader(http.StatusOK)
 		return true
 	}

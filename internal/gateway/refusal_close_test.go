@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/timetest"
 )
 
 func TestRefusalReachesClientStillSendingBody(t *testing.T) {
@@ -40,7 +41,10 @@ func TestRefusalReachesClientStillSendingBody(t *testing.T) {
 			t.Fatalf("attempt %d: sending: %v", attempt, err)
 		}
 		// A loaded client reads its reply some time after sending.
-		time.Sleep(300 * time.Millisecond)
+		if err := timetest.Elapse(t.Context(), 300*time.Millisecond); err != nil {
+			conn.Close()
+			t.Fatalf("attempt %d: %v", attempt, err)
+		}
 		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 		if err != nil {
 			conn.Close()

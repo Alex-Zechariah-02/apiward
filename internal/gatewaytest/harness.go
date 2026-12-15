@@ -233,6 +233,7 @@ func faultEnv() []string {
 		"GATEWAY_RATE_CLOCK=",
 		"GATEWAY_WALL_OFFSET=",
 		"GATEWAY_AUDIT_HOLD=",
+		"GATEWAY_SYNC_HOLD=",
 		"FIXTURE_FAULT=",
 	}
 }

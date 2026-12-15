@@ -13,6 +13,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/timetest"
 )
 
 // Counter identity and transitions: the counter belongs to the operation and
@@ -205,7 +206,9 @@ func TestClockMovesForward(t *testing.T) {
 	if wall := time.Now().UnixMilli(); first < wall-1000 || first > wall+1000 {
 		t.Fatalf("clock reads %d, wall clock %d", first, wall)
 	}
-	time.Sleep(20 * time.Millisecond)
+	if err := timetest.Elapse(t.Context(), 20*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
 	if later := clock.now(); later < first+20 {
 		t.Fatalf("20 ms later the clock reads %d, want at least %d", later, first+20)
 	}

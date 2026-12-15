@@ -30,6 +30,7 @@ func layerTable() map[string][]string {
 		"connections": nil,
 		"monitor":     {"policy", "compile", "audit"},
 		"issuertest":  nil,
+		"timetest":    nil,
 		"storetest":   {"policy", "store"},
 		"pipeline":    {"fault", "filecheck", "policy", "compile", "forward", "store", "audit", "monitor"},
 		"controller":  {"fault", "policy", "compile", "forward", "store", "audit", "session", "monitor", "pipeline", "connections"},
@@ -62,7 +63,7 @@ func exposedTable() map[string][]string {
 // production code never.
 func supportPackage(name string) bool {
 	switch name {
-	case "issuertest", "storetest", "gatewaytest", "demoports", "testfixture":
+	case "issuertest", "storetest", "gatewaytest", "demoports", "testfixture", "timetest":
 		return true
 	}
 	return false

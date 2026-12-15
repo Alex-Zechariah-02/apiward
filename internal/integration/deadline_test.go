@@ -14,6 +14,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/timetest"
 )
 
 // With no request at all, the controller rolls back an expired
@@ -50,7 +51,9 @@ func TestTimeoutWithoutTraffic(t *testing.T) {
 	if code, _, body := e.Resolve(harness, "rollback", withdrawn.Provisional, gatewaytest.RevisionTag(kept.Provisional), "quiet-timeout-03-rollback"); code != http.StatusOK {
 		t.Fatalf("rollback: %d %s", code, body)
 	}
-	time.Sleep(time.Until(withdrawn.Deadline.Add(1500 * time.Millisecond)))
+	if err := timetest.Elapse(t.Context(), time.Until(withdrawn.Deadline.Add(1500*time.Millisecond))); err != nil {
+		t.Fatal(err)
+	}
 	if s := e.Status(); s.Confirmed != kept.Provisional || s.Provisional != 0 || s.Revision != kept.Provisional {
 		t.Fatalf("status after the stale deadlines: %+v", s)
 	}

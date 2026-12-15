@@ -108,7 +108,7 @@ func TestFaultInjectionOnlyInFaultBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"GATEWAY_FAULT", "GATEWAY_HOLD_PATH", "GATEWAY_HOLD_FILE", "GATEWAY_HOLD_RELEASE", "GATEWAY_RATE_CLOCK", "GATEWAY_WALL_OFFSET", "GATEWAY_AUDIT_HOLD"} {
+	for _, name := range []string{"GATEWAY_FAULT", "GATEWAY_HOLD_PATH", "GATEWAY_HOLD_FILE", "GATEWAY_HOLD_RELEASE", "GATEWAY_RATE_CLOCK", "GATEWAY_WALL_OFFSET", "GATEWAY_AUDIT_HOLD", "GATEWAY_SYNC_HOLD"} {
 		if bytes.Contains(plain, []byte(name)) {
 			t.Errorf("the production binary contains %s", name)
 		}

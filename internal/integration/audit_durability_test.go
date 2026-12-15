@@ -24,18 +24,25 @@ func TestAdmissionWaitsForDurableAudit(t *testing.T) {
 		e := gatewaytest.NewEnv(t)
 		e.WriteConfig(gatewaytest.ConfigOptions{Audit: map[string]any{"audit_timeout": "1s"}})
 		gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
-		e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-slow-sync")
+		hold := filepath.Join(e.Dir, "sync-hold")
+		if err := os.WriteFile(hold, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-slow-sync", "GATEWAY_SYNC_HOLD="+hold)
 
 		started := time.Now()
 		resp, body := e.Exchange(http.MethodGet, "/a/x", "", "")
 		_, id := gatewaytest.RequestID(resp, body)
 		if resp.StatusCode != http.StatusServiceUnavailable || time.Since(started) > 2500*time.Millisecond {
-			t.Fatalf("slow sync: %d after %v", resp.StatusCode, time.Since(started))
+			t.Fatalf("held sync: %d after %v", resp.StatusCode, time.Since(started))
 		}
 		e.AssertReceipts(0, 0, 0)
-		// The admission record becomes durable later; it is followed by the
-		// AUDIT rejection, never by a forwarded outcome. The writer is still
-		// in its delayed sync, so the rejection lands a few seconds later.
+		// The writer waits before its sync until the hold file goes. Then the
+		// admission record becomes durable, followed by the AUDIT rejection,
+		// never by a forwarded outcome.
+		if err := os.Remove(hold); err != nil {
+			t.Fatal(err)
+		}
 		events := e.RequestEvents(id, 2)
 		if len(events) != 2 || events[0]["kind"] != "request.admitted" || events[1]["kind"] != "request.rejected" || events[1]["stage"] != "AUDIT" {
 			t.Fatalf("events %v", events)
