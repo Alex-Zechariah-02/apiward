@@ -156,7 +156,7 @@ func TestFetchCommittedBlockWithPendingOutcome(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-fail-published")
 	admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 	code, body, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", `{"reason":"outcome pending"}`, "Idempotency-Key", "block-outcome-pending")
-	if code != http.StatusServiceUnavailable || body != `{"error":"outcome_audit_pending","outcome":"committed"}` {
+	if code != http.StatusServiceUnavailable || strings.TrimSpace(body) != `{"error":"outcome_audit_pending","outcome":"committed"}` {
 		t.Fatalf("committed block with a lost outcome event: %d %s", code, body)
 	}
 	e.Stop()
