@@ -4,10 +4,31 @@
 import { createContext, type ReactNode } from 'react'
 import type { MutationRequest, Reply } from './api'
 
-// Unresolved is a change that was sent and has no definite answer yet: one
-// still waiting for its answer (sending), one whose answer was lost or left
-// its outcome unknown, or one whose refusal arrived after its view was left.
-// It is kept in this page's memory only, never in browser storage.
+// Settled is a definite result: its tone and the words that report it.
+export interface Settled {
+  tone: 'ok' | 'pending' | 'refused'
+  text: ReactNode
+}
+
+// Checked is a look-up or resend that could not settle a change, and when it ran.
+export interface Checked {
+  at: Date
+  text: string
+}
+
+// Phase is where a tracked change stands. sending: its request waits for its
+// answer, which its own view shows, so it is not listed. open: the answer was
+// lost or left the outcome unknown; code is the gateway's answer when one
+// arrived. settled: a definite result, final for its transition; answered
+// says the gateway refused it after its view was left.
+export type Phase =
+  | { kind: 'sending' }
+  | { kind: 'open'; code?: string; checked?: Checked }
+  | { kind: 'settled'; result: Settled; answered: boolean; code?: string }
+
+// Unresolved is a change that was sent and has no definite answer yet, or
+// whose result is listed until dismissed. It is kept in this page's memory
+// only, never in browser storage.
 export interface Unresolved {
   // id is the transition the gateway records it under.
   id: string
@@ -15,15 +36,7 @@ export interface Unresolved {
   label: string
   request: MutationRequest
   sentAt: Date
-  // sending says the request is still waiting for its answer; it is not listed until that answer is lost.
-  sending?: boolean
-  // code is the gateway's answer that left the outcome unknown, when one arrived.
-  code?: string
-  // answered says the gateway did answer, after the view was left.
-  answered?: boolean
-  // checked is the latest look-up that could not settle it.
-  checked?: { at: Date; text: string }
-  settled?: { tone: 'ok' | 'pending' | 'refused'; text: ReactNode }
+  phase: Phase
 }
 
 export interface OutcomeRegister {
@@ -40,7 +53,10 @@ export interface OutcomeRegister {
   settle(request: MutationRequest, since: number): void
   // find returns the signed-in administrator's change with no definite answer that match picks, if any.
   find(match: (request: MutationRequest) => boolean): Unresolved | undefined
-  update(id: string, change: Partial<Unresolved>): void
+  // check records a look-up or resend that left an open change open; a send in flight or a result is kept.
+  check(id: string, checked: Checked): void
+  // resolve records a definite result found for a change; an earlier result is kept.
+  resolve(id: string, result: Settled): void
   forget(id: string): void
 }
 

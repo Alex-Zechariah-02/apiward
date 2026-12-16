@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { committedAnyway, type Outcome, type Reply } from './api'
-import { committedMessage, message } from './messages'
+import { committedMessage, refusedMessage } from './messages'
 import type { Mutation } from './hooks'
 import { Glyph, MoreDetails } from './ui'
 
@@ -33,7 +33,7 @@ export function Problem<T>(props: { reply: Reply<T> }) {
   // A committed change whose audit record or publication failed is
   // reported with an error status, but it was applied: never "Refused".
   const committed = committedAnyway(r)
-  const words = committed ? committedMessage(code) : message(code)
+  const words = committed ? committedMessage(code) : refusedMessage(code)
   return (
     <div role="alert" className={`notice ${committed ? 'tone-pending' : 'tone-refused'}`}>
       <p className="notice-title">
@@ -144,7 +144,8 @@ export function MutationResult<T>(props: {
               {phase.request.key !== undefined ? (
                 <p>
                   Sending the identical request again is safe: it carries the same request key, so the gateway returns its recorded result
-                  or applies it once. Until its outcome is known it stays listed at the top of every page.
+                  or applies it once. The gateway drops that record after many newer changes (for a draft save, 100 newer unused drafts),
+                  so after that, check History before sending it again. Until its outcome is known it stays listed at the top of every page.
                 </p>
               ) : null}
               <div className="actions">

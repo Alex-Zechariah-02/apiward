@@ -31,17 +31,25 @@ const unencodable: Reply<never> = { kind: 'unknown', message: 'the request body 
 // sent holds each keyed request once sent: sending the same request again is a resend.
 const sent = new WeakSet<MutationRequest>()
 
+// unstored are the rejection reasons the gateway gives without storing a
+// disposition under the request key: a store failure, a gateway not ready,
+// or a security log that refused the change's first record.
+const unstored = new Set(['STORE_ERROR', 'UNAVAILABLE', 'AUDIT_UNAVAILABLE'])
+
 // undecided keeps a keyed change unresolved unless its answer settles it: a
-// success, a committed receipt, a rejection the gateway recorded for this
-// key, or a 4xx refusal of a first send. A 5xx (store, readiness, security
-// log) may follow an applied earlier send of the same key, and a resend can be
-// refused before the gateway looks the key up, so neither says whether the
-// change was applied, and a new key could apply it twice.
+// success, a committed receipt, or a rejection the gateway stored under the
+// key. A first send's refusal also settles it, except a store failure, which
+// may follow a commit, and a 5xx that names no outcome. A resend may follow
+// an applied earlier send of the same key and can be refused before the
+// gateway looks the key up, so only a stored rejection settles it: a new key
+// could apply the change twice.
 function undecided<T>(reply: Reply<T>, resend: boolean): Reply<T> {
   if (reply.kind !== 'refused' || committedAnyway(reply)) return reply
   const code = reply.outcome?.reason ?? reply.error
-  const recorded = reply.outcome?.outcome === 'rejected' && code.toUpperCase() !== 'STORE_ERROR'
-  if (recorded || (reply.status < 500 && !resend)) return reply
+  const rejected = reply.outcome?.outcome === 'rejected'
+  if (rejected && !unstored.has(code.toUpperCase())) return reply
+  const first = rejected ? code.toUpperCase() !== 'STORE_ERROR' : reply.status < 500
+  if (first && !resend) return reply
   return { kind: 'unknown', message: `the gateway answered HTTP ${reply.status} ${code}`, code }
 }
 

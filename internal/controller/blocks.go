@@ -17,12 +17,27 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
-func controlError(code string) json.RawMessage {
-	body, err := json.Marshal(map[string]string{"error": code})
+// controlError is a control change's error body. outcome is the disposition
+// stored under the change's transition; an empty one is left out.
+func controlError(code, outcome string) json.RawMessage {
+	fields := map[string]string{"error": code}
+	if outcome != "" {
+		fields["outcome"] = outcome
+	}
+	body, err := json.Marshal(fields)
 	if err != nil {
 		panic(fmt.Errorf("encoding a control error: %w", err))
 	}
 	return body
+}
+
+// stored is the disposition o reports as stored under its transition, or
+// empty for a refusal made without one: a store or readiness failure.
+func stored(o Outcome) string {
+	if o.Reason == reasonStoreError || o.Reason == reasonUnavailable {
+		return ""
+	}
+	return o.Outcome
 }
 
 // replayControl uses the existing actor-scoped transition identity and digest;
@@ -31,26 +46,26 @@ func controlError(code string) json.RawMessage {
 func (c *Controller) replayControl(ctx context.Context, t store.TransitionRecord) (json.RawMessage, int, bool) {
 	if !c.ready() {
 		c.unavailableOutcome(t.ID, t.Actor)
-		return controlError("gateway_unavailable"), http.StatusServiceUnavailable, true
+		return controlError("gateway_unavailable", ""), http.StatusServiceUnavailable, true
 	}
 	outcome, status, done := c.replay(ctx, t)
 	if !done {
 		return nil, 0, false
 	}
 	if status != http.StatusOK {
-		return controlError(strings.ToLower(outcome.Reason)), status, true
+		return controlError(strings.ToLower(outcome.Reason), stored(outcome)), status, true
 	}
 	body, err := c.store.ControlResult(ctx, t.ID)
 	if err != nil {
 		c.storeFailure(t.ID, err)
-		return controlError("gateway_unavailable"), http.StatusServiceUnavailable, true
+		return controlError("gateway_unavailable", ""), http.StatusServiceUnavailable, true
 	}
 	return body, status, true
 }
 
 func (c *Controller) rejectControl(ctx context.Context, t store.TransitionRecord, reason string, now time.Time) (json.RawMessage, int) {
 	outcome, status := c.reject(ctx, t, reason, "", now)
-	return controlError(strings.ToLower(outcome.Reason)), status
+	return controlError(strings.ToLower(outcome.Reason), stored(outcome)), status
 }
 
 // command is one control change: its transition, the receipt it answers
@@ -70,15 +85,15 @@ func (c *Controller) finishControl(ctx context.Context, cmd command, now time.Ti
 	t := cmd.record
 	body, err := json.Marshal(cmd.receipt)
 	if err != nil {
-		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
+		return controlError("gateway_unavailable", ""), http.StatusServiceUnavailable
 	}
 	if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: t.Actor}); err != nil {
-		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
+		return controlError("gateway_unavailable", ""), http.StatusServiceUnavailable
 	}
 	fault.CrashPoint("before-commit")
 	if err := c.store.CommitControl(ctx, t, body, cmd.change, now); err != nil {
 		c.commitFailure(ctx, t.ID, err)
-		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
+		return controlError("gateway_unavailable", ""), http.StatusServiceUnavailable
 	}
 	fault.CrashPoint("after-commit")
 	cmd.publish()
@@ -94,7 +109,7 @@ func (c *Controller) finishControl(ctx context.Context, cmd command, now time.Ti
 	if status != http.StatusOK {
 		// The change is committed and in force; only its outcome event is
 		// missing, which "gateway_unavailable" would deny.
-		return controlError(strings.ToLower(outcome.Reason)), status
+		return controlError(strings.ToLower(outcome.Reason), stored(outcome)), status
 	}
 	return body, status
 }
@@ -109,7 +124,7 @@ func checkUnblock[T store.BlockedAccount | store.BlockedAddress](ctx context.Con
 	}
 	tag, err := store.BlockTag(entry)
 	if err != nil {
-		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
+		return controlError("gateway_unavailable", ""), http.StatusServiceUnavailable
 	}
 	if tag != *match {
 		return c.rejectControl(ctx, t, reasonPrecondition, now)
@@ -126,7 +141,7 @@ func (c *Controller) changeBlock(ctx context.Context, t store.TransitionRecord, 
 	now := c.clock.Now().UTC().Truncate(time.Millisecond)
 	current := c.blocked.Load()
 	if current == nil {
-		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
+		return controlError("gateway_unavailable", ""), http.StatusServiceUnavailable
 	}
 	previous, found := current.Find(t.Target)
 	var next store.BlockedAccounts
@@ -169,7 +184,7 @@ func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord
 	now := c.clock.Now().UTC().Truncate(time.Millisecond)
 	current := c.addresses.Load()
 	if current == nil {
-		return controlError("gateway_unavailable"), http.StatusServiceUnavailable
+		return controlError("gateway_unavailable", ""), http.StatusServiceUnavailable
 	}
 	next := make(map[string]store.BlockedAddress, len(current.list))
 	maps.Copy(next, current.list)

@@ -216,6 +216,17 @@ export function committedMessage(code: string): Message {
   }
 }
 
+// refusedMessage words a refusal the gateway stored. Its security log record
+// may still be missing: that answer's code, OUTCOME_AUDIT_PENDING, is also
+// the code of a committed change, so a refusal gets its own words for it.
+export function refusedMessage(code: string): Message {
+  if (code.toUpperCase() !== 'OUTCOME_AUDIT_PENDING') return message(code)
+  return {
+    title: 'Refused, and the security log could not record the refusal yet',
+    action: 'Nothing was changed. The gateway refuses requests until the security log records it, and it retries by itself.',
+  }
+}
+
 // explain is a code's message as one sentence, for hints and lists.
 export function explain(code: string): string {
   const m = message(code)

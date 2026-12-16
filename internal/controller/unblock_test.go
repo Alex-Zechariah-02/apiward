@@ -3,6 +3,8 @@ package controller
 
 import (
 	"database/sql"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"testing"
@@ -77,13 +79,18 @@ func TestUnblockPrecondition(t *testing.T) {
 			}
 			old := block("original")
 			current := block("replacement")
-			remove("stale", old, http.StatusPreconditionFailed)
+			const refusal = `{"error":"precondition_failed","outcome":"rejected"}`
+			if body := remove("stale", old, http.StatusPreconditionFailed); body != refusal {
+				t.Fatalf("stale delete answered %s, want %s", body, refusal)
+			}
 			refused, found, err := c.store.Transition(ctx, "stale")
 			if err != nil || !found || refused.Reason != reasonPrecondition || !refused.Audited {
 				t.Fatalf("missing audited precondition refusal: %+v, %v", refused, err)
 			}
 			first := remove("match", current, http.StatusOK)
-			remove("stale", old, http.StatusPreconditionFailed)
+			if body := remove("stale", old, http.StatusPreconditionFailed); body != refusal {
+				t.Fatalf("stale delete replay answered %s, want %s", body, refusal)
+			}
 			remove("missing", current, http.StatusNotFound)
 			remove("absent", "", http.StatusNotFound)
 			next := block("again")
@@ -102,5 +109,46 @@ func TestUnblockPrecondition(t *testing.T) {
 			}
 			remove("gone", "", http.StatusNotFound)
 		})
+	}
+}
+
+// A stale unblock whose refusal the security log cannot record answers the
+// code a committed change also answers, so its body names the stored
+// rejection: the client must never read it as applied.
+func TestUnblockRefusalWithPendingRecordSaysRejected(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	storetest.Seed(t, e.database, storetest.Protected(), storetest.Options{Administrator: "root"})
+	c, err := Prepare(e.controllerConfig(), slog.New(slog.DiscardHandler))
+	if err == nil {
+		err = c.Open()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The refusal's record is lost on purpose, so the stop must report it.
+	t.Cleanup(func() {
+		if err := c.Stop(); err == nil {
+			t.Error("stop reported a complete security log after a lost record")
+		}
+	})
+	ctx := t.Context()
+	const target = "cust-002"
+	if body, code := c.Block(ctx, store.TransitionRecord{ID: "block", Actor: "root", Target: target, Digest: "block"}, "reviewed"); code != http.StatusOK {
+		t.Fatalf("block: %d %s", code, body)
+	}
+	stale := `"00"`
+	digest, err := store.Digest(store.KindAccountUnblock, target, sql.NullInt64{}, &stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.audit.Fail(errors.New("injected security log failure"))
+	body, code := c.Unblock(ctx, store.TransitionRecord{ID: "stale", Actor: "root", Target: target, Digest: digest}, &stale)
+	const want = `{"error":"outcome_audit_pending","outcome":"rejected"}`
+	if code != http.StatusServiceUnavailable || string(body) != want {
+		t.Fatalf("stale unblock with an unrecorded refusal: %d %s, want 503 %s", code, body, want)
+	}
+	if _, blocked := c.Blocked().Find(target); !blocked {
+		t.Fatal("the refused unblock removed the block")
 	}
 }

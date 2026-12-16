@@ -239,10 +239,12 @@ export type MutationRequest =
   | (MutationBase & { rawBody: string; body?: undefined })
 
 // committedAnyway says whether a non-success answer still reports a
-// committed change: in force but not yet recorded in the audit log, or
-// stored but not activated. Such a change is never shown as refused.
-export function committedAnyway(reply: { error: string; outcome?: Outcome }): boolean {
-  return reply.outcome?.outcome === 'committed' || reply.error.toUpperCase() === 'OUTCOME_AUDIT_PENDING'
+// committed change: in force but not yet recorded in the security log, or
+// stored but not activated. Such a change is never shown as refused. Only the
+// answer's outcome says so: a refusal whose own record is missing carries
+// the same code, OUTCOME_AUDIT_PENDING.
+export function committedAnyway(reply: { outcome?: Outcome }): boolean {
+  return reply.outcome?.outcome === 'committed'
 }
 
 // describe names a state-changing request in plain words, for the list of
@@ -252,7 +254,7 @@ export function describe(request: MutationRequest): string {
   // Admin API paths are /admin/<resource>/<id>/<action>.
   const [, , resource, id, action] = request.path.split('/')
   const name = id === undefined ? '' : decodeURIComponent(id)
-  if (resource === 'candidates') return request.method === 'DELETE' ? `Withdraw draft change ${name}` : 'Save a draft change'
+  if (resource === 'candidates') return request.method === 'DELETE' ? `Withdraw draft change ${name}` : saveLabel(request.ifMatch)
   if (resource === 'provisional') {
     if (id === 'confirm') return `Keep version ${body.revision}`
     if (id === 'rollback') return `Undo version ${body.revision}`
@@ -263,6 +265,13 @@ export function describe(request: MutationRequest): string {
   if (resource === 'blocked-addresses') return request.method === 'DELETE' ? `Unblock address ${name}` : `Block address ${name}`
   if (resource === 'keys' && id === 'reload' && action === undefined) return 'Reload the signing keys'
   return `${request.method} ${request.path}`
+}
+
+// saveLabel names a draft save by the version it was based on, so a save
+// whose base is no longer active is not mistaken for one on the new version.
+function saveLabel(ifMatch: string | undefined): string {
+  const base = ifMatch?.match(/^"r(\d+)"$/)?.[1]
+  return base === undefined || base === '0' ? 'Save a draft change' : `Save a draft change based on version ${base}`
 }
 
 export const historyPageSize = 100

@@ -3,7 +3,7 @@
 // active version, then sent to the gateway to check and save.
 
 import { useContext, useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import type { Candidate, Outcome, Revision } from '../shared/api'
+import type { Candidate, MutationRequest, Outcome, Revision } from '../shared/api'
 import { decodeStaged } from '../shared/decode'
 import { useMutation } from '../shared/hooks'
 import { Outcomes } from '../shared/register'
@@ -77,13 +77,15 @@ export function StageForm(props: {
   }, [shown])
   const editor = useRef<HTMLTextAreaElement>(null)
   const mutation = useMutation(props.admin, decodeStaged, props.changed)
-  // unresolved is a save of this same text with no definite answer, from this
-  // visit or one before it (the register outlives the page): a new save would
-  // carry a new request key and could store a second draft change.
+  // unresolved is a save of this same text on this same base version with no
+  // definite answer, from this visit or one before it (the register outlives
+  // the page): a new save would carry a new request key and could store a
+  // second draft change. A save on another base is a different change.
   const phase = mutation.phase
   const body = candidateBody(text)
-  const shownUnknown = phase.state === 'replied' && phase.reply.kind === 'unknown' && phase.request.rawBody === body
-  const earlier = useContext(Outcomes)?.find((request) => request.method === 'POST' && request.path === '/admin/candidates' && request.rawBody === body)
+  const same = (request: MutationRequest) => request.rawBody === body && request.ifMatch === base
+  const shownUnknown = phase.state === 'replied' && phase.reply.kind === 'unknown' && same(phase.request)
+  const earlier = useContext(Outcomes)?.find((request) => request.method === 'POST' && request.path === '/admin/candidates' && same(request))
   const unresolved = shownUnknown || earlier !== undefined
   // limit is the gateway's own policy size limit; until it is read, only the gateway checks the size.
   const limit = usePolicyLimit(props.admin)
@@ -217,7 +219,7 @@ export function StageForm(props: {
               {mutation.pending ? 'Saving…' : 'Save Draft and Check'}
             </button>
           </div>
-          {earlier?.sending && !mutation.pending ? (
+          {earlier?.phase.kind === 'sending' && !mutation.pending ? (
             <p className="hint" role="status">
               A save of this document sent earlier is still waiting for the gateway's answer.
             </p>

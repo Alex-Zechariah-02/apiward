@@ -56,8 +56,11 @@ The administrator Dashboard: a React and TypeScript single-page application that
 - A notification bar names what changed between status reads: a trial starting or ending, temporary rules added or ended, signing keys reloaded, a security log that cannot be written. It makes no requests of its own.
 - A notice stays until dismissed or another page opens; a problem stays on every page until dismissed.
 - Every change is confirmed in a dialog that states its consequence.
-- A change whose answer is lost is reported as an unknown outcome and never resent by itself; an explicit resend reuses its idempotency key, so the gateway applies it at most once.
+- A change whose answer is lost is reported as an unknown outcome and never resent by itself; an explicit resend reuses its idempotency key, so the gateway applies it at most once while it keeps the first attempt's record.
+- Limit: the gateway drops that record with old history. A draft save's record goes when 100 newer unused drafts exist; a block, unblock or key reload's goes after `gateway.history_keep` newer changes that published no version ([settings](settings.md)). A resend after that is treated as a new change, so the resend hint says to check History first.
 - A resend with the same idempotency key gets the first answer: the outcome, the reason and, for a refusal, the field it named.
+- An error answer to a change names its stored outcome when the gateway has one: `committed` is shown as "Applied, but …", `rejected` as refused. An error that names none after a resend, such as a store failure or a gateway not ready, leaves the outcome unknown.
+- A draft save is matched to an earlier save by its document and the version it was based on; the list of unknown outcomes names that version.
 - Every refusal, warning and unknown outcome has a plain title, what to do next, and a collapsed **More Details** with the exact error code, HTTP status, field and IDs, each copyable; a copy the browser refuses says **Copy Failed**.
 - "Refused", "Applied, but …" and "No answer from the gateway" stay distinct.
 
