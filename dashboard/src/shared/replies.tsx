@@ -141,6 +141,11 @@ export function MutationResult<T>(props: {
                 {phase.reply.code === undefined ? 'The request was sent but no answer arrived.' : 'The gateway answered, but not whether it applied the request.'} The
                 gateway may or may not have applied it. Refresh to see the current state before doing anything else.
               </p>
+              {props.mutation.found ? (
+                <p className={`unresolved-result tone-${props.mutation.found.tone}`} role="status">
+                  <strong>Outcome found:</strong> {props.mutation.found.text}
+                </p>
+              ) : null}
               {phase.request.key !== undefined ? (
                 <p>
                   Sending the identical request again is safe: it carries the same request key, so the gateway returns its recorded result

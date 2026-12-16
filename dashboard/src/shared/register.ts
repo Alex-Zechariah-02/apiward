@@ -47,7 +47,7 @@ export interface OutcomeRegister {
   lifetime(): number
   // track lists a keyed change while it waits for its answer, so a page opened again meanwhile still knows it.
   track(request: MutationRequest, since: number): void
-  // add lists a change whose outcome is unknown, or with the refusal its view missed.
+  // add lists a change whose outcome is unknown, or with the answer its view missed.
   add(request: MutationRequest, since: number, reply: Reply<unknown>): void
   // settle drops a change whose view received a definite answer.
   settle(request: MutationRequest, since: number): void

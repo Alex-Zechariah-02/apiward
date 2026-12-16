@@ -223,7 +223,7 @@ export function StageForm(props: {
             <p className="hint" role="status">
               A save of this document sent earlier is still waiting for the gateway's answer.
             </p>
-          ) : unresolved && !mutation.pending ? (
+          ) : unresolved && !mutation.pending && mutation.found === undefined ? (
             <div className="hint">
               <p>The last save of this document has an unknown outcome. Send the identical request again, or change the document to save it as a new draft.</p>
               {earlier && !shownUnknown ? (

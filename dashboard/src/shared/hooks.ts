@@ -6,7 +6,7 @@ import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState } 
 import type { Admin } from './http'
 import type { MutationRequest, Outcome, Reply } from './api'
 import { decodePage, type Decoder } from './decode'
-import { Outcomes } from './register'
+import { Outcomes, type Settled } from './register'
 
 function sameDeps(a: unknown[], b: unknown[]): boolean {
   return a.length === b.length && a.every((value, i) => Object.is(value, b[i]))
@@ -219,9 +219,11 @@ type Phase<T> =
 // An unanswered request stays "outcome unknown" until the administrator
 // refreshes or deliberately resends the identical request, and one that
 // carries a request key is tracked by the register while it waits and listed
-// on every page until its outcome is known (Outcomes). A refusal that arrives
-// after its view was left is listed there too, because the view that would
-// have shown it is gone. run resolves
+// on every page until its outcome is known (Outcomes). Any answer that
+// arrives after its view was left is listed there too, because the view that
+// would have shown it is gone. found is a result the register learned for a
+// request this view still shows as unknown (a History look-up), kept even
+// after it is dismissed there. run resolves
 // with the reply (nothing when another request was already in flight), also
 // after the view was left.
 export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSettled: (reply: Reply<T>, request: MutationRequest) => void) {
@@ -229,6 +231,10 @@ export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSet
   const busy = useRef(false)
   const shown = useRef(true)
   const outcomes = useContext(Outcomes)
+  const [found, setFound] = useState<{ request: MutationRequest; result: Settled } | null>(null)
+  const unknown = phase.state === 'replied' && phase.reply.kind === 'unknown' ? phase.request : undefined
+  const learned = unknown && outcomes?.items.find((item) => item.request === unknown)?.phase
+  if (unknown && learned?.kind === 'settled' && found?.request !== unknown) setFound({ request: unknown, result: learned.result })
   useEffect(() => {
     shown.current = true
     return () => {
@@ -251,7 +257,7 @@ export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSet
     if (outcomes && since !== outcomes.lifetime()) return reply
     setPhase({ state: 'replied', request, reply })
     if (outcomes && since !== undefined && request.key !== undefined) {
-      if (reply.kind === 'unknown' || (reply.kind === 'refused' && !shown.current)) outcomes.add(request, since, reply)
+      if (reply.kind === 'unknown' || !shown.current) outcomes.add(request, since, reply)
       else outcomes.settle(request, since)
     }
     if (reply.kind !== 'unknown') onSettled(reply, request)
@@ -261,6 +267,7 @@ export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSet
   return {
     phase,
     pending: phase.state === 'pending',
+    found: unknown && found?.request === unknown ? found.result : undefined,
     run,
     clear: () => setPhase({ state: 'idle' }),
   }

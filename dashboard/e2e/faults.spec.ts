@@ -61,7 +61,8 @@ test.describe.serial('pages after failed reads and lost answers', () => {
     await advanced(admin)
     await main.getByLabel('Complete Policy Document (JSON)').fill('')
     await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
-    // The gateway stores the change; the answer never reaches the browser.
+    // The gateway stores the change; the answer never reaches the browser, and History cannot be read to settle it.
+    await admin.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
     await admin.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       await route.fetch()
@@ -72,6 +73,7 @@ test.describe.serial('pages after failed reads and lost answers', () => {
     await expect(main.getByRole('button', { name: 'Save Draft and Check', exact: true })).toBeDisabled()
     await expect(main.getByText('The last save of this document has an unknown outcome.', { exact: false })).toBeVisible()
     await admin.unroute('**/admin/candidates')
+    await admin.unroute('**/admin/history/admin*')
     await main.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
     await expect(main.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
   })

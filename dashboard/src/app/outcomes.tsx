@@ -70,7 +70,7 @@ export function useOutcomeRegister(admin: string | null): OutcomeRegister & { cl
   const track = useCallback((request: MutationRequest, since: number) => list(request, since, { kind: 'sending' }), [list])
   const add = useCallback(
     (request: MutationRequest, since: number, reply: Reply<unknown>) => {
-      if (reply.kind === 'refused') list(request, since, { kind: 'settled', result: settlement(reply), answered: true })
+      if (reply.kind === 'refused' || reply.kind === 'ok') list(request, since, { kind: 'settled', result: settlement(reply), answered: true })
       else if (reply.kind === 'unknown' && reply.code !== undefined) {
         list(request, since, { kind: 'open', code: reply.code, checked: { at: new Date(), text: unsettledText(reply.code) } })
       } else list(request, since, { kind: 'open' })
@@ -150,7 +150,7 @@ export function UnresolvedChanges(props: { admin: Admin; name: string; register:
           register.resolve(
             item.id,
             entry.audited_at
-              ? { tone: 'ok', text: <>Applied: the gateway recorded it at {at}.</> }
+              ? { tone: 'ok', text: <>Applied: the gateway recorded it at {at}{entry.candidate === undefined ? '' : ` (draft change ${entry.candidate})`}.</> }
               : { tone: 'pending', text: <>Applied at {at}, but the security log has not recorded it yet, so the gateway refuses every request until it is recorded; it retries by itself.</> },
           )
         } else {
@@ -203,7 +203,7 @@ export function UnresolvedChanges(props: { admin: Admin; name: string; register:
 
   if (items.length === 0) return null
   const open = items.filter((item) => item.phase.kind === 'open').length
-  const late = items.every((item) => item.phase.kind === 'settled' && item.phase.answered)
+  const late = items.every((item) => item.phase.kind === 'settled' && item.phase.answered && item.phase.result.tone === 'refused')
   const title =
     open > 0
       ? `${open === 1 ? 'A change has' : `${open} changes have`} an unknown outcome`
