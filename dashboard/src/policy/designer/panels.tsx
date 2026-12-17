@@ -1,3 +1,6 @@
+// The parts around the Policy page's Designer: the toolbar (views, versions, save and discard), the notice for a
+// draft based on an older version, and the side panel.
+
 import { Plus } from '@phosphor-icons/react'
 import type { Dispatch, SetStateAction } from 'react'
 import type { Candidate, Operation, Outcome, Policy, Revision } from '../../shared/api'
