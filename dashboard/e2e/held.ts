@@ -1,6 +1,6 @@
 // Requests held before they reach the gateway, so only the page can end them:
 // held marks the page when the page itself aborts one, and aborted waits for
-// that mark.
+// that mark. gate and lookups hold a test's own requests until it releases them.
 
 import { expect, type Page } from '@playwright/test'
 
@@ -20,6 +20,24 @@ export async function held(page: Page, pattern: RegExp, send: () => Promise<void
   const sent = page.waitForEvent('request', (request) => pattern.test(request.url()))
   await send()
   await sent
+}
+
+// gate holds whoever waits on it until open is called.
+export function gate(): { wait: Promise<void>; open: () => void } {
+  let open = () => {}
+  const wait = new Promise<void>((resolve) => (open = resolve))
+  return { wait, open }
+}
+
+// lookups holds the page's History look-ups of changes until the function it
+// returns is called, so a resend can be sent while the outcome is unknown.
+export async function lookups(page: Page): Promise<() => void> {
+  const history = gate()
+  await page.route('**/admin/history/admin*', async (route) => {
+    await history.wait
+    await route.continue()
+  })
+  return history.open
 }
 
 export const aborted = (page: Page) => expect(page.locator('html')).toHaveAttribute('data-aborted', /.+/, { timeout: 10_000 })

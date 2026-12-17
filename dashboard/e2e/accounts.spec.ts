@@ -4,6 +4,7 @@
 import { expect, test } from '@playwright/test'
 import { adminURL, raw, siteURL } from './env'
 import { activate, dialogButton, go, record, resolve, shot, signIn, stage } from './pages'
+import { lookups } from './held'
 import { admin, adminCall, adminContext, adjust, demo, enrolled, establish, finish, listAll, open, password, propose, signedInPage, status } from './setup'
 
 test.describe.serial('dashboard', () => {
@@ -133,34 +134,31 @@ test.describe.serial('dashboard', () => {
 
     let lostReceipt: { subject?: string } = {}
     let blockSends = 0
-    const countSend = (req: { method: () => string; url: () => string }) => {
-      if (req.method() === 'PUT' && new URL(req.url()).pathname === '/admin/blocked-accounts/cust-002') blockSends++
-    }
-    admin.on('request', countSend)
+    // The first block is applied and its answer lost; History answers only when released, so the resend stays offered.
+    const lookedUp = await lookups(admin)
+    await admin.route('**/admin/blocked-accounts/cust-002', async (route) => {
+      if (route.request().method() === 'PUT' && ++blockSends > 1) return route.continue()
+      const response = await route.fetch()
+      lostReceipt = await response.json()
+      await route.abort('connectionreset')
+    })
     try {
-      await admin.route('**/admin/blocked-accounts/cust-002', async (route) => {
-        const response = await route.fetch()
-        lostReceipt = await response.json()
-        await route.abort('connectionreset')
-      })
-      try {
-        await admin.getByRole('main').getByRole('button', { name: 'Block an Account' }).click()
-        await admin.getByLabel('Account ID').fill('cust-002')
-        await admin.getByLabel('Reason').fill('Chargeback under review')
-        await admin.getByRole('button', { name: 'Block Now' }).click()
-        await expect(admin.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
-        await expect(admin.getByText(/^cust-002 is blocked/)).toHaveCount(0)
-        await shot(admin, '22-block-outcome-unknown')
-        expect((await adminCall('GET', '/admin/blocked-accounts')).body.items).toEqual([expect.objectContaining({ subject: 'cust-002' })])
-        expect(blockSends).toBe(1)
-      } finally {
-        await admin.unroute('**/admin/blocked-accounts/cust-002')
-      }
-      await admin.getByRole('button', { name: 'Send the Identical Request Again' }).click()
+      await admin.getByRole('main').getByRole('button', { name: 'Block an Account' }).click()
+      await admin.getByLabel('Account ID').fill('cust-002')
+      await admin.getByLabel('Reason').fill('Chargeback under review')
+      await admin.getByRole('button', { name: 'Block Now' }).click()
+      await expect(admin.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
+      await expect(admin.getByText(/^cust-002 is blocked/)).toHaveCount(0)
+      await shot(admin, '22-block-outcome-unknown')
+      expect((await adminCall('GET', '/admin/blocked-accounts')).body.items).toEqual([expect.objectContaining({ subject: 'cust-002' })])
+      expect(blockSends).toBe(1)
+      await admin.getByRole('main').getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
       await expect(admin.getByText(/^cust-002 is blocked: its requests are refused from now on$/)).toBeVisible()
       expect(blockSends).toBe(2)
     } finally {
-      admin.off('request', countSend)
+      lookedUp()
+      await admin.unroute('**/admin/blocked-accounts/cust-002')
+      await admin.unroute('**/admin/history/admin*')
     }
     expect(lostReceipt.subject).toBe('cust-002')
     const blocks = (await listAll<{ kind: string; target: string }>('/admin/history')).filter((h) => h.kind === 'account.block' && h.target === 'cust-002')

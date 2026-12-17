@@ -4,6 +4,7 @@
 import { expect, test } from '@playwright/test'
 import { adminURL } from './env'
 import { activate, confirmTrial, createOverride, dialogButton, go, moreDetail, nav, record, resolve, revokeOverride, shot, signIn, stage, trial, trialStep } from './pages'
+import { gate, lookups } from './held'
 import { admin, adminContext, admitted, demo, finish, listAll, open, password, propose, ready, sales, signedInPage, status } from './setup'
 
 test.describe.serial('dashboard', () => {
@@ -48,35 +49,36 @@ test.describe.serial('dashboard', () => {
     const second = await activate(admin, 600)
     let lostReceipt: { transition_id?: string } = {}
     let confirmSends = 0
-    const countConfirm = (req: { method: () => string; url: () => string }) => {
-      if (req.method() === 'POST' && new URL(req.url()).pathname === '/admin/provisional/confirm') confirmSends++
-    }
-    admin.on('request', countConfirm)
+    // The first confirmation is applied and its answer lost; History and the resend answer only when released.
+    const lookedUp = await lookups(admin)
+    const resent = gate()
+    await admin.route('**/admin/provisional/confirm', async (route) => {
+      if (++confirmSends > 1) return resent.wait.then(() => route.continue())
+      const response = await route.fetch()
+      lostReceipt = await response.json()
+      await route.abort('connectionreset')
+    })
     try {
-      await admin.route('**/admin/provisional/confirm', async (route) => {
-        const response = await route.fetch()
-        lostReceipt = await response.json()
-        await route.abort('connectionreset')
-      })
-      try {
-        await go(admin, 'Changes')
-        await confirmTrial(admin)
-        await expect(admin.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
-        await expect(admin.getByText(/^Kept:/)).toHaveCount(0)
-        await shot(admin, '14-outcome-unknown')
-        expect(await status()).toMatchObject({ confirmed: second })
-        const unresolved = admin.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found)$/ })
-        await expect(unresolved).toContainText(`Keep version ${second}`)
-        await expect(unresolved.getByText(/^Applied: the gateway recorded it at /)).toBeVisible()
-        expect(confirmSends).toBe(1)
-      } finally {
-        await admin.unroute('**/admin/provisional/confirm')
-      }
+      await go(admin, 'Changes')
+      await confirmTrial(admin)
+      await expect(admin.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
+      await expect(admin.getByText(/^Kept:/)).toHaveCount(0)
+      await shot(admin, '14-outcome-unknown')
+      expect(await status()).toMatchObject({ confirmed: second })
+      const unresolved = admin.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found)$/ })
+      await expect(unresolved).toContainText(`Keep version ${second}`)
+      expect(confirmSends).toBe(1)
       await admin.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
+      lookedUp()
+      await expect(unresolved.getByText(/^Applied: the gateway recorded it at /)).toBeVisible()
+      resent.open()
       await expect(admin.getByText(`Kept: version ${second} is now the active policy.`)).toBeVisible()
       expect(confirmSends).toBe(2)
     } finally {
-      admin.off('request', countConfirm)
+      lookedUp()
+      resent.open()
+      await admin.unroute('**/admin/provisional/confirm')
+      await admin.unroute('**/admin/history/admin*')
     }
     const receipt = admin.getByRole('main').locator('.notice', { hasText: `Kept: version ${second} is now the active policy.` })
     const shownTransition = await moreDetail(receipt, 'Transition').textContent()

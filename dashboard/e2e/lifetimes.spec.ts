@@ -7,6 +7,7 @@
 import { expect, test, type Locator } from '@playwright/test'
 import { adminURL } from './env'
 import { drawer, openLink, send } from './drawer'
+import { gate, lookups } from './held'
 import { advanced, enrol, go, signIn } from './pages'
 import { admin, adminContext, demo, finish, handedOut, newContext, open, password, ready } from './setup'
 
@@ -76,25 +77,34 @@ test.describe('lifetimes', () => {
     await editor.fill((await editor.inputValue()) + '\n')
     const unresolved = page.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found)$/ })
     let posts = 0
-    // First send: stored, answer lost; History then finds it. Second: the gateway cannot read its record.
+    // First send: stored, answer lost. History answers once the resend is on its way; the resend's answer, released
+    // after that, says the gateway cannot read its record.
+    const lookedUp = await lookups(page)
+    const resent = gate()
     await page.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       posts++
-      if (posts > 1) return route.fulfill({ status: 503, json: { error: 'STORE_ERROR' } })
+      if (posts > 1) return resent.wait.then(() => route.fulfill({ status: 503, json: { error: 'STORE_ERROR' } }))
       await route.fetch()
       await route.abort('failed')
     })
     try {
       await main.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
+      await expect(main.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
+      await main.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
+      lookedUp()
       await expect(unresolved).toContainText('Applied: the gateway recorded it')
       const answered = page.waitForResponse((r) => r.url().endsWith('/admin/candidates') && r.status() === 503)
-      await main.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
+      resent.open()
       await answered
       await expect(unresolved.getByRole('heading')).toHaveText('Outcome found')
       await expect(unresolved).toContainText('Applied: the gateway recorded it')
       await expect(main.getByText('Outcome unknown: the answer did not say whether it was applied')).toBeVisible()
     } finally {
+      lookedUp()
+      resent.open()
       await page.unroute('**/admin/candidates')
+      await page.unroute('**/admin/history/admin*')
     }
     expect(posts).toBe(2)
     await context.close()
