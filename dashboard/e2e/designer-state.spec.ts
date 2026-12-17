@@ -1,5 +1,5 @@
 // What the Designer keeps when its draft moves under it: the check after a
-// lost save answer, a linked box the draft gains, a selection or trace role
+// lost save answer, a lost save History confirms as saved, a linked box the draft gains, a selection or trace role
 // the document drops, the group of an endpoint whose API appears, a typed ID
 // after Discard, unapplied input when the tab closes, the template note after
 // a save, Copy after an edit, and TLS profiles still being read.
@@ -46,10 +46,41 @@ test.describe.serial('Designer state', () => {
 
   test.afterAll(finish)
 
+  test('a lost save History confirms counts as saved after its result is dismissed, and a later edit saves', async () => {
+    await applyJson(without('RIDER'))
+    await page.route('**/admin/candidates', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await route.fetch()
+      await route.abort('failed')
+    })
+    const unknown = page.getByText('No answer from the gateway: the draft may or may not have been saved.', { exact: true })
+    const save = page.getByRole('button', { name: 'Save Changes', exact: true })
+    try {
+      await save.click()
+      await dialogButton(page, 'Save Draft Change').click()
+      await expect(unknown).toBeVisible()
+    } finally {
+      await page.unroute('**/admin/candidates')
+    }
+    const found = page.getByRole('region', { name: 'Outcome found' })
+    await expect(found).toContainText('Applied: the gateway recorded it')
+    await found.getByRole('button', { name: /^Dismiss/ }).click()
+    await page.getByRole('link', { name: 'Access Checker', exact: true }).click()
+    await designer()
+    await expect(page.getByText('Saved as a draft change', { exact: true })).toBeVisible()
+    await expect(unknown).toHaveCount(0)
+    await expect(save).toBeDisabled()
+    await applyJson(without('CUSTOMER'))
+    await expect(save).toBeEnabled()
+    await discard()
+  })
+
   test('a second Check after a lost save answer aborts the first read', async () => {
     const document = structuredClone(baseline)
     document.permits.push({ role: 'CUSTOMER', operation: 'reports.sales' })
     await applyJson(document)
+    // History cannot be read, so the outcome stays unknown and the Designer's own Check is what remains.
+    await page.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
     await page.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       await route.fetch()
@@ -61,6 +92,7 @@ test.describe.serial('Designer state', () => {
     await held(page, /\/admin\/candidates$/, () => page.getByRole('button', { name: 'Check', exact: true }).click())
     await page.getByRole('button', { name: 'Check', exact: true }).click()
     await aborted(page)
+    await page.unroute('**/admin/history/admin*')
   })
 
   test('a linked box the draft lacks is selected once the draft gains it', async () => {

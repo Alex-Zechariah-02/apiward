@@ -6,6 +6,7 @@ import { decodeCandidate, decodeList, decodeOverrides, decodePage, decodeProvisi
 import { useMutation, useRereadWhen, useResource } from '../../shared/hooks'
 import { useQuestion } from '../../shared/question'
 import { useGatewayState } from '../../shared/context'
+import { Outcomes } from '../../shared/register'
 import { ViewMemory } from '../../shared/memory'
 import { sizeProblem, usePolicyLimit } from '../../shared/limits'
 import { jsonProblem } from '../../shared/json'
@@ -128,6 +129,20 @@ export function Designer({
   // The saved change is read back from the gateway: a withdrawal there, from any page or tab, ends the saved state.
   const savedId = draft?.savedId
   const unresolved = draft?.unresolved
+  // A save whose answer was lost settles when the register learns its result elsewhere (History, a resend from the
+  // list at the top): a commit leaves the sent document saved, a refusal lets the draft be saved again. Later edits stay.
+  const outcomes = useContext(Outcomes)
+  const outcome = unresolved ? outcomes?.result(unresolved.request) : undefined
+  useEffect(() => {
+    if (!outcome || !unresolved) return
+    const key = unresolved.request.key
+    setDraft((previous) => {
+      const sent = previous?.unresolved
+      if (!previous || !sent || sent.request.key !== key) return previous
+      const freed = { ...previous, unresolved: undefined, savingKey: undefined }
+      return outcome.tone === 'refused' ? freed : { ...freed, saved: sent.document, savedId: outcome.candidate }
+    })
+  }, [outcome, unresolved, setDraft])
   const savedChange = useResource<Candidate>(
     (signal) => (savedId !== undefined ? admin.get(`/admin/candidates/${savedId}`, decodeCandidate, signal) : Promise.resolve({ kind: 'aborted' })),
     [savedId],
@@ -423,7 +438,7 @@ export function Designer({
     !mutation.pending &&
     draft?.savingKey === undefined &&
     !unresolved &&
-    !(phase.state === 'replied' && phase.reply.kind === 'unknown') &&
+    !(phase.state === 'replied' && phase.reply.kind === 'unknown' && mutation.found === undefined) &&
     !unapplied
   // unresolved is a save with no answer, kept with the draft: leaving the page and coming back still offers only the same request.
   function resend() {

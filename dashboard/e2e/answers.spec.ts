@@ -80,7 +80,7 @@ test.describe.serial('late and found answers', () => {
       release()
       await answered
       await expect(unresolved().getByRole('heading')).toHaveText('Outcome found')
-      await expect(unresolved()).toContainText('Applied: the gateway answered with its receipt.')
+      await expect(unresolved()).toContainText(/Applied: saved as draft change \d+\./)
     } finally {
       release()
       await admin.unroute('**/admin/candidates')

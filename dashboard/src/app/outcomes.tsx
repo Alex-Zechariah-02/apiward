@@ -1,115 +1,16 @@
 // Unresolved administrative changes whose answers were lost or arrived after leaving the view.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { committedAnyway, describe, type MutationRequest, type Reply } from '../shared/api'
-import { committedMessage, explain, refusedMessage } from '../shared/messages'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { explain } from '../shared/messages'
 import { anyBody, decodeHistoryEntry } from '../shared/decode'
 import type { Admin } from '../shared/http'
-import { type Checked, type OutcomeRegister, type Phase, type Settled, type Unresolved } from '../shared/register'
+import type { OutcomeRegister, Unresolved } from '../shared/register'
+import { answered, settlement, unsettledText } from './ledger'
 import { useGatewayState } from '../shared/context'
 import { Glyph } from '../shared/ui'
 import { Time } from '../shared/time'
 import { permissionWords } from '../shared/checks'
 import { historyEntryPath } from '../admin/entry'
-
-// transitionOf names the transition the gateway records a keyed request
-// under: the administrator's name and the request key.
-function transitionOf(admin: string, request: MutationRequest): string {
-  return `admin:${admin}:${request.key}`
-}
-
-// unsettledText says what a gateway answer that left the outcome unknown means.
-function unsettledText(code: string): string {
-  return `The gateway answered ${code}, which does not say whether this change was applied.`
-}
-
-// settlement says what a definite answer to a tracked change means.
-function settlement(reply: Extract<Reply<unknown>, { kind: 'ok' | 'refused' }>): Settled {
-  if (reply.kind === 'ok') return { tone: 'ok', text: 'Applied: the gateway answered with its receipt.' }
-  const code = reply.outcome?.reason ?? reply.error
-  if (committedAnyway(reply)) {
-    const words = committedMessage(code)
-    return { tone: 'pending', text: `${words.title}. ${words.action} (${code})` }
-  }
-  const words = refusedMessage(code)
-  return { tone: 'refused', text: `Not applied: the gateway refused it. ${words.title}. ${words.action} (${code})` }
-}
-
-// answered is the gateway's answer that left a change's outcome unknown, when one arrived.
-function answered(phase: Phase): string | undefined {
-  return phase.kind === 'sending' ? undefined : phase.code
-}
-
-// useOutcomeRegister keeps the changes whose answer was lost, and the
-// refusals that arrived after their view was left, for the signed-in
-// administrator, in this page's memory only. A new sign-in by the same
-// administrator, after the session ended, still sees them; signing out
-// clears them. Clearing also starts a new lifetime: a request sent before
-// it, whose answer arrives later, can neither list itself again nor settle
-// anything, even when the same administrator has signed in again since.
-// The list has no maximum: each entry is a change the administrator made by
-// hand, and dropping one would hide a change that may have been applied.
-// Every phase change goes through list, check or resolve, and a settled
-// phase is final.
-export function useOutcomeRegister(admin: string | null): OutcomeRegister & { clear: () => void } {
-  const [items, setItems] = useState<Unresolved[]>([])
-  const lifetime = useRef(0)
-  const current = useCallback(() => lifetime.current, [])
-  // list puts request in phase, in place of any earlier entry for the same transition that has no result.
-  const list = useCallback(
-    (request: MutationRequest, since: number, phase: Phase) => {
-      if (!admin || since !== lifetime.current) return
-      const id = transitionOf(admin, request)
-      setItems((items) => {
-        if (items.some((item) => item.id === id && item.phase.kind === 'settled')) return items
-        return [...items.filter((item) => item.id !== id), { id, admin, label: describe(request), request, sentAt: new Date(), phase }]
-      })
-    },
-    [admin],
-  )
-  const track = useCallback((request: MutationRequest, since: number) => list(request, since, { kind: 'sending' }), [list])
-  const add = useCallback(
-    (request: MutationRequest, since: number, reply: Reply<unknown>) => {
-      if (reply.kind === 'refused' || reply.kind === 'ok') list(request, since, { kind: 'settled', result: settlement(reply), answered: true })
-      else if (reply.kind === 'unknown' && reply.code !== undefined) {
-        list(request, since, { kind: 'open', code: reply.code, checked: { at: new Date(), text: unsettledText(reply.code) } })
-      } else list(request, since, { kind: 'open' })
-    },
-    [list],
-  )
-  const find = useCallback(
-    (match: (request: MutationRequest) => boolean) =>
-      items.find((item) => item.admin === admin && item.phase.kind !== 'settled' && match(item.request)),
-    [items, admin],
-  )
-  const check = useCallback((id: string, checked: Checked) => {
-    setItems((list) => list.map((item) => (item.id === id && item.phase.kind === 'open' ? { ...item, phase: { ...item.phase, checked } } : item)))
-  }, [])
-  const resolve = useCallback((id: string, result: Settled) => {
-    setItems((list) =>
-      list.map((item) =>
-        item.id === id && item.phase.kind !== 'settled' ? { ...item, phase: { kind: 'settled', result, answered: false, code: answered(item.phase) } } : item,
-      ),
-    )
-  }, [])
-  const forget = useCallback((id: string) => setItems((list) => list.filter((item) => item.id !== id)), [])
-  // A definite answer to a resend made in the view settles the change there,
-  // where the answer is shown, so it is no longer listed.
-  const settle = useCallback(
-    (request: MutationRequest, since: number) => {
-      if (admin && since === lifetime.current) forget(transitionOf(admin, request))
-    },
-    [admin, forget],
-  )
-  const clear = useCallback(() => {
-    lifetime.current++
-    setItems([])
-  }, [])
-  return useMemo(
-    () => ({ items, lifetime: current, track, add, settle, find, check, resolve, forget, clear }),
-    [items, current, track, add, settle, find, check, resolve, forget, clear],
-  )
-}
 
 // UnresolvedChanges lists, at the top of every page, the administrator's
 // changes whose outcome is unknown. It looks each one up in the gateway's
@@ -150,8 +51,12 @@ export function UnresolvedChanges(props: { admin: Admin; name: string; register:
           register.resolve(
             item.id,
             entry.audited_at
-              ? { tone: 'ok', text: <>Applied: the gateway recorded it at {at}{entry.candidate === undefined ? '' : ` (draft change ${entry.candidate})`}.</> }
-              : { tone: 'pending', text: <>Applied at {at}, but the security log has not recorded it yet, so the gateway refuses every request until it is recorded; it retries by itself.</> },
+              ? { tone: 'ok', text: <>Applied: the gateway recorded it at {at}{entry.candidate === undefined ? '' : ` (draft change ${entry.candidate})`}.</>, candidate: entry.candidate }
+              : {
+                  tone: 'pending',
+                  text: <>Applied at {at}, but the security log has not recorded it yet, so the gateway refuses every request until it is recorded; it retries by itself.</>,
+                  candidate: entry.candidate,
+                },
           )
         } else {
           register.resolve(item.id, {

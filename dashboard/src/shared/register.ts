@@ -4,10 +4,12 @@
 import { createContext, type ReactNode } from 'react'
 import type { MutationRequest, Reply } from './api'
 
-// Settled is a definite result: its tone and the words that report it.
+// Settled is a definite result: its tone, the words that report it, and the
+// draft change a committed draft save stored, when the answer named it.
 export interface Settled {
   tone: 'ok' | 'pending' | 'refused'
   text: ReactNode
+  candidate?: number
 }
 
 // Checked is a look-up or resend that could not settle a change, and when it ran.
@@ -57,7 +59,10 @@ export interface OutcomeRegister {
   check(id: string, checked: Checked): void
   // resolve records a definite result found for a change; an earlier result is kept.
   resolve(id: string, result: Settled): void
+  // forget stops listing a change; a result found for it is still known.
   forget(id: string): void
+  // result is the definite result found for request's transition until sign-out, listed or dismissed.
+  result(request: MutationRequest): Settled | undefined
 }
 
 export const Outcomes = createContext<OutcomeRegister | null>(null)

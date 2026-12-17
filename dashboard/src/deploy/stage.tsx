@@ -85,6 +85,9 @@ export function StageForm(props: {
   const body = candidateBody(text)
   const same = (request: MutationRequest) => request.rawBody === body && request.ifMatch === base
   const shownUnknown = phase.state === 'replied' && phase.reply.kind === 'unknown' && same(phase.request)
+  // An unknown answer about a document no longer in the editor leaves the form: its result and its
+  // resend would read as this document's. The list at the top of the page keeps it.
+  if (phase.state === 'replied' && phase.reply.kind === 'unknown' && !same(phase.request)) mutation.clear()
   const earlier = useContext(Outcomes)?.find((request) => request.method === 'POST' && request.path === '/admin/candidates' && same(request))
   const unresolved = shownUnknown || earlier !== undefined
   // limit is the gateway's own policy size limit; until it is read, only the gateway checks the size.

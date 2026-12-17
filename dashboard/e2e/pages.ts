@@ -69,6 +69,20 @@ export async function advanced(page: Page) {
   await expect(editor).toHaveAttribute('open', '')
 }
 
+// startDraft puts the active version, changed by extra trailing blank lines,
+// in the Changes editor and returns its text.
+export async function startDraft(page: Page, lines: number): Promise<string> {
+  await go(page, 'Changes')
+  const main = page.getByRole('main')
+  await advanced(page)
+  const editor = main.getByLabel('Complete Policy Document (JSON)')
+  await editor.fill('')
+  await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
+  const text = (await editor.inputValue()) + '\n'.repeat(lines)
+  await editor.fill(text)
+  return text
+}
+
 // stage submits a policy document on the Changes view and returns the new
 // change's id, with the change open for review.
 export async function stage(page: Page, document: { text?: string; file?: string }): Promise<number> {

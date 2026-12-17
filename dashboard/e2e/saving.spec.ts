@@ -95,7 +95,8 @@ test.describe.serial('Saved draft changes', () => {
     setSummaryRate(document, 7)
     await applyJson(document)
     const before = (await candidates()).length
-    // The gateway stores the change; the answer never reaches the browser.
+    // The gateway stores the change; the answer never reaches the browser, and History cannot be read, so the outcome stays unknown.
+    await page.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
     await page.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       await route.fetch()
@@ -115,6 +116,7 @@ test.describe.serial('Saved draft changes', () => {
     await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeDisabled()
     await page.getByRole('button', { name: 'Send the Same Request Again', exact: true }).click()
     await expect(page.getByText(/^The gateway checked it: saved as draft change \d+\./)).toBeVisible()
+    await page.unroute('**/admin/history/admin*')
     expect((await candidates()).length).toBe(before + 1)
     await discard()
   })

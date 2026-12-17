@@ -1,0 +1,146 @@
+// The outcome register's state: the changes listed until their outcome is
+// known, each result found until sign-out, and the words for a gateway answer.
+
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { committedAnyway, describe, type MutationRequest, type Reply } from '../shared/api'
+import { committedMessage, refusedMessage } from '../shared/messages'
+import type { Checked, OutcomeRegister, Phase, Settled, Unresolved } from '../shared/register'
+
+// transitionOf names the transition the gateway records a keyed request
+// under: the administrator's name and the request key.
+function transitionOf(admin: string, request: MutationRequest): string {
+  return `admin:${admin}:${request.key}`
+}
+
+// unsettledText says what a gateway answer that left the outcome unknown means.
+export function unsettledText(code: string): string {
+  return `The gateway answered ${code}, which does not say whether this change was applied.`
+}
+
+// storedDraft is the draft change a successful draft save answered with, when the answer names one.
+function storedDraft(body: unknown): number | undefined {
+  if (typeof body !== 'object' || body === null || !('candidate' in body)) return undefined
+  const candidate = body.candidate
+  if (typeof candidate !== 'object' || candidate === null || !('id' in candidate)) return undefined
+  return typeof candidate.id === 'number' ? candidate.id : undefined
+}
+
+// settlement says what a definite answer to a tracked change means.
+export function settlement(reply: Extract<Reply<unknown>, { kind: 'ok' | 'refused' }>): Settled {
+  if (reply.kind === 'ok') {
+    const candidate = storedDraft(reply.body)
+    if (candidate === undefined) return { tone: 'ok', text: 'Applied: the gateway answered with its receipt.' }
+    return { tone: 'ok', text: `Applied: saved as draft change ${candidate}.`, candidate }
+  }
+  const code = reply.outcome?.reason ?? reply.error
+  if (committedAnyway(reply)) {
+    const words = committedMessage(code)
+    return { tone: 'pending', text: `${words.title}. ${words.action} (${code})`, candidate: reply.outcome?.candidate }
+  }
+  const words = refusedMessage(code)
+  return { tone: 'refused', text: `Not applied: the gateway refused it. ${words.title}. ${words.action} (${code})` }
+}
+
+// answered is the gateway's answer that left a change's outcome unknown, when one arrived.
+export function answered(phase: Phase): string | undefined {
+  return phase.kind === 'sending' ? undefined : phase.code
+}
+
+// Ledger is the register's state: the listed changes, and each result found
+// in this lifetime by transition. A result outlives its dismissed entry, so a
+// later unknown answer to the same request never lists the change as open again.
+interface Ledger {
+  items: Unresolved[]
+  known: ReadonlyMap<string, Settled>
+}
+
+const blank: Ledger = { items: [], known: new Map() }
+
+// learn adds result for id unless a result is already known: the first is final.
+function learn(known: ReadonlyMap<string, Settled>, id: string, result: Settled): ReadonlyMap<string, Settled> {
+  return known.has(id) ? known : new Map(known).set(id, result)
+}
+
+// useOutcomeRegister keeps the changes whose answer was lost, and the
+// refusals that arrived after their view was left, for the signed-in
+// administrator, in this page's memory only. A new sign-in by the same
+// administrator, after the session ended, still sees them; signing out
+// clears them. Clearing also starts a new lifetime: a request sent before
+// it, whose answer arrives later, can neither list itself again nor settle
+// anything, even when the same administrator has signed in again since.
+// The list has no maximum: each entry is a change the administrator made by
+// hand, and dropping one would hide a change that may have been applied.
+// Every phase change goes through list, check or resolve, and a settled
+// phase is final. Each update reads the latest state, because an answer
+// arrives through the register a view held when it sent the request.
+export function useOutcomeRegister(admin: string | null): OutcomeRegister & { clear: () => void } {
+  const [ledger, setLedger] = useState<Ledger>(blank)
+  const lifetime = useRef(0)
+  const current = useCallback(() => lifetime.current, [])
+  // list puts request in phase, in place of an earlier entry for the same
+  // transition, and keeps the time the first entry was sent.
+  const list = useCallback(
+    (request: MutationRequest, since: number, phase: Phase) => {
+      if (!admin || since !== lifetime.current) return
+      const id = transitionOf(admin, request)
+      setLedger((state) => {
+        if (state.known.has(id)) return state
+        const sentAt = state.items.find((item) => item.id === id)?.sentAt ?? new Date()
+        const items = [...state.items.filter((item) => item.id !== id), { id, admin, label: describe(request), request, sentAt, phase }]
+        return { items, known: phase.kind === 'settled' ? learn(state.known, id, phase.result) : state.known }
+      })
+    },
+    [admin],
+  )
+  const track = useCallback((request: MutationRequest, since: number) => list(request, since, { kind: 'sending' }), [list])
+  const add = useCallback(
+    (request: MutationRequest, since: number, reply: Reply<unknown>) => {
+      if (reply.kind === 'refused' || reply.kind === 'ok') list(request, since, { kind: 'settled', result: settlement(reply), answered: true })
+      else if (reply.kind === 'unknown' && reply.code !== undefined) {
+        list(request, since, { kind: 'open', code: reply.code, checked: { at: new Date(), text: unsettledText(reply.code) } })
+      } else list(request, since, { kind: 'open' })
+    },
+    [list],
+  )
+  const find = useCallback(
+    (match: (request: MutationRequest) => boolean) =>
+      ledger.items.find((item) => item.admin === admin && item.phase.kind !== 'settled' && match(item.request)),
+    [ledger.items, admin],
+  )
+  const check = useCallback((id: string, checked: Checked) => {
+    setLedger((state) => ({
+      ...state,
+      items: state.items.map((item) => (item.id === id && item.phase.kind === 'open' ? { ...item, phase: { ...item.phase, checked } } : item)),
+    }))
+  }, [])
+  const resolve = useCallback((id: string, result: Settled) => {
+    setLedger((state) => {
+      if (state.known.has(id)) return state
+      const items = state.items.map((item) =>
+        item.id === id ? { ...item, phase: { kind: 'settled' as const, result, answered: false, code: answered(item.phase) } } : item,
+      )
+      return { items, known: learn(state.known, id, result) }
+    })
+  }, [])
+  const forget = useCallback((id: string) => setLedger((state) => ({ ...state, items: state.items.filter((item) => item.id !== id) })), [])
+  // A definite answer to a resend made in the view settles the change there,
+  // where the answer is shown, so it is no longer listed.
+  const settle = useCallback(
+    (request: MutationRequest, since: number) => {
+      if (admin && since === lifetime.current) forget(transitionOf(admin, request))
+    },
+    [admin, forget],
+  )
+  const result = useCallback(
+    (request: MutationRequest) => (admin && request.key !== undefined ? ledger.known.get(transitionOf(admin, request)) : undefined),
+    [admin, ledger.known],
+  )
+  const clear = useCallback(() => {
+    lifetime.current++
+    setLedger(blank)
+  }, [])
+  return useMemo(
+    () => ({ items: ledger.items, lifetime: current, track, add, settle, find, check, resolve, forget, result, clear }),
+    [ledger.items, current, track, add, settle, find, check, resolve, forget, result, clear],
+  )
+}

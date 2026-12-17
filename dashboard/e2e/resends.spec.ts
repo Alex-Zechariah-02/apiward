@@ -8,7 +8,7 @@
 
 import { expect, test } from '@playwright/test'
 import { adminURL } from './env'
-import { advanced, dialogButton, enrol, go, signIn } from './pages'
+import { advanced, dialogButton, enrol, go, signIn, startDraft } from './pages'
 import { admin, adminCall, demo, finish, handedOut, listAll, newContext, open, password, ready } from './setup'
 import { keepChange } from './elsewhere'
 
@@ -16,19 +16,6 @@ import { keepChange } from './elsewhere'
 async function block(subject: string, reason: string) {
   const reply = await adminCall('PUT', `/admin/blocked-accounts/${subject}`, { reason }, { 'Idempotency-Key': crypto.randomUUID() })
   expect(reply.status).toBe(200)
-}
-
-// draft puts the active version, changed by extra trailing blank lines, in the Changes editor and returns its text.
-async function draft(lines: number): Promise<string> {
-  await go(admin, 'Changes')
-  const main = admin.getByRole('main')
-  await advanced(admin)
-  const editor = main.getByLabel('Complete Policy Document (JSON)')
-  await editor.fill('')
-  await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
-  const text = (await editor.inputValue()) + '\n'.repeat(lines)
-  await editor.fill(text)
-  return text
 }
 
 // blockerSecret enrols an administrator who may block accounts but not read History.
@@ -66,7 +53,7 @@ test.describe.serial('resends and refusals', () => {
   })
 
   test('a resend refused before the gateway looks its key up leaves the save unresolved', async () => {
-    await draft(1)
+    await startDraft(admin, 1)
     const main = admin.getByRole('main')
     const before = (await listAll<{ id: number }>('/admin/candidates')).length
     const keys: string[] = []
@@ -106,7 +93,7 @@ test.describe.serial('resends and refusals', () => {
   })
 
   test('an outcome History finds while a resend waits stays listed after the resend is left unknown and Changes is opened again', async () => {
-    await draft(2)
+    await startDraft(admin, 2)
     const main = admin.getByRole('main')
     const unresolved = admin.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found)$/ })
     let releaseHistory = () => {}
@@ -198,7 +185,7 @@ test.describe.serial('resends and refusals', () => {
   })
 
   test('a save of the same document after a newer version is kept is a new save, and the earlier one is listed with its version', async () => {
-    const text = await draft(3)
+    const text = await startDraft(admin, 3)
     const main = admin.getByRole('main')
     const start = await main.getByRole('button', { name: /^Start from Version \d+$/ }).textContent()
     const version = Number(start?.match(/\d+$/)?.[0])
