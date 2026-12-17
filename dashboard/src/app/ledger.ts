@@ -123,13 +123,20 @@ export function useOutcomeRegister(admin: string | null): OutcomeRegister & { cl
     })
   }, [])
   const forget = useCallback((id: string) => setLedger((state) => ({ ...state, items: state.items.filter((item) => item.id !== id) })), [])
-  // A definite answer to a resend made in the view settles the change there,
-  // where the answer is shown, so it is no longer listed.
+  // A definite answer received in a view settles the change there, where the
+  // answer is shown: it is no longer listed, and every view that waits on the
+  // same request (the Designer after a resend from Changes) learns its result.
   const settle = useCallback(
-    (request: MutationRequest, since: number) => {
-      if (admin && since === lifetime.current) forget(transitionOf(admin, request))
+    (request: MutationRequest, since: number, reply: Reply<unknown>) => {
+      if (!admin || since !== lifetime.current) return
+      const id = transitionOf(admin, request)
+      setLedger((state) => {
+        const items = state.items.filter((item) => item.id !== id)
+        if (reply.kind !== 'ok' && reply.kind !== 'refused') return { ...state, items }
+        return { items, known: learn(state.known, id, settlement(reply)) }
+      })
     },
-    [admin, forget],
+    [admin],
   )
   const result = useCallback(
     (request: MutationRequest) => (admin && request.key !== undefined ? ledger.known.get(transitionOf(admin, request)) : undefined),

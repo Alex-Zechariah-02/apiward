@@ -1,5 +1,5 @@
 // What the Designer keeps when its draft moves under it: the check after a
-// lost save answer, a lost save History confirms as saved, a linked box the draft gains, a selection or trace role
+// lost save answer, a lost save History or a resend from Changes settles as saved, a linked box the draft gains, a selection or trace role
 // the document drops, the group of an endpoint whose API appears, a typed ID
 // after Discard, unapplied input when the tab closes, the template note after
 // a save, Copy after an edit, and TLS profiles still being read.
@@ -8,7 +8,7 @@
 import { expect, test } from '@playwright/test'
 import type { Policy } from '../src/shared/api'
 import { aborted, held } from './held'
-import { dialogButton, go } from './pages'
+import { advanced, dialogButton, go } from './pages'
 import { applyJson, baseline, designer, discard, finish, formItem, node, open, page, ready, selected, stagedDraft } from './designer'
 
 // without is the baseline without one role and its permits.
@@ -82,6 +82,39 @@ test.describe.serial('Designer state', () => {
     await applyJson(without('CUSTOMER'))
     await expect(save).toBeEnabled()
     await discard()
+  })
+
+  test('a lost save a resend from Changes settles counts as saved', async () => {
+    const document = structuredClone(baseline)
+    document.permits.push({ role: 'RIDER', operation: 'reports.sales' })
+    await applyJson(document)
+    let sent = ''
+    // The gateway stores the change, the answer never arrives, and History cannot be read.
+    await page.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
+    await page.route('**/admin/candidates', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      sent = route.request().postData() ?? ''
+      await route.fetch()
+      await route.abort('failed')
+    })
+    try {
+      await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
+      await dialogButton(page, 'Save Draft Change').click()
+      await expect(page.getByText('No answer from the gateway: the draft may or may not have been saved.', { exact: true })).toBeVisible()
+    } finally {
+      await page.unroute('**/admin/candidates')
+    }
+    // The same document on the same version, pasted in Changes, is the same request.
+    await go(page, 'Changes')
+    await advanced(page)
+    const main = page.getByRole('main')
+    const editor = main.getByLabel('Complete Policy Document (JSON)')
+    await editor.fill('')
+    await editor.fill(sent.slice('{"policy":'.length, -1))
+    await main.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
+    await expect(main.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
+    await designer()
+    await expect(page.getByText('Saved as a draft change', { exact: true })).toBeVisible()
   })
 
   test('a second Check after a lost save answer aborts the first read', async () => {

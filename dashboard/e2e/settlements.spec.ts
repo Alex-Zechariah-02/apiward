@@ -1,7 +1,9 @@
 // Settled outcomes of draft saves whose answers were lost or arrived late: a
 // result History found for another document hides nothing of the document in
 // the editor, a confirmed outcome dismissed while a resend waits stays found,
-// and late answers keep their send times and name their draft changes.
+// late answers keep their send times and name their draft changes, a found
+// refusal frees the document, a found result is never resent, and a late
+// answer about an earlier document says so.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
@@ -153,5 +155,81 @@ test.describe.serial('settled draft saves', () => {
     await found().getByRole('button', { name: /^Dismiss/ }).first().click()
     await found().getByRole('button', { name: /^Dismiss/ }).first().click()
     await expect(found()).toHaveCount(0)
+  })
+
+  test('a refusal found for a save with a lost answer lets the same document be saved again', async () => {
+    await startDraft(admin, 4)
+    const main = admin.getByRole('main')
+    // History cannot be read, so only the list's resend settles the first save.
+    await admin.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
+    let posts = 0
+    // First send: its answer is lost. Second, the resend from the list: a refusal stored under its key. Later ones reach the gateway.
+    await admin.route('**/admin/candidates', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      posts++
+      if (posts === 1) return route.abort('failed')
+      if (posts > 2) return route.continue()
+      const key = route.request().headers()['idempotency-key']
+      return route.fulfill({ status: 409, json: { transition_id: `admin:admin:${key}`, outcome: 'rejected', reason: 'STALE' } })
+    })
+    const save = main.getByRole('button', { name: 'Save Draft and Check', exact: true })
+    try {
+      await save.click()
+      await expect(main.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
+      await admin.getByRole('region', { name: 'A change has an unknown outcome' }).getByRole('button', { name: /^Send the Identical Request Again/ }).click()
+      await expect(main.getByText('Outcome found:', { exact: true })).toBeVisible()
+      await expect(save).toBeEnabled()
+      await save.click()
+      await expect(main.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
+    } finally {
+      await admin.unroute('**/admin/candidates')
+      await admin.unroute('**/admin/history/admin*')
+    }
+    expect(posts).toBe(3)
+    await found().getByRole('button', { name: /^Dismiss/ }).click()
+  })
+
+  test('a save whose result was found is not offered again, also after its result is dismissed', async () => {
+    await startDraft(admin, 5)
+    const main = admin.getByRole('main')
+    // The save is stored and its answer lost; History finds it.
+    await admin.route('**/admin/candidates', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await route.fetch()
+      return route.abort('failed')
+    })
+    try {
+      await main.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
+      await expect(main.getByText('Outcome found:', { exact: true })).toBeVisible()
+    } finally {
+      await admin.unroute('**/admin/candidates')
+    }
+    await found().getByRole('button', { name: /^Dismiss/ }).click()
+    await expect(found()).toHaveCount(0)
+    await expect(main.getByText('Outcome found:', { exact: true })).toBeVisible()
+    await expect(main.getByRole('button', { name: 'Send the Identical Request Again', exact: true })).toHaveCount(0)
+  })
+
+  test('a late answer about an earlier document says the document in the editor is not saved', async () => {
+    const first = await startDraft(admin, 6)
+    const main = admin.getByRole('main')
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    // The save's answer is held until the editor holds another document.
+    await admin.route('**/admin/candidates', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await held
+      await route.continue()
+    })
+    try {
+      await main.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
+      await main.getByLabel('Complete Policy Document (JSON)').fill(first + '\n')
+      release()
+      await expect(main.getByText(/^The gateway checked the earlier document: saved as draft change \d+/)).toBeVisible()
+      await expect(main.getByText('This answer is for the document you sent earlier. The document in the editor now is not saved.', { exact: true })).toBeVisible()
+    } finally {
+      release()
+      await admin.unroute('**/admin/candidates')
+    }
   })
 })

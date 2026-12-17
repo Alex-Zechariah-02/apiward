@@ -256,7 +256,7 @@ export function useMutation<T = Outcome>(admin: Admin, decode: Decoder<T>, onSet
     setPhase({ state: 'replied', request, reply })
     if (outcomes && since !== undefined && request.key !== undefined) {
       if (reply.kind === 'unknown' || !shown.current) outcomes.add(request, since, reply)
-      else outcomes.settle(request, since)
+      else outcomes.settle(request, since, reply)
     }
     if (reply.kind !== 'unknown') onSettled(reply, request)
     return reply

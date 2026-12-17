@@ -1,10 +1,10 @@
+// How replies are shown: refusals, unknown outcomes, receipts and mutation results.
+
 import type { ReactNode } from 'react'
 import { committedAnyway, type Outcome, type Reply } from './api'
 import { committedMessage, refusedMessage } from './messages'
 import type { Mutation } from './hooks'
 import { Glyph, MoreDetails } from './ui'
-
-// How replies are shown: refusals, unknown outcomes, receipts and mutation results.
 
 // Problem describes a refused or unanswered call: what happened in plain
 // words, what to do, and the exact code, status and field under More
@@ -146,7 +146,7 @@ export function MutationResult<T>(props: {
                   <strong>Outcome found:</strong> {props.mutation.found.text}
                 </p>
               ) : null}
-              {phase.request.key !== undefined ? (
+              {phase.request.key !== undefined && !props.mutation.found ? (
                 <p>
                   Sending the identical request again is safe: it carries the same request key, so the gateway returns its recorded result
                   or applies it once. The gateway drops that record after many newer changes (for a draft save, 100 newer unused drafts),
@@ -157,7 +157,7 @@ export function MutationResult<T>(props: {
                 <button type="button" className="btn" onClick={props.onRefresh}>
                   Refresh State
                 </button>
-                {phase.request.key !== undefined ? (
+                {phase.request.key !== undefined && !props.mutation.found ? (
                   <button type="button" className="btn" onClick={() => run(phase.request)}>
                     Send the Identical Request Again
                   </button>

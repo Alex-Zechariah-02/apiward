@@ -84,12 +84,15 @@ export function StageForm(props: {
   const phase = mutation.phase
   const body = candidateBody(text)
   const same = (request: MutationRequest) => request.rawBody === body && request.ifMatch === base
-  const shownUnknown = phase.state === 'replied' && phase.reply.kind === 'unknown' && same(phase.request)
+  // A refusal found for it frees the document: a new save carries a new request key.
+  const shownUnknown = phase.state === 'replied' && phase.reply.kind === 'unknown' && same(phase.request) && mutation.found?.tone !== 'refused'
   // An unknown answer about a document no longer in the editor leaves the form: its result and its
   // resend would read as this document's. The list at the top of the page keeps it.
   if (phase.state === 'replied' && phase.reply.kind === 'unknown' && !same(phase.request)) mutation.clear()
   const earlier = useContext(Outcomes)?.find((request) => request.method === 'POST' && request.path === '/admin/candidates' && same(request))
   const unresolved = shownUnknown || earlier !== undefined
+  // moved says the answer shown is about a document the editor no longer holds.
+  const moved = phase.state === 'replied' && phase.reply.kind !== 'unknown' && !same(phase.request)
   // limit is the gateway's own policy size limit; until it is read, only the gateway checks the size.
   const limit = usePolicyLimit(props.admin)
   const [fileProblem, setFileProblem] = useState('')
@@ -256,12 +259,19 @@ export function StageForm(props: {
         </p>
         {outdated ? <p className="hint">Version {replacing?.id} is no longer the active version, or cannot be kept exactly here. Cancel, then start again.</p> : null}
       </Confirm>
+      {moved ? (
+        <p className="hint" role="status">
+          This answer is for the document you sent earlier. The document in the editor now is not saved.
+        </p>
+      ) : null}
       <MutationResult<{ receipt: Outcome; candidate: Candidate }>
         mutation={mutation}
         onRefresh={props.changed}
         success={(body) => (
           <>
-            <p className="notice-title">The gateway checked it: saved as draft change {body.candidate.id}. Nothing is active yet.</p>
+            <p className="notice-title">
+              The gateway checked {moved ? 'the earlier document' : 'it'}: saved as draft change {body.candidate.id}. Nothing is active yet.
+            </p>
             <div className="actions">
               <button type="button" className="btn" onClick={() => props.review(body.candidate.id)}>
                 Review Change {body.candidate.id}
