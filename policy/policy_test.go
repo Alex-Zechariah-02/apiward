@@ -114,7 +114,7 @@ func TestDecodeAndCheckWithModules(t *testing.T) {
 		t.Fatalf("default check: %v, want UNKNOWN_FIELD", err)
 	}
 	decision, err := CheckWith(p, request, registry)
-	if err != nil || !decision.Allowed || decision.Operation != "list-items" || !slices.Contains(decision.NotChecked, "modules") {
+	if err != nil || !decision.Allowed || decision.Operation != "list-items" || !slices.Equal(decision.NotChecked, []string{"address", "rate", "body", "modules"}) {
 		t.Fatalf("check with the module: %+v, %v", decision, err)
 	}
 }

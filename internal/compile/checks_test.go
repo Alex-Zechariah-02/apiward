@@ -1,12 +1,13 @@
 // Policy count checks against the deployment's capacity limits, the deny-all
 // test, publication warnings, repeated question headers, the preflight
-// rate rule's choice and an access check's refusals.
+// rate rule's choice, and an access check's refusals and the checks it did not make.
 
 package compile
 
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -149,6 +150,42 @@ func TestDecideRefusals(t *testing.T) {
 		a := g.Decide(q, func() bool { return tc.blocked })
 		if a.Allowed != tc.allowed || a.Check != tc.check || a.Code != tc.code {
 			t.Errorf("%s: allowed %v at %q with %q, want %v at %q with %q", tc.name, a.Allowed, a.Check, a.Code, tc.allowed, tc.check, tc.code)
+		}
+	}
+}
+
+// Each path through Decide reports the checks it did not make.
+func TestDecideListsUncheckedSteps(t *testing.T) {
+	t.Parallel()
+	g, err := Compile(policy.Policy{
+		SchemaVersion: policy.SchemaVersion, Profile: policy.ProfileCore,
+		Upstreams: []policy.Upstream{{ID: "A", Dial: "127.0.0.1:9"}}, APIs: []policy.API{{ID: "a", Upstream: "A"}},
+		Roles: []policy.Role{{ID: "READER"}, {ID: "OTHER"}},
+		Operations: []policy.Operation{
+			{ID: "read", API: "a", Method: "GET", Target: "/a/x", Access: "allow", Auth: "required"},
+			{ID: "open", API: "a", Method: "GET", Target: "/a/open", Access: "allow", Auth: "none"},
+			{ID: "shut", API: "a", Method: "GET", Target: "/a/shut", Access: "deny", Auth: "required"},
+		},
+		Permits: []policy.Permit{{Role: "READER", Operation: "read"}},
+	}, 1, time.Time{}, policy.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path string
+		want []string
+	}{
+		{"/a/none", []string{"address", "rate", "body"}},
+		{"/a/x", []string{"address", "token", "rate", "body"}},
+		{"/a/open", []string{"address", "rate", "body"}},
+		{"/a/shut", []string{"address", "rate", "body"}},
+	} {
+		q, field := NewQuestion("GET", tc.path, "", nil, []string{"READER"})
+		if field != "" {
+			t.Fatalf("%s: question refused at %s", tc.path, field)
+		}
+		if got := g.Decide(q, func() bool { return false }).NotChecked; !slices.Equal(got, tc.want) {
+			t.Errorf("%s: not checked %v, want %v", tc.path, got, tc.want)
 		}
 	}
 }
