@@ -1,6 +1,8 @@
-// A draft save with a lost answer is shared by both editors: the same
-// document on the same version, opened in the other editor, is offered only
-// as the identical request again, so no second draft change is stored.
+// A draft save with a lost answer is shared by both editors: the same document
+// on the same version, opened in the other editor, is offered only as the
+// identical request again, so no second draft change is stored. The Designer
+// matches a Changes save in any formatting (formatted text, as Start from
+// Version gives); the Changes editor matches the exact text it holds.
 // Each file starts its own gateway; designer.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
@@ -49,7 +51,7 @@ test.describe.serial('Saves with lost answers across editors', () => {
     const keys: string[] = []
     await lose(keys)
     try {
-      await paste(JSON.stringify(document))
+      await paste(JSON.stringify(document, null, 2))
       await page.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
       await expect(page.getByRole('main').getByText('No answer from the gateway: outcome unknown')).toBeVisible()
       await designer()

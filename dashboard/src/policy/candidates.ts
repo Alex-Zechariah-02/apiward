@@ -2,6 +2,7 @@
 
 import type { Candidate, MutationRequest, Page, Reply } from '../shared/api'
 import { decodeCandidate, decodePage } from '../shared/decode'
+import { canonical } from '../shared/diff'
 import { useResource } from '../shared/hooks'
 import { newKey, type Admin } from '../shared/http'
 import type { OutcomeRegister, Unresolved } from '../shared/register'
@@ -44,12 +45,33 @@ export function candidateBody(rawPolicy: string): string {
   return `{"policy":${rawPolicy}}`
 }
 
+// savedPolicy is the canonical form of the policy a draft save's body carries, or undefined for a body that holds none.
+function savedPolicy(rawBody: string | undefined): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(rawBody ?? '')
+    return typeof parsed === 'object' && parsed !== null && 'policy' in parsed ? canonical(parsed.policy) : undefined
+  } catch {
+    // A body that is not JSON carries no policy to match.
+    return undefined
+  }
+}
+
 // outstandingSave is the signed-in administrator's save of rawPolicy on base
 // with no definite answer, sent from either editor: a new save would carry a
-// new request key and could store a second draft change.
+// new request key and could store a second draft change. The Changes editor's
+// text is its document, so it matches the exact text.
 export function outstandingSave(register: OutcomeRegister | null, rawPolicy: string, base: string | undefined): Unresolved | undefined {
   const body = candidateBody(rawPolicy)
   return register?.find((request) => request.method === 'POST' && request.path === '/admin/candidates' && request.rawBody === body && request.ifMatch === base)
+}
+
+// outstandingPolicy is outstandingSave for a parsed policy, as the Designer holds
+// it: a save from the Changes page matches in any formatting.
+export function outstandingPolicy(register: OutcomeRegister | null, policy: unknown, base: string | undefined): Unresolved | undefined {
+  const wanted = canonical(policy)
+  return register?.find(
+    (request) => request.method === 'POST' && request.path === '/admin/candidates' && request.ifMatch === base && savedPolicy(request.rawBody) === wanted,
+  )
 }
 
 export function candidateSaveRequest(rawPolicy: string, ifMatch?: string): MutationRequest {

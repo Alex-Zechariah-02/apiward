@@ -7,7 +7,7 @@ import { useMutation, useRereadWhen, useResource } from '../../shared/hooks'
 import { useQuestion } from '../../shared/question'
 import { useGatewayState } from '../../shared/context'
 import { Outcomes } from '../../shared/register'
-import { outstandingSave } from '../candidates'
+import { outstandingPolicy } from '../candidates'
 import { ViewMemory } from '../../shared/memory'
 import { sizeProblem, usePolicyLimit } from '../../shared/limits'
 import { jsonProblem } from '../../shared/json'
@@ -162,8 +162,7 @@ export function Designer({
   })
   // elsewhere is a save of this same draft on its base version with no definite answer that this draft did not send
   // (the Changes page, or an earlier draft): a new save would store a second draft change, so only that request is offered.
-  const compact = useMemo(() => (draft ? JSON.stringify(draft.document) : ''), [draft])
-  const outstanding = draft ? outstandingSave(outcomes, compact, `"r${draft.baseRevision}"`) : undefined
+  const outstanding = draft ? outstandingPolicy(outcomes, draft.document, `"r${draft.baseRevision}"`) : undefined
   const elsewhere = outstanding && outstanding.request.key !== draft?.savingKey && outstanding.request.key !== unresolved?.request.key ? outstanding : undefined
   // saved: the draft differs from the active version but is exactly what was last saved as a draft change that stands.
   const saved = dirty && !!draft?.saved && !savedGone && canonical(draft.document) === canonical(draft.saved)
