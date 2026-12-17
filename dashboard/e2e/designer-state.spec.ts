@@ -48,6 +48,13 @@ test.describe.serial('Designer state', () => {
 
   test('a lost save History confirms counts as saved after its result is dismissed, and a later edit saves', async () => {
     await applyJson(without('RIDER'))
+    // History answers only after the unknown outcome is shown, so the look-up cannot settle it first.
+    let releaseHistory = () => {}
+    const historyHeld = new Promise<void>((resolve) => (releaseHistory = resolve))
+    await page.route('**/admin/history/admin*', async (route) => {
+      await historyHeld
+      await route.continue()
+    })
     await page.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       await route.fetch()
@@ -60,9 +67,11 @@ test.describe.serial('Designer state', () => {
       await dialogButton(page, 'Save Draft Change').click()
       await expect(unknown).toBeVisible()
     } finally {
+      releaseHistory()
       await page.unroute('**/admin/candidates')
     }
     const found = page.getByRole('region', { name: 'Outcome found' })
+    await page.unroute('**/admin/history/admin*')
     await expect(found).toContainText('Applied: the gateway recorded it')
     await found.getByRole('button', { name: /^Dismiss/ }).click()
     await page.getByRole('link', { name: 'Access Checker', exact: true }).click()

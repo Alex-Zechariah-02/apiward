@@ -162,6 +162,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     let drop = true
     let releaseAnswer: () => void = () => {}
     const heldAnswer = new Promise<void>((resolve) => (releaseAnswer = resolve))
+    await page.route('**/admin/history/admin*', (route) => route.abort('connectionreset')) // History unread: the outcome stays unknown.
     await page.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       posts.push({ key: route.request().headers()['idempotency-key'], body: route.request().postData() })
@@ -193,6 +194,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     } finally {
       releaseAnswer()
       await page.unroute('**/admin/candidates')
+      await page.unroute('**/admin/history/admin*')
     }
     await discard()
     await page.getByRole('tab', { name: 'Canvas', exact: true }).click()
