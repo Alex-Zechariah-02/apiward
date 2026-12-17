@@ -18,7 +18,7 @@ concurrency:
 
 env:
   # The Fetch commit these tests are known to pass with; move it on purpose.
-  FETCH_REF: 74bee5af073757e32f1b0e80b1f5d6d6c4cb3bd7
+  FETCH_REF: 414283c13543ea097b1d4383ad6a3633f3934b2e
 
 jobs:
   go:
