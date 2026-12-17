@@ -3,7 +3,8 @@
 // the editor, a confirmed outcome dismissed while a resend waits stays found,
 // late answers keep their send times and name their draft changes, a found
 // refusal frees the document, a found result is never resent, and a late
-// answer about an earlier document says so.
+// answer about an earlier document says so and makes no claim about the
+// document in the editor, also when that document was saved before.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
@@ -210,7 +211,7 @@ test.describe.serial('settled draft saves', () => {
     await expect(main.getByRole('button', { name: 'Send the Identical Request Again', exact: true })).toHaveCount(0)
   })
 
-  test('a late answer about an earlier document says the document in the editor is not saved', async () => {
+  test('a late answer about an earlier document names it and makes no claim about the editor\'s document', async () => {
     const first = await startDraft(admin, 6)
     const main = admin.getByRole('main')
     let release = () => {}
@@ -226,7 +227,36 @@ test.describe.serial('settled draft saves', () => {
       await main.getByLabel('Complete Policy Document (JSON)').fill(first + '\n')
       release()
       await expect(main.getByText(/^The gateway checked the earlier document: saved as draft change \d+/)).toBeVisible()
-      await expect(main.getByText('This answer is for the document you sent earlier. The document in the editor now is not saved.', { exact: true })).toBeVisible()
+      await expect(main.getByText('This answer is about the document you sent earlier, not the one in the editor now.', { exact: true })).toBeVisible()
+    } finally {
+      release()
+      await admin.unroute('**/admin/candidates')
+    }
+  })
+
+  test('a late answer about a second document says nothing about the saved first document restored in the editor', async () => {
+    const first = await startDraft(admin, 7)
+    const main = admin.getByRole('main')
+    const editor = main.getByLabel('Complete Policy Document (JSON)')
+    const save = main.getByRole('button', { name: 'Save Draft and Check', exact: true })
+    await save.click()
+    await expect(main.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    // The second document's answer is held until the editor holds the first document again.
+    await admin.route('**/admin/candidates', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await held
+      await route.continue()
+    })
+    try {
+      await editor.fill(first + '\n')
+      await save.click()
+      await editor.fill(first)
+      release()
+      await expect(main.getByText(/^The gateway checked the earlier document: saved as draft change \d+/)).toBeVisible()
+      await expect(main.getByText('This answer is about the document you sent earlier, not the one in the editor now.', { exact: true })).toBeVisible()
+      await expect(main.getByText(/is not saved/)).toHaveCount(0)
     } finally {
       release()
       await admin.unroute('**/admin/candidates')

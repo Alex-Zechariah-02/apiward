@@ -7,6 +7,7 @@ import { useMutation, useRereadWhen, useResource } from '../../shared/hooks'
 import { useQuestion } from '../../shared/question'
 import { useGatewayState } from '../../shared/context'
 import { Outcomes } from '../../shared/register'
+import { outstandingSave } from '../candidates'
 import { ViewMemory } from '../../shared/memory'
 import { sizeProblem, usePolicyLimit } from '../../shared/limits'
 import { jsonProblem } from '../../shared/json'
@@ -150,6 +151,20 @@ export function Designer({
   const savedGone =
     (savedChange.reply?.kind === 'ok' && savedChange.reply.body.status === 'withdrawn') ||
     (savedChange.reply?.kind === 'refused' && savedChange.reply.status === 404)
+  // A withdrawal or absence, once read, ends the saved state for good, so a later failed read cannot bring it back.
+  useEffect(() => {
+    if (!savedGone || savedId === undefined) return
+    setDraft((previous) => (previous?.savedId === savedId ? { ...previous, saved: undefined, savedId: undefined } : previous))
+  }, [savedGone, savedId, setDraft])
+  // A status change made elsewhere can come with a withdrawal, so the saved change is read again too.
+  useRereadWhen(state.version, () => {
+    if (savedId !== undefined) savedChange.refresh()
+  })
+  // elsewhere is a save of this same draft on its base version with no definite answer that this draft did not send
+  // (the Changes page, or an earlier draft): a new save would store a second draft change, so only that request is offered.
+  const compact = useMemo(() => (draft ? JSON.stringify(draft.document) : ''), [draft])
+  const outstanding = draft ? outstandingSave(outcomes, compact, `"r${draft.baseRevision}"`) : undefined
+  const elsewhere = outstanding && outstanding.request.key !== draft?.savingKey && outstanding.request.key !== unresolved?.request.key ? outstanding : undefined
   // saved: the draft differs from the active version but is exactly what was last saved as a draft change that stands.
   const saved = dirty && !!draft?.saved && !savedGone && canonical(draft.document) === canonical(draft.saved)
   const limit = usePolicyLimit(admin)
@@ -438,6 +453,7 @@ export function Designer({
     !mutation.pending &&
     draft?.savingKey === undefined &&
     !unresolved &&
+    elsewhere === undefined &&
     !(phase.state === 'replied' && phase.reply.kind === 'unknown' && mutation.found === undefined) &&
     !unapplied
   // unresolved is a save with no answer, kept with the draft: leaving the page and coming back still offers only the same request.
@@ -446,6 +462,38 @@ export function Designer({
     submitted.current = unresolved.document
     void mutation.run(unresolved.request)
   }
+  // begin and lost follow a save this draft sends: the key it waits for, then a lost answer kept with the draft.
+  function begin(document: Policy, key: string) {
+    submitted.current = document
+    setDraft((previous) => (previous ? { ...previous, savingKey: key } : previous))
+  }
+  function lost(request: MutationRequest, document: Policy, code?: string) {
+    setDraft((previous) => (previous && previous.savingKey === request.key ? { ...previous, unresolved: { request, document, code } } : previous))
+  }
+  // adopt sends the outstanding save of this same draft again, under its own key, as this draft's save.
+  function adopt() {
+    if (!elsewhere || !draft) return
+    const request = elsewhere.request
+    const document = copy(draft.document)
+    begin(document, request.key ?? '')
+    void mutation.run(request).then((reply) => {
+      if (reply?.kind === 'unknown') lost(request, document, reply.code)
+    })
+  }
+  const elsewhereNotice = elsewhere ? (
+    elsewhere.phase.kind === 'sending' ? (
+      <p className="hint" role="status">
+        A save of this document sent earlier is still waiting for the gateway's answer.
+      </p>
+    ) : (
+      <div role="status" className="notice tone-unknown">
+        <p>A save of this document sent earlier has an unknown outcome. Send the identical request again, or change the draft to save it as a new draft change.</p>
+        <button className="btn" type="button" onClick={adopt}>
+          Send the Identical Request Again
+        </button>
+      </div>
+    )
+  ) : null
   const unknownNotice = unresolved ? (
     <div role="alert" className="notice tone-unknown">
       <p>
@@ -601,6 +649,7 @@ export function Designer({
             />
           ) : null}
           {phase.state === 'idle' ? unknownNotice : null}
+          {mutation.pending ? null : elsewhereNotice}
           <MutationResult
             mutation={mutation}
             onRefresh={refresh}
@@ -729,13 +778,8 @@ export function Designer({
             draft={draft}
             stageConfirm={stageConfirm}
             setStageConfirm={setStageConfirm}
-            onSubmit={(doc, key) => {
-              submitted.current = doc
-              setDraft((previous) => (previous ? { ...previous, savingKey: key } : previous))
-            }}
-            onUnknown={(request, doc, code) =>
-              setDraft((previous) => (previous && previous.savingKey === request.key ? { ...previous, unresolved: { request, document: doc, code } } : previous))
-            }
+            onSubmit={begin}
+            onUnknown={lost}
             changed={changed}
             mutation={mutation}
             canStage={canStage}

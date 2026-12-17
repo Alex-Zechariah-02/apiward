@@ -4,6 +4,7 @@ import type { Candidate, MutationRequest, Page, Reply } from '../shared/api'
 import { decodeCandidate, decodePage } from '../shared/decode'
 import { useResource } from '../shared/hooks'
 import { newKey, type Admin } from '../shared/http'
+import type { OutcomeRegister, Unresolved } from '../shared/register'
 
 // readCandidates reads every page of the draft list: the gateway keeps more
 // draft changes than one page holds, and lists the oldest first.
@@ -41,6 +42,14 @@ export function parseCandidateChoice(value: string, candidates: readonly Candida
 // strict decoder checks the exact document reviewed by the admin.
 export function candidateBody(rawPolicy: string): string {
   return `{"policy":${rawPolicy}}`
+}
+
+// outstandingSave is the signed-in administrator's save of rawPolicy on base
+// with no definite answer, sent from either editor: a new save would carry a
+// new request key and could store a second draft change.
+export function outstandingSave(register: OutcomeRegister | null, rawPolicy: string, base: string | undefined): Unresolved | undefined {
+  const body = candidateBody(rawPolicy)
+  return register?.find((request) => request.method === 'POST' && request.path === '/admin/candidates' && request.rawBody === body && request.ifMatch === base)
 }
 
 export function candidateSaveRequest(rawPolicy: string, ifMatch?: string): MutationRequest {

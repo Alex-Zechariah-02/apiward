@@ -12,7 +12,7 @@ import { describedBy, Field } from '../shared/ui'
 import { Confirm } from '../shared/dialogs'
 import { MutationResult, Receipt } from '../shared/replies'
 import type { ViewProps } from '../app/views'
-import { candidateBody, candidateSaveRequest } from '../policy/candidates'
+import { candidateBody, candidateSaveRequest, outstandingSave } from '../policy/candidates'
 
 export function StageForm(props: {
   admin: ViewProps['admin']
@@ -89,7 +89,7 @@ export function StageForm(props: {
   // An unknown answer about a document no longer in the editor leaves the form: its result and its
   // resend would read as this document's. The list at the top of the page keeps it.
   if (phase.state === 'replied' && phase.reply.kind === 'unknown' && !same(phase.request)) mutation.clear()
-  const earlier = useContext(Outcomes)?.find((request) => request.method === 'POST' && request.path === '/admin/candidates' && same(request))
+  const earlier = outstandingSave(useContext(Outcomes), text, base)
   const unresolved = shownUnknown || earlier !== undefined
   // moved says the answer shown is about a document the editor no longer holds.
   const moved = phase.state === 'replied' && phase.reply.kind !== 'unknown' && !same(phase.request)
@@ -261,7 +261,7 @@ export function StageForm(props: {
       </Confirm>
       {moved ? (
         <p className="hint" role="status">
-          This answer is for the document you sent earlier. The document in the editor now is not saved.
+          This answer is about the document you sent earlier, not the one in the editor now.
         </p>
       ) : null}
       <MutationResult<{ receipt: Outcome; candidate: Candidate }>

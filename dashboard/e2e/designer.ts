@@ -1,3 +1,6 @@
+// Shared state and steps of the Designer tests: one gateway and signed-in page per spec file, the baseline policy,
+// Admin API calls, and the Designer steps a person takes.
+
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import type { Candidate, Policy, Revision } from '../src/shared/api'
 import { adminURL, deployment, type Demo } from './env'
@@ -34,6 +37,13 @@ export async function api(method: string, path: string, data?: unknown, headers:
   const reply = await session.request.fetch(adminURL + path, { method, headers: { ...guard, ...headers }, data })
   const text = await reply.text()
   return { status: reply.status(), etag: reply.headers()['etag'], body: text ? JSON.parse(text) : undefined }
+}
+
+// setSummaryRate gives a document a rate count on reports.summary, so each test saves a document of its own.
+export function setSummaryRate(document: Policy, count: number) {
+  const op = document.operations.find((operation) => operation.id === 'reports.summary')
+  if (!op?.rate) throw new Error('expected reports.summary rate rule in baseline')
+  op.rate.count = count
 }
 
 export async function currentPolicy(): Promise<Revision & { document: Policy }> {

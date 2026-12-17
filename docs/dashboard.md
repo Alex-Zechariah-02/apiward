@@ -60,10 +60,10 @@ The administrator Dashboard: a React and TypeScript single-page application that
 - Limit: the gateway drops that record with old history. A draft save's record goes when 100 newer unused drafts exist; a block, unblock or key reload's goes after `gateway.history_keep` newer changes that published no version ([settings](settings.md)). A resend after that is treated as a new change, so the resend hint says to check History first.
 - A resend with the same idempotency key gets the first answer: the outcome, the reason and, for a refusal, the field it named.
 - An error answer to a change names its stored outcome when the gateway has one: `committed` is shown as "Applied, but …", `rejected` as refused. An error that names none after a resend, such as a store failure or a gateway not ready, leaves the outcome unknown.
-- A draft save is matched to an earlier save by its document and the version it was based on; the list of unknown outcomes names that version.
+- A draft save is matched to an earlier save by its document and the version it was based on, from either editor: the Changes page and the Policy page offer an earlier save of the same document with an unknown outcome only as the identical request again. The list of unknown outcomes names that version.
 - A result found for a change stays known until sign-out, also after it is dismissed: a later resend whose answer leaves the outcome open shows that result and is not listed again. A found result removes the resend of that request, and a refusal found for a draft save lets the same document be saved again under a new request key.
 - The list keeps the time a change was first sent; a late answer to a draft save names the draft change it stored.
-- An unknown answer about a document other than the one in the Changes editor leaves the form; the list at the top keeps it, and the editor offers the resend of its own document. A definite answer about a document the editor no longer holds names the earlier document and says the one in the editor is not saved.
+- An unknown answer about a document other than the one in the Changes editor leaves the form; the list at the top keeps it, and the editor offers the resend of its own document. A definite answer about a document the editor no longer holds names the earlier document and makes no claim about the document in the editor.
 - Every refusal, warning and unknown outcome has a plain title, what to do next, and a collapsed **More Details** with the exact error code, HTTP status, field and IDs, each copyable; a copy the browser refuses says **Copy Failed**.
 - "Refused", "Applied, but …" and "No answer from the gateway" stay distinct.
 
@@ -89,7 +89,7 @@ The administrator Dashboard: a React and TypeScript single-page application that
 - **Save Draft Change** asks the gateway to check and store the whole document; the change continues on the Changes page. A save with no answer remains an unknown outcome; only an explicit identical resend reuses its request key. Once History, a resend from the list or a resend from the Changes page settles it, the Designer counts the draft as saved after a commit, or lets it be saved again after a refusal; later edits stay.
 - The in-force and on-trial modes are read-only. Live markers show temporary permissions, removals, rates, endpoint denial and changes on trial without rewriting the draft.
 - Trace explains the selected document and sends no request; it does not apply temporary rules or decide actual access. Its first step is the blocked-address check.
-- A saved draft shows "Saved as a draft change"; Save Changes is offered again only after a further edit.
+- A saved draft shows "Saved as a draft change"; Save Changes is offered again only after a further edit, or once a read shows the draft change withdrawn or gone. A later failed read keeps it withdrawn.
 - The policy size limit shown on the Changes page and the JSON tab is the gateway's own (`limits.policy_bytes`); the Limits page lists it with the active policy's size.
 
 ## Serving

@@ -1,19 +1,13 @@
 // The saved state of the Policy page follows the gateway: a change withdrawn
-// elsewhere no longer blocks saving, a change stored without its audit
+// elsewhere no longer blocks saving, also after a failed reread, a change stored without its audit
 // record still counts as saved so no duplicate is sent, a save with no answer
 // offers only the same request after the page is left, a trial that ended
 // between two status reads leaves the page, and a failed policy reread keeps
 // unfinished text.
 
 import { expect, test } from '@playwright/test'
-import { api, applyJson, baseline, candidates, currentPolicy, designer, discard, finish, formItem, open, page, ready, restoreBaseline, stagedDraft } from './designer'
+import { api, applyJson, baseline, candidates, currentPolicy, designer, discard, finish, formItem, open, page, ready, restoreBaseline, setSummaryRate, stagedDraft } from './designer'
 import { activate, dialogButton, resolve, stage } from './pages'
-
-function setSummaryRate(document: typeof baseline, count: number) {
-  const op = document.operations.find((operation) => operation.id === 'reports.summary')
-  if (!op?.rate) throw new Error('expected reports.summary rate rule in baseline')
-  op.rate.count = count
-}
 
 test.describe.serial('Saved draft changes', () => {
   test.beforeAll(async ({ browser }) => {
@@ -32,6 +26,33 @@ test.describe.serial('Saved draft changes', () => {
     expect((await api('DELETE', `/admin/candidates/${candidate}`, undefined, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
     await designer()
     await expect(page.getByText('Saved as a draft change', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeEnabled()
+    await discard()
+  })
+
+  test('a failed reread after a withdrawal leaves the draft unsaved', async () => {
+    const document = structuredClone(baseline)
+    setSummaryRate(document, 10)
+    await applyJson(document)
+    const candidate = await stagedDraft()
+    expect((await api('DELETE', `/admin/candidates/${candidate}`, undefined, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
+    const refresh = page.getByRole('button', { name: 'Refresh', exact: true })
+    await refresh.click()
+    await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeEnabled()
+    // The next reads fail: the withdrawal read before still stands.
+    const reads = ['**/admin/policy', `**/admin/candidates/${candidate}`]
+    for (const url of reads) await page.route(url, (route) => route.abort('connectionreset'))
+    try {
+      await refresh.click()
+      await expect(page.getByText('latest read failed', { exact: false })).toBeVisible()
+      // Two frames: the saved change's failed read, sent after the policy read, has been rendered.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+      await expect(page.getByText('Saved as a draft change', { exact: true })).toHaveCount(0)
+    } finally {
+      for (const url of reads) await page.unroute(url)
+    }
+    // Editing waits for a fresh policy read; then the draft can be saved again.
+    await refresh.click()
     await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeEnabled()
     await discard()
   })
