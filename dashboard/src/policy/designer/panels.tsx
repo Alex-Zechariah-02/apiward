@@ -222,7 +222,7 @@ export function StaleNotice(props: {
           onClick={() => {
             if (!confirmed) return
             // A draft change saved earlier was checked against the older version, so the rebased draft is unsaved.
-            setDraft({ document: draft.document, base: copy(confirmed), baseRevision: current.id, save: { state: 'idle' } })
+            setDraft({ document: draft.document, base: copy(confirmed), baseRevision: current.id, save: { state: 'idle', stored: [] } })
             mutation.clear()
             setShowChanges(false)
           }}

@@ -4,11 +4,12 @@
 // matches a Changes save in any formatting (formatted text, as Start from
 // Version gives); the Changes editor matches the exact text it holds. A Changes
 // save settled from the list of unknown outcomes, by a resend or through
-// History, leaves the matching draft saved.
+// History, leaves the matching draft saved, and another document the draft
+// saved meanwhile stays saved.
 // Each file starts its own gateway; designer.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
-import { applyJson, baseline, candidates, designer, discard, finish, open, page, ready, setSummaryRate } from './designer'
+import { applyJson, baseline, candidates, designer, discard, finish, open, page, ready, setSummaryRate, stagedDraft } from './designer'
 import { advanced, dialogButton, go } from './pages'
 import type { Policy } from '../src/shared/api'
 
@@ -54,13 +55,13 @@ async function lostChange(document: Policy, keys: string[]) {
   await expect(offered()).toBeVisible()
 }
 
-// expectSaved dismisses the found outcome and checks that the draft stays saved, with one draft change more.
-async function expectSaved(before: number) {
+// expectSaved dismisses the found outcome and checks that the draft stays saved, with count draft changes in all.
+async function expectSaved(count: number) {
   await listed().getByRole('button', { name: /^Dismiss/ }).click()
   await expect(listed()).toHaveCount(0)
   await expect(page.getByText('Saved as a draft change', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeDisabled()
-  expect((await candidates()).length).toBe(before + 1)
+  expect((await candidates()).length).toBe(count)
 }
 
 // paste puts text in the Changes editor, started on the active version.
@@ -144,7 +145,7 @@ test.describe.serial('Saves with lost answers across editors', () => {
     } finally {
       await restore()
     }
-    await expectSaved(before)
+    await expectSaved(before + 1)
     expect(keys).toHaveLength(2)
     expect(keys[1]).toBe(keys[0])
     await discard()
@@ -163,8 +164,34 @@ test.describe.serial('Saves with lost answers across editors', () => {
     } finally {
       await restore()
     }
-    await expectSaved(before)
+    await expectSaved(before + 1)
     expect(keys).toHaveLength(1)
+    await discard()
+  })
+
+  test('a watched save that settles after the draft saved another document leaves that document saved', async () => {
+    const lost = structuredClone(baseline)
+    setSummaryRate(lost, 15)
+    const other = structuredClone(baseline)
+    setSummaryRate(other, 16)
+    const before = (await candidates()).length
+    const keys: string[] = []
+    try {
+      await lostChange(lost, keys)
+      await applyJson(other)
+      await stagedDraft()
+      await applyJson(lost)
+      await expect(offered()).toBeVisible()
+      await applyJson(other)
+      await expect(page.getByText('Saved as a draft change', { exact: true })).toBeVisible()
+      await page.unroute('**/admin/history/admin*')
+      await listed().getByRole('button', { name: /^Check Its Outcome/ }).click()
+      await expect(listed()).toContainText('Applied')
+    } finally {
+      await restore()
+    }
+    await expectSaved(before + 2)
+    expect(keys).toHaveLength(2)
     await discard()
   })
 })

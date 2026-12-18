@@ -130,7 +130,9 @@ export function Designer({
   const dirty = !!draft && canonical(draft.document) !== canonical(draft.base)
   // The saved change is read back from the gateway: a withdrawal there, from any page or tab, ends the saved state.
   const save = draft?.save
-  const savedId = save?.stored?.id
+  // stored is the draft change that holds exactly the draft's document, among those its saves stored.
+  const stored = draft ? save?.stored.find((item) => canonical(item.document) === canonical(draft.document)) : undefined
+  const savedId = stored?.id
   const unresolved = save?.state === 'unknown' ? save : undefined
   // step moves the draft's save; a step for another save leaves the draft as it is.
   const step = useCallback(
@@ -180,9 +182,8 @@ export function Designer({
     if (!elsewhere || !draft) return
     step({ kind: 'watch', request: elsewhere.request, document: copy(draft.document) })
   }, [elsewhere, draft, step])
-  // saved: the draft differs from the active version but is exactly what was last saved as a draft change that stands.
-  const stored = save?.stored
-  const saved = dirty && draft !== null && stored !== undefined && !savedGone && canonical(draft.document) === canonical(stored.document)
+  // saved: the draft differs from the active version but is exactly what a draft change that stands holds.
+  const saved = dirty && stored !== undefined && !savedGone
   const limit = usePolicyLimit(admin)
   const changed = useMemo(() => (draft ? changes(draft.base, draft.document) : []), [draft])
   // A schema text that is not a JSON object blocks saving like any other issue: the draft would otherwise be saved
@@ -250,7 +251,7 @@ export function Designer({
         base: copy(current.document),
         // The ETag "r<n>" names the version the draft is based on; the version's own id is the same number.
         baseRevision: Number(etag?.match(/^"r(\d+)"$/)?.[1] ?? current.id),
-        save: { state: 'idle' },
+        save: { state: 'idle', stored: [] },
       })
     }
   }, [draft, current, policy.reply, setDraft])
@@ -274,7 +275,7 @@ export function Designer({
     if (!draft || !current?.document || draft.baseRevision === current.id || unapplied || buffered) return
     const document = canonical(draft.document)
     if (document === canonical(draft.base) || document === canonical(current.document)) {
-      setDraft({ document: copy(current.document), base: copy(current.document), baseRevision: current.id, save: { state: 'idle' } })
+      setDraft({ document: copy(current.document), base: copy(current.document), baseRevision: current.id, save: { state: 'idle', stored: [] } })
     }
   }, [draft, current, setDraft, unapplied, buffered])
   useEffect(() => {

@@ -3,7 +3,7 @@
 
 import type { MutationRequest, Policy } from '../../shared/api'
 
-// Stored is the draft change a save of this draft stored, with the document it holds: saving that document again
+// Stored is a draft change a save of this draft stored, with the document it holds: saving that document again
 // would only store a duplicate while the change stands. id is missing when a lost answer's later result named none.
 export interface Stored {
   document: Policy
@@ -14,13 +14,13 @@ export interface Stored {
 // document, this draft's document on its base, has no definite answer; its result settles the draft as its own would,
 // and a save this draft sends replaces it. sending: the save keyed key waits for its answer. unknown: that save's
 // answer was lost, so until a result settles it only the identical request may be sent again; code is the gateway's
-// answer when one came without settling it. stored is the last draft change this draft stored, kept through later
-// saves until one stores another or the change is withdrawn.
+// answer when one came without settling it. stored lists each draft change the draft's saves and watched saves
+// stored, each kept until it is withdrawn: a result for one document never ends the saved state of another.
 export type Save =
-  | { state: 'idle'; stored?: Stored }
-  | { state: 'watching'; request: MutationRequest; document: Policy; stored?: Stored }
-  | { state: 'sending'; key: string; stored?: Stored }
-  | { state: 'unknown'; request: MutationRequest; document: Policy; code?: string; stored?: Stored }
+  | { state: 'idle'; stored: readonly Stored[] }
+  | { state: 'watching'; request: MutationRequest; document: Policy; stored: readonly Stored[] }
+  | { state: 'sending'; key: string; stored: readonly Stored[] }
+  | { state: 'unknown'; request: MutationRequest; document: Policy; code?: string; stored: readonly Stored[] }
 
 // Step is what happens to a save: another editor's save of the draft's document is found, it is sent, its answer is
 // lost, it stores a change, it is refused, or a stored change is withdrawn.
@@ -59,10 +59,12 @@ export function advance(save: Save, step: Step): Save {
       if (save.state !== 'sending' || save.key !== step.request.key) return save
       return { state: 'unknown', request: step.request, document: step.document, code: step.code, stored: save.stored }
     case 'store':
-      return key !== undefined && key === step.key ? { state: 'idle', stored: { document: step.document, id: step.id } } : save
+      if (key === undefined || key !== step.key) return save
+      return { state: 'idle', stored: [...save.stored.filter((item) => step.id === undefined || item.id !== step.id), { document: step.document, id: step.id }] }
     case 'refuse':
       return key !== undefined && key === step.key ? { state: 'idle', stored: save.stored } : save
     case 'withdraw':
-      return save.stored?.id === step.id ? { ...save, stored: undefined } : save
+      if (!save.stored.some((item) => item.id === step.id)) return save
+      return { ...save, stored: save.stored.filter((item) => item.id !== step.id) }
   }
 }
