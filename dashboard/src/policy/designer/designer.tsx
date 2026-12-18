@@ -33,6 +33,7 @@ import { shapeIssue } from './shape'
 import { Templates } from './templates'
 import { GuidedChange, type GuidedTask } from './wizards'
 import { trace } from './trace'
+import { advance, type Step } from './save'
 import { Badge, Empty } from '../../shared/ui'
 import { MutationResult, Problem } from '../../shared/replies'
 import { PageHeader } from '../../app/header'
@@ -128,22 +129,28 @@ export function Designer({
   // Changed means the canonical forms differ, so member order or spacing alone never counts as a change.
   const dirty = !!draft && canonical(draft.document) !== canonical(draft.base)
   // The saved change is read back from the gateway: a withdrawal there, from any page or tab, ends the saved state.
-  const savedId = draft?.savedId
-  const unresolved = draft?.unresolved
+  const save = draft?.save
+  const savedId = save?.stored?.id
+  const unresolved = save?.state === 'unknown' ? save : undefined
+  // step moves the draft's save; a step for another save leaves the draft as it is.
+  const step = useCallback(
+    (next: Step) =>
+      setDraft((previous) => {
+        if (!previous) return previous
+        const moved = advance(previous.save, next)
+        return moved === previous.save ? previous : { ...previous, save: moved }
+      }),
+    [setDraft],
+  )
   // A save whose answer was lost settles when the register learns its result elsewhere (History, a resend from the
   // list at the top): a commit leaves the sent document saved, a refusal lets the draft be saved again. Later edits stay.
   const outcomes = useContext(Outcomes)
   const outcome = unresolved ? outcomes?.result(unresolved.request) : undefined
   useEffect(() => {
-    if (!outcome || !unresolved) return
-    const key = unresolved.request.key
-    setDraft((previous) => {
-      const sent = previous?.unresolved
-      if (!previous || !sent || sent.request.key !== key) return previous
-      const freed = { ...previous, unresolved: undefined, savingKey: undefined }
-      return outcome.tone === 'refused' ? freed : { ...freed, saved: sent.document, savedId: outcome.candidate }
-    })
-  }, [outcome, unresolved, setDraft])
+    const key = unresolved?.request.key
+    if (!outcome || !unresolved || key === undefined) return
+    step(outcome.tone === 'refused' ? { kind: 'refuse', key } : { kind: 'store', key, document: unresolved.document, id: outcome.candidate })
+  }, [outcome, unresolved, step])
   const savedChange = useResource<Candidate>(
     (signal) => (savedId !== undefined ? admin.get(`/admin/candidates/${savedId}`, decodeCandidate, signal) : Promise.resolve({ kind: 'aborted' })),
     [savedId],
@@ -154,18 +161,20 @@ export function Designer({
   // A withdrawal or absence, once read, ends the saved state for good, so a later failed read cannot bring it back.
   useEffect(() => {
     if (!savedGone || savedId === undefined) return
-    setDraft((previous) => (previous?.savedId === savedId ? { ...previous, saved: undefined, savedId: undefined } : previous))
-  }, [savedGone, savedId, setDraft])
+    step({ kind: 'withdraw', id: savedId })
+  }, [savedGone, savedId, step])
   // A status change made elsewhere can come with a withdrawal, so the saved change is read again too.
   useRereadWhen(state.version, () => {
     if (savedId !== undefined) savedChange.refresh()
   })
   // elsewhere is a save of this same draft on its base version with no definite answer that this draft did not send
-  // (the Changes page, or an earlier draft): a new save would store a second draft change, so only that request is offered.
+  // (the Changes page, or an earlier draft): a new save would store a second draft change, so only that request is
+  // offered. Only an idle draft adopts it: a draft whose own save waits offers that save alone.
   const outstanding = draft ? outstandingPolicy(outcomes, draft.document, `"r${draft.baseRevision}"`) : undefined
-  const elsewhere = outstanding && outstanding.request.key !== draft?.savingKey && outstanding.request.key !== unresolved?.request.key ? outstanding : undefined
+  const elsewhere = outstanding && save?.state === 'idle' ? outstanding : undefined
   // saved: the draft differs from the active version but is exactly what was last saved as a draft change that stands.
-  const saved = dirty && !!draft?.saved && !savedGone && canonical(draft.document) === canonical(draft.saved)
+  const stored = save?.stored
+  const saved = dirty && draft !== null && stored !== undefined && !savedGone && canonical(draft.document) === canonical(stored.document)
   const limit = usePolicyLimit(admin)
   const changed = useMemo(() => (draft ? changes(draft.base, draft.document) : []), [draft])
   // A schema text that is not a JSON object blocks saving like any other issue: the draft would otherwise be saved
@@ -190,34 +199,22 @@ export function Designer({
   }
   function onMutationSettled(reply: Reply<Staged>, request: MutationRequest) {
     refresh()
-    setDraft((previous) => (previous && previous.unresolved?.request.key === request.key ? { ...previous, unresolved: undefined } : previous))
+    const key = request.key
     if (reply.kind === 'ok') {
       const document = submitted.current
-      const id = reply.body.candidate.id
-      if (document) {
-        setDraft((previous) =>
-          previous && previous.savingKey !== undefined && previous.savingKey === request.key
-            ? { ...previous, saved: document, savedId: id, savingKey: undefined }
-            : previous,
-        )
-      }
+      if (document && key !== undefined) step({ kind: 'store', key, document, id: reply.body.candidate.id })
       requestAnimationFrame(() => review.current?.focus())
       return
     }
     if (reply.kind !== 'refused') return
     // Stored but not recorded: the change exists, so the same draft is saved as far as a second save is concerned.
-    const stored = reply.outcome?.candidate
-    if (committedAnyway(reply) && stored !== undefined && submitted.current) {
-      const document = submitted.current
-      setDraft((previous) =>
-        previous && previous.savingKey !== undefined && previous.savingKey === request.key
-          ? { ...previous, saved: document, savedId: stored, savingKey: undefined }
-          : previous,
-      )
+    const candidate = reply.outcome?.candidate
+    if (committedAnyway(reply) && candidate !== undefined && submitted.current) {
+      if (key !== undefined) step({ kind: 'store', key, document: submitted.current, id: candidate })
       return
     }
     // A refusal settles the save: the draft can be saved again once the refusal is dealt with.
-    setDraft((previous) => (previous && previous.savingKey === request.key ? { ...previous, savingKey: undefined } : previous))
+    if (key !== undefined) step({ kind: 'refuse', key })
     const field = reply.outcome?.field ?? reply.field ?? ''
     const code = reply.outcome?.reason ?? reply.error
     if (reply.status === 412) {
@@ -245,6 +242,7 @@ export function Designer({
         base: copy(current.document),
         // The ETag "r<n>" names the version the draft is based on; the version's own id is the same number.
         baseRevision: Number(etag?.match(/^"r(\d+)"$/)?.[1] ?? current.id),
+        save: { state: 'idle' },
       })
     }
   }, [draft, current, policy.reply, setDraft])
@@ -268,7 +266,7 @@ export function Designer({
     if (!draft || !current?.document || draft.baseRevision === current.id || unapplied || buffered) return
     const document = canonical(draft.document)
     if (document === canonical(draft.base) || document === canonical(current.document)) {
-      setDraft({ document: copy(current.document), base: copy(current.document), baseRevision: current.id })
+      setDraft({ document: copy(current.document), base: copy(current.document), baseRevision: current.id, save: { state: 'idle' } })
     }
   }, [draft, current, setDraft, unapplied, buffered])
   useEffect(() => {
@@ -443,15 +441,14 @@ export function Designer({
     : null
   // Save needs all of: may edit, something not yet saved, no issue, no save in flight or unanswered, and the JSON tab
   // applied. Each one missing would save something other than what is on screen, or save it twice. A save sent
-  // before the page was left is in flight too: savingKey stays with the draft until its answer arrives.
+  // before the page was left is in flight too: the draft's save stays sending until its answer arrives.
   const canStage =
     editable &&
     dirty &&
     !saved &&
     issues.length === 0 &&
     !mutation.pending &&
-    draft?.savingKey === undefined &&
-    !unresolved &&
+    save?.state === 'idle' &&
     elsewhere === undefined &&
     !(phase.state === 'replied' && phase.reply.kind === 'unknown' && mutation.found === undefined) &&
     !unapplied
@@ -464,10 +461,10 @@ export function Designer({
   // begin and lost follow a save this draft sends: the key it waits for, then a lost answer kept with the draft.
   function begin(document: Policy, key: string) {
     submitted.current = document
-    setDraft((previous) => (previous ? { ...previous, savingKey: key } : previous))
+    step({ kind: 'send', key })
   }
   function lost(request: MutationRequest, document: Policy, code?: string) {
-    setDraft((previous) => (previous && previous.savingKey === request.key ? { ...previous, unresolved: { request, document, code } } : previous))
+    step({ kind: 'lose', request, document, code })
   }
   // adopt sends the outstanding save of this same draft again, under its own key, as this draft's save.
   function adopt() {

@@ -1,8 +1,9 @@
 // The Designer's draft: box kinds and keys, shared defaults, local checks, and rename, add and remove.
 
 import type { MenuAction } from '../../shared/overlays'
-import type { ControlChange, MutationRequest, Operation, Policy, Upstream } from '../../shared/api'
+import type { ControlChange, Operation, Policy, Upstream } from '../../shared/api'
 import { canonical, canonicalPolicy } from '../../shared/diff'
+import type { Save } from './save'
 import { shapeIssue } from './shape'
 
 export type BoxKind = 'role' | 'operation' | 'api' | 'upstream'
@@ -16,18 +17,8 @@ export interface DesignerDraft {
   document: Policy
   base: Policy
   baseRevision: number
-  // saved is the document as last saved as a draft change, savedId that
-  // change; saving the same document again would only store a duplicate
-  // while that change still stands.
-  saved?: Policy
-  savedId?: number
-  // savingKey identifies the in-flight save owned by this draft version so a
-  // delayed reply from a previous mount or superseded save cannot overwrite it.
-  savingKey?: string
-  // unresolved is a save with no definite answer, with the document it sent and
-  // the gateway's code when it answered without settling it: until an answer
-  // settles it, only that identical request may be sent again.
-  unresolved?: { request: MutationRequest; document: Policy; code?: string }
+  // save is the draft's save lifecycle (save.ts): a new draft starts idle.
+  save: Save
 }
 export interface Issue {
   id: string

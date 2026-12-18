@@ -127,7 +127,7 @@ export function DiscardDialog(props: {
       onConfirm={() => {
         setDiscardConfirm(false)
         if (!confirmed) return
-        setDraft({ document: copy(confirmed), base: copy(confirmed), baseRevision: current.id })
+        setDraft({ document: copy(confirmed), base: copy(confirmed), baseRevision: current.id, save: { state: 'idle' } })
         setJson(JSON.stringify(confirmed, null, 2))
         setJsonError('')
         dropBuffers()

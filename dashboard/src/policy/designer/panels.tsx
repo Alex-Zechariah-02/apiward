@@ -173,7 +173,7 @@ export function DesignerBar(props: {
             <p className={`designer-draft-state${dirty && !saved ? ' is-dirty' : ''}`} role="status">
               {mode !== 'draft'
                 ? 'Edits go to the draft.'
-                : draft.savingKey !== undefined && !draft.unresolved
+                : draft.save.state === 'sending'
                   ? 'Saving as a draft change…'
                   : saved
                   ? 'Saved as a draft change'
@@ -222,7 +222,7 @@ export function StaleNotice(props: {
           onClick={() => {
             if (!confirmed) return
             // A draft change saved earlier was checked against the older version, so the rebased draft is unsaved.
-            setDraft({ document: draft.document, base: copy(confirmed), baseRevision: current.id })
+            setDraft({ document: draft.document, base: copy(confirmed), baseRevision: current.id, save: { state: 'idle' } })
             mutation.clear()
             setShowChanges(false)
           }}

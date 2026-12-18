@@ -1,0 +1,44 @@
+// The Designer's save lifecycle, without a browser: each step moves only the save whose key it names, and a step
+// the state does not allow leaves the state as it is.
+
+import { expect, test } from '@playwright/test'
+import { advance, type Save } from '../src/policy/designer/save'
+import type { MutationRequest, Policy } from '../src/shared/api'
+
+function policy(role: string): Policy {
+  return { schema_version: 1, profile: 'default', upstreams: [], apis: [], operations: [], roles: [{ id: role }], permits: [] }
+}
+
+function request(key: string): MutationRequest {
+  return { method: 'POST', path: '/admin/candidates', rawBody: '{"policy":{}}', key }
+}
+
+const first = policy('FIRST')
+const second = policy('SECOND')
+
+test('an answer, a lost answer or a refusal for another save leaves the waiting save as it is', () => {
+  const sending = advance({ state: 'idle' }, { kind: 'send', key: 'k1' })
+  expect(sending).toEqual({ state: 'sending', key: 'k1', stored: undefined })
+  expect(advance(sending, { kind: 'store', key: 'k0', document: second, id: 9 })).toBe(sending)
+  expect(advance(sending, { kind: 'refuse', key: 'k0' })).toBe(sending)
+  expect(advance(sending, { kind: 'lose', request: request('k0'), document: second })).toBe(sending)
+  const unknown = advance(sending, { kind: 'lose', request: request('k1'), document: first, code: '503' })
+  expect(unknown.state).toBe('unknown')
+  expect(advance(unknown, { kind: 'store', key: 'k0', document: second, id: 9 })).toBe(unknown)
+  expect(advance(unknown, { kind: 'store', key: 'k1', document: first, id: 7 })).toEqual({ state: 'idle', stored: { document: first, id: 7 } })
+})
+
+test('a second save cannot start while one waits or has an unknown outcome', () => {
+  const sending: Save = { state: 'sending', key: 'k1' }
+  expect(advance(sending, { kind: 'send', key: 'k2' })).toBe(sending)
+  const unknown: Save = { state: 'unknown', request: request('k1'), document: first }
+  expect(advance(unknown, { kind: 'send', key: 'k2' })).toBe(unknown)
+})
+
+test('a refusal keeps the change stored before, and only its own withdrawal ends it', () => {
+  const idle: Save = { state: 'idle', stored: { document: first, id: 7 } }
+  const refused = advance(advance(idle, { kind: 'send', key: 'k2' }), { kind: 'refuse', key: 'k2' })
+  expect(refused).toEqual({ state: 'idle', stored: { document: first, id: 7 } })
+  expect(advance(refused, { kind: 'withdraw', id: 8 })).toBe(refused)
+  expect(advance(refused, { kind: 'withdraw', id: 7 })).toEqual({ state: 'idle', stored: undefined })
+})
