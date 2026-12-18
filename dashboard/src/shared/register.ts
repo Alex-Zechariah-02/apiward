@@ -41,6 +41,12 @@ export interface Unresolved {
   phase: Phase
 }
 
+// Found is a change listed because its view did not show its answer, with the definite result found for it since.
+export interface Found {
+  request: MutationRequest
+  result: Settled
+}
+
 export interface OutcomeRegister {
   items: Unresolved[]
   // lifetime changes each time the register is cleared by signing out. A
@@ -63,6 +69,9 @@ export interface OutcomeRegister {
   forget(id: string): void
   // result is the definite result found for request's transition until sign-out, listed or dismissed.
   result(request: MutationRequest): Settled | undefined
+  // results lists each change once listed with no answer its view showed, whose request match picks and whose result
+  // is known, until sign-out, listed or dismissed.
+  results(match: (request: MutationRequest) => boolean): Found[]
 }
 
 export const Outcomes = createContext<OutcomeRegister | null>(null)

@@ -7,7 +7,7 @@ import { useMutation, useRereadWhen, useResource } from '../../shared/hooks'
 import { useQuestion } from '../../shared/question'
 import { useGatewayState } from '../../shared/context'
 import { Outcomes } from '../../shared/register'
-import { outstandingPolicy } from '../candidates'
+import { committedPolicy, outstandingPolicy } from '../candidates'
 import { ViewMemory } from '../../shared/memory'
 import { sizeProblem, usePolicyLimit } from '../../shared/limits'
 import { jsonProblem } from '../../shared/json'
@@ -130,8 +130,8 @@ export function Designer({
   const dirty = !!draft && canonical(draft.document) !== canonical(draft.base)
   // The saved change is read back from the gateway: a withdrawal there, from any page or tab, ends the saved state.
   const save = draft?.save
-  // stored is the draft change that holds exactly the draft's document, among those its saves stored.
-  const stored = draft ? save?.stored.find((item) => canonical(item.document) === canonical(draft.document)) : undefined
+  // stored is the draft change that stands and holds exactly the draft's document, among those its saves stored.
+  const stored = draft ? save?.stored.find((item) => !item.withdrawn && canonical(item.document) === canonical(draft.document)) : undefined
   const savedId = stored?.id
   const unresolved = save?.state === 'unknown' ? save : undefined
   // step moves the draft's save; a step for another save leaves the draft as it is.
@@ -176,12 +176,24 @@ export function Designer({
   // (the Changes page, or an earlier draft): a new save would store a second draft change, so only that request is
   // offered. Only a draft with no save of its own waiting offers it, and watches it so that its result settles the
   // draft: a draft whose own save waits offers that save alone.
-  const outstanding = draft ? outstandingPolicy(outcomes, draft.document, `"r${draft.baseRevision}"`) : undefined
+  const revision = draft ? `"r${draft.baseRevision}"` : undefined
+  const outstanding = draft ? outstandingPolicy(outcomes, draft.document, revision) : undefined
   const elsewhere = outstanding && save && ready(save) ? outstanding : undefined
   useEffect(() => {
     if (!elsewhere || !draft) return
     step({ kind: 'watch', request: elsewhere.request, document: copy(draft.document) })
   }, [elsewhere, draft, step])
+  // learned is a draft change that a save of this same draft on its base stored after its answer was lost, found by
+  // History or a resend while the Policy page was closed, its outcome perhaps dismissed since: the draft counts as
+  // saved. A change read as withdrawn is never learned again.
+  const learned =
+    draft && save && stored === undefined
+      ? committedPolicy(outcomes, draft.document, revision).find((result) => !save.stored.some((item) => item.id !== undefined && item.id === result.candidate))
+      : undefined
+  useEffect(() => {
+    if (!learned || !draft) return
+    step({ kind: 'learn', document: copy(draft.document), id: learned.candidate })
+  }, [learned, draft, step])
   // saved: the draft differs from the active version but is exactly what a draft change that stands holds.
   const saved = dirty && stored !== undefined && !savedGone
   const limit = usePolicyLimit(admin)

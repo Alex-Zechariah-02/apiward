@@ -5,7 +5,7 @@ import { decodeCandidate, decodePage } from '../shared/decode'
 import { canonical } from '../shared/diff'
 import { useResource } from '../shared/hooks'
 import { newKey, type Admin } from '../shared/http'
-import type { OutcomeRegister, Unresolved } from '../shared/register'
+import type { OutcomeRegister, Settled, Unresolved } from '../shared/register'
 import { jsonProblem } from '../shared/json'
 
 // readCandidates reads every page of the draft list: the gateway keeps more
@@ -70,13 +70,23 @@ export function outstandingSave(register: OutcomeRegister | null, rawPolicy: str
   return register?.find((request) => request.method === 'POST' && request.path === '/admin/candidates' && request.rawBody === body && request.ifMatch === base)
 }
 
-// outstandingPolicy is outstandingSave for a parsed policy, as the Designer holds
-// it: a save from the Changes page matches in any formatting.
-export function outstandingPolicy(register: OutcomeRegister | null, policy: unknown, base: string | undefined): Unresolved | undefined {
+// savesPolicy picks a draft save of policy on base: a save from the Changes page matches in any formatting.
+function savesPolicy(policy: unknown, base: string | undefined): (request: MutationRequest) => boolean {
   const wanted = canonical(policy)
-  return register?.find(
-    (request) => request.method === 'POST' && request.path === '/admin/candidates' && request.ifMatch === base && savedPolicy(request.rawBody) === wanted,
-  )
+  return (request) => request.method === 'POST' && request.path === '/admin/candidates' && request.ifMatch === base && savedPolicy(request.rawBody) === wanted
+}
+
+// outstandingPolicy is outstandingSave for a parsed policy, as the Designer holds it.
+export function outstandingPolicy(register: OutcomeRegister | null, policy: unknown, base: string | undefined): Unresolved | undefined {
+  return register?.find(savesPolicy(policy, base))
+}
+
+// committedPolicy lists the results that stored a draft change for the signed-in administrator's saves of policy on
+// base, from either editor, whose answer was lost or came after their view was left: each change holds policy, so a
+// new save would store a duplicate. A result found for a dismissed change still counts.
+export function committedPolicy(register: OutcomeRegister | null, policy: unknown, base: string | undefined): Settled[] {
+  const found = register?.results(savesPolicy(policy, base)) ?? []
+  return found.map((item) => item.result).filter((result) => result.tone !== 'refused')
 }
 
 export function candidateSaveRequest(rawPolicy: string, ifMatch?: string): MutationRequest {

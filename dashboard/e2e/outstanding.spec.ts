@@ -4,8 +4,9 @@
 // matches a Changes save in any formatting (formatted text, as Start from
 // Version gives); the Changes editor matches the exact text it holds. A Changes
 // save settled from the list of unknown outcomes, by a resend or through
-// History, leaves the matching draft saved, and another document the draft
-// saved meanwhile stays saved.
+// History, leaves the matching draft saved, also when it settles while the
+// Policy page is closed and its outcome is dismissed, and another document the
+// draft saved meanwhile stays saved.
 // Each file starts its own gateway; designer.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
@@ -55,10 +56,20 @@ async function lostChange(document: Policy, keys: string[]) {
   await expect(offered()).toBeVisible()
 }
 
-// expectSaved dismisses the found outcome and checks that the draft stays saved, with count draft changes in all.
-async function expectSaved(count: number) {
+// dismiss dismisses the found outcome.
+async function dismiss() {
   await listed().getByRole('button', { name: /^Dismiss/ }).click()
   await expect(listed()).toHaveCount(0)
+}
+
+// expectSaved dismisses the found outcome and checks that the draft stays saved, with count draft changes in all.
+async function expectSaved(count: number) {
+  await dismiss()
+  await expectDraftSaved(count)
+}
+
+// expectDraftSaved checks that the Policy page shows the draft saved, with count draft changes in all.
+async function expectDraftSaved(count: number) {
   await expect(page.getByText('Saved as a draft change', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeDisabled()
   expect((await candidates()).length).toBe(count)
@@ -165,6 +176,32 @@ test.describe.serial('Saves with lost answers across editors', () => {
       await restore()
     }
     await expectSaved(before + 1)
+    expect(keys).toHaveLength(1)
+    await discard()
+  })
+
+  test('a lost Changes save that History settles while the Policy page is closed leaves the same draft saved after a dismissal', async () => {
+    const document = structuredClone(baseline)
+    setSummaryRate(document, 17)
+    const before = (await candidates()).length
+    const keys: string[] = []
+    await designer()
+    await applyJson(document)
+    try {
+      await lose(keys)
+      await paste(JSON.stringify(document, null, 2))
+      await page.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
+      await expect(page.getByRole('main').getByText('No answer from the gateway: outcome unknown')).toBeVisible()
+      await expect(listed()).toContainText('It could not be looked up')
+      await page.unroute('**/admin/history/admin*')
+      await listed().getByRole('button', { name: /^Check Its Outcome/ }).click()
+      await expect(listed()).toContainText('Applied')
+    } finally {
+      await restore()
+    }
+    await dismiss()
+    await designer()
+    await expectDraftSaved(before + 1)
     expect(keys).toHaveLength(1)
     await discard()
   })
