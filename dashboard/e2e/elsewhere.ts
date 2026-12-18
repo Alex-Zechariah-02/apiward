@@ -23,10 +23,9 @@ export async function saveChange(change: (document: Policy) => void = dropPermit
   return { candidate: (saved.body as { candidate: { id: number; checksum: string } }).candidate, etag: policy.etag }
 }
 
-// saveInexact saves, through the Admin API, the active policy with one more
-// body field whose bound the browser rounds. It returns the saved change and
-// the ETag of the version it is based on.
-export async function saveInexact() {
+// inexactPolicy is the text of the active policy with one more body field
+// whose bound the browser rounds, and the ETag of the active version.
+export async function inexactPolicy() {
   const policy = await adminCall('GET', '/admin/policy')
   const document = policy.body.document as Policy
   const operation = document.operations.find((item) => item.body !== undefined)
@@ -34,11 +33,18 @@ export async function saveInexact() {
   const schema = operation.body.schema as { properties?: Record<string, unknown> }
   operation.body.schema = { ...schema, properties: { ...schema.properties, probe: { type: 'number', minimum: 0, maximum: 0.4375 } } }
   // JSON.stringify cannot write the long bound, so it replaces a placeholder in the text.
-  const text = JSON.stringify({ policy: document }).replace('"maximum":0.4375', '"maximum":0.99999999999999999')
-  const headers = { 'Content-Type': 'application/json', 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() }
-  const saved = await adminCall('POST', '/admin/candidates', text, headers)
+  const text = JSON.stringify(document).replace('"maximum":0.4375', '"maximum":0.99999999999999999')
+  return { text, etag: policy.etag }
+}
+
+// saveInexact saves inexactPolicy through the Admin API. It returns the saved
+// change and the ETag of the version it is based on.
+export async function saveInexact() {
+  const { text, etag } = await inexactPolicy()
+  const headers = { 'Content-Type': 'application/json', 'If-Match': etag, 'Idempotency-Key': crypto.randomUUID() }
+  const saved = await adminCall('POST', '/admin/candidates', `{"policy":${text}}`, headers)
   expect(saved.status).toBe(201)
-  return { candidate: (saved.body as { candidate: { id: number; checksum: string } }).candidate, etag: policy.etag }
+  return { candidate: (saved.body as { candidate: { id: number; checksum: string } }).candidate, etag }
 }
 
 // startTrial saves a change and puts it on trial through the Admin API. It

@@ -35,6 +35,24 @@ test('a second save cannot start while one waits or has an unknown outcome', () 
   expect(advance(unknown, { kind: 'send', key: 'k2' })).toBe(unknown)
 })
 
+test('a watched save settles the draft by its key, and a save the draft sends replaces it', () => {
+  const stored = { document: second, id: 3 }
+  const watching = advance({ state: 'idle', stored }, { kind: 'watch', request: request('w1'), document: first })
+  expect(watching).toEqual({ state: 'watching', request: request('w1'), document: first, stored })
+  expect(advance(watching, { kind: 'watch', request: request('w1'), document: second })).toBe(watching)
+  expect(advance(watching, { kind: 'store', key: 'k0', document: second, id: 9 })).toBe(watching)
+  expect(advance(watching, { kind: 'store', key: 'w1', document: first, id: 7 })).toEqual({ state: 'idle', stored: { document: first, id: 7 } })
+  expect(advance(watching, { kind: 'refuse', key: 'w1' })).toEqual({ state: 'idle', stored })
+  expect(advance(watching, { kind: 'send', key: 'k2' })).toEqual({ state: 'sending', key: 'k2', stored })
+})
+
+test('a draft whose own save waits watches no other save', () => {
+  const sending: Save = { state: 'sending', key: 'k1' }
+  expect(advance(sending, { kind: 'watch', request: request('w1'), document: first })).toBe(sending)
+  const unknown: Save = { state: 'unknown', request: request('k1'), document: first }
+  expect(advance(unknown, { kind: 'watch', request: request('w1'), document: first })).toBe(unknown)
+})
+
 test('a refusal keeps the change stored before, and only its own withdrawal ends it', () => {
   const idle: Save = { state: 'idle', stored: { document: first, id: 7 } }
   const refused = advance(advance(idle, { kind: 'send', key: 'k2' }), { kind: 'refuse', key: 'k2' })

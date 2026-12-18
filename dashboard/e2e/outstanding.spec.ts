@@ -2,12 +2,15 @@
 // on the same version, opened in the other editor, is offered only as the
 // identical request again, so no second draft change is stored. The Designer
 // matches a Changes save in any formatting (formatted text, as Start from
-// Version gives); the Changes editor matches the exact text it holds.
+// Version gives); the Changes editor matches the exact text it holds. A Changes
+// save settled from the list of unknown outcomes, by a resend or through
+// History, leaves the matching draft saved.
 // Each file starts its own gateway; designer.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
 import { applyJson, baseline, candidates, designer, discard, finish, open, page, ready, setSummaryRate } from './designer'
 import { advanced, dialogButton, go } from './pages'
+import type { Policy } from '../src/shared/api'
 
 // lose stores the first draft save and loses its answer; later saves are answered. History cannot be read, so the
 // lost answer stays unknown. keys collects each save's request key.
@@ -25,6 +28,39 @@ async function lose(keys: string[]) {
 async function restore() {
   await page.unroute('**/admin/candidates')
   await page.unroute('**/admin/history/admin*')
+}
+
+// listed is the list of unknown outcomes at the top of the page.
+function listed() {
+  return page.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found)$/ })
+}
+
+// offered is the Policy page's offer to send a matching earlier save again.
+function offered() {
+  return page.getByRole('status').filter({ hasText: 'A save of this document sent earlier has an unknown outcome.' })
+}
+
+// lostChange saves document from the Changes page with its answer lost, then puts the same document in the draft,
+// which offers only the earlier save.
+async function lostChange(document: Policy, keys: string[]) {
+  await lose(keys)
+  await paste(JSON.stringify(document, null, 2))
+  await page.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
+  await expect(page.getByRole('main').getByText('No answer from the gateway: outcome unknown')).toBeVisible()
+  // The lookup made when the save is listed fails, so the save stays unresolved.
+  await expect(listed()).toContainText('It could not be looked up')
+  await designer()
+  await applyJson(document)
+  await expect(offered()).toBeVisible()
+}
+
+// expectSaved dismisses the found outcome and checks that the draft stays saved, with one draft change more.
+async function expectSaved(before: number) {
+  await listed().getByRole('button', { name: /^Dismiss/ }).click()
+  await expect(listed()).toHaveCount(0)
+  await expect(page.getByText('Saved as a draft change', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeDisabled()
+  expect((await candidates()).length).toBe(before + 1)
 }
 
 // paste puts text in the Changes editor, started on the active version.
@@ -93,6 +129,42 @@ test.describe.serial('Saves with lost answers across editors', () => {
     expect(keys[1]).toBe(keys[0])
     expect((await candidates()).length).toBe(before + 1)
     await designer()
+    await discard()
+  })
+
+  test('a lost Changes save that a resend from the list settles leaves the same draft saved', async () => {
+    const document = structuredClone(baseline)
+    setSummaryRate(document, 13)
+    const before = (await candidates()).length
+    const keys: string[] = []
+    try {
+      await lostChange(document, keys)
+      await listed().getByRole('button', { name: /^Send the Identical Request Again/ }).click()
+      await expect(listed()).toContainText('Applied: saved as draft change')
+    } finally {
+      await restore()
+    }
+    await expectSaved(before)
+    expect(keys).toHaveLength(2)
+    expect(keys[1]).toBe(keys[0])
+    await discard()
+  })
+
+  test('a lost Changes save that History settles leaves the same draft saved', async () => {
+    const document = structuredClone(baseline)
+    setSummaryRate(document, 14)
+    const before = (await candidates()).length
+    const keys: string[] = []
+    try {
+      await lostChange(document, keys)
+      await page.unroute('**/admin/history/admin*')
+      await listed().getByRole('button', { name: /^Check Its Outcome/ }).click()
+      await expect(listed()).toContainText('Applied')
+    } finally {
+      await restore()
+    }
+    await expectSaved(before)
+    expect(keys).toHaveLength(1)
     await discard()
   })
 })

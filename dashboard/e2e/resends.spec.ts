@@ -2,15 +2,16 @@
 // open: a stale unblock refused while the security log cannot record the
 // refusal, a resend refused before the gateway looks its key up, an outcome
 // History finds while a resend waits, a lost stale-unblock refusal resent by
-// an administrator without View History, and a save of the same document on
-// a newer version.
+// an administrator without View History, a save of the same document on
+// a newer version, and a Changes save whose number the browser rounds, which
+// the Policy page neither offers nor sends again.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
 import { adminURL } from './env'
 import { advanced, dialogButton, enrol, go, signIn, startDraft } from './pages'
 import { admin, adminCall, demo, finish, handedOut, listAll, newContext, open, password, ready } from './setup'
-import { keepChange } from './elsewhere'
+import { inexactPolicy, keepChange } from './elsewhere'
 
 // block blocks subject through the Admin API, as another administrator would.
 async function block(subject: string, reason: string) {
@@ -223,5 +224,43 @@ test.describe.serial('resends and refusals', () => {
     expect(posts).toBe(2)
     // The earlier save, the change kept elsewhere and the new save.
     expect((await listAll<{ id: number }>('/admin/candidates')).length).toBe(before + 3)
+  })
+
+  test('a lost Changes save whose number the browser rounds is neither offered nor sent again by the Policy page', async () => {
+    const { text } = await inexactPolicy()
+    const main = admin.getByRole('main')
+    const keys: string[] = []
+    // History cannot be read, so the Changes save stays unresolved.
+    await admin.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
+    await admin.route('**/admin/candidates', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      keys.push(route.request().headers()['idempotency-key'] ?? '')
+      if (keys.length > 1) return route.continue()
+      await route.fetch()
+      return route.abort('failed')
+    })
+    try {
+      await go(admin, 'Changes')
+      await advanced(admin)
+      const editor = main.getByLabel('Complete Policy Document (JSON)')
+      await editor.fill('')
+      await editor.fill(text)
+      await main.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
+      await expect(main.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
+      // The Designer holds what JSON.parse reads, with the bound rounded to 1: another document than the one sent.
+      await go(admin, 'Policy')
+      await main.getByRole('tab', { name: 'JSON', exact: true }).click()
+      await main.getByLabel('Complete Policy Document (JSON)', { exact: true }).fill(JSON.stringify(JSON.parse(text), null, 2))
+      await main.getByRole('button', { name: 'Apply JSON', exact: true }).click()
+      await expect(main.getByText('A save of this document sent earlier', { exact: false })).toHaveCount(0)
+      await main.getByRole('button', { name: 'Save Changes', exact: true }).click()
+      await dialogButton(admin, 'Save Draft Change').click()
+      await expect(main.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
+    } finally {
+      await admin.unroute('**/admin/candidates')
+      await admin.unroute('**/admin/history/admin*')
+    }
+    expect(keys).toHaveLength(2)
+    expect(keys[1]).not.toBe(keys[0])
   })
 })

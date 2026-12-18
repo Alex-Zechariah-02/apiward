@@ -6,6 +6,7 @@ import { canonical } from '../shared/diff'
 import { useResource } from '../shared/hooks'
 import { newKey, type Admin } from '../shared/http'
 import type { OutcomeRegister, Unresolved } from '../shared/register'
+import { jsonProblem } from '../shared/json'
 
 // readCandidates reads every page of the draft list: the gateway keeps more
 // draft changes than one page holds, and lists the oldest first.
@@ -45,10 +46,14 @@ export function candidateBody(rawPolicy: string): string {
   return `{"policy":${rawPolicy}}`
 }
 
-// savedPolicy is the canonical form of the policy a draft save's body carries, or undefined for a body that holds none.
+// savedPolicy is the canonical form of the policy a draft save's body carries, or undefined for a body that holds
+// none. A body that JSON.parse reads differently from its text (a rounded number, a repeated member) holds a document
+// no parsed policy is, so it matches none.
 function savedPolicy(rawBody: string | undefined): string | undefined {
+  if (rawBody === undefined) return undefined
   try {
-    const parsed: unknown = JSON.parse(rawBody ?? '')
+    const parsed: unknown = JSON.parse(rawBody)
+    if (jsonProblem(rawBody) !== undefined) return undefined
     return typeof parsed === 'object' && parsed !== null && 'policy' in parsed ? canonical(parsed.policy) : undefined
   } catch {
     // A body that is not JSON carries no policy to match.

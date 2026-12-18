@@ -33,7 +33,7 @@ import { shapeIssue } from './shape'
 import { Templates } from './templates'
 import { GuidedChange, type GuidedTask } from './wizards'
 import { trace } from './trace'
-import { advance, type Step } from './save'
+import { advance, ready, type Step } from './save'
 import { Badge, Empty } from '../../shared/ui'
 import { MutationResult, Problem } from '../../shared/replies'
 import { PageHeader } from '../../app/header'
@@ -142,15 +142,18 @@ export function Designer({
       }),
     [setDraft],
   )
-  // A save whose answer was lost settles when the register learns its result elsewhere (History, a resend from the
-  // list at the top): a commit leaves the sent document saved, a refusal lets the draft be saved again. Later edits stay.
+  // tracked is a save with no answer that settles the draft: its own save whose answer was lost, or the save of its
+  // document it watches. It settles when the register learns its result elsewhere (History, a resend from the list at
+  // the top or the Changes page): a commit leaves the sent document saved, a refusal lets the draft be saved again.
+  // Later edits stay.
   const outcomes = useContext(Outcomes)
-  const outcome = unresolved ? outcomes?.result(unresolved.request) : undefined
+  const tracked = save?.state === 'unknown' || save?.state === 'watching' ? save : undefined
+  const outcome = tracked ? outcomes?.result(tracked.request) : undefined
   useEffect(() => {
-    const key = unresolved?.request.key
-    if (!outcome || !unresolved || key === undefined) return
-    step(outcome.tone === 'refused' ? { kind: 'refuse', key } : { kind: 'store', key, document: unresolved.document, id: outcome.candidate })
-  }, [outcome, unresolved, step])
+    const key = tracked?.request.key
+    if (!outcome || !tracked || key === undefined) return
+    step(outcome.tone === 'refused' ? { kind: 'refuse', key } : { kind: 'store', key, document: tracked.document, id: outcome.candidate })
+  }, [outcome, tracked, step])
   const savedChange = useResource<Candidate>(
     (signal) => (savedId !== undefined ? admin.get(`/admin/candidates/${savedId}`, decodeCandidate, signal) : Promise.resolve({ kind: 'aborted' })),
     [savedId],
@@ -169,9 +172,14 @@ export function Designer({
   })
   // elsewhere is a save of this same draft on its base version with no definite answer that this draft did not send
   // (the Changes page, or an earlier draft): a new save would store a second draft change, so only that request is
-  // offered. Only an idle draft adopts it: a draft whose own save waits offers that save alone.
+  // offered. Only a draft with no save of its own waiting offers it, and watches it so that its result settles the
+  // draft: a draft whose own save waits offers that save alone.
   const outstanding = draft ? outstandingPolicy(outcomes, draft.document, `"r${draft.baseRevision}"`) : undefined
-  const elsewhere = outstanding && save?.state === 'idle' ? outstanding : undefined
+  const elsewhere = outstanding && save && ready(save) ? outstanding : undefined
+  useEffect(() => {
+    if (!elsewhere || !draft) return
+    step({ kind: 'watch', request: elsewhere.request, document: copy(draft.document) })
+  }, [elsewhere, draft, step])
   // saved: the draft differs from the active version but is exactly what was last saved as a draft change that stands.
   const stored = save?.stored
   const saved = dirty && draft !== null && stored !== undefined && !savedGone && canonical(draft.document) === canonical(stored.document)
@@ -448,7 +456,8 @@ export function Designer({
     !saved &&
     issues.length === 0 &&
     !mutation.pending &&
-    save?.state === 'idle' &&
+    save !== undefined &&
+    ready(save) &&
     elsewhere === undefined &&
     !(phase.state === 'replied' && phase.reply.kind === 'unknown' && mutation.found === undefined) &&
     !unapplied
