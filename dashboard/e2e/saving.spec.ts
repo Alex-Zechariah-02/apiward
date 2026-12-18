@@ -36,24 +36,21 @@ test.describe.serial('Saved draft changes', () => {
     await applyJson(document)
     const candidate = await stagedDraft()
     expect((await api('DELETE', `/admin/candidates/${candidate}`, undefined, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
-    const refresh = page.getByRole('button', { name: 'Refresh', exact: true })
-    await refresh.click()
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeEnabled()
-    // The next reads fail: the withdrawal read before still stands.
-    const reads = ['**/admin/policy', `**/admin/candidates/${candidate}`]
-    for (const url of reads) await page.route(url, (route) => route.abort('connectionreset'))
+    // Every later read of the withdrawn change fails, so only the withdrawal read before can keep the draft unsaved:
+    // a draft that still named the change would show it as saved from the page's first render on.
+    const read = `**/admin/candidates/${candidate}`
+    await page.route(read, (route) => route.abort('connectionreset'))
     try {
-      await refresh.click()
-      await expect(page.getByText('latest read failed', { exact: false })).toBeVisible()
-      // Two frames: the saved change's failed read, sent after the policy read, has been rendered.
-      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+      await page.getByRole('link', { name: 'Access Checker', exact: true }).click()
+      await designer()
       await expect(page.getByText('Saved as a draft change', { exact: true })).toHaveCount(0)
+      await expect(page.getByText(/^\d+ unsaved changes?$/)).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeEnabled()
     } finally {
-      for (const url of reads) await page.unroute(url)
+      await page.unroute(read)
     }
-    // Editing waits for a fresh policy read; then the draft can be saved again.
-    await refresh.click()
-    await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeEnabled()
     await discard()
   })
 
