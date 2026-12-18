@@ -6,11 +6,12 @@
 // save settled from the list of unknown outcomes, by a resend or through
 // History, leaves the matching draft saved, also when it settles while the
 // Policy page is closed and its outcome is dismissed, and another document the
-// draft saved meanwhile stays saved.
+// draft saved meanwhile stays saved. A learned change read as withdrawn is
+// never learned again, also by a new draft whose reads of it fail.
 // Each file starts its own gateway; designer.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
-import { applyJson, baseline, candidates, designer, discard, finish, open, page, ready, setSummaryRate, stagedDraft } from './designer'
+import { api, applyJson, baseline, candidates, designer, discard, finish, open, page, ready, setSummaryRate, stagedDraft } from './designer'
 import { advanced, dialogButton, go } from './pages'
 import type { Policy } from '../src/shared/api'
 
@@ -40,6 +41,26 @@ function listed() {
 // offered is the Policy page's offer to send a matching earlier save again.
 function offered() {
   return page.getByRole('status').filter({ hasText: 'A save of this document sent earlier has an unknown outcome.' })
+}
+
+// settledAway saves document from the Changes page with its answer lost while the draft holds it, has History settle
+// it, and dismisses the outcome, all away from the Policy page.
+async function settledAway(document: Policy, keys: string[]) {
+  await designer()
+  await applyJson(document)
+  try {
+    await lose(keys)
+    await paste(JSON.stringify(document, null, 2))
+    await page.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
+    await expect(page.getByRole('main').getByText('No answer from the gateway: outcome unknown')).toBeVisible()
+    await expect(listed()).toContainText('It could not be looked up')
+    await page.unroute('**/admin/history/admin*')
+    await listed().getByRole('button', { name: /^Check Its Outcome/ }).click()
+    await expect(listed()).toContainText('Applied')
+  } finally {
+    await restore()
+  }
+  await dismiss()
 }
 
 // lostChange saves document from the Changes page with its answer lost, then puts the same document in the draft,
@@ -185,24 +206,33 @@ test.describe.serial('Saves with lost answers across editors', () => {
     setSummaryRate(document, 17)
     const before = (await candidates()).length
     const keys: string[] = []
-    await designer()
-    await applyJson(document)
-    try {
-      await lose(keys)
-      await paste(JSON.stringify(document, null, 2))
-      await page.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
-      await expect(page.getByRole('main').getByText('No answer from the gateway: outcome unknown')).toBeVisible()
-      await expect(listed()).toContainText('It could not be looked up')
-      await page.unroute('**/admin/history/admin*')
-      await listed().getByRole('button', { name: /^Check Its Outcome/ }).click()
-      await expect(listed()).toContainText('Applied')
-    } finally {
-      await restore()
-    }
-    await dismiss()
+    await settledAway(document, keys)
     await designer()
     await expectDraftSaved(before + 1)
     expect(keys).toHaveLength(1)
+    await discard()
+  })
+
+  test('a learned draft change read as withdrawn is not learned again by a new draft whose reads of it fail', async () => {
+    const document = structuredClone(baseline)
+    setSummaryRate(document, 18)
+    const keys: string[] = []
+    await settledAway(document, keys)
+    const candidate = Math.max(...(await candidates()).map((item) => item.id))
+    expect((await api('DELETE', `/admin/candidates/${candidate}`, undefined, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
+    await designer()
+    await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeEnabled()
+    await discard()
+    const read = `**/admin/candidates/${candidate}`
+    await page.route(read, (route) => route.abort('connectionreset'))
+    try {
+      await applyJson(document)
+      await expect(page.getByText(/^\d+ unsaved changes?$/)).toBeVisible()
+      await expect(page.getByText('Saved as a draft change', { exact: true })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeEnabled()
+    } finally {
+      await page.unroute(read)
+    }
     await discard()
   })
 

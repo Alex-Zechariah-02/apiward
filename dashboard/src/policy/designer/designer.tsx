@@ -130,8 +130,8 @@ export function Designer({
   const dirty = !!draft && canonical(draft.document) !== canonical(draft.base)
   // The saved change is read back from the gateway: a withdrawal there, from any page or tab, ends the saved state.
   const save = draft?.save
-  // stored is the draft change that stands and holds exactly the draft's document, among those its saves stored.
-  const stored = draft ? save?.stored.find((item) => !item.withdrawn && canonical(item.document) === canonical(draft.document)) : undefined
+  // stored is the draft change that holds exactly the draft's document, among those its saves stored.
+  const stored = draft ? save?.stored.find((item) => canonical(item.document) === canonical(draft.document)) : undefined
   const savedId = stored?.id
   const unresolved = save?.state === 'unknown' ? save : undefined
   // step moves the draft's save; a step for another save leaves the draft as it is.
@@ -164,10 +164,12 @@ export function Designer({
     (savedChange.reply?.kind === 'ok' && savedChange.reply.body.status === 'withdrawn') ||
     (savedChange.reply?.kind === 'refused' && savedChange.reply.status === 404)
   // A withdrawal or absence, once read, ends the saved state for good, so a later failed read cannot bring it back.
+  // The register keeps it until sign-out, so no later draft learns that change again.
   useEffect(() => {
     if (!savedGone || savedId === undefined) return
     step({ kind: 'withdraw', id: savedId })
-  }, [savedGone, savedId, step])
+    outcomes?.withdraw(savedId)
+  }, [savedGone, savedId, step, outcomes])
   // A status change made elsewhere can come with a withdrawal, so the saved change is read again too.
   useRereadWhen(state.version, () => {
     if (savedId !== undefined) savedChange.refresh()
@@ -185,7 +187,7 @@ export function Designer({
   }, [elsewhere, draft, step])
   // learned is a draft change that a save of this same draft on its base stored after its answer was lost, found by
   // History or a resend while the Policy page was closed, its outcome perhaps dismissed since: the draft counts as
-  // saved. A change read as withdrawn is never learned again.
+  // saved. The register no longer returns a change read as withdrawn.
   const learned =
     draft && save && stored === undefined
       ? committedPolicy(outcomes, draft.document, revision).find((result) => !save.stored.some((item) => item.id !== undefined && item.id === result.candidate))

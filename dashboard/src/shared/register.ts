@@ -70,8 +70,11 @@ export interface OutcomeRegister {
   // result is the definite result found for request's transition until sign-out, listed or dismissed.
   result(request: MutationRequest): Settled | undefined
   // results lists each change once listed with no answer its view showed, whose request match picks and whose result
-  // is known, until sign-out, listed or dismissed.
+  // is known, until sign-out, listed or dismissed, except a result that stored a draft change since read as withdrawn.
   results(match: (request: MutationRequest) => boolean): Found[]
+  // withdraw records a draft change read as withdrawn or gone, until sign-out: results no longer returns the result
+  // that stored it, so no editor counts it as saved again.
+  withdraw(candidate: number): void
 }
 
 export const Outcomes = createContext<OutcomeRegister | null>(null)
