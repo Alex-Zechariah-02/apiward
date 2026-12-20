@@ -53,10 +53,17 @@ func seedPermitWindow(t *testing.T, dbPath string, since time.Time, requests int
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Closed before the gateway starts, which takes the exclusive lock.
 	defer db.Close()
-	if _, err := db.Exec(`INSERT INTO permit_use_window (id, since, requests) VALUES (1, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET since = excluded.since, requests = excluded.requests`,
-		since.UnixMilli(), requests); err != nil {
+	s := store.Adopt(db)
+	state, err := s.LoadPermitUse(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Since = since
+	state.Requests = requests
+	// A zero cutoff keeps every stored pair; only the window changes.
+	if err := s.ReplacePermitUse(t.Context(), state, time.Time{}); err != nil {
 		t.Fatalf("seed permit_use_window: %v", err)
 	}
 }

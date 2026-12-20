@@ -65,18 +65,18 @@ func Seed(t testing.TB, path string, p policy.Policy, opts Options) {
 	statements := []statement{
 		{`INSERT INTO deployment (id, installation, mode, recovery_episode, high_water) VALUES (1, ?, ?, NULL, ?)`,
 			[]any{hex.EncodeToString(installation), store.ModeNormal, time.Now().UnixMilli()}},
-		{`INSERT INTO revision VALUES (1, NULL, 'genesis', ?, ?, 'seed', ?)`, revision(p)},
-		{`INSERT INTO base VALUES (1, 1, NULL, NULL)`, nil},
+		{`INSERT INTO revision (id, parent, origin, document, checksum, actor, created_at) VALUES (1, NULL, 'genesis', ?, ?, 'seed', ?)`, revision(p)},
+		{`INSERT INTO base (id, confirmed, provisional, deadline) VALUES (1, 1, NULL, NULL)`, nil},
 	}
 	if opts.Administrator != "" {
-		statements = append(statements, statement{`INSERT INTO administrator VALUES (?, ?, '$argon2id$unusable', 'active', 1, ?)`,
+		statements = append(statements, statement{`INSERT INTO administrator (name, permissions, password, status, credential, updated_at) VALUES (?, ?, '$argon2id$unusable', 'active', 1, ?)`,
 			[]any{opts.Administrator, store.PermAll, time.Now().UnixMilli()}})
 	}
 	if opts.Provisional != nil {
 		deadline := opts.Deadline.UnixMilli()
 		statements = append(statements,
-			statement{`INSERT INTO candidate VALUES (1, 1, ?, ?, 0, 'established', 'seed', ?)`, revision(*opts.Provisional)},
-			statement{`INSERT INTO revision VALUES (2, 1, 'publish', ?, ?, 'seed', ?)`, revision(*opts.Provisional)},
+			statement{`INSERT INTO candidate (id, parent, document, checksum, deny_all, status, actor, created_at) VALUES (1, 1, ?, ?, 0, 'established', 'seed', ?)`, revision(*opts.Provisional)},
+			statement{`INSERT INTO revision (id, parent, origin, document, checksum, actor, created_at) VALUES (2, 1, 'publish', ?, ?, 'seed', ?)`, revision(*opts.Provisional)},
 			statement{`INSERT INTO activation (revision, candidate, rollback_target, deadline, activated_at, actor) VALUES (2, 1, 1, ?, ?, 'seed')`,
 				[]any{deadline, deadline - time.Minute.Milliseconds()}},
 			statement{`UPDATE base SET provisional = 2, deadline = ? WHERE id = 1`, []any{deadline}},

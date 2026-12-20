@@ -108,9 +108,9 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 		{`INSERT INTO deployment (id, installation, mode, recovery_episode, high_water) VALUES (1, ?, ?, ?, ?)`,
 			// Sixteen bytes fill the 32 characters the installation and episode columns require.
 			[]any{randomID(16), opts.Mode, episode, opts.HighWater.UnixMilli()}},
-		{`INSERT INTO revision VALUES (1, NULL, 'genesis', ?, ?, 'seed', ?)`, baseArgs},
-		{`INSERT INTO base VALUES (1, 1, NULL, NULL)`, nil},
-		{`INSERT INTO administrator VALUES (?, ?, ?, 'active', 1, ?)`, []any{HarnessAdmin, store.PermAll, HarnessHash(), time.Now().UnixMilli()}},
+		{`INSERT INTO revision (id, parent, origin, document, checksum, actor, created_at) VALUES (1, NULL, 'genesis', ?, ?, 'seed', ?)`, baseArgs},
+		{`INSERT INTO base (id, confirmed, provisional, deadline) VALUES (1, 1, NULL, NULL)`, nil},
+		{`INSERT INTO administrator (name, permissions, password, status, credential, updated_at) VALUES (?, ?, ?, 'active', 1, ?)`, []any{HarnessAdmin, store.PermAll, HarnessHash(), time.Now().UnixMilli()}},
 	}
 	// A provisional revision 2 comes from candidate 1 and has the activation
 	// record the schema requires, with revision 1 as its rollback target.
@@ -131,8 +131,8 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 			t.Fatal(err)
 		}
 		statements = append(statements,
-			statement{`INSERT INTO candidate VALUES (1, 1, ?, ?, 0, 'established', 'seed', ?)`, candidateArgs},
-			statement{`INSERT INTO revision VALUES (2, 1, 'publish', ?, ?, 'seed', ?)`, provisionalArgs},
+			statement{`INSERT INTO candidate (id, parent, document, checksum, deny_all, status, actor, created_at) VALUES (1, 1, ?, ?, 0, 'established', 'seed', ?)`, candidateArgs},
+			statement{`INSERT INTO revision (id, parent, origin, document, checksum, actor, created_at) VALUES (2, 1, 'publish', ?, ?, 'seed', ?)`, provisionalArgs},
 		)
 		if opts.Version > 1 {
 			statements = append(statements, statement{

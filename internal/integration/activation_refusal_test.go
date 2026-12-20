@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -79,28 +80,11 @@ func TestActivationRefusals(t *testing.T) {
 	ids := map[string]int64{}
 	for reason, p := range crafted {
 		document := gatewaytest.MustJSON(p)
-		result, err := db.Exec(`INSERT INTO candidate (parent, document, checksum, deny_all, status, actor, created_at) VALUES (1, ?, ?, 0, 'validated', 'x', 0)`,
-			[]byte(document), store.DocumentChecksum(document))
-		if err != nil {
-			t.Fatal(err)
-		}
-		id, err := result.LastInsertId()
-		if err != nil {
-			t.Fatal(err)
-		}
-		ids[reason] = id
+		ids[reason] = insertCandidate(t, db, []byte(document), store.DocumentChecksum(document))
 	}
 	// A candidate whose stored document no longer matches its checksum: the
 	// checksum is the good candidate's, the document another policy.
-	result, err := db.Exec(`INSERT INTO candidate (parent, document, checksum, deny_all, status, actor, created_at) VALUES (1, ?, ?, 0, 'validated', 'x', 0)`,
-		[]byte(gatewaytest.MustJSON(e.ProtectedPolicy())), good.Checksum)
-	if err != nil {
-		t.Fatal(err)
-	}
-	corruptID, err := result.LastInsertId()
-	if err != nil {
-		t.Fatal(err)
-	}
+	corruptID := insertCandidate(t, db, []byte(gatewaytest.MustJSON(e.ProtectedPolicy())), good.Checksum)
 	db.Close()
 	e.Start(gatewaytest.Binaries.Plain)
 	harness = e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
@@ -212,4 +196,19 @@ func TestActivationRefusals(t *testing.T) {
 	if n := gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM transition WHERE kind = 'cpa.activate' AND outcome = 'rejected'`); n < len(cases)+1 {
 		t.Fatalf("%d recorded activation refusals", n)
 	}
+}
+
+// insertCandidate stores a validated candidate row as given, bypassing
+// staging, so a test can store a document staging would refuse.
+func insertCandidate(t *testing.T, db *sql.DB, document []byte, checksum string) int64 {
+	t.Helper()
+	result, err := db.Exec(`INSERT INTO candidate (parent, document, checksum, deny_all, status, actor, created_at) VALUES (1, ?, ?, 0, 'validated', 'x', 0)`, document, checksum)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
