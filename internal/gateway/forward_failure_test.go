@@ -35,7 +35,7 @@ func TestNativeForwardingFailuresBeforeResponse(t *testing.T) {
 		_, id := gatewaytest.RequestID(resp, body)
 		if resp.StatusCode != http.StatusBadGateway || strings.Contains(body, gatewaytest.Port(closed)) ||
 			!failedOutcome(outcomeOf(e, id), http.StatusBadGateway, "upstream_unavailable", "not_sent") ||
-			outcomeOf(e, id)["stages"] != nil {
+			!forwardedStages(outcomeOf(e, id)) {
 			t.Fatalf("refused upstream: %d %s, outcome %v", resp.StatusCode, body, outcomeOf(e, id))
 		}
 		e.AssertReceipts(0, 0, 0)
@@ -166,7 +166,7 @@ func TestNativeForwardingFailuresBeforeResponse(t *testing.T) {
 			t.Fatal("the client's cancellation did not reach the upstream")
 		}
 		ev := outcomeOf(e, e.A.Receipts()[0].RequestID)
-		if !failedOutcome(ev, http.StatusBadGateway, "upstream_unavailable", "client_cancelled") || ev["stages"] != nil {
+		if !failedOutcome(ev, http.StatusBadGateway, "upstream_unavailable", "client_cancelled") || !forwardedStages(ev) {
 			t.Fatalf("outcome %v", ev)
 		}
 		e.AssertReceipts(1, 0, 0)

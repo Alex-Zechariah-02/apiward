@@ -235,7 +235,7 @@ func TestEnforcementHandlerAdmits(t *testing.T) {
 	ev := eventOf(e, h.header.Get("X-Request-Id"), 2)
 	if ev["kind"] != "request.forwarded" || ev["decision"] != "forwarded" || ev["status"] != float64(http.StatusCreated) ||
 		ev["generation"] != g.ID() || ev["upstream"] != "A" || ev["subject"] != "alice" ||
-		ev["stages"] != nil {
+		!forwardedStages(ev) {
 		t.Fatalf("outcome event %v", ev)
 	}
 	if audit := e.AuditEvents(); strings.Contains(fmt.Sprint(audit), token[:40]) || strings.Contains(fmt.Sprint(audit), "q=1") {

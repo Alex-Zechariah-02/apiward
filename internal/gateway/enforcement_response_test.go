@@ -89,7 +89,7 @@ func TestEnforcementResponses(t *testing.T) {
 			_, id := gatewaytest.RequestID(resp, body)
 			ev := forwardedEvent(id)
 			if resp.StatusCode != tc.status || !strings.Contains(body, `"error":"`+tc.code+`"`) || ev["decision"] != "upstream_failure" ||
-				ev["error"] != tc.code || ev["status"] != float64(tc.status) || ev["stages"] != nil {
+				ev["error"] != tc.code || ev["status"] != float64(tc.status) || !forwardedStages(ev) {
 				t.Fatalf("%d %s, event %v", resp.StatusCode, body, ev)
 			}
 			if strings.Contains(body, "connection refused") || strings.Contains(body, "source failed") {
@@ -192,4 +192,11 @@ func TestEnforcementTrustedBinding(t *testing.T) {
 		t.Fatalf("handed host %q, headers %v", got[0].host, got[0].header)
 	}
 	e.AssertReceipts(0, 0, 0)
+}
+
+// forwardedStages reports whether ev carries recorded stage results with AUDIT
+// and BIND passed.
+func forwardedStages(ev map[string]any) bool {
+	stages, ok := ev["stages"].(map[string]any)
+	return ok && stages["AUDIT"] == "PASS" && stages["BIND"] == "PASS"
 }
