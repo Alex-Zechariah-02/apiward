@@ -54,8 +54,12 @@ func (r *archiver) trim() {
 		reason string
 		pick   func([]RotatedFile, uint64) eviction
 	}{
-		{evictArchive, r.overArchive},
-		{evictLog, r.overLive},
+		{evictArchive, func(c []RotatedFile, seen uint64) eviction {
+			return r.overArchive(c, seen, keptBytes(files, kept, true))
+		}},
+		{evictLog, func(c []RotatedFile, seen uint64) eviction {
+			return r.overLive(c, seen, keptBytes(files, kept, false))
+		}},
 		{evictPressure, r.underPressure},
 	} {
 		for len(files) > 0 && r.ctx.Err() == nil {
@@ -84,17 +88,32 @@ func (r *archiver) trim() {
 
 // overArchive picks the oldest archived file while the archive exceeds its
 // bound, or -1.
-func (r *archiver) overArchive(files []RotatedFile, seen uint64) eviction {
+// kept is the bytes of the archived files that this pass keeps, which count
+// against the bound but are never picked.
+func (r *archiver) overArchive(files []RotatedFile, seen uint64, kept int64) eviction {
 	if r.budget <= 0 {
 		return eviction{at: -1, seen: seen}
 	}
-	return eviction{at: oldestOver(files, true, r.budget), seen: seen}
+	return eviction{at: oldestOver(files, true, r.budget-kept), seen: seen}
 }
 
 // overLive picks the oldest rotated file in the active folder while the
 // folder, the active file included, exceeds its bound, or -1.
-func (r *archiver) overLive(files []RotatedFile, seen uint64) eviction {
-	return eviction{at: oldestOver(files, false, r.log.budget()-r.log.snapshot().active), seen: seen}
+// kept is the bytes of the live folder's files that this pass keeps, which
+// count against the bound but are never picked.
+func (r *archiver) overLive(files []RotatedFile, seen uint64, kept int64) eviction {
+	return eviction{at: oldestOver(files, false, r.log.budget()-r.log.snapshot().active-kept), seen: seen}
+}
+
+// keptBytes is the size of the files of one folder that this pass keeps.
+func keptBytes(files []RotatedFile, kept map[string]bool, archived bool) int64 {
+	var sum int64
+	for _, f := range files {
+		if kept[f.Path()] && f.Archived == archived {
+			sum += f.Bytes
+		}
+	}
+	return sum
 }
 
 // oldestOver picks the oldest file of one folder (the archive when archived,

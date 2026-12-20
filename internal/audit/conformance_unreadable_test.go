@@ -9,11 +9,23 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
+// unreadableFileKept runs the unreadable-file scenario at a one-byte archive budget.
 func unreadableFileKept(t *testing.T, c conformance) {
+	unreadableEviction(t, c, false)
+}
+
+// unreadableFileCounted runs the unreadable-file scenario at a budget each file fits alone.
+func unreadableFileCounted(t *testing.T, c conformance) {
+	unreadableEviction(t, c, true)
+}
+
+// unreadableEviction runs the unreadable-file scenario with the budget counted selects.
+func unreadableEviction(t *testing.T, c conformance, counted bool) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "archive")
 	if err := os.Mkdir(archive, 0o700); err != nil {
@@ -23,19 +35,28 @@ func unreadableFileKept(t *testing.T, c conformance) {
 	if err := os.WriteFile(src, []byte(c.Pack.Content), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	gz := filepath.Join(archive, c.Pack.Name+packedSuffix)
 	if _, err := pack(src, archive, 1<<30); err != nil {
 		t.Fatal(err)
+	}
+	budget := int64(1)
+	if counted {
+		info, err := os.Stat(gz)
+		if err != nil {
+			t.Fatal(err)
+		}
+		budget = max(4096, info.Size()) + 1
 	}
 	if err := os.Remove(src); err != nil {
 		t.Fatal(err)
 	}
 	damaged := filepath.Join(archive, "orders-security-2026-12-19T23-59-59.999.log.gz")
-	if err := os.WriteFile(damaged, []byte("not gzip"), 0o600); err != nil {
+	if err := os.WriteFile(damaged, []byte(strings.Repeat("not gzip", 512)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, c.Active)
 	a := OpenAudit(path, Settings{MaxBytes: 1 << 20, MaxFiles: 4, WhenFull: FullEvict,
-		Storage: Storage{Archive: archive, ArchiveBytes: 1}})
+		Storage: Storage{Archive: archive, ArchiveBytes: budget}})
 	defer func() {
 		if err := a.Close(context.Background()); err != nil {
 			t.Errorf("closing the log: %v", err)
@@ -44,7 +65,6 @@ func unreadableFileKept(t *testing.T, c conformance) {
 	if err := a.OpenErr(); err != nil {
 		t.Fatal(err)
 	}
-	gz := filepath.Join(archive, c.Pack.Name+packedSuffix)
 	waitFor(t, time.Now().Add(10*time.Second), "the packed file to be evicted", func() bool {
 		_, err := os.Stat(gz)
 		return errors.Is(err, fs.ErrNotExist)
