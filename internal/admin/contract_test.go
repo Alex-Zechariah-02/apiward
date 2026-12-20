@@ -167,8 +167,18 @@ func contractText() string {
 	return b.String()
 }
 
-// Serial: APIWARD_UPDATE_CONTRACT=1 rewrites the module the mirror tests read.
+// dashboardSource reads one Dashboard source file with LF line endings.
+func dashboardSource(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "dashboard", "src", filepath.FromSlash(path)))
+	if err != nil {
+		t.Fatalf("reading the Dashboard source: %v", err)
+	}
+	return strings.ReplaceAll(string(data), "\r\n", "\n")
+}
+
 func TestDashboardContract(t *testing.T) {
+	t.Parallel()
 	text := contractText()
 	if os.Getenv("APIWARD_UPDATE_CONTRACT") == "1" {
 		path := filepath.Join("..", "..", "dashboard", "src", "shared", "contract.ts")
