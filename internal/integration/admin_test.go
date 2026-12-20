@@ -130,7 +130,7 @@ func TestBootstrapIsLocalAndOneTime(t *testing.T) {
 	if n := gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM administrator`); n != 0 {
 		t.Fatalf("%d administrators exist before enrolment", n)
 	}
-	if got := gatewaytest.QueryString(t, e.Database, `SELECT secret FROM enrolment WHERE administrator = 'root'`); got != session.Hash(secret) {
+	if got := gatewaytest.QueryString(t, e.Database, `SELECT secret FROM enrolment WHERE administrator = 'root'`); got != sha256Hex(secret) {
 		t.Fatal("the stored enrolment is not the hash of the printed secret")
 	}
 	if mode := gatewaytest.QueryString(t, e.Database, `SELECT mode FROM deployment`); mode != store.ModeBootstrap {
