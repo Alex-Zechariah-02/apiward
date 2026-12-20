@@ -21,7 +21,14 @@ const (
 	windowMinute = 60
 	windowFive   = 300
 	windowHour   = 3600
+	// bars is the chart's interval count.
+	bars = 60
 )
+
+// windows is the spans a traffic answer accepts.
+func windows() []int {
+	return []int{windowMinute, windowFive, windowHour}
+}
 
 type reason struct {
 	Code  string `json:"code"`
@@ -81,7 +88,7 @@ func (s *Server) traffic(window int) summary {
 	previousStart := start.Add(-span)
 	// Latency intervals match the chart's: window/60 seconds, on whole
 	// multiples of their length on the clock.
-	step := int64(window / 60)
+	step := int64(window / bars)
 	apis := map[string]*monitor.TrafficGroup{}
 	operations := map[string]*monitor.TrafficGroup{}
 	refusers := map[string]*refusedBy{}
@@ -216,7 +223,7 @@ func (s *Server) handleTraffic(w http.ResponseWriter, r *http.Request, who calle
 		}
 	}
 	// Only these spans are accepted; an answer reads the current and previous window.
-	if err != nil || !knownQuery(query, "window") || (window != windowMinute && window != windowFive && window != windowHour) {
+	if err != nil || !knownQuery(query, "window") || !slices.Contains(windows(), window) {
 		adminError(w, http.StatusBadRequest, "bad_request", "")
 		return
 	}

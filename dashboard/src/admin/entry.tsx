@@ -9,7 +9,7 @@ import { ReplyView } from '../shared/replies'
 import { CodeBlock } from '../shared/ui'
 import { Time } from '../shared/time'
 import type { ViewProps } from '../app/views'
-import { kindLabel } from './history'
+import { kindLabel } from './transitions'
 
 export function historyEntryPath(id: string): string {
   return `/admin/history/${encodeURIComponent(id)}`

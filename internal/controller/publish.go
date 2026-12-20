@@ -157,7 +157,7 @@ func (c *Controller) finish(ctx context.Context, result Outcome, event audit.Eve
 	fault.CancelPoint(ctx, "cancel-before-outcome")
 	if err := c.commitAudit(ctx, event); err != nil {
 		c.logger.Error("outcome event not recorded", "transition", result.Transition, "error", err)
-		c.unavailable(stateReconcile, fmt.Sprintf("outcome event for %s not recorded: %v", result.Transition, err))
+		c.unavailable(StateReconcile, fmt.Sprintf("outcome event for %s not recorded: %v", result.Transition, err))
 		result.Reason = reasonOutcomePending
 		return result, http.StatusServiceUnavailable
 	}

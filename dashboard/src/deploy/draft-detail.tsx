@@ -1,5 +1,6 @@
 // One draft change: its review, impact preview, trial or withdrawal, and their confirmations.
 
+import { maxTrialSeconds } from '../shared/contract'
 import { useEffect, useId, useRef, useState } from 'react'
 import { newKey } from '../shared/http'
 import type { Outcome, Revision } from '../shared/api'
@@ -20,7 +21,6 @@ import { CandidateFacts, CandidateStatus, OutcomeTitle, Stepper } from './draft'
 type Action = 'activate' | 'withdraw' | 'genesis' | 'recovery'
 
 const minTrialSeconds = 1
-const maxTrialSeconds = 86400
 const defaultTrialSeconds = 300
 
 // A trial shorter than this leaves too little time for real requests to

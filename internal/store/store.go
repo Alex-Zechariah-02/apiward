@@ -72,6 +72,34 @@ const AdminActive = "active"
 // high-water time.
 const ResetTarget = "deployment.high_water"
 
+// History targets that name one stored object are its noun, a space and its
+// number, built by Target.
+const (
+	// TargetCandidate is the target noun of a staged candidate.
+	TargetCandidate = "candidate"
+
+	// TargetRevision is the target noun of a stored revision.
+	TargetRevision = "revision"
+
+	// TargetProvisional is the target noun of the provisional base revision.
+	TargetProvisional = "provisional revision"
+
+	// TargetOverride is the target noun of a stored override.
+	TargetOverride = "override"
+)
+
+// Target returns the history target naming one stored object: its noun, a
+// space and its number in decimal.
+func Target(noun string, id int64) string {
+	return fmt.Sprintf("%s %d", noun, id)
+}
+
+// TargetNouns returns the target nouns in the order the constants declare
+// them.
+func TargetNouns() []string {
+	return []string{TargetCandidate, TargetRevision, TargetProvisional, TargetOverride}
+}
+
 // ErrUnavailable marks state that must never be served: missing, empty,
 // corrupt or unrecognised authority.
 var ErrUnavailable = errors.New("authoritative state unavailable")
@@ -181,6 +209,24 @@ type RevisionChange struct {
 
 // CandidateValidated is the status of a candidate whose validation succeeded.
 const CandidateValidated = "validated"
+
+// CandidateWithdrawn is the status of a candidate withdrawn before
+// activation.
+const CandidateWithdrawn = "withdrawn"
+
+// CandidateEstablished is the status of a candidate whose activation
+// established a revision.
+const CandidateEstablished = "established"
+
+// CandidateQuarantined is the status of a candidate found in a restored
+// historical database, which never gains authority.
+const CandidateQuarantined = "quarantined"
+
+// CandidateStatuses returns the candidate statuses in the order the
+// candidate table's CHECK constraint lists them.
+func CandidateStatuses() []string {
+	return []string{CandidateValidated, CandidateWithdrawn, CandidateEstablished, CandidateQuarantined}
+}
 
 // CandidateRecord is an immutable staged policy and its validation result.
 type CandidateRecord struct {

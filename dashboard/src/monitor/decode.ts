@@ -1,20 +1,21 @@
 // Runtime decoders for monitoring responses: request events, traffic summaries
 // and security log search pages.
 
+import { decisions, stages } from '../shared/contract'
 import type { Decision, Stage } from '../shared/checks'
 import { bad, bool, decodeArray, isRecord, nullableStr, num, ok, optStr, str, strArray, type Decoded, type Decoder } from '../shared/decode'
 import type { RequestEvent } from './requests'
 import type { Traffic } from './summary'
 
-const decisions = new Set<Decision>(['allowed', 'refused', 'failed', 'upstream_failed', 'unknown'])
-const stages = new Set<Stage>(['route', 'access', 'token', 'blocked', 'permit', 'rate', 'validation', 'record', 'forward'])
+const decisionSet = new Set<string>(decisions)
+const stageSet = new Set<string>(stages)
 
 function isDecision(raw: unknown): raw is Decision {
-  return typeof raw === 'string' && decisions.has(raw as Decision)
+  return typeof raw === 'string' && decisionSet.has(raw)
 }
 
 function isStage(raw: unknown): raw is Stage {
-  return typeof raw === 'string' && stages.has(raw as Stage)
+  return typeof raw === 'string' && stageSet.has(raw)
 }
 
 function optNullableStr(raw: unknown): Decoded<string | null | undefined> {

@@ -15,6 +15,27 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
+// The limits answer's keys.
+const (
+	policyBytes           = "policy_bytes"
+	temporaryRules        = "temporary_rules"
+	blockedAccounts       = "blocked_accounts"
+	blockedAddresses      = "blocked_addresses"
+	liveViews             = "live_views"
+	administratorSessions = "administrator_sessions"
+	auditFiles            = "audit_files"
+	auditActiveBytes      = "audit_active_bytes"
+	auditArchiveBytes     = "audit_archive_bytes"
+	rateCounters          = "rate_counters"
+	recentRequests        = "recent_requests"
+)
+
+// limitKeys is the limits answer's keys in the answer's order.
+func limitKeys() []string {
+	return []string{policyBytes, temporaryRules, blockedAccounts, blockedAddresses, liveViews,
+		administratorSessions, auditFiles, auditActiveBytes, auditArchiveBytes, rateCounters, recentRequests}
+}
+
 // handleLimits reports each built-in limit with its current use, so an
 // administrator can see one coming before it is reached. Every figure is read
 // from the component that owns it; nothing here changes a limit. The list is
@@ -30,7 +51,7 @@ func (s *Server) handleLimits(w http.ResponseWriter, r *http.Request, who caller
 	if list := s.control.Addresses(); list != nil {
 		addresses = len(*list)
 	}
-	auditBytes, auditBytesLimit, auditFiles, auditFilesLimit := s.audit.Usage()
+	auditBytes, auditBytesLimit, files, auditFilesLimit := s.audit.Usage()
 	archive, _ := s.audit.Archive()
 	document, err := s.confirmedBytes(r.Context())
 	if err != nil {
@@ -39,17 +60,17 @@ func (s *Server) handleLimits(w http.ResponseWriter, r *http.Request, who caller
 	}
 	limit := func(used, max int64) map[string]int64 { return map[string]int64{"used": used, "max": max} }
 	pipeline.WriteJSON(w, http.StatusOK, map[string]any{
-		"policy_bytes":           limit(document, int64(s.config.Limits.PolicyBytes)),
-		"temporary_rules":        limit(int64(active), store.MaxActiveOverrides),
-		"blocked_accounts":       limit(int64(blocked), store.MaxBlockedAccounts),
-		"blocked_addresses":      limit(int64(addresses), store.MaxBlockedAddresses),
-		"live_views":             limit(int64(s.observations.Viewers()), monitor.MaxStreams),
-		"administrator_sessions": limit(int64(s.sessions.Count(time.Now())), session.Max),
-		"audit_files":            limit(auditFiles, auditFilesLimit),
-		"audit_active_bytes":     limit(auditBytes, auditBytesLimit),
-		"audit_archive_bytes":    limit(archive.Bytes, archive.Budget),
-		"rate_counters":          limit(int64(s.limiter.Size()), int64(s.limiter.Capacity())),
-		"recent_requests":        limit(int64(s.observations.Retained()), int64(s.observations.Window())),
+		policyBytes:           limit(document, int64(s.config.Limits.PolicyBytes)),
+		temporaryRules:        limit(int64(active), store.MaxActiveOverrides),
+		blockedAccounts:       limit(int64(blocked), store.MaxBlockedAccounts),
+		blockedAddresses:      limit(int64(addresses), store.MaxBlockedAddresses),
+		liveViews:             limit(int64(s.observations.Viewers()), monitor.MaxStreams),
+		administratorSessions: limit(int64(s.sessions.Count(time.Now())), session.Max),
+		auditFiles:            limit(files, auditFilesLimit),
+		auditActiveBytes:      limit(auditBytes, auditBytesLimit),
+		auditArchiveBytes:     limit(archive.Bytes, archive.Budget),
+		rateCounters:          limit(int64(s.limiter.Size()), int64(s.limiter.Capacity())),
+		recentRequests:        limit(int64(s.observations.Retained()), int64(s.observations.Window())),
 	})
 }
 

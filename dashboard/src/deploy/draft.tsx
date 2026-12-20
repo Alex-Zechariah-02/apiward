@@ -1,6 +1,7 @@
 // Parts of a draft change: its status, its steps to a trial, its facts and the
 // title of an action's receipt.
 
+import type { CandidateStatus } from '../shared/contract'
 import type { Candidate, Outcome } from '../shared/api'
 import { type Change } from '../shared/diff'
 import { Badge, CodeBlock, MoreDetails } from '../shared/ui'
@@ -33,7 +34,7 @@ export const statusWords: Record<string, string> = {
   established: 'Activated',
   quarantined: 'Set Aside After a Restore',
   withdrawn: 'Withdrawn',
-}
+} satisfies Record<CandidateStatus, string>
 
 export function CandidateStatus({ status }: { status: string }) {
   const words = statusWords[status] ?? status

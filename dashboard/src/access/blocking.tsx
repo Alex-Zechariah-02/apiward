@@ -1,6 +1,7 @@
 // The Blocking page: blocked accounts and accounts seen in traffic, and the
 // blocked client addresses.
 
+import { maxSubjectChars } from '../shared/contract'
 import { useId, useState } from 'react'
 import { decodeList, decodePage } from '../shared/decode'
 import { useRereadWhen, useResource } from '../shared/hooks'
@@ -16,7 +17,8 @@ import type { ViewProps } from '../app/views'
 import { decodeRequestEvent } from '../monitor/decode'
 import { reasonOf, RequestLine, type RequestEvent } from '../monitor/requests'
 import { addressHandoff, AddressesPanel, BlockedSwitch, useAddressList, useHandoff, type Handed } from './addresses'
-import { maxReasonChars, useBlockAction } from './block-action'
+import { useBlockAction } from './block-action'
+import { maxReasonChars } from '../shared/contract'
 import { decodeBlockedAccount, decodeListedAccount, decodeUnblockedAccount } from './decode'
 
 // blockHandoff is the page memory's key for an account another page asks to
@@ -24,7 +26,6 @@ import { decodeBlockedAccount, decodeListedAccount, decodeUnblockedAccount } fro
 export const blockHandoff = memoryKey<string>('block-account')
 
 const recentLimit = 100
-const maxSubjectChars = 128
 
 // BlockingView blocks and unblocks accounts instantly. A block is not a
 // policy change: no trial, no rollback, and it lasts until an explicit unblock.

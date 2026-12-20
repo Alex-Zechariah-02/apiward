@@ -11,10 +11,8 @@ import { Badge, fieldError, MoreDetails } from '../shared/ui'
 import { Wizard } from '../shared/dialogs'
 import { duration, Time } from '../shared/time'
 import type { ViewProps } from '../app/views'
-import {
-  defaultRuleSeconds, kinds, maxRuleSeconds, minRuleCount, minRuleSeconds,
-  RuleAction, RuleLifetime, RuleTarget, type Kind, type Preset, useChoice,
-} from './rule-steps'
+import { defaultRuleSeconds, kinds, RuleAction, RuleLifetime, RuleTarget, type Kind, type Preset, useChoice } from './rule-steps'
+import { maxRuleSeconds, minRuleCount, minRuleSeconds } from '../shared/contract'
 
 const kindParts: Record<Kind, { control: 'permit' | 'rate' | 'operation'; type: 'exception' | 'containment' }> = {
   'permit-exception': { control: 'permit', type: 'exception' },

@@ -181,13 +181,33 @@ type ResponseRule struct {
 	remove          []string
 }
 
+// Frame settings and Referrer-Policy values the policy grammar defines.
+const (
+	frameDeny       = "deny"
+	frameSameOrigin = "sameorigin"
+	noReferrer      = "no-referrer"
+	strictReferrer  = "strict-origin-when-cross-origin"
+)
+
+// Frames returns the frame settings the policy grammar defines: deny and
+// sameorigin.
+func Frames() []string {
+	return []string{frameDeny, frameSameOrigin}
+}
+
+// Referrers returns the Referrer-Policy values the policy grammar defines:
+// no-referrer and strict-origin-when-cross-origin.
+func Referrers() []string {
+	return []string{noReferrer, strictReferrer}
+}
+
 // frameHeader is the X-Frame-Options value of a policy frame setting, or ""
 // for a setting the policy grammar does not define.
 func frameHeader(setting string) string {
 	switch setting {
-	case "deny":
+	case frameDeny:
 		return "DENY"
-	case "sameorigin":
+	case frameSameOrigin:
 		return "SAMEORIGIN"
 	}
 	return ""
@@ -196,7 +216,7 @@ func frameHeader(setting string) string {
 // knownReferrer reports whether the policy grammar defines the referrer value.
 func knownReferrer(value string) bool {
 	switch value {
-	case "no-referrer", "strict-origin-when-cross-origin":
+	case noReferrer, strictReferrer:
 		return true
 	}
 	return false

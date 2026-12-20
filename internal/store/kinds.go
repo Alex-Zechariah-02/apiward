@@ -3,7 +3,10 @@
 
 package store
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 // Family names the feature that owns a transition kind: the confirmed policy
 // activation lifecycle (the cpa kinds) or a temporary policy override (the
@@ -76,4 +79,11 @@ func republish() []string {
 func KindFamily(kind string) (Family, bool) {
 	entry, ok := kinds()[kind]
 	return entry.family, ok
+}
+
+// Kinds returns the sorted names of every transition kind the store records.
+func Kinds() []string {
+	list := slices.Collect(maps.Keys(kinds()))
+	slices.Sort(list)
+	return list
 }

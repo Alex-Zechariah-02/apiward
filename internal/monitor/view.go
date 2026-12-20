@@ -54,14 +54,15 @@ const (
 	Unknown        string = "unknown"
 )
 
+// Decisions returns the view decisions a request list may be filtered by.
+func Decisions() []string {
+	return []string{Allowed, Refused, Failed, UpstreamFailed, Unknown}
+}
+
 // ValidDecision reports whether text is a view decision a request list may
 // be filtered by.
 func ValidDecision(text string) bool {
-	switch text {
-	case Allowed, Refused, Failed, UpstreamFailed, Unknown:
-		return true
-	}
-	return false
+	return slices.Contains(Decisions(), text)
 }
 
 // keptPath is the longest path prefix an entry keeps: the displayed path's
@@ -86,7 +87,7 @@ type Entry struct {
 	Generation    string
 	Upstream      string
 	ForwardedPath string
-	Decision      string // one of decisions
+	Decision      string // one of Decisions()
 	Stage         string
 	Status        int
 	// roles holds the verified roles first, then the roles the active policy
@@ -111,7 +112,7 @@ func newEntry(event audit.Event) Entry {
 	if event.Kind == audit.RequestUnknown {
 		entryDecision = Unknown
 		if event.Stage == "" {
-			entryStage = "forward"
+			entryStage = stageForward
 		}
 	}
 	stored := event.Truncated || len(event.Path) > audit.MaxLoggedPath || len(event.ForwardedPath) > audit.MaxLoggedPath
@@ -161,27 +162,46 @@ func decision(recorded string) string {
 	}
 }
 
+// The wire stage names a view's Stage field holds; the Dashboard's decoders
+// know them by these strings.
+const (
+	stageRoute      = "route"
+	stageAccess     = "access"
+	stageToken      = "token"
+	stageBlocked    = "blocked"
+	stagePermit     = "permit"
+	stageRate       = "rate"
+	stageValidation = "validation"
+	stageRecord     = "record"
+	stageForward    = "forward"
+)
+
+// Stages returns the wire stage names a view's Stage field holds.
+func Stages() []string {
+	return []string{stageRoute, stageAccess, stageToken, stageBlocked, stagePermit, stageRate, stageValidation, stageRecord, stageForward}
+}
+
 func stage(recorded, code string) string {
 	switch recorded {
 	case audit.StageName(audit.StageForward), audit.StageName(audit.StageBind):
-		return "forward"
+		return stageForward
 	case audit.StageName(audit.StageAccess):
-		return "access"
+		return stageAccess
 	case audit.StageName(audit.StageJWT):
-		return "token"
+		return stageToken
 	case audit.StageName(audit.StageRBAC):
 		if code == compile.CodeBlocked {
-			return "blocked"
+			return stageBlocked
 		}
-		return "permit"
+		return stagePermit
 	case audit.StageName(audit.StageRate):
-		return "rate"
+		return stageRate
 	case audit.StageName(audit.StageBody), audit.StageName(audit.StageValidation), audit.StageName(audit.StageIngress), audit.StageName(audit.StageCanonical):
-		return "validation"
+		return stageValidation
 	case audit.StageName(audit.StageAudit), audit.StageName(audit.StageCapture):
-		return "record"
+		return stageRecord
 	default:
-		return "route"
+		return stageRoute
 	}
 }
 

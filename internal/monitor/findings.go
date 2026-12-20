@@ -84,6 +84,11 @@ const (
 	SeverityInfo     = "info"
 )
 
+// Severities returns the finding severities, most severe first.
+func Severities() []string {
+	return []string{SeverityCritical, SeverityHigh, SeverityMedium, SeverityLow, SeverityInfo}
+}
+
 // severityRank orders severities most severe first. A value outside the set
 // ranks after info, so it can never sort as critical.
 func severityRank(severity string) int {
@@ -196,6 +201,9 @@ func UnusedPermissions(g *compile.Generation, snap PermitSnapshot, now time.Time
 	return report
 }
 
+// AlertRefusals is the ID of the alert a refusal spike raises.
+const AlertRefusals = "A1"
+
 // RefusalSpike applies the spike rule to the retained observations. It
 // counts without copying the window, and is withheld (nil) when the window
 // has dropped requests from inside the baseline period, whose share would
@@ -236,5 +244,5 @@ func RefusalSpike(o *Observations, now time.Time) *Finding {
 	if !spiking {
 		return nil
 	}
-	return &Finding{"A1", SeverityHigh, "refusals", strconv.Itoa(recentRefused) + " of " + strconv.Itoa(recent) + " requests were refused in the last minute, far more than before. Look up the refused requests to see who is sending them."}
+	return &Finding{AlertRefusals, SeverityHigh, "refusals", strconv.Itoa(recentRefused) + " of " + strconv.Itoa(recent) + " requests were refused in the last minute, far more than before. Look up the refused requests to see who is sending them."}
 }

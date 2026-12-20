@@ -30,7 +30,6 @@ export const sections = { role: 'roles', operation: 'operations', api: 'apis', u
 // boxKinds lists the kinds in the canvas's column order, left to right.
 export const boxKinds: BoxKind[] = ['role', 'operation', 'api', 'upstream']
 // The seven methods a policy may name; a body rule is offered for the three that usually carry a body.
-export const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
 export const withBody = new Set<string>(['POST', 'PUT', 'PATCH'])
 // startRate is the rate limit a new endpoint starts with: 100 requests a minute.
 export const startRate = { count: 100, window_seconds: 60 }

@@ -1,6 +1,7 @@
 // The Addresses view of the Blocking page: client address ranges the
 // gateway refuses at once, before any other check, with no policy change.
 
+import { maxExpiryMs, minExpiryMs } from '../shared/contract'
 import { useContext, useEffect, useEffectEvent, useId, useState } from 'react'
 import { decodeList } from '../shared/decode'
 import { useRereadWhen, useResource } from '../shared/hooks'
@@ -11,7 +12,8 @@ import { Confirm } from '../shared/dialogs'
 import { MutationResult, Problem } from '../shared/replies'
 import { gatewayNow, Time, Zone } from '../shared/time'
 import type { ViewProps } from '../app/views'
-import { maxReasonChars, useBlockAction } from './block-action'
+import { useBlockAction } from './block-action'
+import { maxReasonChars } from '../shared/contract'
 import { decodeBlockedAddress, decodeListedAddress, decodeUnblockedAddress } from './decode'
 
 // addressHandoff is the page memory's key for an address another page asks
@@ -24,7 +26,7 @@ const maxRangeChars = 43
 type ExpiryChoice = 'never' | '1h' | '24h' | '7d' | 'custom'
 
 // Shortcut expiries give a block an end without typing a date; Custom takes
-// any time the gateway accepts, 1 minute to 30 days ahead.
+// any time the gateway accepts (minExpiryMs to maxExpiryMs ahead).
 const expiries: { value: ExpiryChoice; label: string; aheadMs?: number }[] = [
   { value: 'never', label: 'Never' },
   { value: '1h', label: '1 Hour', aheadMs: 60 * 60_000 },
@@ -266,7 +268,7 @@ export function AddressesPanel({ admin, can, handed, list }: ViewProps & { hande
             </select>
           </Field>
           {expiry === 'custom' ? (
-            <Field id={`${id}-until`} label="Expires At" hint="Your local time; between 1 minute and 30 days from now.">
+            <Field id={`${id}-until`} label="Expires At" hint={`Your local time; between ${minExpiryMs / 60_000} minute and ${maxExpiryMs / 86_400_000} days from now.`}>
               <input id={`${id}-until`} className="input" type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)}
                 aria-describedby={`${id}-until-hint`} />
             </Field>

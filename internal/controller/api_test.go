@@ -32,7 +32,7 @@ import (
 // transition on its own, except Publish (see TestPublishOnlyInTests).
 func exported() []string {
 	return []string{
-		"AdminWriteTimeout", "AdmissionAuditFailed", "AdmissionExpired", "AdmissionReady", "AdmissionUnavailable", "BaseKind",
+		"AdminWriteTimeout", "AdmissionAuditFailed", "AdmissionExpired", "AdmissionReady", "AdmissionUnavailable", "Admissions", "BaseKind", "StateReconcile", "UnstoredReasons",
 		"CandidateGeneration", "CandidateGenerationWith", "Change", "Config", "Config.Check", "Controller",
 		"Controller.Activate", "Controller.AddressIndex", "Controller.Addresses", "Controller.Admission", "Controller.Audit",
 		"Controller.BeginStop", "Controller.Block", "Controller.BlockAddress", "Controller.Blocked",

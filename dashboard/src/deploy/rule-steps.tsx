@@ -1,15 +1,12 @@
 // The steps of the temporary-rule dialog and their choices: rule kinds, quick rules and lifetimes.
 
+import { maxRuleCount, maxRuleSeconds, minRuleCount, minRuleSeconds } from '../shared/contract'
 import { useState } from 'react'
 import type { Policy } from '../shared/api'
 import { describedBy, Field } from '../shared/ui'
 
 export type Kind = 'permit-exception' | 'permit-containment' | 'rate-exception' | 'rate-containment' | 'operation-containment'
 
-export const minRuleCount = 1
-export const maxRuleCount = 1_000_000
-export const minRuleSeconds = 1
-export const maxRuleSeconds = 86400
 export const defaultRuleSeconds = 300
 const defaultRateWindow = 60
 

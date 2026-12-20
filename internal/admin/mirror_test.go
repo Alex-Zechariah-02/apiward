@@ -56,28 +56,28 @@ func TestDashboardBoundsMatchTheGateway(t *testing.T) {
 		path, pattern string
 		want          int64
 	}{
-		{"deploy/draft-detail.tsx", constant("maxTrialSeconds"), controller.MaxConfirmSeconds},
-		{"deploy/rule-steps.tsx", constant("minRuleSeconds"), store.MinOverrideSeconds},
-		{"deploy/rule-steps.tsx", constant("maxRuleSeconds"), store.MaxOverrideSeconds},
-		{"deploy/rule-steps.tsx", constant("maxRuleCount"), compile.MaxRateCount},
-		{"access/blocking.tsx", constant("maxSubjectChars"), policy.MaxSubjectLength},
-		{"access/block-action.ts", constant("maxReasonChars"), store.MaxReason},
-		{"policy/designer/inputs.ts", `id\.length > ([0-9]+)`, policy.MaxIDLength},
+		{"shared/contract.ts", constant("maxTrialSeconds"), controller.MaxConfirmSeconds},
+		{"shared/contract.ts", constant("minRuleSeconds"), store.MinOverrideSeconds},
+		{"shared/contract.ts", constant("maxRuleSeconds"), store.MaxOverrideSeconds},
+		{"shared/contract.ts", constant("maxRuleCount"), compile.MaxRateCount},
+		{"shared/contract.ts", constant("maxSubjectChars"), policy.MaxSubjectLength},
+		{"shared/contract.ts", constant("maxReasonChars"), store.MaxReason},
+		{"shared/contract.ts", constant("maxIDChars"), policy.MaxIDLength},
 	} {
 		if got := dashboardNumber(t, c.path, c.pattern); got != c.want {
 			t.Errorf("%s %s = %d, the gateway's limit is %d", c.path, c.pattern, got, c.want)
 		}
 	}
-	if count := dashboardNumber(t, "deploy/rule-steps.tsx", constant("minRuleCount")); !compile.RateCountValid(count) || compile.RateCountValid(count-1) {
+	if count := dashboardNumber(t, "shared/contract.ts", constant("minRuleCount")); !compile.RateCountValid(count) || compile.RateCountValid(count-1) {
 		t.Errorf("minRuleCount = %d is not the gateway's smallest rate count", count)
 	}
 }
 
 func TestDashboardMethodsMatchThePolicy(t *testing.T) {
 	t.Parallel()
-	list := regexp.MustCompile(`export const methods = \[([^\]]*)\]`).FindStringSubmatch(dashboardSource(t, "policy/designer/model.ts"))
+	list := regexp.MustCompile(`export const methods = \[([^\]]*)\]`).FindStringSubmatch(dashboardSource(t, "shared/contract.ts"))
 	if list == nil {
-		t.Fatal("policy/designer/model.ts: no methods list")
+		t.Fatal("shared/contract.ts: no methods list")
 	}
 	var offered []string
 	for _, quoted := range regexp.MustCompile(`'([A-Z]+)'`).FindAllStringSubmatch(list[1], -1) {

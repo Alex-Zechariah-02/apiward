@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,7 +35,7 @@ func controlError(code, outcome string) json.RawMessage {
 // stored is the disposition o reports as stored under its transition, or
 // empty for a refusal made without one: a store or readiness failure.
 func stored(o Outcome) string {
-	if o.Reason == reasonStoreError || o.Reason == reasonUnavailable {
+	if slices.Contains(UnstoredReasons(), o.Reason) {
 		return ""
 	}
 	return o.Outcome

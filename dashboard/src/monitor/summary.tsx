@@ -1,5 +1,6 @@
 // Traffic summary cards: figures, refusal reasons and busiest endpoints for a window.
 
+import { trafficWindows as spans, type TrafficWindow } from '../shared/contract'
 import type { ReactNode } from 'react'
 import type { Resource } from '../shared/hooks'
 import { AccountLink, XRef } from '../shared/links'
@@ -186,13 +187,10 @@ function Reasons({ traffic }: { traffic: Traffic }) {
 }
 
 // The three windows the gateway's traffic read accepts.
-export const trafficWindows = [
-  { seconds: 60, label: '1 min' },
-  { seconds: 300, label: '5 min' },
-  { seconds: 3600, label: '1 hour' },
-] as const
+const windowLabels: Record<TrafficWindow, string> = { 60: '1 min', 300: '5 min', 3600: '1 hour' }
+export const trafficWindows = spans.map((seconds) => ({ seconds, label: windowLabels[seconds] }))
 
-export type TrafficWindow = (typeof trafficWindows)[number]['seconds']
+export type { TrafficWindow }
 export const liveTrafficWindow: TrafficWindow = 60
 export const defaultTrafficWindow: TrafficWindow = 300
 export const maxTrafficWindow: TrafficWindow = 3600

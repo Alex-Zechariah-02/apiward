@@ -1,6 +1,7 @@
 // Connect an API's input: one endpoint row and the checks of each field's form.
 // Whether the policy is valid stays the gateway compiler's answer on saving.
 
+import { maxIDChars } from '../../shared/contract'
 import type { Policy, Upstream } from '../../shared/api'
 import { jsonProblem } from '../../shared/json'
 import type { NewEndpoint } from './edits'
@@ -62,7 +63,7 @@ const idForm = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 export function idProblem(id: string, taken: string | undefined): string | undefined {
   if (!id) return 'Enter an ID.'
   // 64 characters is the gateway's own ID limit; checking it here saves a refused save.
-  if (id.length > 64) return 'Use at most 64 characters.'
+  if (id.length > maxIDChars) return `Use at most ${maxIDChars} characters.`
   if (!idForm.test(id)) return 'Use letters, digits, dots, hyphens and underscores, starting with a letter or digit.'
   return taken
 }

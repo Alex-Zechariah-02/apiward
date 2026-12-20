@@ -7,7 +7,6 @@ import type { Decoder } from '../shared/decode'
 import { useMutation } from '../shared/hooks'
 
 // 200 characters never pass the gateway's 800-byte reason limit.
-export const maxReasonChars = 200
 
 // Reviewed is the entry an unblock confirmation shows: its target and the
 // gateway's tag for it, kept from the moment the dialog opens, so the unblock

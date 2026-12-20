@@ -24,7 +24,7 @@ const (
 // operator.
 func retryable(state string) bool {
 	switch state {
-	case stateStore, stateReconcile, stateClock:
+	case stateStore, StateReconcile, stateClock:
 		return true
 	}
 	return false

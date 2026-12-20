@@ -1,7 +1,7 @@
 // Connect an API's per-endpoint steps: endpoints, roles, rate limits and request bodies.
 
 import { describedBy, Field } from '../../shared/ui'
-import { methods } from './model'
+import { methods } from '../../shared/contract'
 import { Choice, Whole } from './wizard-parts'
 import { rowId, type Row } from './inputs'
 

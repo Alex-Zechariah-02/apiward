@@ -2,6 +2,8 @@
 
 package policy
 
+import "fmt"
+
 // Each bound keeps the work and memory of one decode or one validation
 // small and predictable; none is a setting, since no compared gateway
 // exposes its JSON parser bounds and no register row shows one bites.
@@ -75,6 +77,20 @@ func CheckID(id, field string, args ...any) error {
 		}
 	}
 	return nil
+}
+
+// IDPattern is the regular expression form of CheckID: it accepts exactly
+// the identifiers CheckID accepts, and Go's regexp and JavaScript's RegExp
+// read it the same way.
+func IDPattern() string {
+	return fmt.Sprintf("^[A-Za-z0-9][A-Za-z0-9._-]{0,%d}$", MaxIDLength-1)
+}
+
+// SubjectPattern is the regular expression form of IsSubjectID: it accepts
+// exactly the subject identifiers IsSubjectID accepts, and Go's regexp and
+// JavaScript's RegExp read it the same way.
+func SubjectPattern() string {
+	return fmt.Sprintf("^[!-~]{1,%d}$", MaxSubjectLength)
 }
 
 // ClipBytes is the most bytes of untrusted text Clip keeps.

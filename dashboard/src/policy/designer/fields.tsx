@@ -3,7 +3,8 @@
 import type { ReactNode } from 'react'
 import type { Operation, Policy } from '../../shared/api'
 import { isRecord } from '../../shared/decode'
-import { closedBodySchema, copy, methods, openHeaderSchema, startRate, type BoxKey } from './model'
+import { closedBodySchema, copy, openHeaderSchema, startRate, type BoxKey } from './model'
+import { methods } from '../../shared/contract'
 import { RequestRules } from '../request-rules'
 import { SchemaEditor } from './schema'
 

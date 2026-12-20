@@ -4,6 +4,7 @@
 
 // When lists the host and header conditions that select an endpoint among
 // those sharing its method and path. Conditions never grant access.
+import type { Frame, Referrer } from './contract'
 export interface When {
   hosts?: string[]
   headers?: { name: string; value: string }[]
@@ -49,8 +50,8 @@ export interface Cors {
 export interface ResponseHeaders {
   hsts?: boolean
   nosniff?: boolean
-  frame?: 'deny' | 'sameorigin'
-  referrer?: 'no-referrer' | 'strict-origin-when-cross-origin'
+  frame?: Frame
+  referrer?: Referrer
   remove?: string[]
 }
 

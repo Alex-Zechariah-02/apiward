@@ -1,7 +1,9 @@
 // The gateway's request checks, in the fixed order it applies them, with one
 // vocabulary for their results and an explanation of each check.
 
-export type Stage = 'route' | 'access' | 'token' | 'blocked' | 'permit' | 'rate' | 'validation' | 'record' | 'forward'
+import type { Decision, Permission, Stage, Unchecked } from './contract'
+
+export type { Decision, Stage }
 
 interface Check {
   id: Stage
@@ -84,8 +86,6 @@ export const stepWords: Record<StepState, string> = {
 // The outcome of a whole request: failed is the gateway's own error,
 // upstream_failed a service address that gave no complete answer, and
 // unknown an admission reconciled after an unclean stop.
-export type Decision = 'allowed' | 'refused' | 'failed' | 'upstream_failed' | 'unknown'
-
 export const decisionWords: Record<Decision, string> = {
   allowed: 'Allowed',
   refused: 'Refused',
@@ -100,7 +100,7 @@ export const permissionWords: Record<string, string> = {
   read_history: 'View History',
   manage_subjects: 'Block Accounts',
   manage_policy: 'Change Policy',
-}
+} satisfies Record<Permission, string>
 
 // uncheckedWords names each check the Access Checker cannot make, as the
 // gateway lists it in an answer's not_checked (compile/access.go Decide).
@@ -110,4 +110,4 @@ export const uncheckedWords: Record<string, string> = {
   rate: 'the rate limit, which depends on live traffic',
   body: 'the request body rules, which depend on the real body',
   modules: "the endpoint's added checks, which run only on a real request",
-}
+} satisfies Record<Unchecked, string>

@@ -25,7 +25,7 @@ func (c *Controller) reconcile(now time.Time) {
 		return
 	}
 	if err := c.reconcileAudit(ctx, now); err != nil {
-		c.unavailable(stateReconcile, fmt.Sprintf("recording missing outcome events: %v", err))
+		c.unavailable(StateReconcile, fmt.Sprintf("recording missing outcome events: %v", err))
 		return
 	}
 	if a.Mode != store.ModeNormal {

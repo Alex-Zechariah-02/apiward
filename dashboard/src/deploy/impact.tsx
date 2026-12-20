@@ -1,5 +1,6 @@
 // The impact preview: recent requests a draft change would decide differently.
 
+import type { Unpreviewed } from '../shared/contract'
 import { useState } from 'react'
 import type { Admin } from '../shared/http'
 import type { Reply } from '../shared/api'
@@ -40,7 +41,7 @@ const notPreviewed: Record<string, string> = {
   rate: 'rate limits',
   body: 'body checks (bodies are never stored)',
   unobserved_identity: 'sign-in on requests whose token was never checked',
-}
+} satisfies Record<Unpreviewed, string>
 
 function listOf(items: string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`

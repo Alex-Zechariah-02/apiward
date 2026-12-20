@@ -1,5 +1,6 @@
 // Limits page: shows the gateway's built-in limits, current usage and limit behavior.
 
+import { limitKeys, type LimitKey } from '../shared/contract'
 import { decodeLimits } from '../shared/decode'
 import { useResource } from '../shared/hooks'
 import { Badge, TableScroll } from '../shared/ui'
@@ -8,17 +9,26 @@ import { ReplyView } from '../shared/replies'
 import { ReadStamp } from '../shared/time'
 import type { ViewProps } from '../app/views'
 
-const limitRows: { id: string; name: string; atLimit: string; bytes?: boolean }[] = [
-  { id: 'policy_bytes', name: 'Policy Document', atLimit: 'A larger draft change is refused when it is saved.', bytes: true },
-  { id: 'temporary_rules', name: 'Active Temporary Rules', atLimit: 'New temporary rules are refused until one ends or is revoked.' },
-  { id: 'live_views', name: 'Open Live Views', atLimit: 'Another Live Traffic view cannot connect until one closes.' },
-  { id: 'administrator_sessions', name: 'Administrator Sessions', atLimit: 'New sign-ins are refused until a session ends.' },
-  { id: 'audit_files', name: 'Security Log Files Waiting to Archive', atLimit: 'The oldest file is deleted after a record of it is saved; with the refuse setting, the gateway stops accepting requests until files are moved away.' },
-  { id: 'audit_active_bytes', name: 'Current Security Log File', atLimit: 'The file is closed, compressed and moved to the archive, and a new one started.', bytes: true },
-  { id: 'audit_archive_bytes', name: 'Security Log Archive', atLimit: 'The oldest archived file is deleted after a record of it is saved.', bytes: true },
-  { id: 'rate_counters', name: 'Rate Limit Counters', atLimit: 'Requests that need a new counter are refused until older ones expire.' },
-  { id: 'recent_requests', name: 'Recent Requests Kept for Live Views', atLimit: 'The oldest is dropped; the security log keeps every request.' },
-]
+interface LimitRow {
+  name: string
+  atLimit: string
+  bytes?: boolean
+}
+
+// One row for each key of the gateway's limits answer, in its order.
+const limitRows: Record<LimitKey, LimitRow> = {
+  policy_bytes: { name: 'Policy Document', atLimit: 'A larger draft change is refused when it is saved.', bytes: true },
+  temporary_rules: { name: 'Active Temporary Rules', atLimit: 'New temporary rules are refused until one ends or is revoked.' },
+  blocked_accounts: { name: 'Blocked Accounts', atLimit: 'New account blocks are refused until an account is unblocked.' },
+  blocked_addresses: { name: 'Blocked Address Ranges', atLimit: 'New address blocks are refused until a range is unblocked.' },
+  live_views: { name: 'Open Live Views', atLimit: 'Another Live Traffic view cannot connect until one closes.' },
+  administrator_sessions: { name: 'Administrator Sessions', atLimit: 'New sign-ins are refused until a session ends.' },
+  audit_files: { name: 'Security Log Files Waiting to Archive', atLimit: 'The oldest file is deleted after a record of it is saved; with the refuse setting, the gateway stops accepting requests until files are moved away.' },
+  audit_active_bytes: { name: 'Current Security Log File', atLimit: 'The file is closed, compressed and moved to the archive, and a new one started.', bytes: true },
+  audit_archive_bytes: { name: 'Security Log Archive', atLimit: 'The oldest archived file is deleted after a record of it is saved.', bytes: true },
+  rate_counters: { name: 'Rate Limit Counters', atLimit: 'Requests that need a new counter are refused until older ones expire.' },
+  recent_requests: { name: 'Recent Requests Kept for Live Views', atLimit: 'The oldest is dropped; the security log keeps every request.' },
+}
 
 function amount(value: number, bytes?: boolean): string {
   if (!bytes) return value.toLocaleString()
@@ -46,12 +56,13 @@ export function LimitsView({ admin }: ViewProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {limitRows.map((row) => {
-                    const limit = body[row.id]
+                  {limitKeys.map((id) => {
+                    const row = limitRows[id]
+                    const limit = body[id]
                     if (!limit) return null
                     const share = limit.max ? limit.used / limit.max : 0
                     return (
-                      <tr key={row.id}>
+                      <tr key={id}>
                         <th scope="row">{row.name}</th>
                         <td className="nowrap">
                           <span className="num">

@@ -40,7 +40,7 @@ const (
 	stateStopped  = "stopped"
 	// Unavailable states set in more than one place; see retryable.
 	stateStore      = "store_unavailable"
-	stateReconcile  = "audit_reconcile_failed"
+	StateReconcile  = "audit_reconcile_failed"
 	stateClock      = "clock_regression"
 	stateIncomplete = "transition_incomplete"
 )

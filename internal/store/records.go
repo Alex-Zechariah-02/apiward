@@ -51,6 +51,24 @@ const (
 	OverrideQuarantined = "quarantined"
 )
 
+// OverrideTypes returns the override types in the order the constants declare
+// them.
+func OverrideTypes() []string {
+	return []string{OverrideException, OverrideContainment}
+}
+
+// OverrideControls returns the controls an override may change in the order
+// the constants declare them.
+func OverrideControls() []string {
+	return []string{ControlPermit, ControlRate, ControlOperation}
+}
+
+// OverrideStates returns the override statuses in the order the constants
+// declare them.
+func OverrideStates() []string {
+	return []string{OverrideActive, OverrideRevoked, OverrideExpired, OverrideQuarantined}
+}
+
 // Override is one stored temporary override and its lifecycle.
 type Override struct {
 	ID         int64      `json:"id"`

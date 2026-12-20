@@ -27,6 +27,8 @@ const (
 	CodeBlocked   = "account_blocked"
 	CodePreflight = "cors_preflight"
 	CodeCORS      = "cors_refused"
+	// CodeNotCanonical refuses a rewritten path that is not canonical.
+	CodeNotCanonical = "path_not_canonical"
 )
 
 // Bounds of the host and headers a question may give: a host name with a
@@ -109,30 +111,61 @@ type Answer struct {
 	NotChecked []string
 }
 
+// Check names a refused Answer reports (field Check), in the order Decide
+// may reach them.
+const (
+	checkRoute   = "route"
+	checkAccess  = "access"
+	checkBlocked = "blocked"
+	checkRole    = "role"
+	checkForward = "forward"
+)
+
+// Names of the request checks a question cannot make (field NotChecked).
+const (
+	uncheckedAddress = "address"
+	uncheckedToken   = "token"
+	uncheckedRate    = "rate"
+	uncheckedBody    = "body"
+	uncheckedModules = "modules"
+)
+
+// Checks returns the check names a refused Answer may report, in the order
+// Decide may reach them: route, access, blocked, role and forward.
+func Checks() []string {
+	return []string{checkRoute, checkAccess, checkBlocked, checkRole, checkForward}
+}
+
+// Unchecked returns the names of the request checks a question cannot make:
+// address, token, rate, body and modules.
+func Unchecked() []string {
+	return []string{uncheckedAddress, uncheckedToken, uncheckedRate, uncheckedBody, uncheckedModules}
+}
+
 // Decide answers q with g. blocked reports whether the account asked about
 // is on the blocked list; it is asked only for a protected operation.
 func (g *Generation) Decide(q Question, blocked func() bool) Answer {
-	answer := Answer{Roles: []string{}, Ignored: []string{}, NotChecked: []string{"address", "rate", "body"}}
+	answer := Answer{Roles: []string{}, Ignored: []string{}, NotChecked: []string{uncheckedAddress, uncheckedRate, uncheckedBody}}
 	refuse := func(check, code string) Answer {
 		answer.Check, answer.Code = check, code
 		return answer
 	}
 	_, rule, code := g.Route(q.path, q.method, q.inbound)
 	if rule == nil {
-		return refuse("route", code)
+		return refuse(checkRoute, code)
 	}
 	answer.Operation, answer.API, answer.Public = rule.Operation(), rule.API(), rule.Public()
-	answer.NotChecked = []string{"address"}
+	answer.NotChecked = []string{uncheckedAddress}
 	if !rule.Public() && rule.Permitted() {
-		answer.NotChecked = append(answer.NotChecked, "token")
+		answer.NotChecked = append(answer.NotChecked, uncheckedToken)
 	}
-	answer.NotChecked = append(answer.NotChecked, "rate", "body")
+	answer.NotChecked = append(answer.NotChecked, uncheckedRate, uncheckedBody)
 	// Module checks run only on a real request.
 	if rule.hasChecks() {
-		answer.NotChecked = append(answer.NotChecked, "modules")
+		answer.NotChecked = append(answer.NotChecked, uncheckedModules)
 	}
 	if !rule.Permitted() {
-		return refuse("access", CodeForbidden)
+		return refuse(checkAccess, CodeForbidden)
 	}
 	if !rule.Public() {
 		// A real request also needs a valid token from the trusted issuer;
@@ -143,14 +176,14 @@ func (g *Generation) Decide(q Question, blocked func() bool) Answer {
 		switch reason {
 		case "":
 		case CodeBlocked:
-			return refuse("blocked", reason)
+			return refuse(checkBlocked, reason)
 		default:
-			return refuse("role", CodeForbidden)
+			return refuse(checkRole, CodeForbidden)
 		}
 	}
 	destination, ok := rule.Destination(q.path)
 	if !ok {
-		return refuse("forward", "path_not_canonical")
+		return refuse(checkForward, CodeNotCanonical)
 	}
 	answer.Allowed, answer.Forwarded = true, destination.Path()
 	return answer

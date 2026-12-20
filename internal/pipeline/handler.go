@@ -91,7 +91,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// is never forwarded.
 	destination, ok := rule.Destination(path)
 	if !ok {
-		q.reject(audit.StageBind, http.StatusBadRequest, "path_not_canonical")
+		q.reject(audit.StageBind, http.StatusBadRequest, compile.CodeNotCanonical)
 		return
 	}
 	if destination.Path() != path {

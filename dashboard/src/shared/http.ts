@@ -3,13 +3,14 @@
 // HttpOnly session cookie and the Origin header, and this module adds the
 // CSRF token to state-changing calls.
 
+import { unstoredReasons, writeTimeoutMs, type UnstoredReason } from './contract'
 import { committedAnyway, type MutationRequest, type Reply } from './api'
 import { decodeRefusal, decodeSession, type Decoder } from './decode'
 import { inexactIn } from './json'
 
-// Outlasts the Admin API's 30-second write limit, so an answer the gateway can
-// still send is never reported as missing.
-const timeoutMs = 35_000
+// Outlasts the Admin API's write limit by 5 seconds, so an answer the gateway
+// can still send is never reported as missing.
+const timeoutMs = writeTimeoutMs + 5_000
 
 export interface Admin {
   get<T>(path: string, decode: Decoder<T>, signal?: AbortSignal): Promise<Reply<T>>
@@ -34,7 +35,7 @@ const sent = new WeakSet<MutationRequest>()
 // unstored are the rejection reasons the gateway gives without storing a
 // disposition under the request key: a store failure, a gateway not ready,
 // or a security log that refused the change's first record.
-const unstored = new Set(['STORE_ERROR', 'UNAVAILABLE', 'AUDIT_UNAVAILABLE'])
+const unstored = new Set<string>(unstoredReasons)
 
 // undecided keeps a keyed change unresolved unless its answer settles it: a
 // success, a committed receipt, or a rejection the gateway stored under the
@@ -48,7 +49,7 @@ function undecided<T>(reply: Reply<T>, resend: boolean): Reply<T> {
   const code = reply.outcome?.reason ?? reply.error
   const rejected = reply.outcome?.outcome === 'rejected'
   if (rejected && !unstored.has(code.toUpperCase())) return reply
-  const first = rejected ? code.toUpperCase() !== 'STORE_ERROR' : reply.status < 500
+  const first = rejected ? code.toUpperCase() !== ('STORE_ERROR' satisfies UnstoredReason) : reply.status < 500
   if (first && !resend) return reply
   return { kind: 'unknown', message: `the gateway answered HTTP ${reply.status} ${code}`, code }
 }

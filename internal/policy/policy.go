@@ -22,9 +22,14 @@ const (
 	LatestSchemaVersion = 5
 )
 
+// SchemaVersions returns the policy schema versions the gateway accepts.
+func SchemaVersions() []int {
+	return []int{SchemaVersion, LatestSchemaVersion}
+}
+
 // SupportedSchema reports whether version is a policy schema version the gateway accepts.
 func SupportedSchema(version int) bool {
-	return version == SchemaVersion || version == LatestSchemaVersion
+	return slices.Contains(SchemaVersions(), version)
 }
 
 // ProfileCore is the only enforcement profile that can be activated. Under it
@@ -149,6 +154,12 @@ const (
 	ControlRole      = "role"
 	ControlPermit    = "permit"
 )
+
+// Controls returns the control names a candidate reports and a temporary
+// override is compared with, in declaration order.
+func Controls() []string {
+	return []string{ControlUpstream, ControlAPI, ControlOperation, ControlRate, ControlRole, ControlPermit}
+}
 
 // PermitKey is the target key a permit change or override uses.
 func PermitKey(role, operation string) string {

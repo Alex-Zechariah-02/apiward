@@ -39,7 +39,7 @@ func (s *DB) ResetClock(ctx context.Context, baseID, actor string, a Authority, 
 			ID:       baseID,
 			Kind:     KindClockReset,
 			Actor:    actor,
-			Target:   fmt.Sprintf("provisional revision %d", a.Provisional),
+			Target:   Target(TargetProvisional, a.Provisional),
 			Digest:   "operator",
 			Revision: a.Confirmed,
 		}

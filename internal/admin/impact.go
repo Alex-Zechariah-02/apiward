@@ -54,6 +54,18 @@ func (s *Server) candidateGeneration(w http.ResponseWriter, r *http.Request, who
 	return current, candidate, true
 }
 
+// The gaps an impact preview names in not_previewed.
+const (
+	gapRate     = "rate"
+	gapBody     = "body"
+	gapIdentity = "unobserved_identity"
+)
+
+// unpreviewed is every gap name, in the order the answer reports them.
+func unpreviewed() []string {
+	return []string{gapRate, gapBody, gapIdentity}
+}
+
 func (s *Server) handleImpact(w http.ResponseWriter, r *http.Request, who caller) {
 	if !noRequestBody(w, r) {
 		return
@@ -119,9 +131,9 @@ func (s *Server) handleImpact(w http.ResponseWriter, r *http.Request, who caller
 		Previewed       int       `json:"previewed"`
 		IdentityUnknown int       `json:"identity_unknown"`
 	}
-	notPreviewed := []string{"rate", "body"}
+	notPreviewed := []string{gapRate, gapBody}
 	if unknown > 0 {
-		notPreviewed = append(notPreviewed, "unobserved_identity")
+		notPreviewed = append(notPreviewed, gapIdentity)
 	}
 	pipeline.WriteJSON(w, http.StatusOK, struct {
 		Window       window   `json:"window"`

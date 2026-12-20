@@ -2,9 +2,10 @@
 // Nothing here decides what an administrator may do; the server checks
 // every call.
 
+import { etagPattern, pageSize, type Permission } from './contract'
 import type { ApiEntry, When } from './rules'
 
-export type Permission = 'read' | 'read_history' | 'manage_subjects' | 'manage_policy'
+export type { Permission }
 
 export interface SessionInfo {
   name: string
@@ -269,9 +270,11 @@ export function describe(request: MutationRequest): string {
 
 // saveLabel names a draft save by the version it was based on, so a save
 // whose base is no longer active is not mistaken for one on the new version.
+const etagForm = new RegExp(etagPattern)
+
 function saveLabel(ifMatch: string | undefined): string {
-  const base = ifMatch?.match(/^"r(\d+)"$/)?.[1]
+  const base = ifMatch?.match(etagForm)?.[1]
   return base === undefined || base === '0' ? 'Save a draft change' : `Save a draft change based on version ${base}`
 }
 
-export const historyPageSize = 100
+export const historyPageSize = pageSize

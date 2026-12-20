@@ -1,5 +1,6 @@
 // A trial in place: the Overview tile, what it changed, its deadline bar, and the list of past trials.
 
+import type { Control } from '../shared/contract'
 import type { ReactNode } from 'react'
 import type { Admin } from '../shared/http'
 import type { ProvisionalView } from '../shared/api'
@@ -61,8 +62,7 @@ export const controls: Record<string, string> = {
   rate: 'rate limit',
   role: 'role',
   permit: 'permission',
-  subject: 'account',
-}
+} satisfies Record<Control, string>
 
 const dispositions: Record<string, { tone: 'ok' | 'neutral' | 'refused'; word: string }> = {
   confirmed: { tone: 'ok', word: 'Kept' },

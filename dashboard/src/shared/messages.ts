@@ -3,6 +3,7 @@
 // Message is how the Dashboard words a server code: a plain title saying
 // what happened, and what to do next. The code itself is shown beside it
 // under More details, exactly as sent.
+import { maxAccounts, maxRanges, maxStreams, schemaVersions } from './contract'
 export interface Message {
   title: string
   action: string
@@ -31,10 +32,10 @@ export const messages: Record<string, Message> = {
   not_found: { title: 'Not found', action: 'It does not exist, or it was removed. Refresh to see the current list.' },
   limit_exceeded: {
     title: 'The blocked list is full',
-    action: 'The blocked accounts list holds at most 10,000 accounts and the blocked address list at most 1,024 ranges. Unblock entries no longer needed.',
+    action: `The blocked accounts list holds at most ${maxAccounts.toLocaleString()} accounts and the blocked address list at most ${maxRanges.toLocaleString()} ranges. Unblock entries no longer needed.`,
   },
   http_404: { title: 'This gateway does not offer that', action: 'The gateway has no such address. It may run a version without this feature.' },
-  stream_limit: { title: 'Too many live views are open', action: 'At most 8 can be open at once. Close one, for example in another tab, then reload.' },
+  stream_limit: { title: 'Too many live views are open', action: `At most ${maxStreams} can be open at once. Close one, for example in another tab, then reload.` },
   keys_invalid: {
     title: 'The signing keys could not be loaded',
     action: 'The gateway kept the keys it had. Check the key files in the operator settings, then reload the keys again.',
@@ -116,7 +117,7 @@ export const messages: Record<string, Message> = {
     title: 'The document is not shaped like a policy',
     action: 'Correct the field named under More details, or start again from the current policy.',
   },
-  SCHEMA_VERSION_UNSUPPORTED: { title: 'This policy format version is not supported', action: 'Use schema version 4.' },
+  SCHEMA_VERSION_UNSUPPORTED: { title: 'This policy format version is not supported', action: `Use schema version ${schemaVersions.join(' or ')}.` },
   UNSUPPORTED_FEATURE: { title: 'The document uses something the gateway does not support', action: 'Remove the feature named under More details.' },
   LIMIT_EXCEEDED: { title: 'The document is too large', action: 'It exceeds a size or count limit. Make it smaller.' },
   POLICY_TOO_LARGE: {

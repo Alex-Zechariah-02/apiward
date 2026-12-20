@@ -2,6 +2,7 @@
 // Every HTTP reply passes through a decoder at the shared transport boundary,
 // so malformed or mismatched shapes become unknown replies instead of casts.
 
+import { permissions } from './contract'
 import type {
   Activation,
   Candidate,
@@ -40,10 +41,12 @@ import { decodePolicy } from './decode-policy'
 
 export { anyBody, bad, bool, decodeArray, decodeList, decodePage, isRecord, nullableStr, num, ok, optNum, optStr, str, strArray, type Decoded, type Decoder }
 
-const permissionSet = new Set<Permission>(['read', 'read_history', 'manage_subjects', 'manage_policy'])
+const permissionSet = new Set<string>(permissions)
 
-function isPermission(value: unknown): value is Permission {
-  return typeof value === 'string' && permissionSet.has(value as Permission)
+// isPermission keeps the permissions this Dashboard knows; a permission a newer
+// gateway adds is ignored, so it grants the browser nothing and breaks no sign-in.
+function isPermission(value: string): value is Permission {
+  return permissionSet.has(value)
 }
 
 export const decodeSession: Decoder<SessionInfo> = (raw) => {
@@ -51,8 +54,10 @@ export const decodeSession: Decoder<SessionInfo> = (raw) => {
   const name = str(raw.name)
   const csrf = str(raw.csrf_token)
   const expires = str(raw.expires_at)
-  if (!name || !csrf || !expires || !Array.isArray(raw.permissions) || !raw.permissions.every(isPermission)) return bad
-  return ok({ name, permissions: raw.permissions, csrf_token: csrf, expires_at: expires })
+  if (!name || !csrf || !expires || !Array.isArray(raw.permissions)) return bad
+  const names = strArray(raw.permissions)
+  if (!names.ok) return bad
+  return ok({ name, permissions: names.value.filter(isPermission), csrf_token: csrf, expires_at: expires })
 }
 
 export const decodeHealth: Decoder<{ state: string }> = (raw) => {

@@ -1,3 +1,4 @@
+import { maxSubjectChars } from './contract'
 import { Check, Clock, X, QuestionMark, Minus, Plus, ArrowRight, MagnifyingGlass } from '@phosphor-icons/react'
 import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
 import type { Reply } from './api'
@@ -180,8 +181,8 @@ export function ListToolbar(props: {
           placeholder="Filter"
           value={props.query}
           onChange={(event) => props.onQuery(event.target.value)}
-          // The longest value a list shows is an account ID, 128 characters.
-          maxLength={128}
+          // The longest value a list shows is an account ID.
+          maxLength={maxSubjectChars}
           spellCheck={false}
           autoComplete="off"
         />

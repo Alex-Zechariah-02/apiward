@@ -102,7 +102,7 @@ func (s *Server) handlePostCandidate(w http.ResponseWriter, r *http.Request, who
 		adminError(w, http.StatusBadRequest, "bad_request", "")
 		return
 	}
-	t, ok := s.transition(w, r, who, key, store.KindStage, "candidate", expected, compact.String())
+	t, ok := s.transition(w, r, who, key, store.KindStage, store.TargetCandidate, expected, compact.String())
 	if !ok {
 		return
 	}
@@ -134,7 +134,7 @@ func (s *Server) handleWithdrawCandidate(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
-	t, ok := s.transition(w, r, who, key, store.KindWithdraw, fmt.Sprintf("candidate %d", id), sql.NullInt64{}, nil)
+	t, ok := s.transition(w, r, who, key, store.KindWithdraw, store.Target(store.TargetCandidate, id), sql.NullInt64{}, nil)
 	if !ok {
 		return
 	}
@@ -180,7 +180,7 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request, who call
 	if !decodeBody(w, r, maxAdminBody, &body) {
 		return
 	}
-	t, ok := s.transition(w, r, who, key, store.KindActivate, fmt.Sprintf("candidate %d", body.Candidate), expected, body)
+	t, ok := s.transition(w, r, who, key, store.KindActivate, store.Target(store.TargetCandidate, body.Candidate), expected, body)
 	if !ok {
 		return
 	}
@@ -206,7 +206,7 @@ func (s *Server) handleResolve(kind, disposition string) adminHandler {
 		if !decodeBody(w, r, maxAdminBody, &body) {
 			return
 		}
-		t, ok := s.transition(w, r, who, key, kind, fmt.Sprintf("revision %d", body.Revision), expected, body)
+		t, ok := s.transition(w, r, who, key, kind, store.Target(store.TargetRevision, body.Revision), expected, body)
 		if !ok {
 			return
 		}

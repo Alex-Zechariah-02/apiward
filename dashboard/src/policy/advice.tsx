@@ -1,5 +1,6 @@
 // Advice page and Overview alerts: fixed policy warnings, unused permissions and active alerts.
 
+import { severities } from '../shared/contract'
 import { useContext, useId, useState } from 'react'
 import { bad, decodeArray, isRecord, nullableStr, num, ok, str, type Decoder } from '../shared/decode'
 import { loggedMs, usePoll, useResource } from '../shared/hooks'
@@ -20,7 +21,7 @@ interface Finding {
   message: string
 }
 
-const severityList: readonly Finding['severity'][] = ['critical', 'high', 'medium', 'low', 'info']
+const severityList: readonly Finding['severity'][] = severities
 
 const decodeFinding: Decoder<Finding> = (raw) => {
   if (!isRecord(raw)) return bad

@@ -1,5 +1,6 @@
 // Gateway brand mark and protected-admission status text and badge.
 
+import { reconcileState } from '../shared/contract'
 import { ShieldCheckered } from '@phosphor-icons/react'
 import type { Status } from '../shared/api'
 import { Badge } from '../shared/ui'
@@ -34,9 +35,9 @@ const admissionText: Record<string, string> = {
   unavailable: 'The gateway is unavailable and refuses every request.',
 }
 
-// The controller's retried state audit_reconcile_failed is a security log
+// The controller's retried state reconcileState is a security log
 // that refused a record, so it reads as the security log failing.
-export const auditBlocked = (s: Status): boolean => s.audit_failed || s.state === 'audit_reconcile_failed'
+export const auditBlocked = (s: Status): boolean => s.audit_failed || s.state === reconcileState
 
 // admissionWords says why protected requests are refused, naming the security
 // log when it is the cause.

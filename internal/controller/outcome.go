@@ -27,6 +27,7 @@ const (
 	reasonCandidateUnavailable = "CANDIDATE_UNAVAILABLE"
 	reasonAlreadyResolved      = "ALREADY_RESOLVED"
 	reasonUnavailable          = "UNAVAILABLE"
+	reasonAuditUnavailable     = "AUDIT_UNAVAILABLE"
 	reasonIDReused             = "TRANSITION_ID_REUSED"
 	reasonStale                = "STALE"
 	reasonProvisionalMismatch  = "PROVISIONAL_MISMATCH"
@@ -41,6 +42,12 @@ const (
 	reasonCandidateStale       = "CANDIDATE_STALE"
 	reasonCandidateIntegrity   = "CANDIDATE_INTEGRITY"
 )
+
+// UnstoredReasons returns the rejection reasons the controller answers without
+// storing a disposition under the transition ID.
+func UnstoredReasons() []string {
+	return []string{reasonStoreError, reasonUnavailable, reasonAuditUnavailable}
+}
 
 // overrideRejected is the audit kind of a refused temporary override change.
 const overrideRejected = "tpo.rejected"
@@ -119,7 +126,7 @@ func (c *Controller) unavailableOutcome(id, actor string) (Outcome, int) {
 // auditUnavailable refuses a mutation whose intent event could not be
 // recorded; nothing was committed.
 func auditUnavailable(id string) (Outcome, int) {
-	return Outcome{Transition: id, Outcome: store.OutcomeRejected, Reason: "AUDIT_UNAVAILABLE"}, http.StatusServiceUnavailable
+	return Outcome{Transition: id, Outcome: store.OutcomeRejected, Reason: reasonAuditUnavailable}, http.StatusServiceUnavailable
 }
 
 // reject refuses a mutation and records the refusal under its identity, so a
@@ -139,7 +146,7 @@ func (c *Controller) reject(ctx context.Context, t store.TransitionRecord, reaso
 	}
 	if err := c.commitAudit(ctx, event); err != nil {
 		c.logger.Error("rejection event not recorded", "transition", t.ID, "error", err)
-		c.unavailable(stateReconcile, fmt.Sprintf("rejection event for %s not recorded: %v", t.ID, err))
+		c.unavailable(StateReconcile, fmt.Sprintf("rejection event for %s not recorded: %v", t.ID, err))
 		result.Reason = reasonOutcomePending
 		return result, http.StatusServiceUnavailable
 	}

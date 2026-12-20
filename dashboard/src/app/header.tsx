@@ -1,11 +1,15 @@
 // The page header: title, description, page actions and the global search.
 
+import { subjectPattern } from '../shared/contract'
 import { MagnifyingGlass } from '@phosphor-icons/react'
 import { useContext, useState, type ReactNode } from 'react'
 import { Can, Navigate } from '../shared/context'
 import { ViewMemory } from '../shared/memory'
 import { searchLog, type LogFilter } from '../shared/links'
 import { parseFullRef, refAddress } from './views'
+
+// subjectForm is the gateway's account ID grammar (policy.IsSubjectID).
+const subjectForm = new RegExp(subjectPattern)
 
 // PageHeader is the bar at the top of every view: its one short title (h1)
 // with a one-line description of what the page is for beneath it, the
@@ -56,7 +60,7 @@ function GlobalSearch() {
     else if (/^(?:temporary\s+)?rule\s*#?\d+$/i.test(value)) navigate?.('temporary-rules')
     else if (/^version\s*#?\d+$/i.test(value)) navigate?.('versions')
     else if (/^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+$/i.test(value)) return log({ operation: value })
-    else if (/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$/.test(value)) return log({ subject: value })
+    else if (subjectForm.test(value)) return log({ subject: value })
     else return 'Search finds a full Ref, an account ID, an endpoint ID, “change 12”, “rule 3” or “version 4”.'
     return ''
   }

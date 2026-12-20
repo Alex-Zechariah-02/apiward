@@ -80,7 +80,7 @@ func dueAt(a store.Authority, now time.Time, scope settlement) due {
 			ID:        fmt.Sprintf("auto-rollback:%d", a.Provisional),
 			Kind:      store.KindTimeout,
 			Actor:     "controller",
-			Target:    fmt.Sprintf("revision %d", a.Provisional),
+			Target:    store.Target(store.TargetRevision, a.Provisional),
 			Candidate: a.Candidate,
 			Revision:  a.Confirmed,
 		}
@@ -141,7 +141,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 		return failed("effective policy invalid")
 	}
 	if err := c.settleIntents(ctx, records); err != nil {
-		c.unavailable(stateReconcile, fmt.Sprintf("%s not completed: audit unavailable: %v", strings.Join(ids, ", "), err))
+		c.unavailable(StateReconcile, fmt.Sprintf("%s not completed: audit unavailable: %v", strings.Join(ids, ", "), err))
 		return store.Authority{}, false
 	}
 	fault.CrashPoint(stage + "-before-commit")

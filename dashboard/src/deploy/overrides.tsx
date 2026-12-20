@@ -1,5 +1,6 @@
 // The Temporary Rules page: the rules in force, revoking them, and their history.
 
+import type { OverrideState } from '../shared/contract'
 import { useState } from 'react'
 import { newKey } from '../shared/http'
 import type { Outcome, Override } from '../shared/api'
@@ -15,7 +16,7 @@ import { useFocus, useTarget, XRef } from '../shared/links'
 import type { ViewProps } from '../app/views'
 import { AddRule, overrideChange, OverrideKind } from './rule'
 
-const statusWords: Record<string, string> = { active: 'Active', revoked: 'Revoked', expired: 'Ended', quarantined: 'Set aside after a restore' }
+const statusWords: Record<string, string> = { active: 'Active', revoked: 'Revoked', expired: 'Ended', quarantined: 'Set aside after a restore' } satisfies Record<OverrideState, string>
 
 const statusTones: Record<string, 'pending' | 'neutral' | 'refused'> = {
   active: 'pending',

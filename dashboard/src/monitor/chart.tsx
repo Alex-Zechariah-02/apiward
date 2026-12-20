@@ -1,5 +1,6 @@
 // The traffic chart: requests per interval with response times under the bars.
 
+import { trafficBars } from '../shared/contract'
 import { useId, useMemo, useState } from 'react'
 import { Empty, TableScroll } from '../shared/ui'
 import { axis, Time, Zone } from '../shared/time'
@@ -13,7 +14,7 @@ import type { Traffic } from './summary'
 // interval from one reading to the next and the bars move left in step
 // instead of jumping between neighbours.
 function intervals(traffic: Traffic, end: number) {
-  const count = 60
+  const count = trafficBars
   const step = Math.max(1000, (traffic.window_seconds * 1000) / count)
   const last = Math.floor(end / step) * step
   const first = last - (count - 1) * step

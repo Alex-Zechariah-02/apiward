@@ -58,6 +58,19 @@ func (s *Server) handleAdvice(w http.ResponseWriter, r *http.Request, who caller
 	})
 }
 
+// Alert IDs raised by this package; A1 is monitor.AlertRefusals.
+const (
+	alertLog         = "A2"
+	alertStorage     = "A3"
+	alertCounters    = "A4"
+	alertCertificate = "A5"
+)
+
+// alerts is every alert ID the alerts answer may carry.
+func alerts() []string {
+	return []string{monitor.AlertRefusals, alertLog, alertStorage, alertCounters, alertCertificate}
+}
+
 // handleAlerts evaluates the alert rules when read; nothing is evaluated per
 // request.
 func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request, who caller) {
@@ -67,7 +80,7 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request, who caller
 		items = append(items, *spike)
 	}
 	if s.audit.Failed() {
-		items = append(items, monitor.Finding{ID: "A2", Severity: monitor.SeverityCritical, Object: "security_log", Message: "The security log cannot be written, so the gateway refuses requests it cannot record."})
+		items = append(items, monitor.Finding{ID: alertLog, Severity: monitor.SeverityCritical, Object: "security_log", Message: "The security log cannot be written, so the gateway refuses requests it cannot record."})
 	}
 	used, budget := s.audit.Budget()
 	rate, err := s.writeRate(now)
@@ -84,7 +97,7 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request, who caller
 	items = append(items, storageAlerts(s.audit.Archive())...)
 	items = append(items, s.certAlerts(now)...)
 	if float64(s.limiter.Size()) >= monitor.NearlyFull*float64(s.limiter.Capacity()) {
-		items = append(items, monitor.Finding{ID: "A4", Severity: monitor.SeverityMedium, Object: "rate_counters", Message: "Rate limit counters are nearly full. When they run out, requests that need a new counter are refused."})
+		items = append(items, monitor.Finding{ID: alertCounters, Severity: monitor.SeverityMedium, Object: "rate_counters", Message: "Rate limit counters are nearly full. When they run out, requests that need a new counter are refused."})
 	}
 	monitor.SortFindings(items)
 	pipeline.WriteJSON(w, http.StatusOK, map[string]any{"rules": monitor.AdviceRules, "evaluated_at": now.UTC(), "alerts": items})

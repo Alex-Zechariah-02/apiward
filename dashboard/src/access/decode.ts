@@ -1,6 +1,7 @@
 // Runtime decoders for access-control responses: blocked accounts, blocked
 // client addresses and Access Checker answers.
 
+import { checks } from '../shared/contract'
 import { bad, bool, isRecord, nullableStr, ok, str, strArray, type Decoder } from '../shared/decode'
 
 export interface BlockedAccount {
@@ -74,12 +75,12 @@ function listed<T>(decode: Decoder<T>): Decoder<Listed<T>> {
 export const decodeListedAccount = listed(decodeBlockedAccount)
 export const decodeListedAddress = listed(decodeBlockedAddress)
 
-const checks = new Set(['route', 'access', 'blocked', 'role', 'forward'])
+const checkSet = new Set<string>(checks)
 
 export const decodeAccessAnswer: Decoder<AccessAnswer> = (raw) => {
   if (!isRecord(raw)) return bad
   const decision = raw.decision === 'allowed' || raw.decision === 'refused' ? raw.decision : undefined
-  const check = raw.check === null ? null : typeof raw.check === 'string' && checks.has(raw.check) ? (raw.check as AccessAnswer['check']) : undefined
+  const check = raw.check === null ? null : typeof raw.check === 'string' && checkSet.has(raw.check) ? (raw.check as AccessAnswer['check']) : undefined
   const code = nullableStr(raw.code), operation = nullableStr(raw.operation), forwarded_path = nullableStr(raw.forwarded_path)
   const pub = bool(raw.public), generation = str(raw.generation)
   const roles = strArray(raw.roles), ignored_roles = strArray(raw.ignored_roles), not_checked = strArray(raw.not_checked)

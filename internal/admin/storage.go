@@ -51,7 +51,7 @@ func storageAlerts(state audit.ArchiveState, archives bool) []monitor.Finding {
 
 // storageAlert words alert A3's finding on the security log.
 func storageAlert(severity, message string) monitor.Finding {
-	return monitor.Finding{ID: "A3", Severity: severity, Object: "security_log", Message: message}
+	return monitor.Finding{ID: alertStorage, Severity: severity, Object: "security_log", Message: message}
 }
 
 const (
@@ -109,5 +109,5 @@ func certAlert(role, profile string, exp, now time.Time) *monitor.Finding {
 	} else {
 		msg = fmt.Sprintf("%s expires in %s (%s). Replace it and reload keys.", subject, about(left.Seconds()), exp.UTC().Format(time.RFC3339))
 	}
-	return &monitor.Finding{ID: "A5", Severity: severity, Object: object, Message: msg}
+	return &monitor.Finding{ID: alertCertificate, Severity: severity, Object: object, Message: msg}
 }

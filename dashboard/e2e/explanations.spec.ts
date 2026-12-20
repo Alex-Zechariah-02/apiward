@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { committedMessage, explain, message } from '../src/shared/messages'
 import { uncheckedWords } from '../src/shared/checks'
+import { unchecked } from '../src/shared/contract'
 
 // Every error and refusal code the Admin API can send, read from the
 // gateway's source so a new code without a plain title fails here: the
@@ -25,9 +26,9 @@ const controllerReasons = [
   ]),
 ]
 
-// The checks an Access Checker answer can list as not made, from the
-// gateway's own Decide.
-const unchecked = found(source('compile'), /(?:NotChecked(?::| =) \[\]string\{|answer\.NotChecked, )((?:"[a-z]+"(?:, )?)+)/g).flatMap((list) => [...list.matchAll(/"([a-z]+)"/g)].map((m) => m[1]))
+// The checks an Access Checker answer can list as not made come from the
+// generated contract (compile.Unchecked), which TestDashboardContract keeps
+// equal to the gateway's own list.
 
 const fallback = message('a_code_no_gateway_sends')
 
