@@ -52,10 +52,11 @@ func layerTable() map[string][]string {
 // these, never the store, audit writer or forwarder directly.
 func exposedTable() map[string][]string {
 	return map[string][]string{
-		".":              {"gateway"},
-		"policy":         {"policy", "compile"},
-		"examples/embed": nil,
-		"module":         nil,
+		".":                 {"gateway"},
+		"policy":            {"policy", "compile"},
+		"policy/policytest": nil,
+		"examples/embed":    nil,
+		"module":            nil,
 	}
 }
 

@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"mime"
 	"net"
 	"net/http"
 	"strconv"
@@ -92,7 +91,7 @@ func readBody(r *http.Request, body []byte, rule *compile.BodyRule) (any, *rejec
 	if int64(len(body)) > rule.MaxBytes() {
 		return nil, &rejection{http.StatusRequestEntityTooLarge, codeTooLarge, reasonTooLarge}
 	}
-	if !IsJSONMedia(r.Header.Values("Content-Type")) {
+	if !policy.IsJSONMedia(r.Header.Values("Content-Type")) {
 		return nil, &rejection{http.StatusUnsupportedMediaType, unsupportedMediaType, "media_type"}
 	}
 	if !identityCoded(r.Header.Values("Content-Encoding")) {
@@ -124,24 +123,6 @@ func readLimited(body io.Reader, maxBytes int64) ([]byte, error) {
 // section 15.5.16).
 func identityCoded(fields []string) bool {
 	return len(fields) == 0 || len(fields) == 1 && strings.EqualFold(strings.TrimSpace(fields[0]), "identity")
-}
-
-// IsJSONMedia accepts exactly one Content-Type field naming
-// application/json, optionally with the parameter charset=utf-8.
-func IsJSONMedia(fields []string) bool {
-	if len(fields) != 1 {
-		return false
-	}
-	mediaType, params, err := mime.ParseMediaType(fields[0])
-	if err != nil || mediaType != "application/json" {
-		return false
-	}
-	for name, value := range params {
-		if name != "charset" || !strings.EqualFold(value, "utf-8") {
-			return false
-		}
-	}
-	return true
 }
 
 // ValidateRequest checks the declared request headers and the decoded body

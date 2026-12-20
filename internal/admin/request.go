@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -23,7 +22,7 @@ import (
 // media type, an oversized body, repeated or non-lowercase members, unknown
 // fields and trailing data, and answers the request itself when it does.
 func decodeBody(w http.ResponseWriter, r *http.Request, limit int64, value any) bool {
-	if !pipeline.IsJSONMedia(r.Header.Values("Content-Type")) {
+	if !policy.IsJSONMedia(r.Header.Values("Content-Type")) {
 		adminError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "")
 		return false
 	}

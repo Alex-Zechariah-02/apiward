@@ -31,7 +31,7 @@ import (
 
 func TestTokenBounds(t *testing.T) {
 	segment := func(n int) string { return strings.Repeat("a", n) }
-	if !isCompactToken(segment(10)+"."+segment(10)+"."+segment(MaxTokenBytes-22)) || isCompactToken(segment(10)+"."+segment(10)+"."+segment(MaxTokenBytes-21)) {
+	if !isCompactToken(segment(10)+"."+segment(10)+"."+segment(policy.MaxTokenBytes-22)) || isCompactToken(segment(10)+"."+segment(10)+"."+segment(policy.MaxTokenBytes-21)) {
 		t.Error("a token of exactly MaxTokenBytes must pass and one byte more must not")
 	}
 	if _, ok := numericDate(float64(maxNumericDate)); !ok {

@@ -18,6 +18,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 // keyFile writes the public key of signer to a new file and returns its path.
@@ -55,7 +56,7 @@ func TestTrustSettings(t *testing.T) {
 		}
 	}
 	v, err := LoadVerifier(trust(nil, number(2048)))
-	if err != nil || v.skew != DefaultClockSkew || len(v.Keys()) != 1 || v.Keys()[0].Bits != 2048 {
+	if err != nil || v.skew != policy.DefaultClockSkew || len(v.Keys()) != 1 || v.Keys()[0].Bits != 2048 {
 		t.Fatalf("defaults: %v, skew %v, keys %+v", err, v.skew, v.Keys())
 	}
 	if v, err := LoadVerifier(trust(text("5m"), nil)); err != nil || v.skew != MaxClockSkew {

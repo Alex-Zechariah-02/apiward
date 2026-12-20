@@ -14,7 +14,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
@@ -97,7 +96,7 @@ func TestAuthenticationThroughGateway(t *testing.T) {
 		{"empty bearer", []string{"Authorization", "Bearer"}, "", http.StatusUnauthorized, "malformed_credential", ""},
 		{"basic credentials", []string{"Authorization", "Basic c3RhZmYtMDE6cGFzc3dvcmQ="}, "", http.StatusUnauthorized, "malformed_credential", ""},
 		{"truncated token", []string{"Authorization", "Bearer " + segments[0] + "." + segments[1]}, "", http.StatusUnauthorized, "malformed_credential", ""},
-		{"oversize token", []string{"Authorization", "Bearer " + valid + strings.Repeat("A", pipeline.MaxTokenBytes)}, "", http.StatusUnauthorized, "malformed_credential", ""},
+		{"oversize token", []string{"Authorization", "Bearer " + valid + strings.Repeat("A", policy.MaxTokenBytes)}, "", http.StatusUnauthorized, "malformed_credential", ""},
 		{"alg none without signature", []string{"Authorization", "Bearer " + issuertest.EncodeSegment(`{"alg":"none"}`) + "." + issuertest.EncodeSegment(payload) + "."}, "", http.StatusUnauthorized, "malformed_credential", ""},
 		{"alg none with a fake signature", []string{"Authorization", "Bearer " + issuertest.EncodeSegment(`{"alg":"none"}`) + "." + issuertest.EncodeSegment(payload) + ".e30"}, "", http.StatusUnauthorized, "unsupported_header", ""},
 		{"HS256 keyed with the public key", []string{"Authorization", "Bearer " + issuertest.HMACToken(gatewaytest.Issuer.PublicPEM(), payload)}, "", http.StatusUnauthorized, "unsupported_header", ""},

@@ -53,7 +53,7 @@ func bearerToken(fields []string) (string, string) {
 // isCompactToken accepts a bounded string of three non-empty base64url
 // segments separated by dots.
 func isCompactToken(token string) bool {
-	if len(token) > MaxTokenBytes {
+	if len(token) > policy.MaxTokenBytes {
 		return false
 	}
 	dots, start := 0, 0 // start: index where the current segment begins

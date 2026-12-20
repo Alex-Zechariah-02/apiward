@@ -22,10 +22,6 @@ import (
 )
 
 const (
-	// MaxTokenBytes bounds a bearer token before it is decoded: 4 KiB is
-	// the cookie size RFC 6265 requires browsers to hold, which issuers keep
-	// tokens within; a Fetch token is under 1 KiB.
-	MaxTokenBytes = 4096
 	// maxTrustValue bounds the issuer and audience: both are short names or
 	// URLs, and RFC 7519 sets no bound of its own.
 	maxTrustValue = 256
@@ -35,10 +31,8 @@ const (
 	// MaxKeys bounds the key set: a rotation keeps two or three keys, and
 	// every key is read again on each reload.
 	MaxKeys = 64
-	// DefaultClockSkew is the leeway on "exp" and "nbf" when none is set,
-	// Envoy's default; MaxClockSkew bounds the setting.
-	DefaultClockSkew = 60 * time.Second
-	MaxClockSkew     = 300 * time.Second
+	// MaxClockSkew bounds the clock skew setting.
+	MaxClockSkew = 300 * time.Second
 	// maxNumericDate is 9999-12-31T23:59:59Z, so every accepted time claim
 	// converts to a time.Time without overflow.
 	maxNumericDate = 253402300799
@@ -67,7 +61,7 @@ type TrustConfig struct {
 	Audience string            `json:"audience"`
 	Keys     []VerificationKey `json:"keys"`
 	// ClockSkew is the leeway on "exp" and "nbf" (a duration, "0s" for
-	// exact times); omitted, DefaultClockSkew.
+	// exact times); omitted, policy.DefaultClockSkew.
 	ClockSkew *string `json:"clock_skew,omitempty"`
 	// MinRSABits is the smallest key accepted: 2048 (omitted), 3072 or 4096.
 	MinRSABits *int `json:"min_rsa_bits,omitempty"`
@@ -163,7 +157,7 @@ const (
 
 // bounds resolves the clock skew and the smallest RSA key size.
 func (c TrustConfig) bounds() (time.Duration, int, error) {
-	skew, minBits := DefaultClockSkew, baseRSABits
+	skew, minBits := policy.DefaultClockSkew, baseRSABits
 	if c.ClockSkew != nil {
 		parsed, err := time.ParseDuration(*c.ClockSkew)
 		if err != nil || parsed < 0 || parsed > MaxClockSkew {

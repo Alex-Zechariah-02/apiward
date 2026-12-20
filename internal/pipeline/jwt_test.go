@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 // These tests exercise token verification directly, at a fixed time, with
@@ -84,7 +85,7 @@ func TestBearerCredentialExtraction(t *testing.T) {
 		{"empty payload", []string{"Bearer " + token[:strings.Index(token, ".")+1] + token[strings.LastIndex(token, "."):]}, "malformed_credential"},
 		{"empty header", []string{"Bearer " + token[strings.Index(token, "."):]}, "malformed_credential"},
 		{"empty signature", []string{"Bearer " + token[:strings.LastIndex(token, ".")+1]}, "malformed_credential"},
-		{"oversize", []string{"Bearer " + token + strings.Repeat("A", MaxTokenBytes)}, "malformed_credential"},
+		{"oversize", []string{"Bearer " + token + strings.Repeat("A", policy.MaxTokenBytes)}, "malformed_credential"},
 		{"control character", []string{"Bearer " + token + "\x00"}, "malformed_credential"},
 	}
 	for _, tc := range cases {
