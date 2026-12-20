@@ -5,12 +5,55 @@ package admin
 import (
 	"database/sql"
 	"net/http"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
+
+// overrideView is the wire form of one stored override, fixed apart from the
+// record so a store change cannot silently rename an answer's keys.
+type overrideView struct {
+	ID         int64      `json:"id"`
+	Type       string     `json:"type"`
+	Control    string     `json:"control"`
+	Operation  string     `json:"operation"`
+	Role       string     `json:"role,omitempty"`
+	Count      int64      `json:"count,omitempty"`
+	Target     string     `json:"target"`
+	Base       int64      `json:"base_revision"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	Actor      string     `json:"actor"`
+	Creation   string     `json:"creation"`
+	Status     string     `json:"status"`
+	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
+	ResolvedBy string     `json:"resolved_by,omitempty"`
+	Resolution string     `json:"resolution,omitempty"`
+}
+
+func overrideOf(o store.Override) overrideView {
+	return overrideView{
+		ID:         o.ID,
+		Type:       o.Type,
+		Control:    o.Control,
+		Operation:  o.Operation,
+		Role:       o.Role,
+		Count:      o.Count,
+		Target:     o.Target,
+		Base:       o.Base,
+		CreatedAt:  o.CreatedAt,
+		ExpiresAt:  o.ExpiresAt,
+		Actor:      o.Actor,
+		Creation:   o.Creation,
+		Status:     o.Status,
+		ResolvedAt: o.ResolvedAt,
+		ResolvedBy: o.ResolvedBy,
+		Resolution: o.Resolution,
+	}
+}
 
 // handleOverrides reports the overrides active now and the effective policy
 // they belong to: the active base revision, the confirmed and provisional
@@ -29,10 +72,14 @@ func (s *Server) handleOverrides(w http.ResponseWriter, r *http.Request, who cal
 			return
 		}
 	}
+	overrides := make([]overrideView, 0, len(a.Overrides))
+	for _, o := range a.Overrides {
+		overrides = append(overrides, overrideOf(o))
+	}
 	view := map[string]any{
 		"revision":  a.Revision,
 		"confirmed": a.Confirmed,
-		"overrides": append([]store.Override{}, a.Overrides...),
+		"overrides": overrides,
 	}
 	if a.Provisional != 0 {
 		view["provisional"] = a.Provisional
@@ -57,7 +104,7 @@ func (s *Server) handleOverride(w http.ResponseWriter, r *http.Request, who call
 	case !found:
 		adminError(w, http.StatusNotFound, "not_found", "")
 	default:
-		pipeline.WriteJSON(w, http.StatusOK, o)
+		pipeline.WriteJSON(w, http.StatusOK, overrideOf(o))
 	}
 }
 
@@ -76,7 +123,11 @@ func (s *Server) handleOverrideHistory(w http.ResponseWriter, r *http.Request, w
 		s.fail(w, r, &who, "unavailable", monitor.FailStore, err)
 		return
 	}
-	items, next := lookahead(rows, limit, func(o store.Override) int64 { return o.ID })
+	records, next := lookahead(rows, limit, func(o store.Override) int64 { return o.ID })
+	items := make([]overrideView, 0, len(records))
+	for _, o := range records {
+		items = append(items, overrideOf(o))
+	}
 	pipeline.WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
 }
 

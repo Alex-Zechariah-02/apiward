@@ -19,23 +19,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-)
 
-// assetType gives each served asset extension a fixed content type rather
-// than one guessed from the host's registry. The only page is the index.
-func assetType(ext string) string {
-	switch ext {
-	case ".js":
-		return "text/javascript; charset=utf-8"
-	case ".css":
-		return "text/css; charset=utf-8"
-	case ".svg":
-		return "image/svg+xml"
-	case ".woff2":
-		return "font/woff2"
-	}
-	return ""
-}
+	"github.com/Alex-Zechariah-02/apiward/internal/adminui"
+)
 
 // uiPolicy lets the dashboard load only its own scripts, styles, images and
 // fonts and call only its own origin, and forbids framing, so injected markup
@@ -67,7 +53,7 @@ func dashboard(files fs.FS) http.Handler {
 		name, contentType := indexFile, "text/html; charset=utf-8"
 		file := r.PathValue("file")
 		if file != "" {
-			name, contentType = "assets/"+file, assetType(path.Ext(file))
+			name, contentType = "assets/"+file, adminui.Type(path.Ext(file))
 		}
 		if contentType == "" || !fs.ValidPath(name) {
 			http.NotFound(w, r)

@@ -6,7 +6,9 @@ package adminui
 
 import (
 	"io/fs"
+	"path"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -29,5 +31,27 @@ func TestEmbeddedFiles(t *testing.T) {
 		if _, err := fs.Stat(Files, name+".gz"); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// TestEmbeddedAssetsHaveTypes proves the gateway serves every asset the build
+// holds: each one, plain or as its gzip copy, has a content type in Type.
+func TestEmbeddedAssetsHaveTypes(t *testing.T) {
+	found := 0
+	err := fs.WalkDir(Files, "assets", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() {
+			return err
+		}
+		found++
+		if Type(path.Ext(strings.TrimSuffix(name, ".gz"))) == "" {
+			t.Errorf("%s: the gateway serves no content type for it", name)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found == 0 {
+		t.Fatal("the embedded build holds no assets")
 	}
 }

@@ -23,8 +23,12 @@ func (s *Server) handleBlockedAddresses(w http.ResponseWriter, r *http.Request, 
 	}
 	now := s.control.Clock().Now()
 	type item struct {
-		store.BlockedAddress
-		ETag string `json:"etag"`
+		Range     string     `json:"range"`
+		Reason    string     `json:"reason"`
+		BlockedBy string     `json:"blocked_by"`
+		BlockedAt time.Time  `json:"blocked_at"`
+		ExpiresAt *time.Time `json:"expires_at"`
+		ETag      string     `json:"etag"`
 	}
 	items := []item{}
 	for _, entry := range *current {
@@ -36,7 +40,7 @@ func (s *Server) handleBlockedAddresses(w http.ResponseWriter, r *http.Request, 
 			s.fail(w, r, &who, "gateway_unavailable", monitor.FailStore, err)
 			return
 		}
-		items = append(items, item{entry, tag})
+		items = append(items, item{Range: entry.Range, Reason: entry.Reason, BlockedBy: entry.BlockedBy, BlockedAt: entry.BlockedAt, ExpiresAt: entry.ExpiresAt, ETag: tag})
 	}
 	slices.SortFunc(items, func(a, b item) int { return strings.Compare(a.Range, b.Range) })
 	pipeline.WriteJSON(w, http.StatusOK, list{Items: items})
