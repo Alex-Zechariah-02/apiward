@@ -15,6 +15,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 const (
@@ -113,7 +114,7 @@ func (s *Server) traffic(window int) summary {
 			return true
 		}
 		current.Total++
-		api := cmp.Or(event.API, monitor.Unrouted)
+		api := cmp.Or(event.API, policy.Unrouted)
 		if apis[api] == nil {
 			apis[api] = &monitor.TrafficGroup{API: api}
 		}

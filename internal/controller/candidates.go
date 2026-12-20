@@ -42,6 +42,9 @@ func (c *Controller) StageCandidate(ctx context.Context, t store.TransitionRecor
 	}
 	policy, err := policy.DecodePolicyWith(document, c.config.Limits, c.config.Modules)
 	if err == nil {
+		err = policy.CheckReserved()
+	}
+	if err == nil {
 		var g *compile.Generation
 		if g, err = compile.CompileWith(policy, 0, time.Time{}, c.config.Limits, c.config.Modules); err == nil {
 			err = g.CheckNetwork(c.Network())

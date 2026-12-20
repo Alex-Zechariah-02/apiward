@@ -79,6 +79,28 @@ func CheckID(id, field string, args ...any) error {
 	return nil
 }
 
+// Unrouted is the label of traffic that matched no route and of a series
+// past the series cap; a new draft change may not use it as an API ID or
+// an endpoint ID.
+const Unrouted = "unknown"
+
+// CheckReserved refuses the reserved label Unrouted as an API ID or an
+// endpoint ID, naming the first member that uses it. Only a new draft
+// change runs it, so a stored policy that uses the ID keeps loading.
+func (p Policy) CheckReserved() error {
+	for i, api := range p.APIs {
+		if api.ID == Unrouted {
+			return Invalid(CodeInvalidValue, "apis[%d].id", i)
+		}
+	}
+	for i, operation := range p.Operations {
+		if operation.ID == Unrouted {
+			return Invalid(CodeInvalidValue, "operations[%d].id", i)
+		}
+	}
+	return nil
+}
+
 // IDPattern is the regular expression form of CheckID: it accepts exactly
 // the identifiers CheckID accepts, and Go's regexp and JavaScript's RegExp
 // read it the same way.

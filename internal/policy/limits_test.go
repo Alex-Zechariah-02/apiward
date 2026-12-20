@@ -3,6 +3,7 @@
 package policy
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -22,6 +23,33 @@ func TestClip(t *testing.T) {
 		got := Clip(c.text)
 		if got != c.want || !utf8.ValidString(got) {
 			t.Errorf("%s: got %q", c.name, got)
+		}
+	}
+}
+
+// The reserved series label is refused as an API ID or an endpoint ID of a
+// new draft change, at the member path of its first use.
+func TestCheckReserved(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		p     Policy
+		field string
+	}{
+		{"api", Policy{APIs: []API{{ID: "a"}, {ID: Unrouted}}}, "apis[1].id"},
+		{"operation", Policy{Operations: []Operation{{ID: Unrouted}}}, "operations[0].id"},
+		{"neither", Policy{}, ""},
+	} {
+		err := c.p.CheckReserved()
+		if c.field == "" {
+			if err != nil {
+				t.Errorf("%s: %v, want nil", c.name, err)
+			}
+			continue
+		}
+		refused, ok := errors.AsType[*PolicyError](err)
+		if !ok || refused.Code != CodeInvalidValue || refused.Field != c.field {
+			t.Errorf("%s: %v, want %s at %s", c.name, err, CodeInvalidValue, c.field)
 		}
 	}
 }

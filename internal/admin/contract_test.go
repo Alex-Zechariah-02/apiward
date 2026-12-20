@@ -156,7 +156,7 @@ func contractText() string {
 		fmt.Fprintf(&b, "export const %s = %d\n", row.name, row.value)
 	}
 	for _, row := range []struct{ name, value string }{
-		{"unrouted", monitor.Unrouted},
+		{"unrouted", policy.Unrouted},
 		{"reconcileState", controller.StateReconcile},
 		{"idPattern", policy.IDPattern()},
 		{"subjectPattern", policy.SubjectPattern()},

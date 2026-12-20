@@ -9,6 +9,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
@@ -28,10 +29,6 @@ func splitBuckets() [11]float64 {
 // identifiers and gateway outcome codes reach labels, and the cap also
 // bounds policy churn over a run.
 const maxSeries = 4096
-
-// Unrouted is the label of an API, operation or code a request series cannot
-// name: no route matched, or a new series came past the series cap.
-const Unrouted = "unknown"
 
 type metricLabels struct{ api, operation, decision, code, module string }
 
@@ -85,10 +82,10 @@ type requestMetrics struct {
 func (m *requestMetrics) Record(event audit.Event) {
 	api, operation := event.API, event.Operation
 	if api == "" {
-		api = Unrouted
+		api = policy.Unrouted
 	}
 	if operation == "" {
-		operation = Unrouted
+		operation = policy.Unrouted
 	}
 	code, module := codeLabel(event.Error)
 	labels := metricLabels{api, operation, decision(event.Decision), code, module}
@@ -99,7 +96,7 @@ func (m *requestMetrics) Record(event audit.Event) {
 	}
 	i, exists := m.index[labels]
 	if !exists && len(m.series) >= maxSeries {
-		labels = metricLabels{Unrouted, Unrouted, labels.decision, Unrouted, ""}
+		labels = metricLabels{policy.Unrouted, policy.Unrouted, labels.decision, policy.Unrouted, ""}
 		m.collapsed++
 		i, exists = m.index[labels]
 	}
@@ -111,7 +108,7 @@ func (m *requestMetrics) Record(event audit.Event) {
 	m.series[i].count++
 	t, exists := m.timeIndex[api]
 	if !exists && len(m.times) >= m.apis {
-		api = Unrouted
+		api = policy.Unrouted
 		t, exists = m.timeIndex[api]
 	}
 	if !exists {
@@ -138,14 +135,14 @@ func codeLabel(code string) (label, moduleID string) {
 	if rest, ok := strings.CutPrefix(code, "module "); ok {
 		id, _, found := strings.Cut(rest, ": ")
 		if !found || !module.ValidID(id) {
-			id = "unknown"
+			id = policy.Unrouted
 		}
 		return compile.CodeUnavailable, id
 	}
 	if code == "" || token(code) {
 		return code, ""
 	}
-	return "unknown", ""
+	return policy.Unrouted, ""
 }
 
 // token is the form of every outcome code: a lowercase letter, then at most
