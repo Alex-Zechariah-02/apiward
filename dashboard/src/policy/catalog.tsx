@@ -14,14 +14,7 @@ import { Problem, ReplyView } from '../shared/replies'
 import { ReadStamp } from '../shared/time'
 import { useFocus, useTarget, XRef } from '../shared/links'
 import { connectHandoff, type ViewProps } from '../app/views'
-import { decodeTraffic } from '../monitor/decode'
-
-// apiName names an API; the gateway counts requests that matched no route
-// under "unknown".
-export function apiName(id: string): string {
-  if (id === 'unknown') return 'No route matched'
-  return id.slice(0, 1).toUpperCase() + id.slice(1)
-}
+import { decodeTraffic, apiName } from '../shared/wire'
 
 // limitShort states a rate limit briefly, such as "120/min". The counting key
 // is said once above the table; a limit that counts the other way says so.

@@ -24,6 +24,12 @@ export const viewTitles = {
 
 export type View = keyof typeof viewTitles
 
+// Former pages now part of another one, so an old bookmark still opens it.
+export const movedViews: Readonly<Record<string, View>> = { provisional: 'changes', roles: 'versions', code: 'policy' }
+
+// The views that reread on a timer; each says when auto-refresh pauses.
+export const pollingViews: ReadonlySet<View> = new Set<View>(['overview', 'live-traffic', 'apis'])
+
 export function isView(id: string): id is View {
   return Object.hasOwn(viewTitles, id)
 }

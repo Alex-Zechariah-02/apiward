@@ -2,7 +2,8 @@
 
 import { useEffect, useEffectEvent, useId, useState, type ReactNode } from 'react'
 import { newKey } from '../shared/http'
-import type { Outcome, Override, Policy, Reply } from '../shared/api'
+import type { Outcome, Policy, Reply } from '../shared/api'
+import { overrideChange } from '../shared/rules'
 import { useMutation } from '../shared/hooks'
 import { useQuestion } from '../shared/question'
 import { decodeOutcome } from '../shared/decode'
@@ -42,15 +43,6 @@ export function OverrideKind({ type }: { type: string }) {
   return <Badge tone="neutral">{type}</Badge>
 }
 
-// overrideChange says in words what an override does to the base policy.
-export function overrideChange(o: Pick<Override, 'type' | 'control' | 'operation' | 'role' | 'count'>, policy?: Policy): string {
-  if (o.control === 'rate') {
-    const base = policy?.operations.find((op) => op.id === o.operation)?.rate?.count
-    return `${o.operation} limited to ${o.count} requests per window${base !== undefined ? ` (policy: ${base})` : ''}`
-  }
-  if (o.control === 'permit') return `${o.role} ${o.type === 'exception' ? 'may' : 'may not'} call ${o.operation}`
-  return `${o.operation} blocked for everyone`
-}
 // AddRule is the one way to add a temporary rule: a dialog that starts with
 // the quick rules and otherwise asks step by step, then shows every choice on
 // one review before the gateway is asked. The result stays on the page.
@@ -205,6 +197,7 @@ export function AddRule(props: {
       />
       {props.open ? (
         <Wizard
+          variant="rule-wizard"
           title="Add a Temporary Rule"
           finishLabel="Add Rule"
           finishDisabled={mutation.pending || !props.etag}

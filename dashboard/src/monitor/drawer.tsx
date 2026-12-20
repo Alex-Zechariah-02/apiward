@@ -5,20 +5,19 @@ import { X } from '@phosphor-icons/react'
 import { useContext, useEffect, useId, useRef } from 'react'
 import type { Reply } from '../shared/api'
 import type { Admin } from '../shared/http'
-import { decodeList, decodePage } from '../shared/decode'
+import { decodeList, decodePage, decodeBlockedAccount } from '../shared/decode'
 import { useResource } from '../shared/hooks'
+import { useLimit } from '../shared/limits'
 import { Can, Navigate } from '../shared/context'
-import { ViewMemory, type MemoryKey } from '../shared/memory'
+import { ViewMemory, type MemoryKey, blockHandoff, addressHandoff } from '../shared/memory'
 import { useFocus } from '../shared/links'
 import { Problem } from '../shared/replies'
 import { keepTabInside } from '../shared/dialogs'
 import { parseFullRef, refAddress } from '../app/views'
-import { blockHandoff } from '../access/blocking'
-import { addressHandoff } from '../access/addresses'
-import { decodeBlockedAccount } from '../access/decode'
-import { decodeRequestEvent } from './decode'
-import { RequestLine, type RequestEvent } from './requests'
 import { RequestFacts } from './facts'
+import type { RequestEvent } from '../shared/wire'
+import { RequestLine } from '../shared/ui'
+import { decodeRequestEvent } from '../shared/wire'
 
 // drawerMark marks a history entry whose drawer was opened over its own page,
 // so Close goes back to it even after a link away and Back; a pasted or
@@ -48,6 +47,8 @@ async function findRequest(admin: Admin, ref: string, history: boolean, signal: 
 }
 
 export function RequestDrawer({ admin }: { admin: Admin }) {
+  const held = useLimit(admin, 'recent_requests')
+  const searched = held === undefined ? 'the latest requests the gateway holds in memory' : `the latest ${held.toLocaleString()} requests`
   const can = useContext(Can)
   const memory = useContext(ViewMemory)
   const navigate = useContext(Navigate)
@@ -168,8 +169,8 @@ export function RequestDrawer({ admin }: { admin: Admin }) {
                 </p>
                 <p className="hint">
                   {answer.body?.log
-                    ? 'Searched the latest 10,000 requests since the gateway started, then the Security Log files the gateway still holds. Files moved away from the gateway are not searched.'
-                    : 'Only the latest 10,000 requests since the gateway started are searched. Older requests are in the Security Log, which needs the View History permission.'}
+                    ? `Searched ${searched} since the gateway started, then the Security Log files the gateway still holds. Files moved away from the gateway are not searched.`
+                    : `Only ${searched} since the gateway started are searched. Older requests are in the Security Log, which needs the View History permission.`}
                 </p>
               </>
             )}

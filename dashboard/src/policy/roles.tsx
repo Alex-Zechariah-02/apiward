@@ -3,19 +3,19 @@
 import { useState } from 'react'
 import type { Override, Policy } from '../shared/api'
 import { capital } from './designer/model'
-import type { RequestEvent } from '../monitor/requests'
-import { overrideChange } from '../deploy/rule'
 import { Badge, ListToolbar, matches, TableScroll } from '../shared/ui'
 import { Time } from '../shared/time'
 import { XRef } from '../shared/links'
-import { limitWords, publicTab, recentRequests, sharedLimit } from './policy'
+import { limitWords, publicTab, recentRequests, sharedLimit, type RoleTab } from './policy'
 import { PermitMatrix } from './revision'
+import type { RequestEvent } from '../shared/wire'
+import { overrideChange } from '../shared/rules'
 
 // RolesSection shows what one role may call under the active policy, chosen
 // from tabs: its endpoints grouped by API in one table, the rate limit said
 // once per group, and the temporary rules that change it now listed beside
 // it, never merged in. A role comes only from a verified sign-in token.
-export function RolesSection(props: { policy: Policy; active: Override[]; recent: RequestEvent[]; canChange: boolean; chosen: string | null; choose: (role: string) => void }) {
+export function RolesSection(props: { policy: Policy; active: Override[]; recent: RequestEvent[]; canChange: boolean; chosen: RoleTab | null; choose: (role: RoleTab) => void }) {
   const { policy: doc, active } = props
   const [query, setQuery] = useState('')
   const seen = new Map<string, string[]>()
@@ -28,11 +28,11 @@ export function RolesSection(props: { policy: Policy; active: Override[]; recent
   }
   // An endpoint set to Access: Deny is closed to everyone, whatever its permissions say.
   const open = doc.operations.filter((operation) => operation.access !== 'deny')
-  const allowedFor = (role: string) =>
+  const allowedFor = (role: RoleTab) =>
     role === publicTab
       ? open.filter((operation) => operation.auth === 'none')
       : open.filter((operation) => doc.permits.some((permit) => permit.role === role && permit.operation === operation.id))
-  const tabs: [string, string][] = [...doc.roles.map((role): [string, string] => [role.id, role.id]), [publicTab, 'Public']]
+  const tabs: [RoleTab, string][] = [...doc.roles.map((role): [RoleTab, string] => [role.id, role.id]), [publicTab, 'Public']]
   const role = props.chosen !== null && tabs.some(([id]) => id === props.chosen) ? props.chosen : tabs[0][0]
   const allowed = allowedFor(role)
   const shown = allowed.filter((operation) => matches(query, operation.id, operation.api, `${operation.method} ${operation.target}`))
@@ -44,7 +44,7 @@ export function RolesSection(props: { policy: Policy; active: Override[]; recent
     role === publicTab
       ? []
       : active.filter((rule) => rule.role === role || (rule.role === undefined && allowed.some((operation) => operation.id === rule.operation)))
-  const accounts = seen.get(role) ?? []
+  const accounts = role === publicTab ? [] : (seen.get(role) ?? [])
   const who = role === publicTab ? 'anyone' : role
   return (
     <section className="section" aria-labelledby="versions-roles">
@@ -55,7 +55,7 @@ export function RolesSection(props: { policy: Policy; active: Override[]; recent
       <div className="role-tabs" role="tablist" aria-label="Roles">
         {tabs.map(([id, label], index) => (
           <button
-            key={id}
+            key={id === publicTab ? 'public tab' : `role ${id}`}
             id={`role-tab-${index}`}
             type="button"
             role="tab"

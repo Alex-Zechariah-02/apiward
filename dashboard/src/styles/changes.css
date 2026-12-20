@@ -189,16 +189,16 @@
 }
 
 /* Temporary rules: the quick rules open the dialog, two to a row. */
-dialog.wizard {
+dialog.wizard.rule-wizard {
   width: min(46rem, calc(100vw - 32px));
 }
 
-.wizard .quick-actions {
+.rule-wizard .quick-actions {
   grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
   margin: 0 0 18px;
 }
 
-.wizard-steps [aria-current='step'] .wizard-number {
+.rule-wizard .wizard-steps [aria-current='step'] .wizard-number {
   background: var(--accent);
   color: var(--on-accent);
 }

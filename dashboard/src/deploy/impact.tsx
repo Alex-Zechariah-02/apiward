@@ -9,7 +9,7 @@ import { useQuestion } from '../shared/question'
 import { Badge, TableScroll } from '../shared/ui'
 import { Problem } from '../shared/replies'
 import { Time } from '../shared/time'
-import { reasonOf } from '../monitor/requests'
+import { reasonOf } from '../shared/checks'
 
 // requests = previewed + identity_unknown. A request whose sign-in was never
 // checked (refused before the token check, or a public operation) cannot be

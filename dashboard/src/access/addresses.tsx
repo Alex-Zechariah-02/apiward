@@ -6,7 +6,7 @@ import { useContext, useEffect, useEffectEvent, useId, useState } from 'react'
 import { decodeList } from '../shared/decode'
 import { useRereadWhen, useResource } from '../shared/hooks'
 import { useGatewayState } from '../shared/context'
-import { memoryKey, ViewMemory, type MemoryKey } from '../shared/memory'
+import { ViewMemory, type MemoryKey } from '../shared/memory'
 import { Badge, Field, TableScroll } from '../shared/ui'
 import { Confirm } from '../shared/dialogs'
 import { MutationResult, Problem } from '../shared/replies'
@@ -15,10 +15,6 @@ import type { ViewProps } from '../app/views'
 import { useBlockAction } from './block-action'
 import { maxReasonChars } from '../shared/contract'
 import { decodeBlockedAddress, decodeListedAddress, decodeUnblockedAddress } from './decode'
-
-// addressHandoff is the page memory's key for an address another page asks
-// to block; the Blocking page then opens this view and its block dialog.
-export const addressHandoff = memoryKey<string>('block-address')
 
 // 43 characters hold the longest range, an IPv6 address with /128 (39 + 4).
 const maxRangeChars = 43

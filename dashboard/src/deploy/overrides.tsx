@@ -14,7 +14,8 @@ import { ReadStamp, Remaining, Time } from '../shared/time'
 import { PageHeader } from '../app/header'
 import { useFocus, useTarget, XRef } from '../shared/links'
 import type { ViewProps } from '../app/views'
-import { AddRule, overrideChange, OverrideKind } from './rule'
+import { AddRule, OverrideKind } from './rule'
+import { overrideChange } from '../shared/rules'
 
 const statusWords: Record<string, string> = { active: 'Active', revoked: 'Revoked', expired: 'Ended', quarantined: 'Set aside after a restore' } satisfies Record<OverrideState, string>
 

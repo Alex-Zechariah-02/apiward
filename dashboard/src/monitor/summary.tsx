@@ -5,29 +5,9 @@ import type { ReactNode } from 'react'
 import type { Resource } from '../shared/hooks'
 import { AccountLink, XRef } from '../shared/links'
 import { Time } from '../shared/time'
-import { reasonOf } from './requests'
 import { TrafficChart } from './chart'
-
-export interface Traffic {
-  window_seconds: number
-  total: number
-  allowed: number
-  refused: number
-  by_api: { api: string; total: number; allowed: number; refused: number; p50_ms: number; p95_ms: number }[]
-  refusal_reasons: { code: string; count: number }[]
-  per_second: { at: string; allowed: number; refused: number }[]
-  // The busiest endpoints, who was refused most, the window before this one
-  // (null when the gateway no longer holds all of it) and response time per
-  // chart interval.
-  by_operation?: { operation: string; api: string; total: number; allowed: number; refused: number; p50_ms: number; p95_ms: number }[]
-  top_refused?: { kind: 'account' | 'address'; id: string; refused: number; latest_code: string }[]
-  previous?: { total: number; allowed: number; refused: number } | null
-  latency?: { at: string; count: number; p50_ms: number; p95_ms: number }[]
-  // The window is complete from covers_from; before it the gateway no
-  // longer holds every request (complete false).
-  covers_from?: string
-  complete?: boolean
-}
+import type { Traffic } from '../shared/wire'
+import { reasonOf } from '../shared/checks'
 
 // Change states a figure against the window before, in words and an arrow,
 // so it never depends on colour alone.

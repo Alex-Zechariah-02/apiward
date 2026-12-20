@@ -7,9 +7,12 @@ import { useGatewayState } from '../shared/context'
 import { PageHeader } from '../app/header'
 import { Problem } from '../shared/replies'
 import type { ViewProps } from '../app/views'
-import { decodeDropped, decodeRequestEvent, decodeStreamData, decodeTraffic } from './decode'
-import { EventRows, type RequestEvent } from './requests'
+import { decodeDropped, decodeStreamData } from './decode'
+import { EventRows } from './requests'
 import { liveTrafficWindow, TrafficCards, type TrafficWindow } from './summary'
+import type { RequestEvent } from '../shared/wire'
+import { decodeRequestEvent, decodeTraffic } from '../shared/wire'
+import { refusedDecision } from '../shared/checks'
 
 // LiveTraffic streams request events as they happen and summarises a
 // chosen window. Pause keeps the list still for inspection; events that
@@ -90,7 +93,7 @@ export function LiveTraffic({ admin }: ViewProps) {
     return [...events, ...(recentItems ?? []).filter((e) => !live.has(e.request_id))]
   }, [events, recentItems])
   const matching = useMemo(
-    () => (only === 'refused' ? all.filter((e) => e.decision !== 'allowed') : only === 'changes' ? all.filter((e) => !reads.has(e.method)) : all),
+    () => (only === 'refused' ? all.filter((e) => e.decision === refusedDecision) : only === 'changes' ? all.filter((e) => !reads.has(e.method)) : all),
     [all, only],
   )
   const shown = matching.slice(0, shownEvents)

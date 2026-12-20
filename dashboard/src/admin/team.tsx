@@ -3,7 +3,7 @@
 
 import { useState } from 'react'
 import { newKey } from '../shared/http'
-import { bad, decodeList, isRecord, nullableStr, num, ok, str, strArray, type Decoder } from '../shared/decode'
+import { bad, decodeList, isRecord, nullableStr, num, ok, str, strArray, type Decoder, decodeServiceProfile } from '../shared/decode'
 import { useMutation, useResource } from '../shared/hooks'
 import { Badge, TableScroll } from '../shared/ui'
 import { MutationResult, ReplyView } from '../shared/replies'
@@ -13,7 +13,6 @@ import type { ViewProps } from '../app/views'
 import { permissionWords } from '../shared/checks'
 import { GatewayBuild } from './build'
 import { ServiceProfiles } from './profiles'
-import { decodeServiceProfile } from '../policy/designer/transport'
 
 interface Administrator {
   name: string

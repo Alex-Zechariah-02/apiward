@@ -5,7 +5,6 @@ import type { Operation } from '../shared/api'
 import { decodeOverrides, decodePage, decodeRevision } from '../shared/decode'
 import { usePaged, useRereadWhen, useResource } from '../shared/hooks'
 import { useGatewayState } from '../shared/context'
-import { decodeRequestEvent } from '../monitor/decode'
 import { Badge, Empty, TableScroll } from '../shared/ui'
 import { PageHeader } from '../app/header'
 import { Problem, ShowMore } from '../shared/replies'
@@ -14,6 +13,7 @@ import { useFocus } from '../shared/links'
 import type { ViewProps } from '../app/views'
 import { RolesSection } from './roles'
 import { origins, PolicyTables, RevisionDetail } from './revision'
+import { decodeRequestEvent } from '../shared/wire'
 
 // PolicyView is the Versions page: the active policy in detail (what each
 // role may call, the endpoints and their request rules, the service
@@ -50,7 +50,7 @@ export function PolicyView({ admin, can, open }: ViewProps) {
   const [part, setPart] = useState<Part>(versionLink !== null && !linkedRole ? 'history' : 'roles')
   // The chosen role outlives the Roles tab: a role link shows its role until
   // another is chosen, and a link followed earlier never replaces that choice.
-  const [choice, setChoice] = useState({ link: linkedRole, role: linkedRole })
+  const [choice, setChoice] = useState<{ link: string | null; role: RoleTab | null }>({ link: linkedRole, role: linkedRole })
   const role = choice.link === linkedRole ? choice.role : linkedRole
   const [links, setLinks] = useState({ version: linkedVersion, role: linkedRole })
   if (links.version !== linkedVersion || links.role !== linkedRole) {
@@ -255,5 +255,7 @@ export function sharedLimit(operations: Operation[]): string | undefined {
   return words && count && count * 2 > operations.length ? words : undefined
 }
 
-// The tab of the endpoints anyone may call; no role can have this ID.
-export const publicTab = ' public'
+// The tab of the endpoints anyone may call. A symbol, so no role ID string can
+// ever equal it, whatever IDs the gateway accepts.
+export const publicTab = Symbol('public')
+export type RoleTab = string | typeof publicTab

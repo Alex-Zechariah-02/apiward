@@ -1,18 +1,23 @@
 import type { Reply } from '../shared/api'
 import { AccountLink, XRef } from '../shared/links'
-import { Badge, CopyButton } from '../shared/ui'
+import { Badge, CopyButton, RequestLine } from '../shared/ui'
 import { Time } from '../shared/time'
 import { Problem } from '../shared/replies'
-import { CheckList, decisionTone, outcomeOf, reasonOf, RequestLine, type RequestEvent } from './requests'
+import { CheckList, decisionTone, outcomeOf } from './requests'
+import type { RequestEvent } from '../shared/wire'
+import { reasonOf } from '../shared/checks'
 
 // The facts of one request in the request drawer: what the gateway recorded,
 // each fact linked to the page where it lives.
 
 // versionOf reads the version and temporary rules a generation was built
-// from ("r6+o1.2-…"); the generation itself stays secondary text.
-function versionOf(generation: string): { version: string; rules: string[] } | null {
+// from ("r6+o1.2-…"); the generation itself stays secondary text. An empty
+// generation is no active policy; any other form is unreadable, never "none".
+type Built = { kind: 'none' } | { kind: 'unreadable' } | { kind: 'version'; version: string; rules: string[] }
+function versionOf(generation: string): Built {
+  if (generation === '') return { kind: 'none' }
   const match = /^r(\d+)(?:\+o([\d.]+))?-/.exec(generation)
-  return match ? { version: match[1], rules: match[2]?.split('.') ?? [] } : null
+  return match ? { kind: 'version', version: match[1], rules: match[2]?.split('.') ?? [] } : { kind: 'unreadable' }
 }
 
 // RequestFacts is what the gateway recorded about one request, each fact
@@ -72,13 +77,17 @@ export function RequestFacts(props: { event: RequestEvent; blocked: boolean; unr
         <div className="fact">
           <dt>Policy Version</dt>
           <dd>
-            {policy ? (
+            {policy.kind === 'version' ? (
               <>
                 <XRef view="versions" focus={{ version: policy.version }}>
                   Version {policy.version}
                 </XRef>
                 {policy.rules.length ? ` with temporary rule${policy.rules.length > 1 ? 's' : ''} ${policy.rules.join(', ')}` : ''}
                 <code className="cell-sub soft">{event.generation}</code>
+              </>
+            ) : policy.kind === 'unreadable' ? (
+              <>
+                Unreadable version <code className="cell-sub soft">{event.generation}</code>
               </>
             ) : (
               'None (no active policy)'

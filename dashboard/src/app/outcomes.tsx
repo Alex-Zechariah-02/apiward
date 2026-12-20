@@ -10,7 +10,7 @@ import { useGatewayState } from '../shared/context'
 import { Glyph } from '../shared/ui'
 import { Time } from '../shared/time'
 import { permissionWords } from '../shared/checks'
-import { historyEntryPath } from '../admin/entry'
+import { historyEntryPath } from '../shared/links'
 
 // UnresolvedChanges lists, at the top of every page, the administrator's
 // changes whose outcome is unknown. It looks each one up in the gateway's

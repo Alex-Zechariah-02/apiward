@@ -2,6 +2,7 @@
 // browser's size checks never disagree with the limit the gateway enforces.
 
 import type { Admin } from './http'
+import type { LimitKey } from './contract'
 import { decodeLimits } from './decode'
 import { usePoll, useResource } from './hooks'
 
@@ -16,10 +17,16 @@ export interface Limit {
 // few seconds through the shared poll, which pauses on a hidden or inactive
 // page, so a chosen file is not refused for the page's life.
 export function usePolicyLimit(admin: Admin): number | undefined {
+  return useLimit(admin, 'policy_bytes')
+}
+
+// useLimit is the gateway's configured maximum for one limit, or undefined
+// until the limits answer is read.
+export function useLimit(admin: Admin, key: LimitKey): number | undefined {
   const limits = useResource((signal) => admin.get('/admin/limits', decodeLimits, signal), [])
   const unread = limits.failed && !limits.last
   usePoll([limits], unread ? limitRetry : null, false)
-  return limits.last?.body.policy_bytes?.max
+  return limits.last?.body[key]?.max
 }
 
 const limitRetry = 5000

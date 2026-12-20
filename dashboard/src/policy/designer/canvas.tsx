@@ -7,7 +7,6 @@ import {
   useNodesState,
   useReactFlow,
   type NodeChangeset,
-  type Viewport,
 } from '@xyflow/react'
 import { CornersIn, CornersOut } from '@phosphor-icons/react'
 import '@xyflow/react/dist/base.css'
@@ -15,7 +14,7 @@ import { deleteReason, splitKey, type BoxKind } from './model'
 import { type CardNode, edgeTypes, nodeTypes, heightsOf, keepMeasured } from './card'
 import { buildGraph, type CanvasProps } from './graph'
 import { useZone } from '../../shared/zone'
-import { fitTo, focusOn, useCanvasHeight } from './camera'
+import { fitTo, useCanvasHeight, usePanelFocus } from './camera'
 
 // The Designer's canvas: the draft's boxes and links, moved and fitted to the window.
 
@@ -43,8 +42,9 @@ function CanvasGraph(props: CanvasProps) {
   // new sizes, every card is fitted again. Opening or closing one group
   // leaves the view where it is.
   const refit = useRef(false)
-  const settle = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(settle.current), [])
+  // settle is the animation frame that waits for the cards to stop changing size.
+  const settle = useRef<number>(undefined)
+  useEffect(() => () => cancelAnimationFrame(settle.current ?? 0), [])
   // Which groups are open. Roles start open; endpoint lists start closed and
   // open on demand, or by themselves for the selected or traced endpoint.
   const [open, setOpen] = useState<Set<string>>(() => new Set(['roles']))
@@ -114,54 +114,24 @@ function CanvasGraph(props: CanvasProps) {
     setNodes((previous) => {
       const updated = changes.applyTo(previous)
       if (changes.getByType('dimensions').length === 0) return updated
-      // The view moves once the cards stop changing size, so it lands where
-      // they end, not on a frame of their opening.
+      // The view moves once the cards stop changing size: after a whole frame
+      // with no new size, so it lands where they end, not on a frame of their opening.
       if (refit.current) {
-        clearTimeout(settle.current)
-        settle.current = setTimeout(() => {
-          if (!refit.current) return
-          refit.current = false
-          fitTo(flow, area.current)
-        }, 80)
+        cancelAnimationFrame(settle.current ?? 0)
+        settle.current = requestAnimationFrame(() => {
+          settle.current = requestAnimationFrame(() => {
+            if (!refit.current) return
+            refit.current = false
+            fitTo(flow, area.current)
+          })
+        })
       }
       return keepMeasured(laidOut(heightsOf(updated)), updated)
     })
   }
   const area = useRef<HTMLDivElement>(null)
-  const before = useRef<Viewport | null>(null)
-  // pendingFocus is the timer that will bring the selection into view.
-  const pendingFocus = useRef<ReturnType<typeof setTimeout>>(undefined)
   const height = useCanvasHeight(area, props.expanded)
   const fitView = useEffectEvent(() => fitTo(flow, area.current))
-  const restoreViewport = useEffectEvent(() => {
-    if (before.current) void flow.setViewport(before.current)
-    before.current = null
-  })
-  const focusSelected = useEffectEvent((key: string) => {
-    const canvas = area.current
-    const row = canvas?.querySelector(`[data-box="${CSS.escape(key)}"]`) ?? canvas?.querySelector(`[data-box^="${CSS.escape(key.split(':')[0])}:"]`)
-    const panel = canvas?.closest('.designer-workspace')?.querySelector('.designer-side-panel')
-    if (!canvas || !row || !panel) return
-    if (key.startsWith('operation:') && row.getAttribute('data-box') === key) {
-      before.current ??= flow.getViewport()
-      const box = row.getBoundingClientRect()
-      const start = flow.screenToFlowPosition({ x: box.left, y: box.top })
-      const end = flow.screenToFlowPosition({ x: box.right, y: box.bottom })
-      focusOn(flow, area.current, { x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y })
-      return
-    }
-    const rowBox = row.getBoundingClientRect()
-    const panelBox = panel.getBoundingClientRect()
-    const canvasBox = canvas.getBoundingClientRect()
-    if (panelBox.top >= canvasBox.bottom - 1) return
-    const room = 24
-    const shift = panelBox.left - room - rowBox.right
-    if (shift >= 0) return
-    const viewport = flow.getViewport()
-    before.current ??= viewport
-    const limit = canvasBox.left + room - rowBox.left
-    void flow.setViewport({ ...viewport, x: viewport.x + Math.max(shift, Math.min(0, limit)) })
-  })
   useEffect(() => {
     if (!measured || placed.current) return
     placed.current = true
@@ -174,27 +144,13 @@ function CanvasGraph(props: CanvasProps) {
     if (placed.current) fitView()
   }, [height])
   const traceOperation = props.trace?.operation
-  useEffect(() => {
-    if (!props.panelOpen) {
-      restoreViewport()
-      return
-    }
-    const key = props.selection ?? (traceOperation ? `operation:${traceOperation}` : null)
-    if (!key) return
-    const timer = setTimeout(() => {
-      pendingFocus.current = undefined
-      focusSelected(key)
-    }, 120)
-    pendingFocus.current = timer
-    return () => clearTimeout(timer)
-  }, [props.panelOpen, props.selection, traceOperation])
+  const cancelFocus = usePanelFocus(flow, area, props.panelOpen, props.selection ?? (traceOperation ? `operation:${traceOperation}` : null))
 
   // cancelMoves drops a selection still waiting to be brought into view and a
   // group still settling, so the fit the person asked for wins over both.
   function cancelMoves() {
-    clearTimeout(pendingFocus.current)
-    pendingFocus.current = undefined
-    clearTimeout(settle.current)
+    cancelFocus()
+    cancelAnimationFrame(settle.current ?? 0)
     refit.current = false
   }
 

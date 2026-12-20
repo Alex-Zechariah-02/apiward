@@ -5,7 +5,7 @@ import { useId, useMemo, useState } from 'react'
 import { Empty, TableScroll } from '../shared/ui'
 import { axis, Time, Zone } from '../shared/time'
 import { useZone } from '../shared/zone'
-import type { Traffic } from './summary'
+import type { Traffic } from '../shared/wire'
 
 // intervals spreads the gateway's per-second counts, which list only the
 // seconds that saw requests, over 60 equal intervals ending with the one that

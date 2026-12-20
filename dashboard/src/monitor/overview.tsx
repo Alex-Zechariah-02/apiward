@@ -7,7 +7,6 @@ import { useRereadWhen, useResource } from '../shared/hooks'
 import { useGatewayState } from '../shared/context'
 import { memoryKey, useRemembered, ViewMemory } from '../shared/memory'
 import { Alerts } from '../policy/advice'
-import { overrideChange } from '../deploy/rule'
 import { OverviewLive } from './activity'
 import { TrialDecision } from '../deploy/provisional'
 import { admissionWords, AdmissionBadge } from '../app/state'
@@ -16,6 +15,7 @@ import { PageHeader } from '../app/header'
 import { Problem } from '../shared/replies'
 import { ReadStamp, Time } from '../shared/time'
 import { connectHandoff, type ViewProps } from '../app/views'
+import { overrideChange } from '../shared/rules'
 
 // Overview answers "is the gateway healthy and what is it enforcing?" at a
 // glance: the active policy, any change on trial, temporary rules, then

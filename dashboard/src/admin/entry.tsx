@@ -10,10 +10,7 @@ import { CodeBlock } from '../shared/ui'
 import { Time } from '../shared/time'
 import type { ViewProps } from '../app/views'
 import { kindLabel } from './transitions'
-
-export function historyEntryPath(id: string): string {
-  return `/admin/history/${encodeURIComponent(id)}`
-}
+import { historyEntryPath } from '../shared/links'
 
 const entryFields: readonly { key: keyof HistoryEntry; label: string; time?: true }[] = [
   { key: 'seq', label: 'Sequence' },

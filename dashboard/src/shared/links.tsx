@@ -30,12 +30,15 @@ export function useFocus(name: string): string | null {
 export function useTarget(ready: boolean, key: string | null) {
   useEffect(() => {
     if (!ready || !key) return
-    // A short wait lets the page finish laying out, so the scroll lands on the item's final place.
-    const timer = window.setTimeout(() => {
-      const element = document.querySelector('[data-target="true"]')
-      element?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-    }, 60)
-    return () => window.clearTimeout(timer)
+    // The scroll waits for the frame after the next one: by then the browser has
+    // laid out the rendered list, so it lands on the item's final place.
+    let frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => {
+        const element = document.querySelector('[data-target="true"]')
+        element?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      })
+    })
+    return () => window.cancelAnimationFrame(frame)
   }, [ready, key])
 }
 
@@ -74,4 +77,9 @@ export function AccountLink({ account, children }: { account: string; children: 
       {children}
     </a>
   )
+}
+
+// historyEntryPath is the Admin API path of one history entry.
+export function historyEntryPath(id: string): string {
+  return `/admin/history/${encodeURIComponent(id)}`
 }

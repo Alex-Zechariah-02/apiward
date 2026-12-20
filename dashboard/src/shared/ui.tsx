@@ -1,8 +1,12 @@
+// Shared interface parts: status badges and glyphs, fields, lists, empty
+// states, copy buttons and the method and path of a recorded request.
+
 import { maxSubjectChars } from './contract'
 import { Check, Clock, X, QuestionMark, Minus, Plus, ArrowRight, MagnifyingGlass } from '@phosphor-icons/react'
 import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
 import type { Reply } from './api'
 import { message } from './messages'
+import type { RequestEvent } from './wire'
 
 // Tone is the meaning of a status: in force or done, provisional or
 // time-bound, refused or blocking, unknown outcome, or inactive. Every badge
@@ -239,4 +243,20 @@ export function usePageScrollbar() {
       window.removeEventListener('pointermove', near)
     }
   }, [])
+}
+
+// RequestLine is a request's method and path. A path the gateway recorded
+// only the start of ends in an ellipsis that says so, so the start is never
+// read as the whole path.
+export function RequestLine({ event, className }: { event: Pick<RequestEvent, 'method' | 'path' | 'path_truncated'>; className?: string }) {
+  return (
+    <code className={className}>
+      <span className="method">{event.method}</span> {event.path}
+      {event.path_truncated ? (
+        <span title="The gateway recorded only the start of this path.">
+          …<span className="visually-hidden"> (path cut: only its start was recorded)</span>
+        </span>
+      ) : null}
+    </code>
+  )
 }

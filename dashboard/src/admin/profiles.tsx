@@ -5,7 +5,7 @@ import type { Resource } from '../shared/hooks'
 import { ReplyView } from '../shared/replies'
 import { gatewayNow, Time } from '../shared/time'
 import { Badge, TableScroll } from '../shared/ui'
-import type { ServiceProfile } from '../policy/designer/transport'
+import type { ServiceProfile } from '../shared/decode'
 
 // The Team page's Service TLS Profiles: how the gateway verifies services at
 // https addresses and the client certificate it presents to them. Read-only;

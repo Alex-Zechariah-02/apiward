@@ -4,12 +4,11 @@ import type { ProvisionalView } from '../shared/api'
 import { decodeProvisional, decodeStatus } from '../shared/decode'
 import type { Admin } from '../shared/http'
 import { useResource } from '../shared/hooks'
-import { decodeTraffic } from '../monitor/decode'
-import { reasonOf } from '../monitor/requests'
-import { maxTrafficWindow, trafficWindows, type Traffic, type TrafficWindow } from '../monitor/summary'
+import { maxTrafficWindow, trafficWindows, type TrafficWindow } from '../monitor/summary'
 import { age, gatewayNow, staleAfterMs, Time, useNow } from '../shared/time'
 import { Confirm } from '../shared/dialogs'
-import { controls } from './activation'
+import { reasonOf, controlWords } from '../shared/checks'
+import { decodeTraffic, type Traffic } from '../shared/wire'
 
 // trafficWindow is the smallest traffic window, in seconds, that reaches back
 // from now (the gateway's clock) to the start of the trial; a trial older
@@ -48,7 +47,7 @@ export type Check =
 // TrialTraffic shows how requests have been decided since the trial
 // started, so a confirmation rests on what the gateway did, with when that
 // was read. These are all requests the gateway decided in that time, from
-// its memory of the latest 10,000; they are not a comparison with the
+// its memory of recent requests (the recent_requests limit); they are not a comparison with the
 // confirmed policy.
 export function TrialTraffic(props: { traffic: ReturnType<typeof useResource<Traffic>>; activatedAt: string }) {
   const { traffic, activatedAt } = props
@@ -146,7 +145,7 @@ export function KeepDialog(props: {
           <ul>
             {asked.changes.slice(0, listed).map((c) => (
               <li key={`${c.control}:${c.target}`}>
-                {controls[c.control] ?? c.control} <code>{c.target}</code>
+                {controlWords[c.control] ?? c.control} <code>{c.target}</code>
               </li>
             ))}
           </ul>

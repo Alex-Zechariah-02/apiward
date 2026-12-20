@@ -1,6 +1,6 @@
 // A trial in place: the Overview tile, what it changed, its deadline bar, and the list of past trials.
 
-import type { Control } from '../shared/contract'
+import { controlWords } from '../shared/checks'
 import type { ReactNode } from 'react'
 import type { Admin } from '../shared/http'
 import type { ProvisionalView } from '../shared/api'
@@ -16,7 +16,7 @@ function ChangeSummary({ view }: { view: ProvisionalView }) {
   const first = view.changes[0]
   return (
     <>
-      Changes {controls[first.control] ?? first.control} <code>{first.target}</code>
+      Changes {controlWords[first.control] ?? first.control} <code>{first.target}</code>
       {view.changes.length > 1 ? ` and ${view.changes.length - 1} more` : null}
     </>
   )
@@ -46,23 +46,12 @@ function ChangedControls({ changes }: { changes: ProvisionalView['changes'] }) {
     <ul className="changes">
       {changes.map((c) => (
         <li key={`${c.control}:${c.target}`} className="change change-changed">
-          <span className="change-control">{controls[c.control] ?? c.control}</span> <code>{c.target}</code>
+          <span className="change-control">{controlWords[c.control] ?? c.control}</span> <code>{c.target}</code>
         </li>
       ))}
     </ul>
   )
 }
-
-// The kinds of control the gateway reports as changed, in plain words. A
-// permit target is written "ROLE:operation".
-export const controls: Record<string, string> = {
-  upstream: 'service address',
-  api: 'API',
-  operation: 'endpoint',
-  rate: 'rate limit',
-  role: 'role',
-  permit: 'permission',
-} satisfies Record<Control, string>
 
 const dispositions: Record<string, { tone: 'ok' | 'neutral' | 'refused'; word: string }> = {
   confirmed: { tone: 'ok', word: 'Kept' },

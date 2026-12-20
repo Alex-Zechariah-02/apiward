@@ -31,13 +31,10 @@ import { AdviceView } from '../policy/advice'
 import { LimitsView } from '../policy/limits'
 import { SecurityLogView } from '../monitor/log'
 import type { DesignerDraft } from '../policy/designer/model'
-import { connectHandoff, isView, viewTitles, type Handoff, type View } from './views'
+import { connectHandoff, isView, movedViews, pollingViews, viewTitles, type Handoff, type View } from './views'
 import { readSidebar, Sidebar } from './sidebar'
 
 const Designer = lazy(() => import('../policy/designer/designer').then((module) => ({ default: module.Designer })))
-
-// Former pages now part of another one, so an old bookmark still opens it.
-const moved: Record<string, View> = { provisional: 'changes', roles: 'versions', code: 'policy' }
 
 // The open view is kept in the address fragment, so a reload or the
 // browser's back button returns to it. The fragment is never sent to the
@@ -45,7 +42,7 @@ const moved: Record<string, View> = { provisional: 'changes', roles: 'versions',
 // drawer over it (#/live-traffic?ref=...).
 function viewFromHash(): View {
   const id = window.location.hash.replace(/^#\/?/, '').split('?')[0]
-  if (Object.hasOwn(moved, id)) return moved[id]
+  if (Object.hasOwn(movedViews, id)) return movedViews[id]
   return isView(id) ? id : 'overview'
 }
 
@@ -217,7 +214,7 @@ export function Shell(props: {
               Sign in again before then to keep or undo it; otherwise the gateway undoes it by itself at the deadline.
             </p>
           ) : null}
-          {paused && (view === 'overview' || view === 'live-traffic' || view === 'apis') ? (
+          {paused && pollingViews.has(view) ? (
             <p className="banner tone-neutral">
               Auto-refresh paused after 10 minutes of inactivity, so an unattended page does not keep the session open. It resumes when you use
               the page.

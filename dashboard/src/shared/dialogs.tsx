@@ -125,6 +125,8 @@ export function Wizard(props: {
   onStep?: (step: number) => void
   drawer?: boolean
   unsaved?: boolean
+  // variant is a class one workflow's own styles select, so they never reach other wizards.
+  variant?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -177,7 +179,7 @@ export function Wizard(props: {
     <>
       <dialog
         ref={ref}
-        className={props.drawer ? 'wizard drawer' : 'wizard'}
+        className={['wizard', props.drawer ? 'drawer' : '', props.variant ?? ''].filter(Boolean).join(' ')}
         aria-labelledby={titleId}
         onKeyDown={keepTabInside}
         onCancel={(event) => {

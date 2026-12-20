@@ -7,13 +7,12 @@ import { decodeOutcome, decodeProvisional } from '../shared/decode'
 import { useMutation, liveMs, usePoll, useRereadWhen, useResource } from '../shared/hooks'
 import { useGatewayState } from '../shared/context'
 import { useQuestion } from '../shared/question'
-import { decodeTraffic } from '../monitor/decode'
-import type { Traffic } from '../monitor/summary'
 import { MutationResult, Problem, Receipt } from '../shared/replies'
 import { gatewayNow, Remaining, Time } from '../shared/time'
 import { Confirm } from '../shared/dialogs'
 import { type Asking, type Check, KeepDialog, readCheck, type Seen, trafficWindow, TrialTraffic } from './trial'
 import { DeadlineBar, TrialSide, TrialTile } from './activation'
+import { decodeTraffic, type Traffic } from '../shared/wire'
 
 // TrialDecision shows the change on trial (the provisional policy) with the
 // server's deadline and its changed controls, and offers confirmation and

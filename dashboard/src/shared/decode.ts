@@ -232,3 +232,36 @@ export const decodeLimits: Decoder<Record<string, { used: number; max: number }>
   }
   return ok(out)
 }
+
+// A blocked account as the gateway lists it; the drawer and the Blocking page
+// both read the list.
+export interface BlockedAccount {
+  subject: string
+  reason: string
+  blocked_by: string
+  blocked_at: string
+}
+
+export const decodeBlockedAccount: Decoder<BlockedAccount> = (raw) => {
+  if (!isRecord(raw)) return bad
+  const subject = str(raw.subject), reason = str(raw.reason), blocked_by = str(raw.blocked_by), blocked_at = str(raw.blocked_at)
+  return subject !== undefined && reason !== undefined && blocked_by !== undefined && blocked_at !== undefined
+    ? ok({ subject, reason, blocked_by, blocked_at }) : bad
+}
+
+// A TLS profile from the gateway's settings, as the Team page and the
+// Designer's service-address form both show it.
+export interface ServiceProfile {
+  id: string
+  ca_pinned: boolean
+  client_certificate: boolean
+  client_certificate_expires_at: string | null
+}
+
+export const decodeServiceProfile: Decoder<ServiceProfile> = (raw) => {
+  if (!isRecord(raw)) return bad
+  const id = str(raw.id), ca_pinned = bool(raw.ca_pinned), client_certificate = bool(raw.client_certificate)
+  const expires = nullableStr(raw.client_certificate_expires_at)
+  return id !== undefined && ca_pinned !== undefined && client_certificate !== undefined && expires.ok
+    ? ok({ id, ca_pinned, client_certificate, client_certificate_expires_at: expires.value }) : bad
+}

@@ -2,7 +2,7 @@
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { committedAnyway, type Candidate, type MutationRequest, type Policy, type Reply, type Revision } from '../../shared/api'
-import { decodeCandidate, decodeList, decodeOverrides, decodePage, decodeProvisional, decodeRevision, decodeStaged } from '../../shared/decode'
+import { decodeCandidate, decodeList, decodeOverrides, decodePage, decodeProvisional, decodeRevision, decodeStaged, decodeServiceProfile } from '../../shared/decode'
 import { useMutation, useRereadWhen, useResource } from '../../shared/hooks'
 import { useQuestion } from '../../shared/question'
 import { useGatewayState } from '../../shared/context'
@@ -44,7 +44,7 @@ import { connectHandoff, type ViewProps } from '../../app/views'
 import { DesignerBar, type Mode, SidePanel, type Staged, StaleNotice, type Tab } from './panels'
 import { JsonView } from './json'
 import { DeleteDialog, DiscardDialog, SaveDialog } from './prompts'
-import { decodeServiceProfile, ProfilesContext } from './transport'
+import { ProfilesContext } from './transport'
 
 export function Designer({
   admin,

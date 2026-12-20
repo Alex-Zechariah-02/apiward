@@ -1,76 +1,12 @@
 import { AccountLink, XRef } from '../shared/links'
-import { TableScroll, type Tone } from '../shared/ui'
+import { RequestLine, TableScroll, type Tone } from '../shared/ui'
 import { Time, Zone } from '../shared/time'
-import { decisionWords, stages, stepWords, type Decision, type Stage, type StepState } from '../shared/checks'
+import { decisionWords, stages, stepWords, type StepState } from '../shared/checks'
 import { Explain } from '../shared/explain'
 import { refAddress } from '../app/views'
+import type { RequestEvent } from '../shared/wire'
 
 // Request events as the gateway records them: their rows, details and decision path.
-
-export interface RequestEvent {
-  request_id: string
-  time: string
-  method: string
-  path: string
-  operation: string | null
-  api: string | null
-  subject: string | null
-  roles: string[]
-  client_address: string
-  decision: Decision
-  status: number
-  stage: Stage
-  code: string | null
-  generation: string
-  duration_ms: number
-  // The service address the request was bound to, and the path sent to it
-  // when the endpoint's forward rule changed it.
-  upstream?: string | null
-  forwarded_path?: string | null
-  // path_truncated says the gateway recorded only the start of a long path.
-  path_truncated?: true
-}
-
-// RequestLine is a request's method and path. A path the gateway recorded
-// only the start of ends in an ellipsis that says so, so the start is never
-// read as the whole path.
-export function RequestLine({ event, className }: { event: Pick<RequestEvent, 'method' | 'path' | 'path_truncated'>; className?: string }) {
-  return (
-    <code className={className}>
-      <span className="method">{event.method}</span> {event.path}
-      {event.path_truncated ? (
-        <span title="The gateway recorded only the start of this path.">
-          …<span className="visually-hidden"> (path cut: only its start was recorded)</span>
-        </span>
-      ) : null}
-    </code>
-  )
-}
-
-// Plain words for the gateway's refusal codes; the code stays one
-// hover away.
-const reasons: Record<string, string> = {
-  bad_request: 'Request Refused by Validation',
-  unauthenticated: 'Not Signed In or Token Not Accepted',
-  forbidden: 'No Permission',
-  account_blocked: 'Account Blocked',
-  address_blocked: 'Address Blocked',
-  address_not_allowed: 'Address Not Allowed for This API',
-  cors_preflight: 'Browser Preflight Answered',
-  cors_refused: 'Browser Preflight Refused',
-  not_found: 'No Such Route',
-  method_not_allowed: 'Method Not Allowed',
-  payload_too_large: 'Body Too Large',
-  unsupported_media_type: 'Body Not JSON',
-  rate_limited: 'Too Many Requests',
-  upstream_unavailable: 'Service Unreachable',
-  gateway_unavailable: 'Gateway Could Not Record or Decide',
-  upstream_timeout: 'Service Too Slow; Outcome Unknown',
-}
-
-export function reasonOf(code: string | null): string {
-  return code ? (reasons[code] ?? code) : 'Allowed'
-}
 
 // outcomeOf is a request's short outcome with its HTTP status, such as "Refused · 401".
 export function outcomeOf(event: Pick<RequestEvent, 'decision' | 'status'>): string {

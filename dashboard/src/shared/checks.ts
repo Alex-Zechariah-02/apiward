@@ -1,7 +1,7 @@
 // The gateway's request checks, in the fixed order it applies them, with one
 // vocabulary for their results and an explanation of each check.
 
-import type { Decision, Permission, Stage, Unchecked } from './contract'
+import type { Control, Decision, Permission, Stage, Unchecked } from './contract'
 
 export type { Decision, Stage }
 
@@ -94,6 +94,10 @@ export const decisionWords: Record<Decision, string> = {
   unknown: 'Unknown (Unclean Stop)',
 }
 
+// refusedDecision is the one decision the word Refused names, in every filter
+// and query: a gateway error or a cut-off service answer has its own word.
+export const refusedDecision = 'refused' satisfies Decision
+
 // The administrator permissions in plain words; the exact names stay beside them.
 export const permissionWords: Record<string, string> = {
   read: 'View Status',
@@ -111,3 +115,43 @@ export const uncheckedWords: Record<string, string> = {
   body: 'the request body rules, which depend on the real body',
   modules: "the endpoint's added checks, which run only on a real request",
 } satisfies Record<Unchecked, string>
+
+
+// Plain words for the gateway's refusal codes; the code stays one
+// hover away.
+const reasons: Record<string, string> = {
+  bad_request: 'Request Refused by Validation',
+  unauthenticated: 'Not Signed In or Token Not Accepted',
+  forbidden: 'No Permission',
+  account_blocked: 'Account Blocked',
+  address_blocked: 'Address Blocked',
+  address_not_allowed: 'Address Not Allowed for This API',
+  cors_preflight: 'Browser Preflight Answered',
+  cors_refused: 'Browser Preflight Refused',
+  not_found: 'No Such Route',
+  method_not_allowed: 'Method Not Allowed',
+  payload_too_large: 'Body Too Large',
+  unsupported_media_type: 'Body Not JSON',
+  rate_limited: 'Too Many Requests',
+  upstream_unavailable: 'Service Unreachable',
+  gateway_unavailable: 'Gateway Could Not Record or Decide',
+  upstream_timeout: 'Service Too Slow; Outcome Unknown',
+  upstream_incomplete: 'Service Answer Cut Off; Outcome Unknown',
+  internal_error: 'Gateway Error',
+  path_not_canonical: 'Path Not in Canonical Form',
+}
+
+export function reasonOf(code: string | null): string {
+  return code ? (reasons[code] ?? code) : 'Allowed'
+}
+
+// The kinds of control the gateway reports as changed, in plain words. A
+// permit target is written "ROLE:operation".
+export const controlWords: Record<string, string> = {
+  upstream: 'service address',
+  api: 'API',
+  operation: 'endpoint',
+  rate: 'rate limit',
+  role: 'role',
+  permit: 'permission',
+} satisfies Record<Control, string>

@@ -9,10 +9,10 @@ import { useGatewayState } from '../shared/context'
 import { actorName, Problem, ReplyView } from '../shared/replies'
 import { TableScroll, type Tone } from '../shared/ui'
 import { Time } from '../shared/time'
-import { decodeRequestEvent, decodeTraffic } from './decode'
 import { EventRows } from './requests'
-import { defaultTrafficWindow, TrafficCards, type Traffic, type TrafficWindow } from './summary'
-import { apiName } from '../policy/catalog'
+import { defaultTrafficWindow, TrafficCards, type TrafficWindow } from './summary'
+import { decodeRequestEvent, decodeTraffic, type Traffic, apiName } from '../shared/wire'
+import { refusedDecision } from '../shared/checks'
 
 const recentRefusalsLimit = 5
 const timelineLimit = 6
@@ -23,7 +23,7 @@ export function OverviewLive({ admin, history }: { admin: Admin; history: boolea
   const state = useGatewayState()
   const [span, setSpan] = useState<TrafficWindow>(defaultTrafficWindow)
   const traffic = useResource((signal) => admin.get(`/admin/traffic?window=${span}`, decodeTraffic, signal), [span])
-  const refusals = useResource((signal) => admin.get(`/admin/events?decision=refused&limit=${recentRefusalsLimit}`, decodePage(decodeRequestEvent), signal), [])
+  const refusals = useResource((signal) => admin.get(`/admin/events?decision=${refusedDecision}&limit=${recentRefusalsLimit}`, decodePage(decodeRequestEvent), signal), [])
   usePoll([traffic, refusals], liveMs, state.critical)
   const t = traffic.last?.body
   // Recent refusals show only when there are some: the Refusals card already

@@ -43,7 +43,27 @@ export function canonical(value: unknown): string {
 // (policy.Canonical): lists whose order carries no meaning are sorted and
 // header names take their canonical case, so reordering never shows as a change.
 export function canonicalPolicy(policy: Policy): Policy {
-  return { ...policy, apis: policy.apis.map(canonicalApi), operations: policy.operations.map(canonicalOperation) }
+  return {
+    ...policy,
+    upstreams: [...policy.upstreams].sort((a, b) => byText(a.id, b.id)),
+    apis: policy.apis.map(canonicalApi).sort((a, b) => byText(a.id, b.id)),
+    roles: [...policy.roles].sort((a, b) => byText(a.id, b.id)),
+    permits: [...policy.permits].sort((a, b) => byText(a.role, b.role) || byText(a.operation, b.operation)),
+    operations: policy.operations
+      .map(canonicalOperation)
+      .sort((a, b) => byText(a.api, b.api) || byText(a.target, b.target) || methodRank(a.method) - methodRank(b.method) || byText(a.id, b.id)),
+  }
+}
+
+function byText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+// methodRank is the gateway's method order (the OpenAPI order), unknown methods last.
+const methodOrder = ['GET', 'PUT', 'POST', 'DELETE', 'OPTIONS', 'HEAD', 'PATCH']
+function methodRank(method: string): number {
+  const rank = methodOrder.indexOf(method)
+  return rank < 0 ? methodOrder.length : rank
 }
 
 function canonicalApi(api: ApiEntry): ApiEntry {
@@ -68,8 +88,10 @@ function canonicalOperation(operation: Operation): Operation {
 
 function canonicalWhen(when: When): When {
   const headers = (when.headers ?? []).map((h) => ({ name: headerKey(h.name), value: h.value }))
-  headers.sort((a, b) => (a.name !== b.name ? (a.name < b.name ? -1 : 1) : a.value < b.value ? -1 : a.value > b.value ? 1 : 0))
-  return { hosts: [...(when.hosts ?? [])].sort(), headers }
+  headers.sort((a, b) => byText(a.name, b.name) || byText(a.value, b.value))
+  const hosts = [...(when.hosts ?? [])].sort()
+  // The gateway omits an empty list (omitempty), so an empty one is left out here too.
+  return { ...(hosts.length ? { hosts } : {}), ...(headers.length ? { headers } : {}) }
 }
 
 function headerNames(names: string[]): string[] {

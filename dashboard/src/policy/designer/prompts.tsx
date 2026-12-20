@@ -6,9 +6,9 @@ import type { MutationRequest, Policy, Revision } from '../../shared/api'
 import type { Mutation } from '../../shared/hooks'
 import { changes, copy, remove, splitKey, type BoxKey, type DesignerDraft } from './model'
 import { Confirm } from '../../shared/dialogs'
-import { controls } from '../../deploy/activation'
 import { candidateSaveRequest } from '../candidates'
 import type { Staged } from './panels'
+import { controlWords } from '../../shared/checks'
 
 // SaveDialog confirms saving the draft as a draft change, listing what it changes.
 export function SaveDialog(props: {
@@ -47,7 +47,7 @@ export function SaveDialog(props: {
       <ul>
         {changed.map((change) => (
           <li key={`${change.control}:${change.target}`}>
-            {controls[change.control] ?? change.control}: <code>{change.target}</code>
+            {controlWords[change.control] ?? change.control}: <code>{change.target}</code>
           </li>
         ))}
       </ul>

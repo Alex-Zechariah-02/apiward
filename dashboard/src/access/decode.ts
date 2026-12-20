@@ -2,14 +2,7 @@
 // client addresses and Access Checker answers.
 
 import { checks } from '../shared/contract'
-import { bad, bool, isRecord, nullableStr, ok, str, strArray, type Decoder } from '../shared/decode'
-
-export interface BlockedAccount {
-  subject: string
-  reason: string
-  blocked_by: string
-  blocked_at: string
-}
+import { bad, bool, decodeBlockedAccount, isRecord, nullableStr, ok, str, strArray, type Decoder } from '../shared/decode'
 
 export interface BlockedAddress {
   range: string
@@ -35,13 +28,6 @@ export interface AccessAnswer {
   generation: string
   candidate: number | null
   not_checked: string[]
-}
-
-export const decodeBlockedAccount: Decoder<BlockedAccount> = (raw) => {
-  if (!isRecord(raw)) return bad
-  const subject = str(raw.subject), reason = str(raw.reason), blocked_by = str(raw.blocked_by), blocked_at = str(raw.blocked_at)
-  return subject !== undefined && reason !== undefined && blocked_by !== undefined && blocked_at !== undefined
-    ? ok({ subject, reason, blocked_by, blocked_at }) : bad
 }
 
 export const decodeUnblockedAccount: Decoder<{ subject: string; unblocked: boolean }> = (raw) => {

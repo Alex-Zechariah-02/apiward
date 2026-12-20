@@ -1,29 +1,24 @@
 // The Blocking page: blocked accounts and accounts seen in traffic, and the
 // blocked client addresses.
 
-import { maxSubjectChars } from '../shared/contract'
 import { useId, useState } from 'react'
-import { decodeList, decodePage } from '../shared/decode'
+import { decodeList, decodePage, decodeBlockedAccount } from '../shared/decode'
 import { useRereadWhen, useResource } from '../shared/hooks'
 import { useGatewayState } from '../shared/context'
-import { memoryKey } from '../shared/memory'
+import { addressHandoff, blockHandoff } from '../shared/memory'
 import { AccountLink, XRef } from '../shared/links'
-import { Badge, Field, ListToolbar, matches, TableScroll } from '../shared/ui'
+import { Badge, Field, ListToolbar, matches, TableScroll, RequestLine } from '../shared/ui'
 import { Confirm } from '../shared/dialogs'
 import { MutationResult, Problem } from '../shared/replies'
 import { PageHeader } from '../app/header'
 import { ReadStamp, Time, Zone } from '../shared/time'
 import type { ViewProps } from '../app/views'
-import { decodeRequestEvent } from '../monitor/decode'
-import { reasonOf, RequestLine, type RequestEvent } from '../monitor/requests'
-import { addressHandoff, AddressesPanel, BlockedSwitch, useAddressList, useHandoff, type Handed } from './addresses'
+import { AddressesPanel, BlockedSwitch, useAddressList, useHandoff, type Handed } from './addresses'
 import { useBlockAction } from './block-action'
-import { maxReasonChars } from '../shared/contract'
-import { decodeBlockedAccount, decodeListedAccount, decodeUnblockedAccount } from './decode'
-
-// blockHandoff is the page memory's key for an account another page asks to
-// block; this page then opens its usual block confirmation for it.
-export const blockHandoff = memoryKey<string>('block-account')
+import { maxReasonChars, maxSubjectChars } from '../shared/contract'
+import { decodeListedAccount, decodeUnblockedAccount } from './decode'
+import { reasonOf } from '../shared/checks'
+import { decodeRequestEvent, type RequestEvent } from '../shared/wire'
 
 const recentLimit = 100
 

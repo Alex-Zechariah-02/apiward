@@ -1,5 +1,5 @@
-import { useEffect, useState, type RefObject } from 'react'
-import { getViewportForBounds, type FitViewOptions, type ReactFlowInstance } from '@xyflow/react'
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
+import { getViewportForBounds, type FitViewOptions, type ReactFlowInstance, type Viewport } from '@xyflow/react'
 
 // The canvas view: its height in the window, fitting the whole diagram, or one card at a readable size.
 
@@ -80,4 +80,66 @@ export function useCanvasHeight(area: RefObject<HTMLDivElement | null>, expanded
     }
   }, [expanded, area])
   return expanded ? undefined : height
+}
+
+// usePanelFocus brings the selected row into view beside the open side panel
+// once the panel's opening animations end, so it is measured against the
+// panel's final place, and puts the view back when the panel closes. It
+// returns cancel, which drops a move still waiting.
+export function usePanelFocus(flow: ReactFlowInstance, area: RefObject<HTMLDivElement | null>, open: boolean, key: string | null): () => void {
+  const before = useRef<Viewport | null>(null)
+  const pending = useRef<object>(undefined)
+  const restore = useEffectEvent(() => {
+    if (before.current) void flow.setViewport(before.current)
+    before.current = null
+  })
+  const focus = useEffectEvent((key: string) => {
+    const canvas = area.current
+    const row = canvas?.querySelector(`[data-box="${CSS.escape(key)}"]`) ?? canvas?.querySelector(`[data-box^="${CSS.escape(key.split(':')[0])}:"]`)
+    const panel = canvas?.closest('.designer-workspace')?.querySelector('.designer-side-panel')
+    if (!canvas || !row || !panel) return
+    if (key.startsWith('operation:') && row.getAttribute('data-box') === key) {
+      before.current ??= flow.getViewport()
+      const box = row.getBoundingClientRect()
+      const start = flow.screenToFlowPosition({ x: box.left, y: box.top })
+      const end = flow.screenToFlowPosition({ x: box.right, y: box.bottom })
+      focusOn(flow, area.current, { x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y })
+      return
+    }
+    const rowBox = row.getBoundingClientRect()
+    const panelBox = panel.getBoundingClientRect()
+    const canvasBox = canvas.getBoundingClientRect()
+    if (panelBox.top >= canvasBox.bottom - 1) return
+    const room = 24
+    const shift = panelBox.left - room - rowBox.right
+    if (shift >= 0) return
+    const viewport = flow.getViewport()
+    before.current ??= viewport
+    const limit = canvasBox.left + room - rowBox.left
+    void flow.setViewport({ ...viewport, x: viewport.x + Math.max(shift, Math.min(0, limit)) })
+  })
+  useEffect(() => {
+    if (!open) {
+      restore()
+      return
+    }
+    if (!key) return
+    const token = {}
+    pending.current = token
+    const frame = requestAnimationFrame(() => {
+      const panel = area.current?.closest('.designer-workspace')?.querySelector('.designer-side-panel')
+      void Promise.allSettled((panel?.getAnimations() ?? []).map((animation) => animation.finished)).then(() => {
+        if (pending.current !== token) return
+        pending.current = undefined
+        focus(key)
+      })
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      if (pending.current === token) pending.current = undefined
+    }
+  }, [open, key, area])
+  return () => {
+    pending.current = undefined
+  }
 }

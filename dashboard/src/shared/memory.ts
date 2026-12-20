@@ -48,3 +48,9 @@ export function useRemembered<T>(key: MemoryKey<T>, initial: NoInfer<T>): [T, (v
   }
   return [value, remember]
 }
+
+// Hand-offs to the Blocking page, set by the page that asks (the request
+// drawer, the Security Log): the account or client address to block. Blocking
+// then opens its usual block confirmation for it.
+export const blockHandoff = memoryKey<string>('block-account')
+export const addressHandoff = memoryKey<string>('block-address')

@@ -5,6 +5,7 @@
 // When lists the host and header conditions that select an endpoint among
 // those sharing its method and path. Conditions never grant access.
 import type { Frame, Referrer } from './contract'
+import type { Override, Policy } from './api'
 export interface When {
   hosts?: string[]
   headers?: { name: string; value: string }[]
@@ -74,4 +75,14 @@ export function corsRule(cors: Cors | undefined): string | null {
 // addressRule describes an API's allow list in words, or null without one.
 export function addressRule(ranges: string[] | undefined): string | null {
   return ranges?.length ? `Only from ${ranges.join(', ')}` : null
+}
+
+// overrideChange says in words what an override does to the base policy.
+export function overrideChange(o: Pick<Override, 'type' | 'control' | 'operation' | 'role' | 'count'>, policy?: Policy): string {
+  if (o.control === 'rate') {
+    const base = policy?.operations.find((op) => op.id === o.operation)?.rate?.count
+    return `${o.operation} limited to ${o.count} requests per window${base !== undefined ? ` (policy: ${base})` : ''}`
+  }
+  if (o.control === 'permit') return `${o.role} ${o.type === 'exception' ? 'may' : 'may not'} call ${o.operation}`
+  return `${o.operation} blocked for everyone`
 }
