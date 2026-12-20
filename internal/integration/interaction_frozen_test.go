@@ -59,9 +59,11 @@ func TestMigrateFromVersionThree(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	loadVersion3(t, e.Database)
 	before := map[string][]string{}
-	for _, table := range []string{"override", "revision", "base", "candidate", "administrator", "enrolment", "activation", "transition"} {
+	for _, table := range []string{"override", "revision", "base", "candidate", "administrator", "enrolment", "activation", "transition", "deployment"} {
 		before[table] = gatewaytest.QueryRows(t, e.Database, `SELECT * FROM `+table+` ORDER BY rowid`)
 	}
+	identityQuery := `SELECT id, installation, mode, recovery_episode FROM deployment`
+	identity := gatewaytest.QueryRows(t, e.Database, identityQuery)
 	expectVersion3 := func(stage string) {
 		t.Helper()
 		db := gatewaytest.Inspect(t, e.Database)
@@ -118,6 +120,14 @@ func TestMigrateFromVersionThree(t *testing.T) {
 			after = gatewaytest.QueryRows(t, e.Database, `SELECT id, kind, actor, target, expected, digest, outcome, reason, result_revision, result_candidate, committed_at, published_at, published_by, audited_at FROM transition ORDER BY rowid`)
 			if len(after) != len(rows)+1 || !slices.Equal(after[:len(rows)], rows) {
 				t.Fatalf("transitions after the migration:\n%v", after)
+			}
+			continue
+		}
+		if table == "deployment" {
+			// The migration's own commit may advance high_water; the identity stays.
+			after = gatewaytest.QueryRows(t, e.Database, identityQuery)
+			if !slices.Equal(after, identity) {
+				t.Fatalf("deployment identity changed by the migration:\n%v\n%v", identity, after)
 			}
 			continue
 		}

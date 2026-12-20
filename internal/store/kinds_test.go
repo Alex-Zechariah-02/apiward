@@ -20,6 +20,7 @@ import (
 
 // storedKinds parses the package's non-test source and returns the literal
 // value of every top-level constant whose name starts with Kind.
+// A Kind it cannot read fails rather than skipping it: a missed kind is unclassified.
 func storedKinds(t *testing.T) []string {
 	t.Helper()
 	entries, err := os.ReadDir(".")
@@ -51,11 +52,16 @@ func storedKinds(t *testing.T) []string {
 					values = v.Values
 				}
 				for i, ident := range v.Names {
-					if !strings.HasPrefix(ident.Name, "Kind") || i >= len(values) {
+					if !strings.HasPrefix(ident.Name, "Kind") {
+						continue
+					}
+					if i >= len(values) {
+						t.Errorf("%s: missing value; write it as one string literal", ident.Name)
 						continue
 					}
 					lit, ok := values[i].(*ast.BasicLit)
 					if !ok || lit.Kind != token.STRING {
+						t.Errorf("%s: write it as one string literal", ident.Name)
 						continue
 					}
 					value, err := strconv.Unquote(lit.Value)
@@ -66,6 +72,9 @@ func storedKinds(t *testing.T) []string {
 				}
 			}
 		}
+	}
+	if len(kinds) == 0 {
+		t.Fatal("no Kind constants found")
 	}
 	return kinds
 }
