@@ -62,7 +62,7 @@ func TestSecurityLogSearchOutcomeUnknown(t *testing.T) {
 		t.Fatalf("unfiltered search = %+v, want one unknown item for %s at stage forward", all.Items, ref)
 	}
 
-	onlyUnknown, err := Search(t.Context(), []string{path}, nil, Query{decision: "unknown"}, 50, PageScan)
+	onlyUnknown, err := Search(t.Context(), []string{path}, nil, Query{Filter: Filter{decision: "unknown"}}, 50, PageScan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestSecurityLogSearchOutcomeUnknown(t *testing.T) {
 		t.Fatalf("decision=unknown = %+v, want %s", onlyUnknown.Items, ref)
 	}
 
-	onlyRefused, err := Search(t.Context(), []string{path}, nil, Query{decision: "refused"}, 50, PageScan)
+	onlyRefused, err := Search(t.Context(), []string{path}, nil, Query{Filter: Filter{decision: "refused"}}, 50, PageScan)
 	if err != nil {
 		t.Fatal(err)
 	}

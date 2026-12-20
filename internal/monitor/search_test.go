@@ -127,11 +127,11 @@ func TestSecurityLogSearch(t *testing.T) {
 		query Query
 		want  []string
 	}{
-		{Query{ref: fmt.Sprintf("%032x", 7)}, []string{"7"}},
-		{Query{subject: "user-1"}, []string{"a", "7", "4", "1"}},
-		{Query{decision: "refused"}, []string{"c", "a", "8", "6", "4", "2"}},
+		{Query{Filter: Filter{ref: fmt.Sprintf("%032x", 7)}}, []string{"7"}},
+		{Query{Filter: Filter{subject: "user-1"}}, []string{"a", "7", "4", "1"}},
+		{Query{Filter: Filter{decision: "refused"}}, []string{"c", "a", "8", "6", "4", "2"}},
 		{Query{from: time.Date(2026, 11, 2, 9, 0, 5, 0, time.UTC), to: time.Date(2026, 11, 2, 9, 0, 8, 0, time.UTC)}, []string{"7", "6", "5"}},
-		{Query{operation: "other"}, []string{}},
+		{Query{Filter: Filter{operation: "other"}}, []string{}},
 	} {
 		result, err := Search(t.Context(), files, nil, tc.query, 100, PageScan)
 		if err != nil || !slices.Equal(refsOf(result.Items), tc.want) {

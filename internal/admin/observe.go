@@ -36,9 +36,8 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, who caller
 		adminError(w, http.StatusBadRequest, "bad_request", "")
 		return
 	}
-	ref, subject, operation, decision := query.Get("ref"), query.Get("subject"), query.Get("operation"), query.Get("decision")
-	validDecision := decision == "" || monitor.ValidDecision(decision)
-	if !knownQuery(query, "ref", "subject", "operation", "decision", "limit", "after") || !validDecision {
+	filter, failed := monitor.ParseFilter(query.Get)
+	if !knownQuery(query, "ref", "subject", "operation", "decision", "limit", "after") || failed != "" {
 		adminError(w, http.StatusBadRequest, "bad_request", "")
 		return
 	}
@@ -59,10 +58,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, who caller
 	// One match beyond the page says whether a next page exists.
 	matches := s.observations.Recent(func(event *monitor.Entry) bool {
 		return (after == 0 || event.Sequence() < after) &&
-			(ref == "" || event.RequestID == ref) &&
-			(subject == "" || event.Subject == subject) &&
-			(operation == "" || event.Operation == operation) &&
-			(decision == "" || event.Decision == decision)
+			filter.Match(event.RequestID, event.Subject, event.Operation, event.Decision)
 	}, limit+1)
 	items := []monitor.RequestView{}
 	next := ""

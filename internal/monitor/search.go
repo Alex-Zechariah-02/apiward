@@ -7,11 +7,9 @@ import (
 	"errors"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
-	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 const (
@@ -30,8 +28,8 @@ const (
 
 // Query holds the filters of one search. Empty filters match all.
 type Query struct {
-	ref, subject, operation, decision string
-	from, to                          time.Time
+	Filter
+	from, to time.Time
 }
 
 // auditRequestRecord reads a request's record through the record type
@@ -99,19 +97,10 @@ func ParseQuery(values map[string][]string) (Query, string) {
 		}
 		return ""
 	}
-	q := Query{ref: strings.ToLower(get(filterRef)), subject: get(filterSubject), operation: get(filterOperation), decision: get(filterDecision)}
-	// No record holds a longer value, so a longer filter could match nothing.
-	if len(q.ref) > policy.MaxIDLength {
-		return q, filterRef
-	}
-	if len(q.subject) > policy.MaxSubjectLength {
-		return q, filterSubject
-	}
-	if len(q.operation) > policy.MaxIDLength {
-		return q, filterOperation
-	}
-	if q.decision != "" && !ValidDecision(q.decision) {
-		return q, filterDecision
+	f, failed := ParseFilter(get)
+	q := Query{Filter: f}
+	if failed != "" {
+		return q, failed
 	}
 	for _, field := range []struct {
 		name string
@@ -138,10 +127,7 @@ func (q Query) matches(view RequestView) bool {
 		}
 		return *value
 	}
-	return (q.ref == "" || view.RequestID == q.ref) &&
-		(q.subject == "" || text(view.Subject) == q.subject) &&
-		(q.operation == "" || text(view.Operation) == q.operation) &&
-		(q.decision == "" || view.Decision == q.decision) &&
+	return q.Match(view.RequestID, text(view.Subject), text(view.Operation), view.Decision) &&
 		(q.from.IsZero() || !view.Time.Before(q.from)) &&
 		(q.to.IsZero() || view.Time.Before(q.to))
 }
