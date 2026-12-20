@@ -36,6 +36,12 @@ type eviction struct {
 	seen uint64
 }
 
+type unreadable struct{ err error }
+
+func (u unreadable) Error() string { return "cannot be described: " + u.err.Error() }
+
+func (u unreadable) Unwrap() error { return u.err }
+
 // trim evicts until every bound holds or nothing is left to evict.
 func (r *archiver) trim() {
 	files, err := RotatedFiles(r.log.path, r.dir)
@@ -43,6 +49,7 @@ func (r *archiver) trim() {
 		slog.Error("listing security log files for eviction", "error", err)
 		return
 	}
+	kept := map[string]bool{}
 	for _, rule := range []struct {
 		reason string
 		pick   func([]RotatedFile, uint64) eviction
@@ -52,17 +59,24 @@ func (r *archiver) trim() {
 		{evictPressure, r.underPressure},
 	} {
 		for len(files) > 0 && r.ctx.Err() == nil {
-			picked := rule.pick(files, r.spaceSeen)
+			candidates := slices.DeleteFunc(slices.Clone(files), func(f RotatedFile) bool { return kept[f.Path()] })
+			picked := rule.pick(candidates, r.spaceSeen)
 			at := picked.at
 			if at < 0 {
 				break
 			}
-			if err := r.evict(files, at, rule.reason); err != nil {
-				slog.Error("evicting a security log file; retried at the next pass", "file", files[at].Name, "error", err)
+			index := slices.IndexFunc(files, func(f RotatedFile) bool { return f.Path() == candidates[at].Path() })
+			if err := r.evict(files, index, rule.reason); err != nil {
+				if _, ok := errors.AsType[unreadable](err); ok {
+					slog.Error("a security log file cannot be described; it stays and is retried at the next pass", "file", files[index].Name, "error", err)
+					kept[files[index].Path()] = true
+					continue
+				}
+				slog.Error("evicting a security log file; retried at the next pass", "file", files[index].Name, "error", err)
 				return
 			}
 			r.spaceSeen = picked.seen
-			files = slices.Delete(files, at, at+1)
+			files = slices.Delete(files, index, index+1)
 		}
 	}
 	r.sweep(files)
@@ -151,11 +165,11 @@ func (r *archiver) evict(files []RotatedFile, at int, reason string) error {
 	f := files[at]
 	e, err := describeStored(f)
 	if err != nil {
-		return err
+		return unreadable{err}
 	}
 	digest, err := fileDigest(f.Path())
 	if err != nil {
-		return err
+		return unreadable{err}
 	}
 	where := placeLive
 	if f.Archived {

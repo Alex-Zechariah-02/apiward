@@ -25,6 +25,7 @@ func TestConformanceScenarios(t *testing.T) {
 		"evicted-before-unlink": evictedBeforeUnlink,
 		"full-disk-while-down":  evictWhileDown,
 		"restart-at-eviction":   restartAtEviction,
+		"unreadable-file-kept":  unreadableFileKept,
 	}
 	c := loadConformance(t)
 	listed := map[string]bool{}
