@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -112,5 +113,50 @@ func fill(t *testing.T, v reflect.Value, at time.Time) {
 		reflect.Uintptr, reflect.Float32, reflect.Complex64, reflect.Complex128, reflect.Chan, reflect.Func, reflect.Interface,
 		reflect.Pointer, reflect.UnsafePointer:
 		t.Fatalf("no value for a field of kind %s", v.Kind())
+	}
+}
+
+// TestStagesUnmarshalRoundTrip decodes a record back into an Event: stage
+// results and override IDs survive, and a record with no stages key or a
+// stages null decodes to no stage results.
+func TestStagesUnmarshalRoundTrip(t *testing.T) {
+	t.Parallel()
+	var in Event
+	in.Stages[StageRoute] = StagePass
+	in.Stages[StageJWT] = StageReject
+	in.Overrides = []int64{7, 42}
+	data, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out Event
+	if err := json.Unmarshal(data, &out); err != nil {
+		t.Fatal(err)
+	}
+	want := in.Stages
+	for i, s := range want {
+		if s == "" {
+			want[i] = StageNotRun
+		}
+	}
+	if out.Stages != want {
+		t.Errorf("stages: got %v, want %v", out.Stages, want)
+	}
+	if !slices.Equal(out.Overrides, in.Overrides) {
+		t.Errorf("overrides: got %v, want %v", out.Overrides, in.Overrides)
+	}
+	var bare Event
+	if err := json.Unmarshal([]byte(`{"kind":"request.admitted"}`), &bare); err != nil {
+		t.Fatal(err)
+	}
+	if bare.Stages != (stages{}) {
+		t.Errorf("no stages key: got %v, want none", bare.Stages)
+	}
+	nulled := Event{Stages: in.Stages}
+	if err := json.Unmarshal([]byte(`{"stages":null}`), &nulled); err != nil {
+		t.Fatal(err)
+	}
+	if nulled.Stages != (stages{}) {
+		t.Errorf("stages null: got %v, want none", nulled.Stages)
 	}
 }

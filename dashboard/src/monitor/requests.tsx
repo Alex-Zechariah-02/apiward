@@ -1,7 +1,7 @@
 import { AccountLink, XRef } from '../shared/links'
 import { RequestLine, TableScroll, type Tone } from '../shared/ui'
 import { Time, Zone } from '../shared/time'
-import { decisionWords, stages, stepWords, type StepState } from '../shared/checks'
+import { checkResultState, decisionWords, requestChecks, stages, stepWords, type StepState } from '../shared/checks'
 import { Explain } from '../shared/explain'
 import { refAddress } from '../app/views'
 import type { RequestEvent } from '../shared/wire'
@@ -22,43 +22,44 @@ export const decisionTone: Record<RequestEvent['decision'], Tone> = {
 }
 
 // beforeRouting says the gateway decided a request before matching it to an
-// operation: it was refused on its form, or no policy could be captured (a
-// gateway that admits nothing). The event then names a later check, but none
-// of the checks ahead of it ran.
+// operation: it was refused on its form, or no policy could be captured.
 function beforeRouting(event: Pick<RequestEvent, 'stage' | 'decision' | 'operation'>): boolean {
   return event.decision !== 'allowed' && event.operation === null && event.stage !== 'route'
 }
 
-// pathStates says what happened at each of the gateway's checks: those ahead
-// of the deciding check passed, unless the request was decided before
-// routing; those after it were never reached.
-function pathStates(event: Pick<RequestEvent, 'stage' | 'decision' | 'operation'>): StepState[] {
-  const stop = stages.findIndex((s) => s.id === event.stage)
-  const early = beforeRouting(event)
-  return stages.map((_, n) => {
+// checkStates reads each check's recorded result from event.checks; records
+// written without check results show unrecorded for every check and never
+// infer results from the decision.
+function checkStates(event: Pick<RequestEvent, 'checks' | 'decision'>): StepState[] {
+  const { checks } = event
+  if (checks === null) return requestChecks.map(() => 'unrecorded')
+  return requestChecks.map((check) => {
+    if (check.id !== 'forward') return checkResultState[checks[check.id]]
+    if (checks.record !== 'PASS') return 'unreached'
     if (event.decision === 'allowed') return 'passed'
-    if (n === stop) return event.decision === 'refused' ? 'refused' : 'unknown'
-    if (n > stop) return 'unreached'
-    return early ? 'skipped' : 'passed'
+    return event.decision === 'refused' ? 'refused' : 'unknown'
   })
 }
 
 // DecisionPath shows the checks a request cleared, the one that decided it
 // and those it never reached.
-function DecisionPath({ event }: { event: Pick<RequestEvent, 'stage' | 'decision' | 'operation'> }) {
-  const states = pathStates(event)
+function DecisionPath({ event }: { event: Pick<RequestEvent, 'checks' | 'stage' | 'decision' | 'operation'> }) {
+  const states = checkStates(event)
   const allowed = event.decision === 'allowed'
   const early = beforeRouting(event)
   const name = stages.find((s) => s.id === event.stage)?.name ?? event.stage
   const cleared = states.filter((s) => s === 'passed').length
+  const summary = event.checks === null
+    ? 'Checks not recorded'
+    : allowed
+      ? 'Cleared every check'
+      : early
+        ? `Decided before routing, at ${name}`
+        : `Cleared ${cleared} checks, decided at ${name}`
   return (
     <span className="decision-path">
-      <span
-        className="dp-steps"
-        role="img"
-        aria-label={allowed ? 'Cleared every check' : early ? `Decided before routing, at ${name}` : `Cleared ${cleared} checks, decided at ${name}`}
-      >
-        {stages.map((s, n) => (
+      <span className="dp-steps" role="img" aria-label={summary}>
+        {requestChecks.map((s, n) => (
           <span key={s.id} className={`dp-step dp-${states[n] === 'skipped' ? 'unreached' : states[n]}`} title={`${s.name}: ${stepWords[states[n]]}`} />
         ))}
       </span>
@@ -136,17 +137,17 @@ export function CheckList({ event }: { event: RequestEvent }) {
   return (
     <>
       <ol className="path-steps" aria-label="The gateway's checks, in order">
-        {pathStates(event).map((state, n) => (
-          <li key={stages[n].id} className={`path-step dp-${state === 'skipped' ? 'unreached' : state}`}>
+        {checkStates(event).map((state, n) => (
+          <li key={requestChecks[n].id} className={`path-step dp-${state === 'skipped' ? 'unreached' : state}`}>
             <span className="path-bar" aria-hidden="true" />
             <span className="path-name">
-              <Explain term={stages[n].name} plain={stages[n].plain} technical={stages[n].technical} />
+              <Explain term={requestChecks[n].name} plain={requestChecks[n].plain} technical={requestChecks[n].technical} />
             </span>
             <span className="path-word">{stepWords[state]}</span>
           </li>
         ))}
       </ol>
-      {beforeRouting(event) ? <p className="hint">Decided before endpoint matching; earlier checks did not run.</p> : null}
+      {event.checks === null ? <p className="hint">This record was written before check results were recorded.</p> : null}
     </>
   )
 }

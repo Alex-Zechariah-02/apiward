@@ -164,15 +164,13 @@ func (q *request) linger(control *http.ResponseController) {
 }
 
 // forwarded records the outcome of a request that was handed to the
-// forwarder. The durable record leaves the stage results out: the admission
-// record of the same request holds them, and the decision tells FORWARD's.
+// forwarder. The outcome record keeps the stage results, so security-log
+// views of the forward carry them.
 func (q *request) forwarded(status int, decision, code string) {
 	q.event.Kind, q.event.Stage = audit.RequestForwarded, audit.StageName(audit.StageForward)
 	q.event.Decision, q.event.Status, q.event.Error = decision, status, code
 	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
-	outcome := q.event
-	clear(outcome.Stages[:])
-	q.event.Time = q.audit.Record(outcome)
+	q.event.Time = q.audit.Record(q.event)
 	q.outcome = outcomeRecorded
 	q.observations.Record(q.event)
 }

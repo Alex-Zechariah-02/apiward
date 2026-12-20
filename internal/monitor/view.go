@@ -32,7 +32,12 @@ type RequestView struct {
 	Stage         string    `json:"stage"`
 	Code          *string   `json:"code"`
 	Generation    string    `json:"generation"`
-	DurationMS    float64   `json:"duration_ms"`
+	// Checks is nil when the record kept no stage results, Version when it
+	// names no policy; TemporaryRules holds the sorted override IDs.
+	Checks         *CheckResults `json:"checks"`
+	Version        *int64        `json:"version"`
+	TemporaryRules []int64       `json:"temporary_rules"`
+	DurationMS     float64       `json:"duration_ms"`
 	// Upstream names the upstream the request was bound to; ForwardedPath is
 	// the path sent to it, only when the forward rule changed the path.
 	Upstream      *string `json:"upstream"`
@@ -101,6 +106,12 @@ type Entry struct {
 	// canonical: canonicalization passed, so the path can be matched again.
 	identityKnown bool
 	canonical     bool
+	// checks holds the recorded check results when hasChecks; version and
+	// overrides the base revision and temporary rules, sorted ascending.
+	hasChecks bool
+	checks    CheckResults
+	version   int64
+	overrides []int64
 }
 
 // newEntry keeps what the views need of a request's final event. Strings
@@ -116,6 +127,8 @@ func newEntry(event audit.Event) Entry {
 		}
 	}
 	stored := event.Truncated || len(event.Path) > audit.MaxLoggedPath || len(event.ForwardedPath) > audit.MaxLoggedPath
+	checks, hasChecks := checksFrom(event)
+	version, overrides := policyFrom(event)
 	e := Entry{
 		Time: event.Time, DurationMS: event.DurationMS, RequestID: event.RequestID, Method: method(event.Method),
 		Path: strings.Clone(audit.Cut(event.Path, keptPath)), Operation: event.Operation, API: event.API,
@@ -123,6 +136,7 @@ func newEntry(event audit.Event) Entry {
 		Upstream: event.Upstream, Decision: entryDecision, Stage: entryStage, Status: event.Status,
 		verified: len(event.Roles), modules: event.Modules, identityKnown: event.IdentityKnown(),
 		canonical: event.Stages[audit.StageCanonical] == audit.StagePass,
+		checks:    checks, hasChecks: hasChecks, version: version, overrides: overrides,
 		// stored is the record's truncation flag; applying the read-back rule
 		// to it makes a live view answer as its record will.
 		truncated: len(event.Path) > audit.MaxLoggedPath || (stored && len(event.Path) >= audit.MaxLoggedPath),
@@ -215,13 +229,23 @@ func View(event audit.Event) RequestView {
 // View projects the entry for a reader; the roles and path are copied, so
 // the reader may keep the view.
 func (e *Entry) View() RequestView {
-	return RequestView{
+	view := RequestView{
 		RequestID: e.RequestID, Time: e.Time, Method: e.Method, Path: audit.Cut(e.Path, audit.MaxLoggedPath),
 		Operation: OptionalString(e.Operation), API: OptionalString(e.API), Subject: OptionalString(e.Subject),
 		Roles: append([]string{}, e.roles[:e.verified]...), ClientAddress: e.ClientAddress, Decision: e.Decision,
 		Status: e.Status, Stage: e.Stage, Code: OptionalString(e.Code), Generation: e.Generation, DurationMS: e.DurationMS,
 		Upstream: OptionalString(e.Upstream), ForwardedPath: OptionalString(e.ForwardedPath), Modules: maps.Clone(e.modules), Truncated: e.truncated,
+		TemporaryRules: append([]int64{}, e.overrides...),
 	}
+	if e.hasChecks {
+		checks := e.checks
+		view.Checks = &checks
+	}
+	if e.version > 0 {
+		version := e.version
+		view.Version = &version
+	}
+	return view
 }
 
 // Sequence is the request's position in the window, for paging.

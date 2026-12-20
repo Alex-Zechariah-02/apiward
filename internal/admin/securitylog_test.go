@@ -15,17 +15,29 @@ import (
 )
 
 // Client-chosen values cannot run as spreadsheet formulas in an export, and
-// the last column says the path was cut.
+// the last columns report truncation, check results and the policy.
 func TestSecurityLogCSV(t *testing.T) {
 	subject := "=HYPERLINK(1)"
+	checks := monitor.CheckResults{
+		Ingress: "PASS", Route: "REJECT", Access: "FAIL", Token: "NE", Blocked: "NA",
+		Role: "PASS", Rate: "REJECT", Validation: "FAIL", Record: "NE",
+	}
+	version := int64(4)
 	w := httptest.NewRecorder()
-	writeLogCSV(w, monitor.Result{Items: []monitor.RequestView{{RequestID: "r", Method: "-2+3", Path: "+1", Subject: &subject, Roles: []string{"-A"}, Truncated: true}}, Searched: []string{"audit.log"}}, nil, []string{}, true)
+	writeLogCSV(w, monitor.Result{Items: []monitor.RequestView{
+		{RequestID: "r", Method: "-2+3", Path: "+1", Subject: &subject, Roles: []string{"-A"}, Truncated: true},
+		{RequestID: "r2", Checks: &checks, Version: &version, TemporaryRules: []int64{2, 5}},
+	}, Searched: []string{"audit.log"}}, nil, []string{}, true)
 	body := w.Body.String()
 	if !strings.Contains(body, "'-2+3") || !strings.Contains(body, "'+1") || !strings.Contains(body, "'=HYPERLINK(1)") || !strings.Contains(body, "'-A") || w.Header().Get("X-Security-Log-Complete") != "true" {
 		t.Errorf("csv: %s %v", body, w.Header())
 	}
-	if lines := strings.Split(strings.TrimSpace(body), "\n"); !strings.HasSuffix(lines[0], ",path_truncated") || !strings.HasSuffix(lines[1], ",true") {
-		t.Errorf("csv path_truncated column: %s", body)
+	lines := strings.Split(strings.TrimSpace(body), "\n")
+	if !strings.HasSuffix(lines[0], ",path_truncated,checks,version,temporary_rules") || !strings.HasSuffix(lines[1], ",true,,,") {
+		t.Errorf("csv last columns: %s", body)
+	}
+	if !strings.HasSuffix(lines[2], ",PASS REJECT FAIL NE NA PASS REJECT FAIL NE,4,2 5") {
+		t.Errorf("csv checks, version, temporary_rules: %s", body)
 	}
 }
 

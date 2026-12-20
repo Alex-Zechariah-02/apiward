@@ -107,6 +107,18 @@ func appendStrings(b []byte, list []string) []byte {
 	return append(b, ']')
 }
 
+// appendInts appends a list of decimal integers.
+func appendInts(b []byte, list []int64) []byte {
+	b = append(b, '[')
+	for i, n := range list {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = strconv.AppendInt(b, n, 10)
+	}
+	return append(b, ']')
+}
+
 // appendStringMap appends a map of strings, keys sorted as encoding/json sorts them.
 func appendStringMap(b []byte, m map[string]string) []byte {
 	b = append(b, '{')

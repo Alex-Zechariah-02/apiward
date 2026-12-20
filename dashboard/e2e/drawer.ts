@@ -15,6 +15,8 @@ export interface RequestRecord {
   decision: string
   status: number
   generation: string
+  version: number | null
+  temporary_rules: number[]
 }
 
 // full is a time in the full form: 24-hour, day first, with its zone.

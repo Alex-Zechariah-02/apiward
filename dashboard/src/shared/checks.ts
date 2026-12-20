@@ -2,6 +2,7 @@
 // vocabulary for their results and an explanation of each check.
 
 import type { Control, Decision, Permission, Stage, Unchecked } from './contract'
+import type { CheckResult, CheckResults } from './wire'
 
 export type { Decision, Stage }
 
@@ -12,6 +13,13 @@ interface Check {
   plain: string
   // technical says how it works and what the gateway answers when it refuses.
   technical: string
+}
+
+const ingressCheck = {
+  id: 'ingress' as const,
+  name: 'Ingress',
+  plain: 'The gateway checks that the request is well-formed, within the size limit, and not from a blocked address before matching a route.',
+  technical: 'Request form, canonical path, global body ceiling, in-flight limit and blocked-address list. Refusals: 400, 403 address_blocked, 413, 503 overloaded.',
 }
 
 export const stages: Check[] = [
@@ -71,8 +79,25 @@ export const stages: Check[] = [
   },
 ]
 
+// The checks shown for one request, in gateway order: the nine recorded checks
+// of event.checks followed by forwarding.
+export interface RequestCheck {
+  id: keyof CheckResults | 'forward'
+  name: string
+  plain: string
+  technical: string
+}
+
+export const requestChecks: RequestCheck[] = [
+  ingressCheck,
+  ...stages.map((stage) => ({
+    ...stage,
+    id: (stage.id === 'permit' ? 'role' : stage.id) as keyof CheckResults | 'forward',
+  })),
+]
+
 // The result of one check for one request, in the same words on every page.
-export type StepState = 'passed' | 'refused' | 'unknown' | 'skipped' | 'unreached' | 'inapplicable'
+export type StepState = 'passed' | 'refused' | 'unknown' | 'skipped' | 'unreached' | 'inapplicable' | 'unrecorded'
 
 export const stepWords: Record<StepState, string> = {
   passed: 'Passed',
@@ -81,6 +106,15 @@ export const stepWords: Record<StepState, string> = {
   skipped: 'Not Checked',
   unreached: 'Not Reached',
   inapplicable: 'Not Applicable',
+  unrecorded: 'Not Recorded',
+}
+
+export const checkResultState: Record<CheckResult, StepState> = {
+  PASS: 'passed',
+  REJECT: 'refused',
+  FAIL: 'unknown',
+  NE: 'unreached',
+  NA: 'inapplicable',
 }
 
 // The outcome of a whole request: failed is the gateway's own error,

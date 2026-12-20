@@ -168,7 +168,7 @@
 
 .path-steps {
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-columns: repeat(10, minmax(0, 1fr));
   gap: 6px;
   margin: 0 0 20px;
   padding: 0;
@@ -217,7 +217,9 @@
   font-weight: 600;
 }
 
-.path-step.dp-unreached .path-name {
+.path-step.dp-unreached .path-name,
+.path-step.dp-inapplicable .path-name,
+.path-step.dp-unrecorded .path-name {
   color: var(--ink-3);
   font-weight: 500;
 }

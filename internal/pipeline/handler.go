@@ -146,7 +146,7 @@ func (h *Handler) capture(q *request, r *http.Request) (*compile.Generation, str
 		return nil, "", false
 	}
 	q.keys = h.authority.Keys()
-	q.event.Generation, q.event.Profile = g.ID(), g.Profile()
+	q.event.Generation, q.event.Profile, q.event.Revision, q.event.Overrides = g.ID(), g.Profile(), g.Revision(), g.Overrides()
 	q.pass(audit.StageCapture)
 	fault.SignalCapture(r.URL.Path, g.ID())
 

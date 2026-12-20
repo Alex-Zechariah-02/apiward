@@ -153,6 +153,10 @@ func appendRecord(b []byte, e *Event) []byte {
 		b = append(b, `,"override":`...)
 		b = strconv.AppendInt(b, int64(e.Override), 10)
 	}
+	if len(e.Overrides) > 0 {
+		b = append(b, `,"overrides":`...)
+		b = appendInts(b, e.Overrides)
+	}
 	if e.Target != "" {
 		b = append(b, `,"target":`...)
 		b = appendString(b, e.Target)

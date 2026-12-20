@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -64,4 +65,35 @@ func (g *Generation) identify() string {
 	// 48 bits tell apart the generations one deployment ever publishes; the
 	// label already names the revision and overrides.
 	return fmt.Sprintf("%s-%s", label.String(), hex.EncodeToString(sum.Sum(nil))[:12])
+}
+
+// ParseGeneration reads a label written by identify back into its base
+// revision and override ids; ok is false when id has any other form.
+func ParseGeneration(id string) (revision int64, overrides []int64, ok bool) {
+	label, suffix, found := strings.Cut(id, "-")
+	if !found || suffix == "" {
+		return 0, nil, false
+	}
+	rest, found := strings.CutPrefix(label, "r")
+	if !found {
+		return 0, nil, false
+	}
+	revText, oText, withO := strings.Cut(rest, "+o")
+	// 63 bits keeps the value inside int64.
+	rev, err := strconv.ParseUint(revText, 10, 63)
+	if err != nil || rev == 0 {
+		return 0, nil, false
+	}
+	revision = int64(rev)
+	if !withO {
+		return revision, nil, true
+	}
+	for num := range strings.SplitSeq(oText, ".") {
+		n, err := strconv.ParseUint(num, 10, 63)
+		if err != nil || n == 0 {
+			return 0, nil, false
+		}
+		overrides = append(overrides, int64(n))
+	}
+	return revision, overrides, true
 }

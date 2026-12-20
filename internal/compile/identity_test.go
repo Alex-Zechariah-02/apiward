@@ -33,3 +33,36 @@ func TestRelabelKeepsItsOverrides(t *testing.T) {
 		t.Fatalf("overrides %v after a write to the returned copy, want [4 5]", got)
 	}
 }
+
+// A label identify writes parses back into the same revision and overrides;
+// strings outside the label grammar are refused.
+func TestParseGeneration(t *testing.T) {
+	t.Parallel()
+	g, err := Compile(benchPolicy(1), 1, time.Time{}, policy.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := []struct {
+		id        string
+		revision  int64
+		overrides []int64
+	}{
+		{g.ID(), 1, nil},
+		{g.Relabel(2, []int64{4, 5}).ID(), 2, []int64{4, 5}},
+	}
+	for _, tc := range valid {
+		revision, overrides, ok := ParseGeneration(tc.id)
+		if !ok {
+			t.Fatalf("ParseGeneration(%q) rejected a label from identify", tc.id)
+		}
+		if revision != tc.revision || !slices.Equal(overrides, tc.overrides) {
+			t.Fatalf("ParseGeneration(%q) = (%d, %v), want (%d, %v)",
+				tc.id, revision, overrides, tc.revision, tc.overrides)
+		}
+	}
+	for _, id := range []string{"", "r1", "r0-abc", "r1+o-abc", "r1+o0-abc", "garbage"} {
+		if _, _, ok := ParseGeneration(id); ok {
+			t.Fatalf("ParseGeneration(%q) accepted an invalid label", id)
+		}
+	}
+}

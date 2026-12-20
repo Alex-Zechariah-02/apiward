@@ -5,6 +5,7 @@ package audit
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -139,13 +140,14 @@ type Event struct {
 	Deadline       time.Time `json:"deadline,omitzero"`
 	// A temporary override's events name it, the control and target it
 	// governs and its expiry time.
-	Override int64     `json:"override,omitempty"`
-	Target   string    `json:"target,omitempty"`
-	Expires  time.Time `json:"expires_at,omitzero"`
-	Reason   string    `json:"reason,omitempty"`
-	Lost     uint64    `json:"lost,omitempty"`
-	File     string    `json:"file,omitempty"`   // audit file named by audit.* events
-	Offset   int64     `json:"offset,omitempty"` // start of an incomplete record
+	Override  int64     `json:"override,omitempty"`
+	Overrides []int64   `json:"overrides,omitempty"`
+	Target    string    `json:"target,omitempty"`
+	Expires   time.Time `json:"expires_at,omitzero"`
+	Reason    string    `json:"reason,omitempty"`
+	Lost      uint64    `json:"lost,omitempty"`
+	File      string    `json:"file,omitempty"`   // audit file named by audit.* events
+	Offset    int64     `json:"offset,omitempty"` // start of an incomplete record
 	// An evicted file's size, SHA-256 and the times of its first and last
 	// records; an ingress summary's interval and counts per reason and per
 	// client address.
@@ -233,6 +235,24 @@ const stagesSize = 256
 // not run.
 func (s stages) MarshalJSON() ([]byte, error) {
 	return s.appendJSON(make([]byte, 0, stagesSize)), nil
+}
+
+// UnmarshalJSON reads the stage results MarshalJSON wrote; a stage absent
+// from the object stays not run, and JSON null clears the set.
+func (s *stages) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*s = stages{}
+		return nil
+	}
+	var results map[string]string
+	if err := json.Unmarshal(data, &results); err != nil {
+		return err
+	}
+	*s = stages{}
+	for i, name := range stageNames() {
+		s[i] = results[name]
+	}
+	return nil
 }
 
 // appendJSON appends what MarshalJSON writes; the record encoder calls it

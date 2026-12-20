@@ -89,7 +89,7 @@ func TestFetchEventsAndTraffic(t *testing.T) {
 		t.Fatalf("lookup: %s (%v)", body, err)
 	}
 	event := page.Items[0]
-	wantKeys := []string{"request_id", "time", "method", "path", "operation", "api", "subject", "roles", "client_address", "decision", "status", "stage", "code", "generation", "duration_ms", "upstream", "forwarded_path"}
+	wantKeys := []string{"request_id", "time", "method", "path", "operation", "api", "subject", "roles", "client_address", "decision", "status", "stage", "code", "generation", "checks", "version", "temporary_rules", "duration_ms", "upstream", "forwarded_path"}
 	if len(event) != len(wantKeys) {
 		t.Errorf("event fields: %v", event)
 	}

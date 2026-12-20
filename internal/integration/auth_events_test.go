@@ -54,7 +54,7 @@ func TestAuthenticationEvents(t *testing.T) {
 		}},
 		{"permitted", http.MethodPost, "/a/item", `{"n":1}`, aliceToken, 1, []expected{
 			{"request.admitted", "AUDIT", "", "alice", "", 0, gatewaytest.Unrated(gatewaytest.ExpectedStages(append(routed, "JWT", "RBAC", "BODY", "VALIDATION", "AUDIT"), "", ""))},
-			{"request.forwarded", "FORWARD", "", "alice", "", http.StatusOK, nil},
+			{"request.forwarded", "FORWARD", "", "alice", "", http.StatusOK, gatewaytest.Unrated(gatewaytest.ExpectedStages(append(routed, "JWT", "RBAC", "BODY", "VALIDATION", "AUDIT", "BIND"), "", ""))},
 		}},
 		{"denied public operation", http.MethodGet, "/d", "", aliceToken, 0, []expected{
 			{"request.rejected", "ACCESS", "", "", "forbidden", http.StatusForbidden, gatewaytest.ExpectedStages(routed[:4], "ACCESS", audit.StageReject)},

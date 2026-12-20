@@ -32,22 +32,14 @@ type Query struct {
 	from, to time.Time
 }
 
-// auditRequestRecord reads a request's record through the record type
-// itself, so the reader and the writer share one definition. The stage
-// results are left undecoded: views do not show them.
-type auditRequestRecord struct {
-	audit.Event
-	Stages json.RawMessage `json:"stages"`
-}
-
 // decodeRecord decodes a request's record; a record of a newer schema than
 // this gateway writes, or without a request ID, is unreadable.
 func decodeRecord(line []byte) (audit.Event, bool) {
-	var record auditRequestRecord
-	if json.Unmarshal(line, &record) != nil || record.RequestID == "" || record.Schema > audit.EventSchema {
+	var event audit.Event
+	if json.Unmarshal(line, &event) != nil || event.RequestID == "" || event.Schema > audit.EventSchema {
 		return audit.Event{}, false
 	}
-	return record.Event, true
+	return event, true
 }
 
 // Cursor is where a search stopped: lines before offset in the

@@ -7,6 +7,21 @@ import type { Decision, Stage } from './checks'
 import { bad, bool, decodeArray, isRecord, nullableStr, num, ok, optStr, str, strArray, type Decoded, type Decoder } from './decode'
 
 // Request events as the gateway records them.
+export const checkResults = ['PASS', 'REJECT', 'FAIL', 'NE', 'NA'] as const
+export type CheckResult = (typeof checkResults)[number]
+
+export interface CheckResults {
+  ingress: CheckResult
+  route: CheckResult
+  access: CheckResult
+  token: CheckResult
+  blocked: CheckResult
+  role: CheckResult
+  rate: CheckResult
+  validation: CheckResult
+  record: CheckResult
+}
+
 export interface RequestEvent {
   request_id: string
   time: string
@@ -22,6 +37,9 @@ export interface RequestEvent {
   stage: Stage
   code: string | null
   generation: string
+  checks: CheckResults | null
+  version: number | null
+  temporary_rules: number[]
   duration_ms: number
   // The service address the request was bound to, and the path sent to it
   // when the endpoint's forward rule changed it.
@@ -54,6 +72,7 @@ export interface Traffic {
 
 const decisionSet = new Set<string>(decisions)
 const stageSet = new Set<string>(stages)
+const checkResultSet = new Set<string>(checkResults)
 
 function isDecision(raw: unknown): raw is Decision {
   return typeof raw === 'string' && decisionSet.has(raw)
@@ -61,6 +80,35 @@ function isDecision(raw: unknown): raw is Decision {
 
 function isStage(raw: unknown): raw is Stage {
   return typeof raw === 'string' && stageSet.has(raw)
+}
+
+function isCheckResult(raw: unknown): raw is CheckResult {
+  return typeof raw === 'string' && checkResultSet.has(raw)
+}
+
+function decodeCheckResults(raw: unknown): Decoded<CheckResults | null> {
+  if (raw === null) return ok(null)
+  if (!isRecord(raw)) return bad
+  const { ingress, route, access, token, blocked, role, rate, validation, record } = raw
+  if (
+    !isCheckResult(ingress) || !isCheckResult(route) || !isCheckResult(access) ||
+    !isCheckResult(token) || !isCheckResult(blocked) || !isCheckResult(role) ||
+    !isCheckResult(rate) || !isCheckResult(validation) || !isCheckResult(record)
+  ) return bad
+  return ok({ ingress, route, access, token, blocked, role, rate, validation, record })
+}
+
+function decodeNullableInt(raw: unknown): Decoded<number | null> {
+  if (raw === null) return ok(null)
+  const n = num(raw)
+  return n !== undefined && Number.isInteger(n) ? ok(n) : bad
+}
+
+function decodeIntArray(raw: unknown): Decoded<number[]> {
+  return decodeArray(raw, (item) => {
+    const n = num(item)
+    return n !== undefined && Number.isInteger(n) ? ok(n) : bad
+  })
 }
 
 function optNullableStr(raw: unknown): Decoded<string | null | undefined> {
@@ -75,17 +123,20 @@ export const decodeRequestEvent: Decoder<RequestEvent> = (raw) => {
   const status = num(raw.status), duration_ms = num(raw.duration_ms)
   const operation = nullableStr(raw.operation), api = nullableStr(raw.api), subject = nullableStr(raw.subject), code = nullableStr(raw.code)
   const roles = strArray(raw.roles), upstream = optNullableStr(raw.upstream), forwarded_path = optNullableStr(raw.forwarded_path)
+  const checks = decodeCheckResults(raw.checks), version = decodeNullableInt(raw.version), temporary_rules = decodeIntArray(raw.temporary_rules)
   if (
     request_id === undefined || time === undefined || method === undefined || path === undefined ||
     client_address === undefined || generation === undefined || status === undefined || duration_ms === undefined ||
     !isDecision(raw.decision) || !isStage(raw.stage) ||
-    !operation.ok || !api.ok || !subject.ok || !code.ok || !roles.ok || !upstream.ok || !forwarded_path.ok
+    !operation.ok || !api.ok || !subject.ok || !code.ok || !roles.ok || !upstream.ok || !forwarded_path.ok ||
+    !checks.ok || !version.ok || !temporary_rules.ok
   ) return bad
   if (raw.path_truncated !== undefined && raw.path_truncated !== true) return bad
   return ok({
     request_id, time, method, path, operation: operation.value, api: api.value, subject: subject.value,
     roles: roles.value, client_address, decision: raw.decision, status, stage: raw.stage, code: code.value,
-    generation, duration_ms, upstream: upstream.value, forwarded_path: forwarded_path.value,
+    generation, checks: checks.value, version: version.value, temporary_rules: temporary_rules.value,
+    duration_ms, upstream: upstream.value, forwarded_path: forwarded_path.value,
     path_truncated: raw.path_truncated,
   })
 }

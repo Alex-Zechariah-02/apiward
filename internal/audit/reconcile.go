@@ -30,6 +30,10 @@ type scanned struct {
 	Method        string    `json:"method"`
 	Path          string    `json:"path"`
 	ClientAddress string    `json:"client_address"`
+	Generation    string    `json:"generation"`
+	Revision      int64     `json:"revision"`
+	Overrides     []int64   `json:"overrides"`
+	Stages        stages    `json:"stages"`
 }
 
 // closedTail checks whether file's first end bytes are empty or end with
@@ -103,7 +107,8 @@ func (a *AuditLog) reconcile(incomplete int64, files ...RotatedFile) error {
 	if !closed {
 		for _, r := range pending {
 			event := Event{Kind: RequestUnknown, RequestID: r.RequestID, Decision: DecisionUnknown, Operation: r.Operation, API: r.API,
-				Subject: r.Subject, Method: r.Method, Path: r.Path, ClientAddress: r.ClientAddress, Reason: "unclean_stop"}
+				Subject: r.Subject, Method: r.Method, Path: r.Path, ClientAddress: r.ClientAddress, Reason: "unclean_stop",
+				Generation: r.Generation, Revision: r.Revision, Overrides: r.Overrides, Stages: r.Stages}
 			a.startup = append(a.startup, &auditEntry{event: a.stamp(event)})
 		}
 		counts := map[string]uint64{"outcome_unknown": uint64(len(pending))}

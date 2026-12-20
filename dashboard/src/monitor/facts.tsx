@@ -10,21 +10,10 @@ import { reasonOf } from '../shared/checks'
 // The facts of one request in the request drawer: what the gateway recorded,
 // each fact linked to the page where it lives.
 
-// versionOf reads the version and temporary rules a generation was built
-// from ("r6+o1.2-…"); the generation itself stays secondary text. An empty
-// generation is no active policy; any other form is unreadable, never "none".
-type Built = { kind: 'none' } | { kind: 'unreadable' } | { kind: 'version'; version: string; rules: string[] }
-function versionOf(generation: string): Built {
-  if (generation === '') return { kind: 'none' }
-  const match = /^r(\d+)(?:\+o([\d.]+))?-/.exec(generation)
-  return match ? { kind: 'version', version: match[1], rules: match[2]?.split('.') ?? [] } : { kind: 'unreadable' }
-}
-
 // RequestFacts is what the gateway recorded about one request, each fact
 // linked to the page where it lives.
 export function RequestFacts(props: { event: RequestEvent; blocked: boolean; unread?: Reply<unknown>; block?: () => void; blockAddress?: () => void }) {
   const { event, blocked, unread, block, blockAddress } = props
-  const policy = versionOf(event.generation)
   return (
     <>
       <p className="drawer-outcome">
@@ -77,20 +66,21 @@ export function RequestFacts(props: { event: RequestEvent; blocked: boolean; unr
         <div className="fact">
           <dt>Policy Version</dt>
           <dd>
-            {policy.kind === 'version' ? (
+            {event.version !== null ? (
               <>
-                <XRef view="versions" focus={{ version: policy.version }}>
-                  Version {policy.version}
+                <XRef view="versions" focus={{ version: String(event.version) }}>
+                  Version {event.version}
                 </XRef>
-                {policy.rules.length ? ` with temporary rule${policy.rules.length > 1 ? 's' : ''} ${policy.rules.join(', ')}` : ''}
-                <code className="cell-sub soft">{event.generation}</code>
-              </>
-            ) : policy.kind === 'unreadable' ? (
-              <>
-                Unreadable version <code className="cell-sub soft">{event.generation}</code>
+                {event.temporary_rules.length
+                  ? ` with temporary rule${event.temporary_rules.length > 1 ? 's' : ''} ${event.temporary_rules.join(', ')}`
+                  : ''}
+                {event.generation ? <code className="cell-sub soft">{event.generation}</code> : null}
               </>
             ) : (
-              'None (no active policy)'
+              <>
+                None (no active policy)
+                {event.generation ? <code className="cell-sub soft">{event.generation}</code> : null}
+              </>
             )}
           </dd>
         </div>

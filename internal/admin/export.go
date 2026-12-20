@@ -21,8 +21,8 @@ type column struct {
 // The names and order are fixed, because a spreadsheet or script reads the
 // export by column; a new column is added last. Methods, paths, account IDs
 // and roles come from clients, so they pass through safeCell.
-func securityLogColumns() [16]column {
-	return [16]column{
+func securityLogColumns() [19]column {
+	return [19]column{
 		{"time", func(v monitor.RequestView) string { return v.Time.UTC().Format(time.RFC3339Nano) }},
 		{"request_id", func(v monitor.RequestView) string { return v.RequestID }},
 		{"decision", func(v monitor.RequestView) string { return v.Decision }},
@@ -43,6 +43,26 @@ func securityLogColumns() [16]column {
 				return "true"
 			}
 			return ""
+		}},
+		{"checks", func(v monitor.RequestView) string {
+			if v.Checks == nil {
+				return ""
+			}
+			values := v.Checks.Values()
+			return strings.Join(values[:], " ")
+		}},
+		{"version", func(v monitor.RequestView) string {
+			if v.Version == nil {
+				return ""
+			}
+			return strconv.FormatInt(*v.Version, 10)
+		}},
+		{"temporary_rules", func(v monitor.RequestView) string {
+			ids := make([]string, len(v.TemporaryRules))
+			for i, id := range v.TemporaryRules {
+				ids[i] = strconv.FormatInt(id, 10)
+			}
+			return strings.Join(ids, " ")
 		}},
 	}
 }

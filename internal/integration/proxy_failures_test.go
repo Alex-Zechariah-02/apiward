@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
@@ -131,7 +132,8 @@ func TestUpstreamFailuresAreContained(t *testing.T) {
 		if outcome == nil {
 			t.Fatal("no outcome event for the aborted response")
 		}
-		if outcome["decision"] != "upstream_failure" || outcome["error"] != "upstream_incomplete" || outcome["stages"] != nil {
+		if outcome["decision"] != "upstream_failure" || outcome["error"] != "upstream_incomplete" ||
+			stagesOf(t, outcome)["AUDIT"] != audit.StagePass || stagesOf(t, outcome)["BIND"] != audit.StagePass {
 			t.Fatalf("outcome event %v", outcome)
 		}
 	})
