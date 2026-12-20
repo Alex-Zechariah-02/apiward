@@ -1,5 +1,6 @@
-// Read-only questions to the gateway end with what asked them: an Access
-// Checker question when its form changes, a temporary-rule validation and an
+// Read-only questions to the gateway: an Access Checker question asks about
+// the path typed for a prefix endpoint. Each question ends with what asked
+// it: an Access Checker question when its form changes, a temporary-rule validation and an
 // impact preview when the page is left, and the keep dialog's check when it is
 // cancelled. Each is held before it reaches the gateway, so only the page can
 // end it.
@@ -29,6 +30,19 @@ test.describe.serial('questions', () => {
     await held(admin, /\/admin\/access-check$/, () => admin.getByRole('button', { name: 'Check Access' }).click())
     await admin.getByLabel('Role', { exact: true }).selectOption('OPERATIONS')
     await aborted(admin)
+  })
+
+  test('the Access Checker checks the path typed for a prefix endpoint, and names the endpoint another path reaches', async () => {
+    await go(admin, 'Access Checker')
+    await admin.getByLabel('Endpoint', { exact: true }).selectOption('inventory.item')
+    const path = admin.getByLabel('Path', { exact: true })
+    await expect(path).toHaveValue('/inventory/items/example')
+    await path.fill('/inventory/items/ITM-001')
+    await admin.getByRole('button', { name: 'Check Access' }).click()
+    await expect(admin.getByRole('region', { name: /^Allowed/ })).toContainText('A public endpoint: anyone may call it.')
+    await path.fill('/inventory/merchants/MER-001')
+    await admin.getByRole('button', { name: 'Check Access' }).click()
+    await expect(admin.getByText('This path reaches endpoint inventory.merchant first. Type a path that only the chosen endpoint matches.')).toBeVisible()
   })
 
   test('leaving the page aborts a temporary-rule validation still on its way', async () => {

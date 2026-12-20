@@ -7,7 +7,7 @@ import type { Mutation } from '../../shared/hooks'
 import { changes, copy, remove, splitKey, type BoxKey, type DesignerDraft } from './model'
 import { Confirm } from '../../shared/dialogs'
 import { candidateSaveRequest } from '../candidates'
-import type { Staged } from './panels'
+import type { Staged } from '../../shared/api'
 import { controlWords } from '../../shared/checks'
 
 // SaveDialog confirms saving the draft as a draft change, listing what it changes.

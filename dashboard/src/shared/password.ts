@@ -1,4 +1,4 @@
-// The gateway's password rule (internal/admin/password.go, validPassword),
+// The gateway's password rule (internal/admin/password.go, passwordProblem),
 // with its bounds from the generated contract. Forms check it
 // before sending; only the gateway checks its list of common passwords.
 

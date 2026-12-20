@@ -3,7 +3,7 @@
 // active version, then sent to the gateway to check and save.
 
 import { useContext, useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import type { Candidate, MutationRequest, Outcome, Revision } from '../shared/api'
+import type { MutationRequest, Revision, Staged } from '../shared/api'
 import { decodeStaged } from '../shared/decode'
 import { useMutation } from '../shared/hooks'
 import { Outcomes } from '../shared/register'
@@ -264,17 +264,17 @@ export function StageForm(props: {
           This answer is about the document you sent earlier, not the one in the editor now.
         </p>
       ) : null}
-      <MutationResult<{ receipt: Outcome; candidate: Candidate }>
+      <MutationResult<Staged>
         mutation={mutation}
         onRefresh={props.changed}
         success={(body) => (
           <>
             <p className="notice-title">
-              The gateway checked {moved ? 'the earlier document' : 'it'}: saved as draft change {body.candidate.id}. Nothing is active yet.
+              The gateway checked {moved ? 'the earlier document' : 'it'}: saved as draft change {body.saved}. Nothing is active yet.
             </p>
             <div className="actions">
-              <button type="button" className="btn" onClick={() => props.review(body.candidate.id)}>
-                Review Change {body.candidate.id}
+              <button type="button" className="btn" onClick={() => props.review(body.saved)}>
+                Review Change {body.saved}
               </button>
             </div>
             <Receipt outcome={body.receipt} />

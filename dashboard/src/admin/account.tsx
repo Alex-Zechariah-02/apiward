@@ -6,7 +6,8 @@ import type { Admin } from '../shared/http'
 import type { SessionInfo } from '../shared/api'
 import { anyBody, decodeSession } from '../shared/decode'
 import { useMutation } from '../shared/hooks'
-import { describedBy, Field, fieldError } from '../shared/ui'
+import { describedBy, Field } from '../shared/ui'
+import { message } from '../shared/messages'
 import { passwordHint, passwordLength } from '../shared/password'
 import { MutationResult } from '../shared/replies'
 import { PageHeader } from '../app/header'
@@ -25,14 +26,14 @@ export function Account(props: { admin: Admin; session: SessionInfo; signedOut: 
   const mutation = useMutation(props.admin, anyBody, () => undefined)
   const lastReply = mutation.phase.state === 'replied' ? mutation.phase.reply : undefined
   const lengthBad = passwordLength(next)
-  // With the length checked here, the gateway refuses a new password only
-  // when it is on its list of common passwords; the note lasts until it is changed.
-  const common = next === submitted && fieldError(lastReply, 'new_password') ? 'This password is too common. Choose another.' : undefined
-  const lengthError = lengthBad ?? common
+  // The gateway names why it refused the new password. The note lasts until
+  // the password is changed.
+  const refusal = next === submitted && lastReply?.kind === 'refused' && lastReply.field === 'new_password' ? message(lastReply.reason ?? lastReply.error) : undefined
+  const lengthError = lengthBad ?? (refusal && `${refusal.title}. ${refusal.action}`)
   const repeatError = repeat !== '' && repeat !== next ? 'The two passwords differ.' : undefined
-  // The client has already confirmed the session is live, so a 401 here can
-  // only mean the current password was wrong.
-  const currentError = lastReply?.kind === 'refused' && lastReply.status === 401 ? 'The current password is not correct.' : undefined
+  // Only a 401 that names the current password means it was wrong. A 401
+  // without a field is a session that ended, which the client handles.
+  const currentError = lastReply?.kind === 'refused' && lastReply.status === 401 && lastReply.field === 'current_password' ? 'The current password is not correct.' : undefined
 
   async function submit(event: FormEvent) {
     event.preventDefault()

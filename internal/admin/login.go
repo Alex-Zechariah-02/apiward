@@ -44,7 +44,7 @@ func (s *Server) handleEnrol(w http.ResponseWriter, r *http.Request) {
 		adminError(w, http.StatusBadRequest, "bad_request", "name")
 		return
 	}
-	if !validPassword(body.Password) {
+	if passwordProblem(body.Password) != "" {
 		adminError(w, http.StatusBadRequest, "bad_request", "password")
 		return
 	}
@@ -222,8 +222,8 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request, who call
 	if !decodeBody(w, r, maxAdminBody, &body) {
 		return
 	}
-	if !validPassword(body.New) {
-		adminError(w, http.StatusBadRequest, "bad_request", "new_password")
+	if problem := passwordProblem(body.New); problem != "" {
+		invalidField(w, "new_password", problem)
 		return
 	}
 	now := time.Now()
@@ -245,7 +245,7 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request, who call
 	s.releaseHashing()
 	if !verified {
 		try.failed(now)
-		s.refuse(w, r, http.StatusUnauthorized, "unauthenticated", "bad_credentials", &who)
+		s.refuseField(w, r, http.StatusUnauthorized, "unauthenticated", "bad_credentials", "current_password", &who)
 		return
 	}
 

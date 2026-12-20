@@ -6,7 +6,7 @@ import { decodeCandidate, decodeRevision } from '../shared/decode'
 import { useRereadWhen, useResource } from '../shared/hooks'
 import { useGatewayState } from '../shared/context'
 import { useQuestion } from '../shared/question'
-import { Badge, Field } from '../shared/ui'
+import { Badge, describedBy, Field } from '../shared/ui'
 import { uncheckedWords } from '../shared/checks'
 import { PageHeader } from '../app/header'
 import { Problem } from '../shared/replies'
@@ -20,6 +20,12 @@ const checkWords: Record<string, string> = {
   blocked: 'The account is on the blocked list.',
   role: 'None of these roles has permission for the endpoint.',
   forward: "The API's forward rule makes this path invalid, so it is never forwarded.",
+}
+
+// samplePath is the path a prefix endpoint is checked with until the
+// administrator types one: the prefix with "example" after it.
+function samplePath(target: string): string {
+  return target.endsWith('/*') ? target.slice(0, -1) + 'example' : ''
 }
 
 // conditionsOf is a request that meets an endpoint's host and header
@@ -41,10 +47,11 @@ export function AccessCheckView({ admin }: ViewProps) {
   const drafts = useValidatedCandidates(admin)
   useRereadWhen(state.version, drafts.refresh)
   const open = drafts.items
-  const [form, setFields] = useState<{ role: string; subject: string; endpoint: string; candidate: number | null }>({
+  const [form, setFields] = useState<{ role: string; subject: string; endpoint: string; path: string; candidate: number | null }>({
     role: '',
     subject: '',
     endpoint: '',
+    path: '',
     candidate: null,
   })
   // An answer is shown only while it answers the form as it stands: a changed
@@ -105,6 +112,13 @@ export function AccessCheckView({ admin }: ViewProps) {
   // The role asked about is one the chosen policy defines: a role kept from
   // another policy is neither shown nor sent.
   const role = document?.roles.some((r) => r.id === form.role) ? form.role : ''
+  const chosen = operations.find((op) => op.id === form.endpoint)
+  const pathError =
+    reply?.kind === 'refused' && reply.field === 'path'
+      ? reply.reached
+        ? `This path reaches endpoint ${reply.reached} first. Type a path that only the chosen endpoint matches.`
+        : 'This path reaches no endpoint. Type a path under the prefix.'
+      : undefined
 
   async function check(event: FormEvent) {
     event.preventDefault()
@@ -119,8 +133,10 @@ export function AccessCheckView({ admin }: ViewProps) {
           path: '/admin/access-check',
           body: {
             method: operation.method,
-            // A prefix endpoint is checked with a sample path inside it.
-            path: operation.target.endsWith('/*') ? operation.target.slice(0, -1) + 'example' : operation.target,
+            // A prefix endpoint is checked with the path typed for it. The
+            // gateway refuses a path that reaches another endpoint.
+            path: operation.target.endsWith('/*') ? form.path : operation.target,
+            operation: operation.id,
             roles: role ? [role] : [],
             subject: form.subject.trim() || null,
             candidate: form.candidate,
@@ -180,7 +196,13 @@ export function AccessCheckView({ admin }: ViewProps) {
           </select>
         </Field>
         <Field id={`${id}-endpoint`} label="Endpoint" wide>
-          <select id={`${id}-endpoint`} className="input" value={form.endpoint} onChange={(e) => setForm({ ...form, endpoint: e.target.value })} required>
+          <select
+            id={`${id}-endpoint`}
+            className="input"
+            value={form.endpoint}
+            onChange={(e) => setForm({ ...form, endpoint: e.target.value, path: samplePath(operations.find((op) => op.id === e.target.value)?.target ?? '') })}
+            required
+          >
             <option value="">Choose an endpoint</option>
             {operations.map((op) => (
               <option key={op.id} value={op.id}>
@@ -189,6 +211,11 @@ export function AccessCheckView({ admin }: ViewProps) {
             ))}
           </select>
         </Field>
+        {chosen?.target.endsWith('/*') ? (
+          <Field id={`${id}-path`} label="Path" hint={`A path under ${chosen.target.slice(0, -1)}. The gateway answers only for a path that reaches this endpoint.`} error={pathError}>
+            <input id={`${id}-path`} className="input mono" value={form.path} onChange={(e) => setForm({ ...form, path: e.target.value })} aria-describedby={describedBy(`${id}-path`, 'hint', pathError)} spellCheck={false} autoComplete="off" required />
+          </Field>
+        ) : null}
         <Field id={`${id}-subject`} label="Account (optional)">
           <input id={`${id}-subject`} className="input mono" value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} spellCheck={false} autoComplete="off" />
         </Field>

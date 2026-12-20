@@ -220,7 +220,7 @@ func TestPasswordMinimumCountsCodePoints(t *testing.T) {
 		strings.Repeat("é", 128) + "a":   false, // 257 bytes
 		"correct horse battery staple x": true,
 	} {
-		if got := validPassword(password); got != want {
+		if got := passwordProblem(password) == ""; got != want {
 			t.Errorf("%d bytes, %d code points: valid %t, want %t", len(password), len([]rune(password)), got, want)
 		}
 	}

@@ -3,7 +3,7 @@
 // Message is how the Dashboard words a server code: a plain title saying
 // what happened, and what to do next. The code itself is shown beside it
 // under More details, exactly as sent.
-import { maxAccounts, maxRanges, maxStreams, schemaVersions } from './contract'
+import { maxAccounts, maxPasswordBytes, maxRanges, maxStreams, minPasswordChars, schemaVersions } from './contract'
 export interface Message {
   title: string
   action: string
@@ -50,6 +50,10 @@ export const messages: Record<string, Message> = {
   too_many_attempts: { title: 'Too many failed sign-in attempts', action: 'Sign-in is locked for a while. Wait, then try again.' },
   unavailable: { title: 'The gateway cannot do this now', action: 'Try again shortly. If it goes on, open the Overview to see why.' },
   busy: { title: 'The gateway is busy', action: 'It is checking other passwords. Try again in a moment.' },
+  too_short: { title: 'This password is too short', action: `Use at least ${minPasswordChars} characters.` },
+  too_long: { title: 'This password is too long', action: `Use at most ${maxPasswordBytes} bytes: fewer characters, or fewer accented or non-Latin ones.` },
+  not_text: { title: 'The gateway could not read this password as text', action: 'Type it again.' },
+  too_common: { title: 'This password is too common', action: 'Choose another.' },
   session_limit: { title: 'Too many sessions are open', action: 'Sign out of a session you no longer use, then try again.' },
   no_confirmed_policy: { title: 'No policy is active yet', action: 'Put the first active policy from Changes first.' },
   no_provisional: { title: 'No change is on trial', action: 'There is nothing to keep or undo. Refresh to see the current state.' },

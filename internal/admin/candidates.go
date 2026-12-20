@@ -112,17 +112,20 @@ func (s *Server) handlePostCandidate(w http.ResponseWriter, r *http.Request, who
 		return
 	}
 	// The candidate is committed: a failed or empty re-read (a newer draft
-	// may already have deleted it) still answers 201, with the ID from the
-	// receipt, so the client never retries a saved change.
+	// may already have deleted it) still answers 201, with the ID in the
+	// receipt, so the client never retries a saved change. The record is then
+	// null: its stored facts are unknown.
+	var candidate *candidateView
 	record, found, err := s.store.Candidate(r.Context(), outcome.Candidate)
 	if err != nil {
 		s.logger.Error("reading committed candidate", "error", err)
 		s.observations.AdminFailed(monitor.FailStore)
 	}
-	if err != nil || !found {
-		record = store.CandidateRecord{ID: outcome.Candidate}
+	if err == nil && found {
+		read := view(record, nil)
+		candidate = &read
 	}
-	pipeline.WriteJSON(w, http.StatusCreated, map[string]any{"receipt": outcome, "candidate": view(record, nil)})
+	pipeline.WriteJSON(w, http.StatusCreated, map[string]any{"receipt": outcome, "candidate": candidate})
 }
 
 func (s *Server) handleWithdrawCandidate(w http.ResponseWriter, r *http.Request, who caller) {

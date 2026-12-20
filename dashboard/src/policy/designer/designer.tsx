@@ -1,7 +1,7 @@
 // The Policy page's Designer: one draft policy shown as a canvas, a form or JSON.
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { committedAnyway, type Candidate, type MutationRequest, type Policy, type Reply, type Revision } from '../../shared/api'
+import { committedAnyway, type Candidate, type MutationRequest, type Policy, type Reply, type Revision, type Staged } from '../../shared/api'
 import { decodeCandidate, decodeList, decodeOverrides, decodePage, decodeProvisional, decodeRevision, decodeStaged, decodeServiceProfile } from '../../shared/decode'
 import { useMutation, useRereadWhen, useResource } from '../../shared/hooks'
 import { useQuestion } from '../../shared/question'
@@ -41,7 +41,7 @@ import { ReadStamp, Remaining, Time } from '../../shared/time'
 import { permissionWords } from '../../shared/checks'
 import { useFocus } from '../../shared/links'
 import { connectHandoff, type ViewProps } from '../../app/views'
-import { DesignerBar, type Mode, SidePanel, type Staged, StaleNotice, type Tab } from './panels'
+import { DesignerBar, type Mode, SidePanel, StaleNotice, type Tab } from './panels'
 import { JsonView } from './json'
 import { DeleteDialog, DiscardDialog, SaveDialog } from './prompts'
 import { ProfilesContext } from './transport'
@@ -225,7 +225,7 @@ export function Designer({
     const key = request.key
     if (reply.kind === 'ok') {
       const document = submitted.current
-      if (document && key !== undefined) step({ kind: 'store', key, document, id: reply.body.candidate.id })
+      if (document && key !== undefined) step({ kind: 'store', key, document, id: reply.body.saved })
       requestAnimationFrame(() => review.current?.focus())
       return
     }
@@ -676,8 +676,8 @@ export function Designer({
             unknown={phase.state === 'replied' && phase.reply.kind === 'unknown' ? unknownNotice : undefined}
             success={(body) => (
               <>
-                <p className="notice-title">The gateway checked it: saved as draft change {body.candidate.id}. Nothing is active yet.</p>
-                <button ref={review} className="btn" type="button" onClick={() => open('changes', { candidate: body.candidate.id })}>
+                <p className="notice-title">The gateway checked it: saved as draft change {body.saved}. Nothing is active yet.</p>
+                <button ref={review} className="btn" type="button" onClick={() => open('changes', { candidate: body.saved })}>
                   Preview Its Impact and Put It on Trial
                 </button>
               </>

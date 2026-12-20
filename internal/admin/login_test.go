@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
@@ -171,8 +172,8 @@ func TestSignIn(t *testing.T) {
 			password:          true,
 			"short":           false,
 		} {
-			if got := validPassword(candidate); got != want {
-				t.Errorf("validPassword(%q) = %v, want %v", candidate, got, want)
+			if got := passwordProblem(candidate) == ""; got != want {
+				t.Errorf("passwordProblem(%q) accepted = %v, want %v", candidate, got, want)
 			}
 		}
 	})
@@ -189,9 +190,34 @@ func TestSignIn(t *testing.T) {
 			{text[:maxPasswordBytes+1], false},
 			{text[:minPasswordRunes] + "\xff", false},
 		} {
-			if got := validPassword(c.candidate); got != c.want {
-				t.Errorf("validPassword of %d bytes = %v, want %v", len(c.candidate), got, c.want)
+			if got := passwordProblem(c.candidate) == ""; got != c.want {
+				t.Errorf("passwordProblem of %d bytes accepted = %v, want %v", len(c.candidate), got, c.want)
 			}
 		}
 	})
+}
+
+func TestPasswordProblemNamesTheFirstFailingCheck(t *testing.T) {
+	t.Parallel()
+	common := ""
+	for _, candidate := range commonPasswords() {
+		if utf8.RuneCountInString(candidate) >= minPasswordRunes {
+			common = candidate
+			break
+		}
+	}
+	if common == "" {
+		t.Fatalf("no common password has at least %d code points", minPasswordRunes)
+	}
+	for candidate, want := range map[string]string{
+		"abcdefghijklmn":                        "too_short",
+		strings.Repeat("a", maxPasswordBytes+1): "too_long",
+		"abcdefghijklmn\xff":                    "not_text",
+		common:                                  "too_common",
+		"mzvqkxbwfjhdglptrsnc":                  "",
+	} {
+		if got := passwordProblem(candidate); got != want {
+			t.Errorf("passwordProblem of %d bytes = %q, want %q", len(candidate), got, want)
+		}
+	}
 }

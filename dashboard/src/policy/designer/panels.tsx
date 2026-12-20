@@ -3,7 +3,7 @@
 
 import { Plus } from '@phosphor-icons/react'
 import type { Dispatch, SetStateAction } from 'react'
-import type { Candidate, Operation, Outcome, Policy, Revision } from '../../shared/api'
+import type { Operation, Policy, Revision, Staged } from '../../shared/api'
 import { differences } from '../../shared/diff'
 import type { Mutation } from '../../shared/hooks'
 import { type FormProps, ObjectForm } from './object'
@@ -19,10 +19,6 @@ import { Explain } from '../../shared/explain'
 
 export type Mode = 'draft' | 'confirmed' | 'provisional'
 export type Tab = 'canvas' | 'form' | 'json'
-export interface Staged {
-  receipt: Outcome
-  candidate: Candidate
-}
 
 // What each view of the policy is for, said once under the view tabs.
 const viewNotes: Record<Tab, string> = {

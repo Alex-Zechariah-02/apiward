@@ -134,6 +134,14 @@ export interface Candidate {
   document?: Policy
 }
 
+// Staged is the answer to a saved draft change: saved is the ID its receipt
+// names, and candidate is null when the gateway could not read the record back.
+export interface Staged {
+  receipt: Outcome
+  saved: number
+  candidate: Candidate | null
+}
+
 export interface Activation {
   revision: number
   candidate: number
@@ -217,7 +225,9 @@ export interface Page<T> {
 export type Reply<T> =
   // inexact is the first number in the answer that the browser rounded.
   | { kind: 'ok'; status: number; body: T; etag: string | null; date?: number; inexact?: string }
-  | { kind: 'refused'; status: number; error: string; field?: string; outcome?: Outcome; etag: string | null }
+  // reason is the refusal's own reason when the answer names one beside its error (a refused password).
+  // reached is the endpoint an access check's path reaches when it is not the one asked about (null: none).
+  | { kind: 'refused'; status: number; error: string; field?: string; reason?: string; reached?: string | null; outcome?: Outcome; etag: string | null }
   // code is the gateway's answer when one arrived but could not say whether the change was applied.
   | { kind: 'unknown'; message: string; code?: string }
   | { kind: 'aborted' }

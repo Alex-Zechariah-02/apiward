@@ -17,6 +17,7 @@ import type {
   Reply,
   Revision,
   SessionInfo,
+  Staged,
   Status,
 } from './api'
 import {
@@ -99,8 +100,10 @@ export function decodeRefusal(body: unknown, status: number, etag: string | null
   if (!isRecord(body)) return { kind: 'refused', status, error: `http_${status}`, etag }
   const error = str(body.error) ?? str(body.reason) ?? `http_${status}`
   const field = str(body.field)
+  const reason = str(body.reason)
+  const reached = body.reached === null ? null : str(body.reached)
   const parsed = typeof body.outcome === 'string' ? decodeOutcome(body) : undefined
-  return { kind: 'refused', status, error, field, outcome: parsed?.ok ? parsed.value : undefined, etag }
+  return { kind: 'refused', status, error, field, reason, reached, outcome: parsed?.ok ? parsed.value : undefined, etag }
 }
 
 function decodeBuild(raw: unknown): Decoded<GatewayBuild> {
@@ -215,10 +218,14 @@ export const decodeHistoryEntry: Decoder<HistoryEntry> = (raw) => {
   return ok({ seq, transition_id, kind, actor, target, expected_revision: expected_revision.value, outcome, reason: reason.value, revision: revision.value, candidate: candidate.value, recorded_at, published_at: published_at.value, published_by: published_by.value, audited_at: audited_at.value })
 }
 
-export const decodeStaged: Decoder<{ receipt: Outcome; candidate: Candidate }> = (raw) => {
+// decodeStaged takes the saved ID from the receipt: the record is null when
+// the gateway saved the draft change but could not read it back.
+export const decodeStaged: Decoder<Staged> = (raw) => {
   if (!isRecord(raw)) return bad
-  const receipt = decodeOutcome(raw.receipt), candidate = decodeCandidate(raw.candidate)
-  return receipt.ok && candidate.ok ? ok({ receipt: receipt.value, candidate: candidate.value }) : bad
+  const receipt = decodeOutcome(raw.receipt)
+  const candidate = raw.candidate === null ? ok(null) : decodeCandidate(raw.candidate)
+  if (!receipt.ok || !candidate.ok || receipt.value.candidate === undefined) return bad
+  return ok({ receipt: receipt.value, saved: receipt.value.candidate, candidate: candidate.value })
 }
 
 export const decodeLimits: Decoder<Record<string, { used: number; max: number }>> = (raw) => {

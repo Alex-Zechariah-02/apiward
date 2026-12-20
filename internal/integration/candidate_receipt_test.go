@@ -4,6 +4,7 @@
 package integration
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -12,7 +13,8 @@ import (
 )
 
 // A committed stage whose metadata read fails or finds nothing is answered as
-// saved, with its receipt. An identical retry never creates another candidate.
+// saved, with its receipt and a null candidate. An identical retry never
+// creates another candidate.
 func TestCandidateReceiptSurvivesMetadataReadFailure(t *testing.T) {
 	t.Parallel()
 	for _, point := range []string{"candidate-read-unavailable", "candidate-read-missing"} {
@@ -36,7 +38,13 @@ func stageThroughReadFault(t *testing.T, point string) {
 	for range 2 {
 		code, saved, answer := e.Stage(admin, policy, `"r1"`, "candidate-metadata-failure")
 		receipt = saved.Receipt
-		if code != http.StatusCreated || receipt.Outcome != "committed" || receipt.Candidate != 1 || saved.Candidate.ID != 1 ||
+		var reply struct {
+			Candidate json.RawMessage `json:"candidate"`
+		}
+		if err := json.Unmarshal([]byte(answer), &reply); err != nil || string(reply.Candidate) != "null" {
+			t.Fatalf("committed stage with unreadable metadata: candidate %s, want null: %s", reply.Candidate, answer)
+		}
+		if code != http.StatusCreated || receipt.Outcome != "committed" || receipt.Candidate != 1 ||
 			receipt.Transition != "admin:"+gatewaytest.HarnessAdmin+":candidate-metadata-failure" {
 			t.Fatalf("committed stage with unreadable metadata: %d %s", code, answer)
 		}

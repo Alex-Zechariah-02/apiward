@@ -18,12 +18,13 @@ export function unsettledText(code: string): string {
   return `The gateway answered ${code}, which does not say whether this change was applied.`
 }
 
-// storedDraft is the draft change a successful draft save answered with, when the answer names one.
+// storedDraft is the draft change a successful draft save answered with: its
+// receipt names the ID, also when the gateway could not read the record back.
 function storedDraft(body: unknown): number | undefined {
-  if (typeof body !== 'object' || body === null || !('candidate' in body)) return undefined
-  const candidate = body.candidate
-  if (typeof candidate !== 'object' || candidate === null || !('id' in candidate)) return undefined
-  return typeof candidate.id === 'number' ? candidate.id : undefined
+  if (typeof body !== 'object' || body === null || !('receipt' in body)) return undefined
+  const receipt = body.receipt
+  if (typeof receipt !== 'object' || receipt === null || !('candidate' in receipt)) return undefined
+  return typeof receipt.candidate === 'number' ? receipt.candidate : undefined
 }
 
 // settlement says what a definite answer to a tracked change means.

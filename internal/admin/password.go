@@ -49,14 +49,25 @@ var commonPasswords = sync.OnceValue(func() []string {
 	return slices.Compact(list)
 })
 
-// validPassword applies the password rule: valid UTF-8 of at least 15 code
-// points and at most 256 bytes, and not a common password in any letter case.
-func validPassword(password string) bool {
-	if !utf8.ValidString(password) || utf8.RuneCountInString(password) < minPasswordRunes || len(password) > maxPasswordBytes {
-		return false
+// passwordProblem names the first reason password fails the password rule:
+// "too_short" under 15 code points, "too_long" over 256 bytes, "not_text"
+// when it is not valid UTF-8, or "too_common" when it is a common password in
+// any letter case. The checks run in that order; "" means acceptance.
+func passwordProblem(password string) string {
+	if utf8.RuneCountInString(password) < minPasswordRunes {
+		return "too_short"
+	}
+	if len(password) > maxPasswordBytes {
+		return "too_long"
+	}
+	if !utf8.ValidString(password) {
+		return "not_text"
 	}
 	_, common := slices.BinarySearch(commonPasswords(), strings.ToLower(password))
-	return !common
+	if common {
+		return "too_common"
+	}
+	return ""
 }
 
 func hashPassword(password string) string {

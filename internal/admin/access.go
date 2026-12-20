@@ -16,6 +16,7 @@ import (
 // on live traffic or a real body: routing, the endpoint's access, the blocked
 // accounts and the role permissions. Roles stand for a verified token's roles;
 // Host and Headers stand for the request's, which conditions select by.
+// Operation is the endpoint ID the administrator chose, or null for no choice.
 type accessCheck struct {
 	Method    string            `json:"method"`
 	Path      string            `json:"path"`
@@ -24,6 +25,7 @@ type accessCheck struct {
 	Roles     []string          `json:"roles"`
 	Subject   *string           `json:"subject"`
 	Candidate *int64            `json:"candidate"`
+	Operation *string           `json:"operation"`
 }
 
 type accessAnswer struct {
@@ -41,6 +43,12 @@ type accessAnswer struct {
 	Generation    string   `json:"generation"`
 	Candidate     *int64   `json:"candidate"`
 	NotChecked    []string `json:"not_checked"`
+}
+
+type accessMismatch struct {
+	Error   string  `json:"error"`
+	Field   string  `json:"field"`
+	Reached *string `json:"reached"`
 }
 
 // handleAccessCheck answers with the generation in force, or with a stored
@@ -73,6 +81,19 @@ func (s *Server) handleAccessCheck(w http.ResponseWriter, r *http.Request, who c
 		adminError(w, http.StatusServiceUnavailable, "gateway_unavailable", "")
 		return
 	}
+	if check.Operation != nil {
+		known := false
+		for _, rule := range g.Rules() {
+			if rule.Operation() == *check.Operation {
+				known = true
+				break
+			}
+		}
+		if !known {
+			adminError(w, http.StatusBadRequest, "bad_request", "operation")
+			return
+		}
+	}
 	blocked := s.control.Blocked()
 	if blocked == nil {
 		adminError(w, http.StatusServiceUnavailable, "gateway_unavailable", "")
@@ -85,7 +106,21 @@ func (s *Server) handleAccessCheck(w http.ResponseWriter, r *http.Request, who c
 		_, found := blocked.Find(*check.Subject)
 		return found
 	})
+	if check.Operation != nil && decision.Operation != *check.Operation {
+		pipeline.WriteJSON(w, http.StatusBadRequest, mismatchAnswer(decision.Operation))
+		return
+	}
 	pipeline.WriteJSON(w, http.StatusOK, newAccessAnswer(decision, g.ID(), check.Candidate))
+}
+
+// mismatchAnswer is the bad_request body for a path that reaches another
+// operation; empty reached encodes as null.
+func mismatchAnswer(reached string) accessMismatch {
+	body := accessMismatch{Error: "bad_request", Field: "path"}
+	if reached != "" {
+		body.Reached = &reached
+	}
+	return body
 }
 
 // newAccessAnswer puts a decision in the Admin API's answer form, where an
