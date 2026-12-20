@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
@@ -237,9 +238,16 @@ func (s *DB) MarkPublished(ctx context.Context, id string, how string, now time.
 // Unpublished lists committed transitions that changed the effective policy,
 // by producing a revision or by creating or ending an override, but have no
 // publication receipt.
+// The named kinds are the republish set of the kind table in kinds.go.
 func (s *DB) Unpublished(ctx context.Context) ([]string, error) {
+	list := republish()
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(list)), ",")
+	args := make([]any, len(list))
+	for i, kind := range list {
+		args[i] = kind
+	}
 	return s.ids(ctx, `SELECT id FROM transition
-		WHERE outcome = 'committed' AND (result_revision IS NOT NULL OR kind LIKE 'tpo.%' OR kind IN ('account.block','account.unblock','address.block','address.unblock','keys.reload')) AND published_at IS NULL ORDER BY rowid`)
+		WHERE outcome = 'committed' AND (result_revision IS NOT NULL OR kind IN (`+marks+`)) AND published_at IS NULL ORDER BY rowid`, args...)
 }
 
 // MarkAudited records that the transition's outcome event was durably written.
@@ -253,8 +261,8 @@ func (s *DB) Unaudited(ctx context.Context) ([]string, error) {
 	return s.ids(ctx, `SELECT id FROM transition WHERE audited_at IS NULL ORDER BY rowid`)
 }
 
-func (s *DB) ids(ctx context.Context, query string) (ids []string, err error) {
-	rows, err := s.db.QueryContext(ctx, query)
+func (s *DB) ids(ctx context.Context, query string, args ...any) (ids []string, err error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

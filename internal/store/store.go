@@ -30,6 +30,7 @@ const (
 // Admin API, the operator commands and the controller's timers and matched to
 // name each committed transition's outcome event. Each name is Kind plus its
 // action; the block and unblock kinds add their target as a third word.
+// KindOperatorEnrol adds operator because KindEnrol already names admin.enrol.
 const (
 	KindGenesis        = "genesis"
 	KindRecovery       = "recovery_base"
@@ -40,13 +41,21 @@ const (
 	KindCreate         = "tpo.create"
 	KindRevoke         = "tpo.revoke"
 	KindExpire         = "tpo.expire"
+	KindStage          = "candidate.create"
+	KindWithdraw       = "candidate.withdraw"
 	KindEnrol          = "admin.enrol"
+	KindPassword       = "admin.password"
 	KindAccountBlock   = "account.block"
 	KindAccountUnblock = "account.unblock"
 	KindAddressBlock   = "address.block"
 	KindAddressUnblock = "address.unblock"
 	KindReload         = "keys.reload"
 	KindClockReset     = "operator.clock_reset"
+	KindInstall        = "operator.install"
+	KindMigrate        = "operator.migrate"
+	KindRestore        = "operator.restore"
+	KindDisable        = "operator.disable"
+	KindOperatorEnrol  = "operator.enrol"
 	KindPublish        = "publish"
 )
 
