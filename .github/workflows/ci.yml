@@ -19,19 +19,79 @@ concurrency:
 env:
   # The Fetch commit these tests are known to pass with; move it on purpose.
   FETCH_REF: ed428dfae9322d74e12835e1b88def3aecf4b29c
+  GOIMPORTS_PKG: golang.org/x/tools/cmd/goimports@v0.54.0
+  GOVULNCHECK_PKG: golang.org/x/vuln/cmd/govulncheck@v1.9.0
+  STATICCHECK_PKG: honnef.co/go/tools/cmd/staticcheck@v0.8.2
+  GOSEC_PKG: github.com/securego/gosec/v2/cmd/gosec@v2.30.0
 
 jobs:
-  go:
+  checks:
     runs-on: ubuntu-24.04
-    # Every job has a time limit, so a hung test, download or deployment frees its runner.
-    timeout-minutes: 75
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cache/ci-tools
+            ~/.cache/staticcheck
+          key: ${{ runner.os }}-apiward-tools-${{ hashFiles('go.mod') }}-${{ env.GOIMPORTS_PKG }}-${{ env.GOVULNCHECK_PKG }}-${{ env.STATICCHECK_PKG }}-${{ env.GOSEC_PKG }}
+          restore-keys: |
+            ${{ runner.os }}-apiward-tools-${{ hashFiles('go.mod') }}-
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.cache/ci-tools"
+          export GOBIN="$HOME/.cache/ci-tools"
+          export PATH="$GOBIN:$PATH"
+          install_if() { [ -x "$GOBIN/$1" ] || go install "$2"; }
+          install_if goimports "$GOIMPORTS_PKG" & p_i1=$!
+          install_if govulncheck "$GOVULNCHECK_PKG" & p_i2=$!
+          install_if staticcheck "$STATICCHECK_PKG" & p_i3=$!
+          install_if gosec "$GOSEC_PKG" & p_i4=$!
+          go mod verify > "$RUNNER_TEMP/mod.log" 2>&1 & p_mod=$!
+          (git ls-files -z '*.go' | xargs -0 -r gofmt -l > "$RUNNER_TEMP/unfmt.txt"; [ ! -s "$RUNNER_TEMP/unfmt.txt" ] || { cat "$RUNNER_TEMP/unfmt.txt"; exit 1; }) > "$RUNNER_TEMP/gofmt.log" 2>&1 & p_fmt=$!
+          go fix -diff ./... > "$RUNNER_TEMP/fix.log" 2>&1 & p_fix=$!
+          go fix -diff -tags faultinject ./... > "$RUNNER_TEMP/fix-fi.log" 2>&1 & p_fix_fi=$!
+          go vet ./... > "$RUNNER_TEMP/vet.log" 2>&1 & p_vet=$!
+          go vet -tags faultinject ./... > "$RUNNER_TEMP/vet-fi.log" 2>&1 & p_vet_fi=$!
+          wait "$p_i1"
+          (git ls-files -z '*.go' | xargs -0 -r goimports -l > "$RUNNER_TEMP/imp.txt"; [ ! -s "$RUNNER_TEMP/imp.txt" ] || { cat "$RUNNER_TEMP/imp.txt"; exit 1; }) > "$RUNNER_TEMP/imports.log" 2>&1 & p_imp=$!
+          wait "$p_i2"
+          govulncheck ./... > "$RUNNER_TEMP/vuln.log" 2>&1 & p_vuln=$!
+          wait "$p_i3"
+          staticcheck ./... > "$RUNNER_TEMP/sc.log" 2>&1 & p_sc=$!
+          staticcheck -tags faultinject ./... > "$RUNNER_TEMP/sc-fi.log" 2>&1 & p_sc_fi=$!
+          wait "$p_i4"
+          gosec -quiet -exclude-dir=dashboard -exclude-dir=internal/gatewaytest -exclude-dir=internal/testfixture -exclude-dir=internal/issuertest -exclude-dir=internal/storetest ./... > "$RUNNER_TEMP/gosec.log" 2>&1 & p_gs=$!
+          fail=0
+          for pair in "mod:$p_mod" "gofmt:$p_fmt" "fix:$p_fix" "fix-fi:$p_fix_fi" "vet:$p_vet" "vet-fi:$p_vet_fi" "imports:$p_imp" "vuln:$p_vuln" "sc:$p_sc" "sc-fi:$p_sc_fi" "gosec:$p_gs"; do
+            name=${pair%%:*}; pid=${pair#*:}
+            if ! wait "$pid"; then echo "=== $name FAILED ==="; cat "$RUNNER_TEMP/$name.log"; fail=1; fi
+          done
+          exit "$fail"
+
+  go-test:
+    name: go-test (${{ matrix.shard }}/2)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
       EAT_PORT_OFFSET: "1000"
+      SHARD: ${{ matrix.shard }}
     defaults:
       run:
         working-directory: apiward
     steps:
-      # Actions are pinned by commit and tools by version: a moved tag or a new release cannot change what a green run means.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: apiward
@@ -48,48 +108,63 @@ jobs:
           cache-dependency-path: |
             apiward/go.sum
             fetch/go.sum
-      - run: go mod verify
-      # pipefail stops the step when git or gofmt fails; every file name reaches gofmt intact.
-      - shell: bash
-        run: |
-          git ls-files -z '*.go' | xargs -0 -r gofmt -l > "$RUNNER_TEMP/unformatted.txt"
-          if [ -s "$RUNNER_TEMP/unformatted.txt" ]; then cat "$RUNNER_TEMP/unformatted.txt"; exit 1; fi
-      # The Go team's own fixers: a pending rewrite fails the step.
-      - run: go fix -diff ./...
-      - run: go fix -diff -tags faultinject ./...
-      # The Go team's import grouping: a listed file fails the step.
-      - shell: bash
-        run: |
-          git ls-files -z '*.go' | xargs -0 -r go run golang.org/x/tools/cmd/goimports@v0.54.0 -l > "$RUNNER_TEMP/imports.txt"
-          if [ -s "$RUNNER_TEMP/imports.txt" ]; then cat "$RUNNER_TEMP/imports.txt"; exit 1; fi
-      - run: go vet ./...
-      - run: go vet -tags faultinject ./...
-      - run: go test ./... -count=1
-      # The audit tests that hold the writer through the fault build's hooks.
-      - run: go test -tags faultinject ./internal/audit -count=1
-      # The race detector covers every package but integration, whose tests
-      # drive separately built gateway programs it does not instrument and
-      # which the run above has already made.
-      # The test binary's own limit ends a deadlock with a goroutine dump before the job limit cuts it off.
-      # A failing go list stops the step instead of leaving the race run without packages.
       - shell: bash
         run: |
           go list ./... > "$RUNNER_TEMP/packages.txt"
-          grep -v '/internal/integration$' "$RUNNER_TEMP/packages.txt" > "$RUNNER_TEMP/race.txt"
-          mapfile -t packages < "$RUNNER_TEMP/race.txt"
-          go test -race "${packages[@]}" -count=1 -timeout 30m
+          if [ "$SHARD" = "1" ]; then
+            go test ./internal/integration -count=1
+          else
+            grep -v '/internal/integration$' "$RUNNER_TEMP/packages.txt" > "$RUNNER_TEMP/unit.txt"
+            mapfile -t packages < "$RUNNER_TEMP/unit.txt"
+            go test "${packages[@]}" -count=1
+            go test -tags faultinject ./internal/audit -count=1
+          fi
 
-  vuln:
+  go-race:
+    name: go-race (${{ matrix.shard }}/2)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45
+    env:
+      EAT_PORT_OFFSET: "1000"
+      SHARD: ${{ matrix.shard }}
+    defaults:
+      run:
+        working-directory: apiward
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: apiward
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.shard == 1
+        with:
+          repository: Alex-Zechariah-02/fetch
+          ref: ${{ env.FETCH_REF }}
+          path: fetch
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+          go-version-file: apiward/go.mod
+          cache-dependency-path: |
+            apiward/go.sum
+            fetch/go.sum
+      # The race detector covers every package except integration, whose tests
+      # drive separately built gateway programs it does not instrument.
+      - shell: bash
+        run: |
+          go list ./... > "$RUNNER_TEMP/packages.txt"
+          grep -v '/internal/integration$' "$RUNNER_TEMP/packages.txt" > "$RUNNER_TEMP/all-race.txt"
+          if [ "$SHARD" = "1" ]; then
+            grep -E '/internal/(gateway|admin|operator)$' "$RUNNER_TEMP/all-race.txt" > "$RUNNER_TEMP/race.txt"
+          else
+            grep -vE '/internal/(gateway|admin|operator)$' "$RUNNER_TEMP/all-race.txt" > "$RUNNER_TEMP/race.txt"
+          fi
+          mapfile -t packages < "$RUNNER_TEMP/race.txt"
+          go test -race "${packages[@]}" -count=1 -timeout 30m
 
   image:
     runs-on: ubuntu-24.04
@@ -98,54 +173,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: /tmp/.buildx-cache
+          key: ${{ runner.os }}-apiward-buildx-${{ hashFiles('Dockerfile', 'go.sum', 'dashboard/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-apiward-buildx-
       # Build only, never pushed: the image must build and carry its commit.
-      - run: docker build --build-arg "REVISION=$GITHUB_SHA" --tag apiward:ci .
+      - shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx create --name ci --driver docker-container --use
+          cache_from=()
+          if [ -f /tmp/.buildx-cache/index.json ]; then cache_from=(--cache-from "type=local,src=/tmp/.buildx-cache"); fi
+          docker buildx build --load --build-arg "REVISION=$GITHUB_SHA" "${cache_from[@]}" --cache-to "type=local,dest=/tmp/.buildx-cache-new,mode=max" --tag apiward:ci .
+          rm -rf /tmp/.buildx-cache
+          mv /tmp/.buildx-cache-new /tmp/.buildx-cache
       - run: test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' apiward:ci)" = "$GITHUB_SHA"
 
-  lint:
+  dashboard-checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      # Correctness checks beyond go vet, on both build variants.
-      - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-      - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags faultinject ./...
-      # Security checks on the shipped code, every rule on; each accepted
-      # finding carries a #nosec with its reason on its own line. The
-      # test-support packages are left out because they run commands and open
-      # files by design.
-      - run: >-
-          go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 -quiet
-          -exclude-dir=dashboard
-          -exclude-dir=internal/gatewaytest
-          -exclude-dir=internal/testfixture
-          -exclude-dir=internal/issuertest
-          -exclude-dir=internal/storetest
-          ./...
-
-  dashboard:
-    # The browser tests run one at a time against one stack per spec file, so
-    # three machines share the files, balanced by their recorded run times;
-    # the checks that need run only once go with the first.
-    name: dashboard (${{ matrix.shard }}/3)
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      EAT_PORT_OFFSET: "2000"
-      SHARD: ${{ matrix.shard }}
-      # The third shard runs every spec file not listed here, so a new file
-      # always runs.
-      SHARD1_FILES: e2e/sessions.spec.ts e2e/changes.spec.ts e2e/connect-entry.spec.ts e2e/trial.spec.ts e2e/rules.spec.ts e2e/start.spec.ts e2e/dev.spec.ts
-      SHARD2_FILES: e2e/canvas.spec.ts e2e/overview.spec.ts e2e/views.spec.ts e2e/accounts.spec.ts e2e/traffic.spec.ts e2e/upstreams.spec.ts e2e/motion.spec.ts e2e/permissions.spec.ts e2e/environment.spec.ts e2e/explanations.spec.ts
     defaults:
       run:
         working-directory: apiward/dashboard
@@ -154,7 +202,52 @@ jobs:
         with:
           path: apiward
           persist-credentials: false
-      # The browser tests run the Fetch demo tool and build its shop.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: apiward/go.mod
+          cache-dependency-path: apiward/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.1
+          cache: npm
+          cache-dependency-path: apiward/dashboard/package-lock.json
+      - run: npm ci && npm run check && npm run build
+      # A release binary embeds this build: prove the embedui build carries it.
+      - run: cp -r dist ../internal/adminui/dist && go -C .. vet -tags embedui ./... && go -C .. test -tags embedui ./internal/adminui -count=1
+      - run: npm audit --json | node audit.mjs high
+
+  dashboard:
+    # Twelve balanced shards keep every browser job near 80 s of tests while
+    # the catch-all last shard ensures any newly added spec always runs.
+    name: dashboard (${{ matrix.shard }}/12)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EAT_PORT_OFFSET: "2000"
+      SHARD: ${{ matrix.shard }}
+      SHARD1_FILES: e2e/block-expiry.spec.ts e2e/questions.spec.ts e2e/environment.spec.ts e2e/explanations.spec.ts e2e/canonical.spec.ts e2e/lifecycle.spec.ts e2e/risk.spec.ts
+      SHARD2_FILES: e2e/accessibility.spec.ts e2e/admin.spec.ts
+      SHARD3_FILES: e2e/outstanding.spec.ts e2e/connect.spec.ts
+      SHARD4_FILES: e2e/canvas.spec.ts e2e/rules.spec.ts
+      SHARD5_FILES: e2e/saving.spec.ts e2e/resends.spec.ts e2e/drawer-links.spec.ts
+      SHARD6_FILES: e2e/sessions.spec.ts e2e/accounts.spec.ts e2e/stale.spec.ts
+      SHARD7_FILES: e2e/trial.spec.ts e2e/elsewhere.spec.ts e2e/security.spec.ts
+      SHARD8_FILES: e2e/designer-state.spec.ts e2e/lifetimes.spec.ts e2e/traffic.spec.ts e2e/requests.spec.ts
+      SHARD9_FILES: e2e/drafts.spec.ts e2e/upstreams.spec.ts e2e/monitor-reads.spec.ts e2e/shapes.spec.ts e2e/motion.spec.ts
+      SHARD10_FILES: e2e/settlements.spec.ts e2e/answers.spec.ts e2e/times.spec.ts e2e/policy-state.spec.ts e2e/start.spec.ts e2e/dev.spec.ts
+      SHARD11_FILES: e2e/changes.spec.ts e2e/views.spec.ts e2e/deploy-state.spec.ts e2e/permissions.spec.ts
+    defaults:
+      run:
+        working-directory: apiward/dashboard
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: apiward
+          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Alex-Zechariah-02/fetch
@@ -169,39 +262,22 @@ jobs:
             fetch/go.sum
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          # The same release as the image build stage.
           node-version: 26.15.1
           cache: npm
           cache-dependency-path: |
             apiward/dashboard/package-lock.json
             fetch/client/package-lock.json
-      - run: npm ci
-      - run: npm run check
-      - run: npm run build
-      # A release binary embeds this build: prove the embedui build carries it.
-      - if: matrix.shard == 1
-        run: cp -r dist ../internal/adminui/dist
-      - if: matrix.shard == 1
-        run: go -C .. vet -tags embedui ./...
-      - if: matrix.shard == 1
-        run: go -C .. test -tags embedui ./internal/adminui -count=1
-      # high: a high or critical advisory fails the job; lower ones go with the routine updates.
-      # audit.mjs lists each allowed advisory with its reason and end.
-      - if: matrix.shard == 1
-        run: npm audit --json | node audit.mjs high
-      # The tests run in the runner image's Chrome (playwright.config.ts).
-      # Failure traces hold page contents and test credentials, so they stay
-      # on the machine that ran the tests and are not uploaded.
-      # Files are found by Playwright's own default pattern, nested folders
-      # too, so no test file falls outside every shard; a shard that selects
-      # nothing fails, since Playwright given no file would run them all.
+      - run: npm ci && npm run build
       - run: |
           files=()
           mapfile -t found < <(find e2e -type f -regextype posix-extended -regex '.*\.(spec|test)\.[cm]?[jt]sx?' | sort)
           for file in "${found[@]}"; do
-            case " $SHARD1_FILES " in *" $file "*) listed=1 ;; *) listed= ;; esac
-            case " $SHARD2_FILES " in *" $file "*) listed=2 ;; esac
-            if [ "${listed:-3}" = "$SHARD" ]; then files+=("$file"); fi
+            listed=12
+            for n in 1 2 3 4 5 6 7 8 9 10 11; do
+              var="SHARD${n}_FILES"
+              case " ${!var} " in *" $file "*) listed=$n ;; esac
+            done
+            if [ "$listed" = "$SHARD" ]; then files+=("$file"); fi
           done
           if [ "${#files[@]}" -eq 0 ]; then echo "shard $SHARD selected no test file" >&2; exit 1; fi
           npx playwright test "${files[@]}"
@@ -216,5 +292,4 @@ jobs:
           persist-credentials: false
       - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
         with:
-          # Development dependencies build the shipped Dashboard.
           fail-on-scopes: runtime, development, unknown

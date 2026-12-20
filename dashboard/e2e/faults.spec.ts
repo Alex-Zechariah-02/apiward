@@ -2,8 +2,8 @@
 // stored policy or a number cannot be kept exactly: the Access Checker after
 // its draft list fails, a save with no answer (also after Changes is left, and
 // after a store failure answers its resend), a trial receipt from an
-// unreadable status, a review and a trial confirmation of a rounded change, an address block that
-// expires on screen and JSON text typed before the Designer turns read-only
+// unreadable status, a review and a trial confirmation of a rounded change,
+// and JSON text typed before the Designer turns read-only
 // (last: it activates a version holding a rounded number).
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
@@ -11,9 +11,6 @@ import { expect, test } from '@playwright/test'
 import { activate, advanced, go, shot, trialStep } from './pages'
 import { admin, adminCall, finish, listAll, open, ready } from './setup'
 import { endTrial, saveChange, saveInexact } from './elsewhere'
-
-// minExpirySeconds is the gateway's shortest temporary address block, plus a margin.
-const minExpirySeconds = 62
 
 // reviewChange opens change id for review on Changes.
 async function reviewChange(id: number) {
@@ -257,21 +254,6 @@ test.describe.serial('pages after failed reads and lost answers', () => {
     await expect(dialog.getByText('cannot be shown exactly in this browser', { exact: false })).toBeVisible()
     await expect(dialog.getByText(/differences? from the active version\.$/)).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
-  })
-
-  test('the Addresses view drops a temporary block once it expires', async () => {
-    test.setTimeout((minExpirySeconds + 60) * 1000)
-    const range = '198.51.100.0/24'
-    const expires = new Date(Date.now() + minExpirySeconds * 1000).toISOString()
-    const path = `/admin/blocked-addresses/${encodeURIComponent(range)}`
-    const blocked = await adminCall('PUT', path, { reason: 'expires on screen', expires_at: expires }, { 'Idempotency-Key': crypto.randomUUID() })
-    expect(blocked.status).toBe(200)
-    await go(admin, 'Blocking')
-    const main = admin.getByRole('main')
-    await main.getByRole('button', { name: 'Addresses', exact: true }).click()
-    const cell = main.getByRole('region', { name: 'Blocked Address List' }).getByRole('cell', { name: range, exact: true })
-    await expect(cell).toBeVisible()
-    await expect(cell).toHaveCount(0, { timeout: (minExpirySeconds + 30) * 1000 })
   })
 
   test('JSON text typed before the Designer turns read-only is kept', async () => {
