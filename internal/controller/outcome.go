@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -156,10 +155,11 @@ func rejectionEvent(t store.TransitionRecord) audit.Event {
 }
 
 func rejectionKind(kind string) string {
+	family, known := store.KindFamily(kind)
 	switch {
-	case strings.HasPrefix(kind, "cpa."):
+	case known && family == store.FamilyActivation:
 		return "cpa.rejected"
-	case strings.HasPrefix(kind, "tpo."):
+	case known && family == store.FamilyOverride:
 		return overrideRejected
 	default:
 		return audit.TransitionRejected

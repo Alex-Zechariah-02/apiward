@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -123,7 +122,7 @@ func (c *Controller) backfillAudit(ctx context.Context, t store.TransitionRecord
 		return c.commitAudit(ctx, rejectionEvent(t))
 	}
 	event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Target: t.Target, Revision: t.Revision, Candidate: t.Candidate, Reason: "reconciled"}
-	if strings.HasPrefix(t.Kind, "tpo.") {
+	if family, known := store.KindFamily(t.Kind); known && family == store.FamilyOverride {
 		o, found, err := c.store.OverrideOf(ctx, t.ID)
 		if err != nil {
 			return fmt.Errorf("override of transition %s: %w", t.ID, err)
@@ -162,7 +161,7 @@ func (c *Controller) replay(ctx context.Context, t store.TransitionRecord) (Outc
 		return result, rejectionStatus(previous.Reason), true
 	}
 	var activation *store.ActivationRecord
-	if strings.HasPrefix(previous.Kind, "cpa.") {
+	if family, known := store.KindFamily(previous.Kind); known && family == store.FamilyActivation {
 		// The activation record holds the rest of a lifecycle receipt.
 		a, found, err := c.store.Activation(ctx, store.ByCandidate, previous.Candidate)
 		if err == nil && !found {
@@ -175,7 +174,7 @@ func (c *Controller) replay(ctx context.Context, t store.TransitionRecord) (Outc
 		activation = &a
 	}
 	var override *store.Override
-	if strings.HasPrefix(previous.Kind, "tpo.") {
+	if family, known := store.KindFamily(previous.Kind); known && family == store.FamilyOverride {
 		// The override record holds the rest of an override receipt.
 		o, found, err := c.store.OverrideOf(ctx, previous.ID)
 		if err == nil && !found {

@@ -57,7 +57,7 @@ func (c *Controller) ChangePassword(ctx context.Context, admin store.Administrat
 	now := c.clock.Now()
 	t := store.TransitionRecord{
 		ID:     fmt.Sprintf("password:%s:%d", admin.Name, admin.Credential),
-		Kind:   "admin.password",
+		Kind:   store.KindPassword,
 		Actor:  admin.Name,
 		Target: admin.Name,
 		Digest: "password",

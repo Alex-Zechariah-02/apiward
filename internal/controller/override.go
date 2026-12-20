@@ -32,9 +32,9 @@ type OverrideRequest struct {
 // by a path, so no two spellings of one target exist.
 func overrideTarget(control, operation, role string) string {
 	if control == store.ControlPermit {
-		return store.ControlPermit + ":" + policy.PermitKey(role, operation)
+		return policy.Target(store.ControlPermit, policy.PermitKey(role, operation))
 	}
-	return control + ":" + operation
+	return policy.Target(control, operation)
 }
 
 // check validates the request on its own: a supported control and action, the
@@ -107,7 +107,7 @@ func overrideConflict(before, after policy.Policy, overrides []store.Override) *
 	changed := map[string]bool{}
 	var movedTargets []string
 	for _, c := range compile.PolicyChanges(before, after) {
-		changed[c.Control+":"+c.Target] = true
+		changed[policy.Target(c.Control, c.Target)] = true
 		if c.Control != store.ControlOperation {
 			continue
 		}
