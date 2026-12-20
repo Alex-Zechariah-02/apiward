@@ -133,12 +133,12 @@ func ValidateRequest(header http.Header, document any, r *compile.Rule) string {
 	// named there would not reach the upstream as it was checked: a declared
 	// header, or the media type of a validated body. Such a request is refused
 	// rather than forwarded without it.
-	for _, name := range connectionNames(header) {
-		validatedHeader := r.Headers() != nil && r.Headers().Declares(name)
-		validatedMediaType := r.Body() != nil && name == "Content-Type"
-		if validatedHeader || validatedMediaType {
-			return "connection_nominated"
-		}
+	var declares func(string) bool
+	if r.Headers() != nil {
+		declares = r.Headers().Declares
+	}
+	if policy.Nominated(header, declares, r.Body() != nil) {
+		return "connection_nominated"
 	}
 	if r.Headers() != nil {
 		declared := map[string]any{}

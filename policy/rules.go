@@ -26,6 +26,14 @@ func DecodeJSON(data []byte) (any, string) { return document.DecodeJSON(data) }
 // uses.
 func IsJSONMedia(fields []string) bool { return document.IsJSONMedia(fields) }
 
+// Nominated is the gateway's own rule for a checked field named in a
+// Connection field, which Fetch's built-in protection uses: a header that
+// declared reports, or Content-Type when body is true; a nil declared
+// reports no header.
+func Nominated(header http.Header, declared func(name string) bool, body bool) bool {
+	return document.Nominated(header, declared, body)
+}
+
 const (
 	// MaxTokenBytes is the gateway's own bound on a bearer token's size,
 	// which Fetch's built-in protection uses.

@@ -9,25 +9,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 )
 
-// connectionNames returns, in canonical form, the field names that the
-// Connection fields of header nominate; the reverse proxy removes each of
-// them before forwarding (RFC 9110, section 7.6.1). It reads every field line
-// and every comma-separated element, ignoring empty ones. Trimming white space
-// here covers at least what the proxy trims, so no name the proxy removes is
-// missed. An element that is not a field name, such as a quoted one, comes
-// back unchanged and matches no field, as it removes none at the proxy.
-func connectionNames(header http.Header) []string {
-	var names []string
-	for _, value := range header.Values("Connection") {
-		for element := range strings.SplitSeq(value, ",") {
-			if name := strings.TrimSpace(element); name != "" {
-				names = append(names, http.CanonicalHeaderKey(name))
-			}
-		}
-	}
-	return names
-}
-
 // StripUntrusted removes headers that only the gateway may set, and the
 // client credential, which upstreams do not receive. It also removes every
 // header whose name holds '_' or '.': an upstream that maps header names to

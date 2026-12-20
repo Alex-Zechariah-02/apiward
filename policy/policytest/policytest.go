@@ -48,6 +48,26 @@ type Ceiling struct {
 	Fits   bool
 }
 
+// Connection is a nominated-field case: Fields is the Connection field
+// values of a request, Body whether the operation declares a body schema,
+// and Refused whether the request is refused with connection_nominated.
+type Connection struct {
+	Name    string
+	Fields  []string
+	Body    bool
+	Refused bool
+}
+
+// Upgrade is a protocol-version case: a request of protocol version
+// 1.Minor whose Upgrade field is Value ("" for none); Refused reports
+// that the request is refused at ingress.
+type Upgrade struct {
+	Name    string
+	Minor   int
+	Value   string
+	Refused bool
+}
+
 // Targets returns the path vectors: the canonical paths first, then the
 // refused ones.
 func Targets() []Target {
@@ -136,5 +156,33 @@ func Ceilings() []Ceiling {
 		{"past the limit", 1024, 1025, false},
 		{"at the global ceiling", 32768, 16384, true},
 		{"past the global ceiling", 32768, 16385, false},
+	}
+}
+
+// Connections returns the Connection-field vectors: Refused is the
+// connection_nominated answer.
+func Connections() []Connection {
+	return []Connection{
+		{"content type named", []string{"Content-Type"}, true, true},
+		{"content type lower case", []string{"content-type"}, true, true},
+		{"content type among others", []string{"keep-alive, Content-Type"}, true, true},
+		{"content type in a second field", []string{"keep-alive", "Content-Type"}, true, true},
+		{"content type padded", []string{" Content-Type "}, true, true},
+		{"content type without a body schema", []string{"Content-Type"}, false, false},
+		{"other field named", []string{"keep-alive"}, true, false},
+		{"close", []string{"close"}, true, false},
+		{"no connection field", nil, true, false},
+		{"empty elements", []string{" , "}, true, false},
+	}
+}
+
+// Upgrades returns the Upgrade-field vectors by protocol minor version:
+// Refused is the ingress answer.
+func Upgrades() []Upgrade {
+	return []Upgrade{
+		{"HTTP/1.0 with Upgrade", 0, "websocket", false},
+		{"HTTP/1.1 with Upgrade", 1, "websocket", true},
+		{"HTTP/1.0 without Upgrade", 0, "", false},
+		{"HTTP/1.1 without Upgrade", 1, "", false},
 	}
 }

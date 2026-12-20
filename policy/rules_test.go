@@ -33,3 +33,16 @@ func TestBodyVectors(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectionVectors(t *testing.T) {
+	t.Parallel()
+	for _, tc := range policytest.Connections() {
+		header := http.Header{}
+		for _, field := range tc.Fields {
+			header.Add("Connection", field)
+		}
+		if refused := policy.Nominated(header, nil, tc.Body); refused != tc.Refused {
+			t.Errorf("%s: refused %t, expected %t", tc.Name, refused, tc.Refused)
+		}
+	}
+}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 // admitAddress refuses a request whose client address an active entry of
@@ -54,7 +55,7 @@ func (h *Handler) ingressRefusal(r *http.Request) string {
 		return "target"
 	case r.Header.Get("Upgrade") != "":
 		return "upgrade"
-	case slices.ContainsFunc(connectionNames(r.Header), compile.IsGatewayHeader):
+	case slices.ContainsFunc(policy.ConnectionNames(r.Header), compile.IsGatewayHeader):
 		return "connection_header"
 	case slices.ContainsFunc(r.Header.Values("Content-Length"), func(v string) bool { return v != strconv.FormatInt(r.ContentLength, 10) }):
 		return "content_length"
