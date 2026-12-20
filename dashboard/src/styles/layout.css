@@ -227,6 +227,16 @@
   font-size: var(--text-sm);
 }
 
+.search-choice p {
+  margin: 0 0 8px;
+}
+
+.search-choice [role='group'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .nav-group a[aria-current='page'] {
   background: var(--accent-tint);
   box-shadow: none;

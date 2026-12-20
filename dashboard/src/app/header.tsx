@@ -1,6 +1,6 @@
 // The page header: title, description, page actions and the global search.
 
-import { subjectPattern } from '../shared/contract'
+import { idPattern, subjectPattern } from '../shared/contract'
 import { MagnifyingGlass } from '@phosphor-icons/react'
 import { useContext, useState, type ReactNode } from 'react'
 import { Can, Navigate } from '../shared/context'
@@ -8,8 +8,12 @@ import { ViewMemory } from '../shared/memory'
 import { searchLog, type LogFilter } from '../shared/links'
 import { parseFullRef, refAddress } from './views'
 
-// subjectForm is the gateway's account ID grammar (policy.IsSubjectID).
+// subjectForm is the gateway's account ID grammar (policy.IsSubjectID) and
+// idForm its endpoint ID grammar (policy.CheckID). Every endpoint ID is also
+// an account ID, so a value that fits idForm needs the administrator's choice.
 const subjectForm = new RegExp(subjectPattern)
+const idForm = new RegExp(idPattern)
+const denied = 'Searching by account or endpoint needs the View History permission.'
 
 // PageHeader is the bar at the top of every view: its one short title (h1)
 // with a one-line description of what the page is for beneath it, the
@@ -33,18 +37,24 @@ export function PageHeader(props: { title: string; lede?: ReactNode; search?: bo
 // an account ID, an endpoint ID, a draft change ("change 12"), a temporary
 // rule ("rule 3") or a version ("version 4"). A Ref opens its drawer over the
 // current page; an account or endpoint opens the Security Log through the
-// page's memory, so it never enters the address or the browser history. It
-// only opens pages; each page reads the gateway.
+// page's memory, so it never enters the address or the browser history. An ID
+// that can be either asks which field to search. It only opens pages; each
+// page reads the gateway.
 function GlobalSearch() {
   const [text, setText] = useState('')
   const [hint, setHint] = useState('')
+  const [choice, setChoice] = useState('')
   const memory = useContext(ViewMemory)
   const navigate = useContext(Navigate)
   const can = useContext(Can)
   const log = (filter: LogFilter) => {
-    if (!can('read_history')) return 'Searching by account or endpoint needs the View History permission.'
+    if (!can('read_history')) return denied
     searchLog(memory, filter)
     return ''
+  }
+  const pick = (filter: LogFilter) => {
+    setChoice('')
+    setHint(log(filter))
   }
   const find = (value: string) => {
     let match: RegExpExecArray | null
@@ -59,7 +69,10 @@ function GlobalSearch() {
     }
     else if (/^(?:temporary\s+)?rule\s*#?\d+$/i.test(value)) navigate?.('temporary-rules')
     else if (/^version\s*#?\d+$/i.test(value)) navigate?.('versions')
-    else if (/^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+$/i.test(value)) return log({ operation: value })
+    else if (idForm.test(value)) {
+      if (!can('read_history')) return denied
+      setChoice(value)
+    }
     else if (subjectForm.test(value)) return log({ subject: value })
     else return 'Search finds a full Ref, an account ID, an endpoint ID, “change 12”, “rule 3” or “version 4”.'
     return ''
@@ -72,19 +85,22 @@ function GlobalSearch() {
       onSubmit={(event) => {
         event.preventDefault()
         const value = text.trim()
-        if (value) setHint(find(value))
+        if (!value) return
+        setChoice('')
+        setHint(find(value))
       }}
     >
       <MagnifyingGlass size={16} aria-hidden="true" />
       <input
         type="search"
         aria-label="Search"
-        aria-describedby={hint ? 'search-hint' : undefined}
+        aria-describedby={hint || choice ? 'search-hint' : undefined}
         placeholder="Search by Ref, account or endpoint"
         value={text}
         onChange={(event) => {
           setText(event.target.value)
           setHint('')
+          setChoice('')
         }}
         // The longest form find() accepts is a 128-character account ID.
         maxLength={128}
@@ -95,6 +111,19 @@ function GlobalSearch() {
         <p id="search-hint" role="status" className="search-hint">
           {hint}
         </p>
+      ) : null}
+      {choice ? (
+        <div id="search-hint" className="search-hint search-choice">
+          <p role="status">“{choice}” can be an account or an endpoint.</p>
+          <div role="group" aria-label="Search the Security Log By">
+            <button type="button" className="btn btn-small" onClick={() => pick({ subject: choice })}>
+              Search as Account
+            </button>
+            <button type="button" className="btn btn-small" onClick={() => pick({ operation: choice })}>
+              Search as Endpoint
+            </button>
+          </div>
+        </div>
       ) : null}
     </form>
   )

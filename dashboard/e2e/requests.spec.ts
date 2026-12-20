@@ -150,6 +150,34 @@ test.describe.serial('request drawer', () => {
     await admin.keyboard.press('Escape')
   })
 
+  test('the top search asks whether an ID that fits both forms is an account or an endpoint, and the Security Log searches the chosen field', async () => {
+    const search = admin.getByRole('searchbox', { name: 'Search', exact: true })
+    const main = admin.getByRole('main')
+    const account = main.getByLabel('Account', { exact: true })
+    const endpoint = main.getByLabel('Endpoint', { exact: true })
+    const heading = admin.getByRole('heading', { level: 1, name: 'Security Log' })
+    for (const [value, choice, field, other] of [
+      ['alice.smith', 'Search as Account', account, endpoint],
+      ['orders-list', 'Search as Endpoint', endpoint, account],
+    ] as const) {
+      await go(admin, 'Overview')
+      await search.fill(value)
+      await search.press('Enter')
+      await expect(admin.getByRole('status').filter({ hasText: `“${value}” can be an account or an endpoint.` })).toBeVisible()
+      await expect(heading).toHaveCount(0)
+      await shot(admin, `62-search-choice-${value}`)
+      await admin.getByRole('group', { name: 'Search the Security Log By' }).getByRole('button', { name: choice, exact: true }).click()
+      await expect(heading).toBeVisible()
+      await expect(field).toHaveValue(value)
+      await expect(other).toHaveValue('')
+    }
+    await go(admin, 'Overview')
+    await search.fill('cust@example')
+    await search.press('Enter')
+    await expect(heading).toBeVisible()
+    await expect(account).toHaveValue('cust@example')
+  })
+
   test('rows show the short outcome and status on one line at 1280 px, and the old Request Lookup address opens the Overview', async () => {
     await admin.setViewportSize({ width: 1280, height: 860 })
     await go(admin, 'Overview')

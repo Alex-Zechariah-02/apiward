@@ -67,6 +67,7 @@ test.describe.serial('dashboard', () => {
     await expect(search).toHaveAttribute('placeholder', 'Search by Ref, account or endpoint')
     await search.fill('ops-01')
     await search.press('Enter')
+    await admin.getByRole('button', { name: 'Search as Account', exact: true }).click()
     await expect(admin.getByRole('heading', { level: 1, name: 'Security Log' })).toBeVisible()
     await expect(main.getByLabel('Account', { exact: true })).toHaveValue('ops-01')
     expect(admin.url()).not.toContain('ops-01')

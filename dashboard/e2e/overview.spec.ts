@@ -191,6 +191,7 @@ test.describe.serial('dashboard', () => {
     await go(admin, 'Overview')
     await search.fill('cust-001')
     await search.press('Enter')
+    await admin.getByRole('button', { name: 'Search as Account', exact: true }).click()
     await expect(admin.getByRole('heading', { level: 1, name: 'Security Log' })).toBeVisible()
     await expect(account).toHaveValue('cust-001')
     await expect(admin.getByRole('heading', { name: /^[1-9]\d* requests?$/ })).toBeVisible()
