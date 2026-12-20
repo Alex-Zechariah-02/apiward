@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
@@ -18,8 +19,27 @@ import (
 )
 
 type candidateView struct {
-	store.CandidateRecord
-	Document json.RawMessage `json:"document,omitempty"`
+	ID        int64           `json:"id"`
+	Parent    int64           `json:"parent,omitempty"`
+	Checksum  string          `json:"checksum"`
+	DenyAll   bool            `json:"deny_all"`
+	Status    string          `json:"status"`
+	Actor     string          `json:"actor"`
+	CreatedAt time.Time       `json:"created_at"`
+	Document  json.RawMessage `json:"document,omitempty"`
+}
+
+func view(c store.CandidateRecord, document json.RawMessage) candidateView {
+	return candidateView{
+		ID:        c.ID,
+		Parent:    c.Parent,
+		Checksum:  c.Checksum,
+		DenyAll:   c.DenyAll,
+		Status:    c.Status,
+		Actor:     c.Actor,
+		CreatedAt: c.CreatedAt,
+		Document:  document,
+	}
 }
 
 func (s *Server) handleCandidates(w http.ResponseWriter, r *http.Request, who caller) {
@@ -39,7 +59,7 @@ func (s *Server) handleCandidates(w http.ResponseWriter, r *http.Request, who ca
 	records, next := lookahead(rows, limit, func(c store.CandidateRecord) int64 { return c.ID })
 	items := make([]candidateView, 0, len(records))
 	for _, record := range records {
-		items = append(items, candidateView{CandidateRecord: record})
+		items = append(items, view(record, nil))
 	}
 	pipeline.WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
 }
@@ -56,7 +76,7 @@ func (s *Server) handleCandidate(w http.ResponseWriter, r *http.Request, who cal
 	case !found:
 		adminError(w, http.StatusNotFound, "not_found", "")
 	default:
-		pipeline.WriteJSON(w, http.StatusOK, candidateView{CandidateRecord: record, Document: record.Document})
+		pipeline.WriteJSON(w, http.StatusOK, view(record, record.Document))
 	}
 }
 
@@ -82,7 +102,7 @@ func (s *Server) handlePostCandidate(w http.ResponseWriter, r *http.Request, who
 		adminError(w, http.StatusBadRequest, "bad_request", "")
 		return
 	}
-	t, ok := s.transition(w, r, who, key, "candidate.create", "candidate", expected, compact.String())
+	t, ok := s.transition(w, r, who, key, store.KindStage, "candidate", expected, compact.String())
 	if !ok {
 		return
 	}
@@ -102,7 +122,7 @@ func (s *Server) handlePostCandidate(w http.ResponseWriter, r *http.Request, who
 	if err != nil || !found {
 		record = store.CandidateRecord{ID: outcome.Candidate}
 	}
-	pipeline.WriteJSON(w, http.StatusCreated, map[string]any{"receipt": outcome, "candidate": candidateView{CandidateRecord: record}})
+	pipeline.WriteJSON(w, http.StatusCreated, map[string]any{"receipt": outcome, "candidate": view(record, nil)})
 }
 
 func (s *Server) handleWithdrawCandidate(w http.ResponseWriter, r *http.Request, who caller) {
@@ -114,7 +134,7 @@ func (s *Server) handleWithdrawCandidate(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
-	t, ok := s.transition(w, r, who, key, "candidate.withdraw", fmt.Sprintf("candidate %d", id), sql.NullInt64{}, nil)
+	t, ok := s.transition(w, r, who, key, store.KindWithdraw, fmt.Sprintf("candidate %d", id), sql.NullInt64{}, nil)
 	if !ok {
 		return
 	}

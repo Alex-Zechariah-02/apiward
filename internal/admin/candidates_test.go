@@ -6,10 +6,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -95,6 +97,46 @@ func TestCandidateRepliesOmitActive(t *testing.T) {
 	}
 	if _, found := detail["active"]; found {
 		t.Errorf("detail candidate reply carries active: %s", detailReply.Body)
+	}
+}
+
+func TestCandidateViewMembers(t *testing.T) {
+	t.Parallel()
+	members := func(v candidateView) []string {
+		encoded, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded map[string]any
+		if err := json.Unmarshal(encoded, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		return slices.Sorted(maps.Keys(decoded))
+	}
+	document := json.RawMessage(`{"version":"r3"}`)
+	full := members(view(store.CandidateRecord{
+		ID:        7,
+		Parent:    4,
+		Checksum:  "9f86d081",
+		DenyAll:   true,
+		Status:    store.CandidateValidated,
+		Actor:     "root",
+		CreatedAt: time.Unix(1782000000, 0),
+		Document:  []byte(document),
+	}, document))
+	if want := []string{"actor", "checksum", "created_at", "deny_all", "document", "id", "parent", "status"}; !slices.Equal(full, want) {
+		t.Errorf("full reply members = %v, want %v", full, want)
+	}
+	sparse := members(view(store.CandidateRecord{
+		ID:        9,
+		Checksum:  "8843d7f9",
+		DenyAll:   true,
+		Status:    store.CandidateValidated,
+		Actor:     "root",
+		CreatedAt: time.Unix(1782000100, 0),
+	}, nil))
+	if want := []string{"actor", "checksum", "created_at", "deny_all", "id", "status"}; !slices.Equal(sparse, want) {
+		t.Errorf("sparse reply members = %v, want %v", sparse, want)
 	}
 }
 
