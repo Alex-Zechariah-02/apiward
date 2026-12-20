@@ -1,0 +1,591 @@
+{
+  "about": "Golden cases of the policy canonical form. The gateway writes each canonical member from policy.Canonical (internal/policy TestCanonicalCases; APIWARD_UPDATE_CANONICAL=1 rewrites them) and the Dashboard checks canonicalPolicy against them (e2e/canonical.spec.ts).",
+  "cases": [
+    {
+      "name": "top-level lists out of order",
+      "input": {
+        "schema_version": 5,
+        "profile": "default",
+        "upstreams": [
+          {
+            "id": "z-svc",
+            "url": "http://127.0.0.1:9002"
+          },
+          {
+            "id": "orders-svc",
+            "url": "http://127.0.0.1:9001"
+          }
+        ],
+        "apis": [
+          {
+            "id": "reports",
+            "upstream": "z-svc"
+          },
+          {
+            "id": "orders",
+            "upstream": "orders-svc"
+          }
+        ],
+        "operations": [
+          {
+            "id": "orders.delete",
+            "api": "orders",
+            "method": "DELETE",
+            "target": "/orders/{id}",
+            "access": "allow",
+            "auth": "required"
+          },
+          {
+            "id": "reports.list",
+            "api": "reports",
+            "method": "GET",
+            "target": "/reports",
+            "access": "allow",
+            "auth": "required"
+          },
+          {
+            "id": "orders.create",
+            "api": "orders",
+            "method": "POST",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required"
+          },
+          {
+            "id": "orders.list",
+            "api": "orders",
+            "method": "GET",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required"
+          },
+          {
+            "id": "orders.patch",
+            "api": "orders",
+            "method": "PATCH",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required"
+          },
+          {
+            "id": "orders.put",
+            "api": "orders",
+            "method": "PUT",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required"
+          }
+        ],
+        "roles": [
+          {
+            "id": "writer"
+          },
+          {
+            "id": "reader"
+          }
+        ],
+        "permits": [
+          {
+            "role": "writer",
+            "operation": "orders.create"
+          },
+          {
+            "role": "reader",
+            "operation": "reports.list"
+          },
+          {
+            "role": "reader",
+            "operation": "orders.list"
+          }
+        ]
+      },
+      "canonical": {
+        "schema_version": 5,
+        "profile": "default",
+        "upstreams": [
+          {
+            "id": "orders-svc",
+            "url": "http://127.0.0.1:9001"
+          },
+          {
+            "id": "z-svc",
+            "url": "http://127.0.0.1:9002"
+          }
+        ],
+        "apis": [
+          {
+            "id": "orders",
+            "upstream": "orders-svc"
+          },
+          {
+            "id": "reports",
+            "upstream": "z-svc"
+          }
+        ],
+        "operations": [
+          {
+            "id": "orders.list",
+            "api": "orders",
+            "method": "GET",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required"
+          },
+          {
+            "id": "orders.put",
+            "api": "orders",
+            "method": "PUT",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required"
+          },
+          {
+            "id": "orders.create",
+            "api": "orders",
+            "method": "POST",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required"
+          },
+          {
+            "id": "orders.patch",
+            "api": "orders",
+            "method": "PATCH",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required"
+          },
+          {
+            "id": "orders.delete",
+            "api": "orders",
+            "method": "DELETE",
+            "target": "/orders/{id}",
+            "access": "allow",
+            "auth": "required"
+          },
+          {
+            "id": "reports.list",
+            "api": "reports",
+            "method": "GET",
+            "target": "/reports",
+            "access": "allow",
+            "auth": "required"
+          }
+        ],
+        "roles": [
+          {
+            "id": "reader"
+          },
+          {
+            "id": "writer"
+          }
+        ],
+        "permits": [
+          {
+            "role": "reader",
+            "operation": "orders.list"
+          },
+          {
+            "role": "reader",
+            "operation": "reports.list"
+          },
+          {
+            "role": "writer",
+            "operation": "orders.create"
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser access, response headers and address lists",
+      "input": {
+        "schema_version": 5,
+        "profile": "default",
+        "upstreams": [
+          {
+            "id": "orders-svc",
+            "url": "http://127.0.0.1:9001"
+          }
+        ],
+        "apis": [
+          {
+            "id": "orders",
+            "upstream": "orders-svc",
+            "cors": {
+              "origins": [
+                "https://b.example",
+                "https://a.example"
+              ],
+              "methods": [
+                "POST",
+                "GET"
+              ],
+              "headers": [
+                "x-trace-id",
+                "content-type"
+              ],
+              "expose": [
+                "x-request-id",
+                "etag"
+              ]
+            },
+            "response_headers": {
+              "remove": [
+                "x-powered-by",
+                "server"
+              ]
+            },
+            "allow_addresses": [
+              "192.168.1.0/24",
+              "10.0.0.0/8"
+            ]
+          }
+        ],
+        "operations": [
+          {
+            "id": "orders.list",
+            "api": "orders",
+            "method": "GET",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required"
+          }
+        ],
+        "roles": [],
+        "permits": []
+      },
+      "canonical": {
+        "schema_version": 5,
+        "profile": "default",
+        "upstreams": [
+          {
+            "id": "orders-svc",
+            "url": "http://127.0.0.1:9001"
+          }
+        ],
+        "apis": [
+          {
+            "id": "orders",
+            "upstream": "orders-svc",
+            "cors": {
+              "origins": [
+                "https://a.example",
+                "https://b.example"
+              ],
+              "methods": [
+                "GET",
+                "POST"
+              ],
+              "headers": [
+                "Content-Type",
+                "X-Trace-Id"
+              ],
+              "expose": [
+                "Etag",
+                "X-Request-Id"
+              ]
+            },
+            "response_headers": {
+              "remove": [
+                "Server",
+                "X-Powered-By"
+              ]
+            },
+            "allow_addresses": [
+              "10.0.0.0/8",
+              "192.168.1.0/24"
+            ]
+          }
+        ],
+        "operations": [
+          {
+            "id": "orders.list",
+            "api": "orders",
+            "method": "GET",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required"
+          }
+        ],
+        "roles": [],
+        "permits": []
+      }
+    },
+    {
+      "name": "conditions",
+      "input": {
+        "schema_version": 5,
+        "profile": "default",
+        "upstreams": [
+          {
+            "id": "orders-svc",
+            "url": "http://127.0.0.1:9001"
+          }
+        ],
+        "apis": [
+          {
+            "id": "orders",
+            "upstream": "orders-svc"
+          }
+        ],
+        "operations": [
+          {
+            "id": "orders.tenant",
+            "api": "orders",
+            "method": "GET",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required",
+            "when": {
+              "hosts": [
+                "b.example",
+                "a.example"
+              ],
+              "headers": [
+                {
+                  "name": "x-tenant",
+                  "value": "b"
+                },
+                {
+                  "name": "X-TENANT",
+                  "value": "a"
+                },
+                {
+                  "name": "accept",
+                  "value": "application/json"
+                }
+              ]
+            }
+          },
+          {
+            "id": "orders.host",
+            "api": "orders",
+            "method": "POST",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required",
+            "when": {
+              "hosts": [
+                "shop.example"
+              ]
+            }
+          }
+        ],
+        "roles": [],
+        "permits": []
+      },
+      "canonical": {
+        "schema_version": 5,
+        "profile": "default",
+        "upstreams": [
+          {
+            "id": "orders-svc",
+            "url": "http://127.0.0.1:9001"
+          }
+        ],
+        "apis": [
+          {
+            "id": "orders",
+            "upstream": "orders-svc"
+          }
+        ],
+        "operations": [
+          {
+            "id": "orders.tenant",
+            "api": "orders",
+            "method": "GET",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required",
+            "when": {
+              "hosts": [
+                "a.example",
+                "b.example"
+              ],
+              "headers": [
+                {
+                  "name": "Accept",
+                  "value": "application/json"
+                },
+                {
+                  "name": "X-Tenant",
+                  "value": "a"
+                },
+                {
+                  "name": "X-Tenant",
+                  "value": "b"
+                }
+              ]
+            }
+          },
+          {
+            "id": "orders.host",
+            "api": "orders",
+            "method": "POST",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required",
+            "when": {
+              "hosts": [
+                "shop.example"
+              ]
+            }
+          }
+        ],
+        "roles": [],
+        "permits": []
+      }
+    },
+    {
+      "name": "schemas",
+      "input": {
+        "schema_version": 5,
+        "profile": "default",
+        "upstreams": [
+          {
+            "id": "orders-svc",
+            "url": "http://127.0.0.1:9001"
+          }
+        ],
+        "apis": [
+          {
+            "id": "orders",
+            "upstream": "orders-svc"
+          }
+        ],
+        "operations": [
+          {
+            "id": "orders.create",
+            "api": "orders",
+            "method": "POST",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required",
+            "headers": {
+              "type": "object",
+              "required": [
+                "X-B",
+                "X-A"
+              ]
+            },
+            "body": {
+              "max_bytes": 4096,
+              "schema": {
+                "type": "object",
+                "required": [
+                  "total",
+                  "item"
+                ],
+                "properties": {
+                  "item": {
+                    "type": "object",
+                    "required": [
+                      "sku",
+                      "count"
+                    ]
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "value",
+                        "key"
+                      ]
+                    }
+                  },
+                  "mode": {
+                    "enum": [
+                      {
+                        "required": [
+                          "z",
+                          "a"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "roles": [],
+        "permits": []
+      },
+      "canonical": {
+        "schema_version": 5,
+        "profile": "default",
+        "upstreams": [
+          {
+            "id": "orders-svc",
+            "url": "http://127.0.0.1:9001"
+          }
+        ],
+        "apis": [
+          {
+            "id": "orders",
+            "upstream": "orders-svc"
+          }
+        ],
+        "operations": [
+          {
+            "id": "orders.create",
+            "api": "orders",
+            "method": "POST",
+            "target": "/orders",
+            "access": "allow",
+            "auth": "required",
+            "body": {
+              "max_bytes": 4096,
+              "schema": {
+                "properties": {
+                  "item": {
+                    "required": [
+                      "count",
+                      "sku"
+                    ],
+                    "type": "object"
+                  },
+                  "mode": {
+                    "enum": [
+                      {
+                        "required": [
+                          "z",
+                          "a"
+                        ]
+                      }
+                    ]
+                  },
+                  "tags": {
+                    "items": {
+                      "required": [
+                        "key",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "item",
+                  "total"
+                ],
+                "type": "object"
+              }
+            },
+            "headers": {
+              "required": [
+                "X-A",
+                "X-B"
+              ],
+              "type": "object"
+            }
+          }
+        ],
+        "roles": [],
+        "permits": []
+      }
+    }
+  ]
+}

@@ -42,6 +42,7 @@ export function canonical(value: unknown): string {
 // canonicalPolicy returns a copy in the gateway's canonical form
 // (policy.Canonical): lists whose order carries no meaning are sorted and
 // header names take their canonical case, so reordering never shows as a change.
+// e2e/canonical.spec.ts checks it against the gateway's own output.
 export function canonicalPolicy(policy: Policy): Policy {
   return {
     ...policy,
