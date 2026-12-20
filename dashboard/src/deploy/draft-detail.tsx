@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { newKey } from '../shared/http'
 import type { Outcome, Revision } from '../shared/api'
 import { decodeCandidate, decodeOutcome } from '../shared/decode'
-import { differences, removedApis } from '../shared/diff'
+import { differences, removedApis, riskOf, riskWord } from '../shared/diff'
 import { useMutation, useResource } from '../shared/hooks'
 import { useGatewayState } from '../shared/context'
 import { ImpactPreview } from './impact'
@@ -70,10 +70,10 @@ export function CandidateDetail(props: {
   const changes = props.confirmed?.document && candidate?.document ? differences(props.confirmed.document, candidate.document) : null
   // compared is what the trial confirmation may show: nothing when a number was rounded, as the review shows nothing.
   const compared = inexact === undefined ? changes : null
-  // The riskiest trials are confirmed by typing a word: a policy that denies
-  // everything, or one that removes a whole API.
+  // The riskiest trials are confirmed by typing a word (riskOf).
   const removed = changes ? removedApis(changes) : []
-  const confirmWord = candidate?.deny_all ? 'deny all' : removed.length > 0 ? removed[0] : ''
+  const risk = riskOf(candidate?.deny_all === true, props.confirmed?.document, changes ?? [])
+  const confirmWord = risk ? riskWord(risk) : ''
   // typed is the word typed in the open confirmation; every opening, also of
   // the same confirmation after a cancel, starts empty.
   const [typed, setTyped] = useState('')
@@ -263,12 +263,14 @@ export function CandidateDetail(props: {
           </p>
         ) : null}
         {shortTrial ? <p className="notice tone-pending">{shortTrialAdvice}</p> : null}
-        {confirmWord ? (
+        {risk ? (
           <>
             <p className="notice tone-refused">
-              {candidate?.deny_all
+              {risk.kind === 'deny_all'
                 ? 'This policy denies every request: Fetch stops working for everyone until it is undone.'
-                : `This change removes API ${removed.join(', ')} whole: its endpoints can no longer be called.`}
+                : risk.kind === 'api'
+                  ? `This change removes API ${removed.join(', ')} whole: its endpoints can no longer be called.`
+                  : `This change removes every permission of role ${risk.id}: an account with only this role can no longer call an endpoint that needs sign-in.`}
             </p>
             <TypedConfirmation word={confirmWord} value={typed} onChange={setTyped} />
           </>

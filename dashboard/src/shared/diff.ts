@@ -213,3 +213,29 @@ export function plainChange(change: Change): string {
 export function removedApis(changes: Change[]): string[] {
   return changes.filter((change) => change.section === 'apis' && change.kind === 'removed').map((change) => change.id)
 }
+
+// Risk is the change of a trial that most needs a typed confirmation: a policy
+// that denies everything, a removed API, or a role that loses its last
+// permission (whether the role itself stays or goes).
+export type Risk = { kind: 'deny_all' } | { kind: 'api'; id: string } | { kind: 'role'; id: string }
+
+// riskOf classifies a trial's changes against the confirmed policy, the most
+// sweeping first; null needs no typed word.
+export function riskOf(denyAll: boolean, before: Policy | undefined, changes: Change[]): Risk | null {
+  if (denyAll) return { kind: 'deny_all' }
+  const api = removedApis(changes)[0]
+  if (api !== undefined) return { kind: 'api', id: api }
+  const permitOf = (change: Change) => (change.section === 'permits' ? change.id.split(' → ')[0] : undefined)
+  const role = before?.roles.find(({ id }) => {
+    const had = before.permits.filter((permit) => permit.role === id).length
+    const lost = changes.filter((change) => change.kind === 'removed' && permitOf(change) === id).length
+    const gained = changes.some((change) => change.kind === 'added' && permitOf(change) === id)
+    return had > 0 && lost === had && !gained
+  })
+  return role ? { kind: 'role', id: role.id } : null
+}
+
+// riskWord is the word an administrator types to start a trial with that risk.
+export function riskWord(risk: Risk): string {
+  return risk.kind === 'deny_all' ? 'deny all' : risk.id
+}
