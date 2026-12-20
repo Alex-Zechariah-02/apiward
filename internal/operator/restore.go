@@ -54,7 +54,8 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 		return 1, err
 	}
 	defer func() {
-		if cleanup := removeFiles(staging, staging+"-wal", staging+"-shm", staging+"-journal"); cleanup != nil {
+		files := append([]string{staging}, companions(staging)...)
+		if cleanup := removeFiles(files...); cleanup != nil {
 			code, err = 1, errors.Join(err, cleanup)
 		}
 	}()
@@ -73,7 +74,7 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 
 	now := time.Now()
 	episode := randomHex(16)
-	t := store.TransitionRecord{ID: "operator:restore:" + episode, Kind: "operator.restore", Actor: o.actor, Target: filepath.Base(backup), Digest: manifest.SHA256}
+	t := store.TransitionRecord{ID: "operator:restore:" + episode, Kind: store.KindRestore, Actor: o.actor, Target: filepath.Base(backup), Digest: manifest.SHA256}
 	if err := o.record(audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, File: filepath.Base(backup)}); err != nil {
 		return 1, err
 	}
@@ -161,7 +162,7 @@ func copyDatabase(ctx context.Context, source, target string) (err error) {
 }
 
 func markRecovery(ctx context.Context, path string, t store.TransitionRecord, episode string, now time.Time) error {
-	db, err := store.Connect(ctx, path, "DELETE")
+	db, err := store.Connect(ctx, path, store.JournalDelete)
 	if err != nil {
 		return err
 	}
@@ -209,7 +210,7 @@ func removeFiles(paths ...string) error {
 // empty regular file left between CreatePrivate and VACUUM INTO with no
 // companion journals. Unknown or damaged files need explicit disposition.
 func removeStagedDatabase(ctx context.Context, path, installation string) error {
-	for _, target := range []string{path, path + "-wal", path + "-shm", path + "-journal"} {
+	for _, target := range append([]string{path}, companions(path)...) {
 		if hasManifest, err := present(manifestPath(target)); err != nil {
 			return err
 		} else if hasManifest {
@@ -243,11 +244,11 @@ func removeStagedDatabase(ctx context.Context, path, installation string) error 
 	if err != nil || identity != installation {
 		return fmt.Errorf("refusing to remove %w %s; move it aside explicitly: %w", errUnverifiedStaging, path, errors.Join(err, errors.New("staging identity must match this installation")))
 	}
-	return removeFiles(path, path+"-wal", path+"-shm", path+"-journal")
+	return removeFiles(append([]string{path}, companions(path)...)...)
 }
 
 func ensureNoCompanions(path string) error {
-	for _, companion := range []string{path + "-wal", path + "-shm", path + "-journal"} {
+	for _, companion := range companions(path) {
 		found, err := present(companion)
 		if err != nil {
 			return err

@@ -41,9 +41,12 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 		{"database", cfg.Database, false},
 		{"audit log", cfg.AuditLog, false},
 		{"deployment lock", cfg.Database + ".lock", false},
-		{"database WAL", cfg.Database + "-wal", false},
-		{"database SHM", cfg.Database + "-shm", false},
-		{"database journal", cfg.Database + "-journal", false},
+	}
+	for _, file := range companionFiles() {
+		protected = append(protected, struct {
+			name, path string
+			readOnly   bool
+		}{"database " + file.name, cfg.Database + file.suffix, false})
 	}
 	for _, file := range cfg.KeyFiles {
 		protected = append(protected, struct {
@@ -83,7 +86,8 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 		} else if alias {
 			return errors.New("the backup cannot be the live database")
 		}
-		paths = []string{flags["backup"], manifestPath(flags["backup"]), cfg.Database + restoreSuffix, cfg.Database + restoreSuffix + "-wal", cfg.Database + restoreSuffix + "-shm", cfg.Database + restoreSuffix + "-journal"}
+		paths = []string{flags["backup"], manifestPath(flags["backup"]), cfg.Database + restoreSuffix}
+		paths = append(paths, companions(cfg.Database+restoreSuffix)...)
 	}
 	for i, path := range paths {
 		if err := store.RegularPath(path); err != nil {

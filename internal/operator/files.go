@@ -22,7 +22,7 @@ import (
 // checks, which include SQLite's quick check; full adds the integrity check,
 // which also compares every index with its table.
 func checkDatabaseFile(ctx context.Context, path string, full bool) (err error) {
-	db, err := store.Connect(ctx, path, "DELETE")
+	db, err := store.Connect(ctx, path, store.JournalDelete)
 	if err != nil {
 		return err
 	}
@@ -130,4 +130,29 @@ func writeNewFile(path string, value any) (err error) {
 		return err
 	}
 	return filecheck.SyncDir(dir)
+}
+
+// companionFiles is the one place the operator names a database's SQLite
+// companion files: the label it prints and the suffix SQLite gives the file.
+func companionFiles() []struct {
+	name   string
+	suffix string
+} {
+	return []struct {
+		name   string
+		suffix string
+	}{
+		{"WAL", "-wal"},
+		{"SHM", "-shm"},
+		{"journal", "-journal"},
+	}
+}
+
+// companions returns path's companion file names in companionFiles order.
+func companions(path string) []string {
+	paths := make([]string, 0, len(companionFiles()))
+	for _, file := range companionFiles() {
+		paths = append(paths, path+file.suffix)
+	}
+	return paths
 }
