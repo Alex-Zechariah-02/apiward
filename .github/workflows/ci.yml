@@ -65,6 +65,8 @@ jobs:
       - run: go vet ./...
       - run: go vet -tags faultinject ./...
       - run: go test ./... -count=1
+      # The audit tests that hold the writer through the fault build's hooks.
+      - run: go test -tags faultinject ./internal/audit -count=1
       # The race detector covers every package but integration, whose tests
       # drive separately built gateway programs it does not instrument and
       # which the run above has already made.
