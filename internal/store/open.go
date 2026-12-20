@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -24,11 +25,11 @@ func DatabaseURI(path string) string {
 	return "file:" + location.EscapedPath()
 }
 
-// journalWAL and journalDelete are the journal modes the gateway uses: WAL
+// JournalWAL and JournalDelete are the journal modes the gateway uses: WAL
 // for the live database, DELETE for a single-file copy (backup, restore).
 const (
-	journalWAL    string = "WAL"
-	journalDelete string = "DELETE"
+	JournalWAL    string = "WAL"
+	JournalDelete string = "DELETE"
 )
 
 // Connect opens the database with the settings every connection must have
@@ -36,8 +37,8 @@ const (
 // than at its first mutation.
 func Connect(ctx context.Context, path, journal string) (*sql.DB, error) {
 	// Only a mode name reaches the DSN, so no caller can add other options.
-	if journal != journalWAL && journal != journalDelete {
-		return nil, fmt.Errorf("journal mode %q is not one of [%s %s]", journal, journalWAL, journalDelete)
+	if journal != JournalWAL && journal != JournalDelete {
+		return nil, fmt.Errorf("journal mode %q is not one of [%s %s]", journal, JournalWAL, JournalDelete)
 	}
 	dsn := DatabaseURI(path) +
 		"?_pragma=locking_mode(EXCLUSIVE)" +
@@ -70,13 +71,16 @@ func isBusy(err error) bool {
 // empty file means no authority exists.
 func OpenStore(ctx context.Context, path string) (*DB, error) {
 	info, err := os.Stat(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
 	if err != nil || info.Size() == 0 {
 		return nil, fmt.Errorf("%w: database %q missing or empty", ErrUnavailable, path)
 	}
 	if err := CheckPrivate(path); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	db, err := Connect(ctx, path, "WAL")
+	db, err := Connect(ctx, path, JournalWAL)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +143,7 @@ func CreateStore(ctx context.Context, path, installation string, first Enrolment
 	if err := CreatePrivate(path); err != nil {
 		return nil, err
 	}
-	db, err := Connect(ctx, path, "WAL")
+	db, err := Connect(ctx, path, JournalWAL)
 	if err != nil {
 		return nil, removeDatabase(path, err)
 	}

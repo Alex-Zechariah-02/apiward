@@ -9,6 +9,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 func TestDatabaseVersion(t *testing.T) {
@@ -55,6 +58,60 @@ func TestSchemaComparison(t *testing.T) {
 	var difference *schemaDifference
 	if !errors.Is(err, ErrUnavailable) || !errors.As(err, &difference) || difference.object != "table administrator" {
 		t.Fatalf("a changed constraint: %v", err)
+	}
+}
+
+// open returns a store with a confirmed base revision, so rows that
+// reference the base can be committed.
+func open(t *testing.T) *DB {
+	t.Helper()
+	st := bootstrap(t)
+	document := []byte(`{"schema_version":4,"profile":"core"}`)
+	if _, err := st.db.ExecContext(t.Context(), `
+		INSERT INTO revision (id, origin, document, checksum, actor, created_at)
+		VALUES (1, 'genesis', ?, ?, 'test', ?)`,
+		document, DocumentChecksum(document), time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.ExecContext(t.Context(), `UPDATE base SET confirmed = 1 WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+// Every override target the store accepts is built by policy.Target, and the
+// schema CHECK requires the same spelling: a permit's target carries its
+// role, a rate's or an operation's does not.
+func TestOverrideTargetMatchesSchema(t *testing.T) {
+	t.Parallel()
+	st := open(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	record := TransitionRecord{Kind: KindCreate, Actor: "test", Target: "override", Digest: "d"}
+	for _, o := range []Override{
+		{ID: 1, Type: OverrideException, Control: ControlPermit, Operation: "write-a", Role: "READER",
+			Target: policy.Target(ControlPermit, policy.PermitKey("READER", "write-a")),
+			Base:   1, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Actor: "test"},
+		{ID: 2, Type: OverrideException, Control: ControlRate, Operation: "write-a", Count: 9,
+			Target: policy.Target(ControlRate, "write-a"),
+			Base:   1, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Actor: "test"},
+		{ID: 3, Type: OverrideContainment, Control: ControlOperation, Operation: "write-a",
+			Target: policy.Target(ControlOperation, "write-a"),
+			Base:   1, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Actor: "test"},
+	} {
+		record.ID = "create:" + o.Control
+		if err := st.CommitOverride(ctx, record, o, now); err != nil {
+			t.Fatalf("%s override: %v", o.Control, err)
+		}
+	}
+	record.ID = "create:misspelled"
+	misspelled := Override{
+		ID: 4, Type: OverrideException, Control: ControlPermit, Operation: "write-a", Role: "READER",
+		Target: policy.Target(ControlOperation, "READER"),
+		Base:   1, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Actor: "test",
+	}
+	if err := st.CommitOverride(ctx, record, misspelled, now); err == nil {
+		t.Fatal("a permit target spelled operation:role passed the CHECK")
 	}
 }
 

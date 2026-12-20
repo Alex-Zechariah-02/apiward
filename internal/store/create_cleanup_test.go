@@ -5,6 +5,8 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,5 +44,24 @@ func TestCreateStoreFailureRemovesFile(t *testing.T) {
 	}
 	if err := st.Close(); err != nil {
 		t.Errorf("close: %v", err)
+	}
+}
+
+// A stat failure that is not "not found" keeps its own error, so a
+// permission or I/O problem is never reported as a missing database.
+func TestOpenKeepsStatError(t *testing.T) {
+	t.Parallel()
+	// A NUL byte makes os.Stat fail with an error other than fs.ErrNotExist on every OS.
+	path := filepath.Join(t.TempDir(), "a\x00b.db")
+	var statErr *fs.PathError
+	_, err := OpenStore(t.Context(), path)
+	diagnostic := fmt.Sprint(err)
+	if !errors.As(err, &statErr) || strings.Contains(diagnostic, "missing or empty") {
+		t.Errorf("OpenStore: %s", diagnostic)
+	}
+	_, _, err = OpenForMigration(t.Context(), path)
+	diagnostic = fmt.Sprint(err)
+	if !errors.As(err, &statErr) || strings.Contains(diagnostic, "missing or empty") {
+		t.Errorf("OpenForMigration: %s", diagnostic)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -21,10 +22,13 @@ import (
 // record to migrate, is refused unchanged.
 func OpenForMigration(ctx context.Context, path string) (*DB, int, error) {
 	info, err := os.Stat(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, fmt.Errorf("database %q: %w", path, err)
+	}
 	if err != nil || info.Size() == 0 {
 		return nil, 0, fmt.Errorf("database %q missing or empty", path)
 	}
-	db, err := Connect(ctx, path, "WAL")
+	db, err := Connect(ctx, path, JournalWAL)
 	if err != nil {
 		return nil, 0, err
 	}

@@ -75,9 +75,9 @@ type Override struct {
 // operation it applies to and, for a permit, the role. A candidate that
 // changes any of them would change or invalidate the override.
 func (o Override) Dependencies() []string {
-	targets := []string{o.Target, ControlOperation + ":" + o.Operation}
+	targets := []string{o.Target, policy.Target(ControlOperation, o.Operation)}
 	if o.Control == ControlPermit {
-		targets = append(targets, "role:"+o.Role)
+		targets = append(targets, policy.Target(policy.ControlRole, o.Role))
 	}
 	return targets
 }

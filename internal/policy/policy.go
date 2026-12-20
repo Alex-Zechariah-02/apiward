@@ -155,6 +155,12 @@ func PermitKey(role, operation string) string {
 	return role + ":" + operation
 }
 
+// Target is the identity a candidate change and a temporary override share:
+// a control name and the key of its entry, such as a PermitKey.
+func Target(control, key string) string {
+	return control + ":" + key
+}
+
 // Policy error codes used in more than one place. The strings are the
 // codes the Admin API and the policy checks report; each name is Code plus
 // the code's subject.
