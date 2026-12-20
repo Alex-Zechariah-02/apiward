@@ -108,7 +108,7 @@ func ParseQuery(values map[string][]string) (Query, string) {
 	}{{filterFrom, &q.from}, {filterTo, &q.to}} {
 		if text := get(field.name); text != "" {
 			parsed, err := time.Parse(time.RFC3339Nano, text)
-			if err != nil {
+			if err != nil || parsed.IsZero() {
 				return q, field.name
 			}
 			*field.at = parsed

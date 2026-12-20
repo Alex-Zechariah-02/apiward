@@ -51,3 +51,21 @@ func TestParseQueryBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestParseQueryRefusesZeroTime(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		values map[string][]string
+		field  string
+	}{
+		{map[string][]string{"from": {"0001-01-01T00:00:00Z"}}, "from"},
+		{map[string][]string{"to": {"0001-01-01T00:00:00Z"}}, "to"},
+		{map[string][]string{"to": {"0000-12-31T23:00:00-01:00"}}, "to"},
+		{map[string][]string{"from": {"2026-11-29T00:00:00Z"}, "to": {"0001-01-01T00:00:00Z"}}, "to"},
+		{map[string][]string{"to": {"0001-01-01T00:00:00.000000001Z"}}, ""},
+	} {
+		if _, field := ParseQuery(c.values); field != c.field {
+			t.Errorf("%v: field %q, want %q", c.values, field, c.field)
+		}
+	}
+}
