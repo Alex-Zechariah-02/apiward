@@ -229,7 +229,7 @@ test.describe.serial('request drawer', () => {
       { ...base, request_id: legacyId, decision: 'allowed', status: 200, stage: 'forward', code: null, checks: null },
       { ...base, request_id: modId, decision: 'refused', status: 403, stage: 'permit', code: 'probe_refused',
         checks: { ingress: 'PASS', route: 'PASS', access: 'PASS', token: 'NA', blocked: 'NA', role: 'NA', rate: 'NE', validation: 'NE', record: 'NE' },
-        modules: { authorise_a: 'REJECT' } },
+        modules: Object.assign(Object.create(null), { ['__proto__']: 'REJECT' }) },
       { ...base, request_id: preId, method: 'OPTIONS', decision: 'allowed', status: 204, stage: 'route', code: 'cors_preflight',
         checks: { ingress: 'PASS', route: 'PASS', access: 'NE', token: 'NE', blocked: 'NE', role: 'NE', rate: 'NE', validation: 'NE', record: 'NE' } },
     ]
@@ -253,7 +253,7 @@ test.describe.serial('request drawer', () => {
       const row = (id: string) => admin.getByRole('main').getByRole('row').filter({ hasText: id.slice(0, 8) })
       await expect(row(legacyId)).toContainText('Not Recorded')
       await expect(row(legacyId)).not.toContainText('All Passed')
-      await expect(row(modId)).toContainText('Module authorise_a')
+      await expect(row(modId)).toContainText('Module __proto__')
       await expect(row(preId)).toContainText('Preflight Answered')
       await expect(row(preId)).not.toContainText('All Passed')
       await expect(row(preId).getByRole('img')).toHaveAttribute('aria-label', 'Preflight answered at Route')
@@ -261,9 +261,14 @@ test.describe.serial('request drawer', () => {
       const checks = drawer(admin).getByRole('list', { name: "The gateway's checks, in order" })
       await expect(checks.getByRole('listitem').filter({ hasText: 'Route' })).toContainText('Not Recorded')
       await expect(checks.getByRole('listitem').filter({ hasText: 'Forward' })).toContainText('Not Recorded')
+      await expect(drawerFact(admin, 'Reason')).toHaveText('None (check results were not recorded)')
       await admin.keyboard.press('Escape')
       await openLink(admin, modId).click()
-      await expect(drawer(admin)).toContainText('Stopped by extension module authorise_a.')
+      await expect(drawer(admin)).toContainText('Stopped by extension module __proto__.')
+      await admin.keyboard.press('Escape')
+      await openLink(admin, preId).click()
+      await expect(drawer(admin)).toContainText('Browser Preflight Answered')
+      await expect(drawer(admin)).not.toContainText('Forwarded to the service')
       await admin.keyboard.press('Escape')
     } finally {
       await admin.unroute(logRoute)

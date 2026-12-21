@@ -20,7 +20,11 @@ export function RequestFacts(props: { event: RequestEvent; blocked: boolean; unr
         <Badge tone={decisionTone[event.decision]}>{outcomeOf(event)}</Badge>
         <span>
           {event.decision === 'allowed'
-            ? 'Forwarded to the service'
+            ? event.code === 'cors_preflight'
+              ? reasonOf(event.code)
+              : event.stage !== 'forward'
+                ? 'Answered by the gateway (not forwarded)'
+                : 'Forwarded to the service'
             : event.decision === 'unknown'
               ? 'Admitted before an unclean stop; forwarding is unknown'
               : reasonOf(event.code)}
@@ -131,6 +135,8 @@ export function RequestFacts(props: { event: RequestEvent; blocked: boolean; unr
               </>
             ) : event.decision === 'unknown' ? (
               'Gateway stopped before recording an outcome'
+            ) : event.checks === null ? (
+              'None (check results were not recorded)'
             ) : (
               'None: every check passed'
             )}

@@ -115,7 +115,7 @@ function decodeIntArray(raw: unknown): Decoded<number[]> {
 function decodeModules(raw: unknown): Decoded<Record<string, CheckResult> | undefined> {
   if (raw === undefined) return ok(undefined)
   if (!isRecord(raw)) return bad
-  const out: Record<string, CheckResult> = {}
+  const out = Object.create(null) as Record<string, CheckResult>
   for (const [id, value] of Object.entries(raw)) {
     if (!isCheckResult(value)) return bad
     out[id] = value
