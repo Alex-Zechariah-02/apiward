@@ -39,8 +39,8 @@ func SplitReserve(budget int64) (general, evict int64) {
 // MakeReserve writes size zero bytes to path, synced, through a new
 // temporary file renamed into place, so a partial reserve never counts as
 // one and nothing is truncated in place. It refuses a negative size before
-// it touches the file system. One caller owns path: a second caller making
-// or removing the same reserve at once can rename or delete its file.
+// it touches the file system. One caller owns path and its temporary
+// path+".tmp": another caller using either name can rename or delete its file.
 func MakeReserve(path string, size int64) error {
 	if size < 0 {
 		return fmt.Errorf("reserve %s: negative size %d", path, size)
@@ -82,7 +82,8 @@ func fill(file *os.File, size int64) error {
 // pause reads: it is set before the unlink and restored when the unlink
 // fails. removed reports a deleted reserve. err is the unlink's error, never
 // for a missing file, or the folder sync's. The caller that makes the
-// reserve owns path (MakeReserve).
+// reserve owns path (MakeReserve) and released: two removals at once can
+// restore each other's release time.
 func RemoveReserve(path string, released *atomic.Pointer[time.Time]) (removed bool, err error) {
 	if path == "" {
 		return false, nil

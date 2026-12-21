@@ -54,6 +54,7 @@ func TestCheckBlock(t *testing.T) {
 		{49152, 65535, false}, // the Windows default, above the block
 		{32768, 60999, false}, // the Linux default, above the block
 		{28999, 30000, true},  // touches the block's last port
+		{1024, 24000, true},   // ends on the block's first port
 		{20000, 23999, false}, // ends just below the block
 	} {
 		err := checkBlock(24000, 28999, c.low, c.high, fix)
