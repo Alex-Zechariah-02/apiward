@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestRotationPublishesOnlyOneCopyOfTheRotatedBytes(t *testing.T) {
@@ -43,17 +45,17 @@ func TestQueuedSpaceFailuresEachSelectOneFile(t *testing.T) {
 	log.health.Store(int32(healthNoSpace))
 	log.spaceFails.Store(3)
 	r := &archiver{live: dir, log: log}
-	files := []RotatedFile{{Dir: dir, Name: "oldest"}, {Dir: dir, Name: "older"}, {Dir: dir, Name: "newer"}, {Dir: dir, Name: "newest"}}
+	files := []securitylog.File{{Dir: dir, Name: "oldest"}, {Dir: dir, Name: "older"}, {Dir: dir, Name: "newer"}, {Dir: dir, Name: "newest"}}
 	var seen uint64
 	for i := range 3 {
 		picked := r.underPressure(files, seen)
-		if picked.at != 0 {
-			t.Fatalf("after %d evictions: selected index %d, want the oldest remaining file", i, picked.at)
+		if picked.At != 0 {
+			t.Fatalf("after %d evictions: selected index %d, want the oldest remaining file", i, picked.At)
 		}
-		seen = picked.seen
+		seen = picked.Seen
 		files = files[1:]
 	}
-	if picked := r.underPressure(files, seen); picked.at != -1 {
-		t.Fatalf("after three evictions for three failures, selected index %d again", picked.at)
+	if picked := r.underPressure(files, seen); picked.At != -1 {
+		t.Fatalf("after three evictions for three failures, selected index %d again", picked.At)
 	}
 }

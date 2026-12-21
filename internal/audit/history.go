@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 type recordTail struct {
@@ -24,7 +25,7 @@ type recordTail struct {
 }
 
 // unfinished stops at the outcome window or the last clean stop, whichever comes first.
-func unfinished(path string, end int64, window time.Duration, files ...RotatedFile) ([]scanned, int, bool, error) {
+func unfinished(path string, end int64, window time.Duration, files ...securitylog.File) ([]scanned, int, bool, error) {
 	var newest, cutoff time.Time
 	var pending []scanned
 	unreadable := 0
@@ -71,7 +72,7 @@ func unfinished(path string, end int64, window time.Duration, files ...RotatedFi
 }
 
 func scanTail(path string, end int64, cutoff time.Time) (tail recordTail, err error) {
-	if end < 0 && strings.HasSuffix(path, packedSuffix) {
+	if end < 0 && strings.HasSuffix(path, securitylog.PackedSuffix) {
 		damage, err := readPacked(path, func(input io.Reader) error {
 			var scanErr error
 			tail, scanErr = scanRecords(input, cutoff)

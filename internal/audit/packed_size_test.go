@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestReadPackedRefusesBadSize(t *testing.T) {
@@ -34,7 +36,7 @@ func TestReadPackedRefusesBadSize(t *testing.T) {
 		if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if packed, err := ReadPacked(path); !errors.Is(err, errPackedSize) {
+		if packed, err := ReadPacked(path); !errors.Is(err, securitylog.SizeError{Limit: MaxAuditBytes}) {
 			t.Errorf("bytes=%s: ReadPacked gave %v, size %d", size, err, packed.Bytes)
 		}
 		report, err := VerifyChain([]string{path}, nil)
@@ -56,8 +58,8 @@ func TestReadPackedRefusesBadTimes(t *testing.T) {
 		name, comment, cause string
 		want                 error
 	}{
-		{"bad-first", "first=not-a-time last=2026-11-25T00:00:01Z sha256=", "invalid first time in its gzip header", errFirstTime},
-		{"bad-last", "first=2026-11-25T00:00:00Z last=not-a-time sha256=", "invalid last time in its gzip header", errLastTime},
+		{"bad-first", "first=not-a-time last=2026-11-25T00:00:01Z sha256=", "invalid first time in its gzip header", securitylog.ErrFirstTime},
+		{"bad-last", "first=2026-11-25T00:00:00Z last=not-a-time sha256=", "invalid last time in its gzip header", securitylog.ErrLastTime},
 	}
 	for _, tc := range cases {
 		path := filepath.Join(dir, "audit-"+tc.name+".log.gz")

@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // commitN commits n events and returns how many were acknowledged.
@@ -75,7 +77,7 @@ func TestEvictionRecordsBeforeDeleting(t *testing.T) {
 	dir := t.TempDir()
 	path, archive := filepath.Join(dir, "audit.log"), filepath.Join(dir, "archive")
 	a := OpenAudit(path, Settings{MaxBytes: 4 << 10, MaxFiles: 64, WhenFull: FullEvict, Storage: Storage{Archive: archive}})
-	var files []RotatedFile
+	var files []securitylog.File
 	commitUntil(t, a, func() bool {
 		var err error
 		files, err = RotatedFiles(path, archive)

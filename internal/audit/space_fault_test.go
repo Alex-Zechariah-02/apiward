@@ -8,6 +8,8 @@ import (
 	"errors"
 	"os"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestSpaceReplaceWriteENOSPCResumesOnCleanFile(t *testing.T) {
@@ -16,7 +18,7 @@ func TestSpaceReplaceWriteENOSPCResumesOnCleanFile(t *testing.T) {
 	end := recoverySeed(t, a)
 	a.prefill = true
 	a.evictReservePath = evictReserveName(a.path)
-	if err := makeReserve(a.evictReservePath, fillStep/2); err != nil {
+	if err := securitylog.MakeReserve(a.evictReservePath, fillStep/2); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GATEWAY_FAULT", "audit-full-evict-reserve")
@@ -74,7 +76,7 @@ func TestSpaceEvictionENOSPCTruncatesPrefilledFile(t *testing.T) {
 		t.Fatal("log stayed unavailable after space returned")
 	}
 	a.evictReservePath = evictReserveName(a.path)
-	if err := makeReserve(a.evictReservePath, fillStep/2); err != nil {
+	if err := securitylog.MakeReserve(a.evictReservePath, fillStep/2); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.writeEviction(recoveryEntry(a, KindEvicted, "older.log")); err != nil {

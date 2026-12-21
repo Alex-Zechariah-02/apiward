@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // VerifyUsage is the synopsis of the command that runs VerifyChain.
@@ -83,7 +84,7 @@ func VerifyChain(paths []string, keys map[string]crypto.PublicKey) (ChainReport,
 	}
 	given := map[string]bool{}
 	for _, path := range paths {
-		given[strings.TrimSuffix(filepath.Base(path), packedSuffix)] = true
+		given[strings.TrimSuffix(filepath.Base(path), securitylog.PackedSuffix)] = true
 		v.file = path
 		v.before = append(v.before, "")
 		data, err := v.content(path)
@@ -119,7 +120,7 @@ func VerifyChain(paths []string, keys map[string]crypto.PublicKey) (ChainReport,
 // compressed one whole through gzip, with a changed or damaged one reported
 // and read as empty. Anything but a regular file is refused unopened.
 func (v *verifier) content(path string) ([]byte, error) {
-	if !strings.HasSuffix(path, packedSuffix) {
+	if !strings.HasSuffix(path, securitylog.PackedSuffix) {
 		data, err := filecheck.Read(path, MaxAuditBytes, nil)
 		if err != nil {
 			return nil, err

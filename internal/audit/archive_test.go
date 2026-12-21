@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/disk"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // archiving opens a log under dir that archives into dir/archive.
@@ -33,13 +33,13 @@ func archiving(t *testing.T, s Settings) (*AuditLog, string, string) {
 }
 
 // stored lists the rotated files in dir.
-func stored(t *testing.T, path, archive, dir string) []RotatedFile {
+func stored(t *testing.T, path, archive, dir string) []securitylog.File {
 	t.Helper()
 	files, err := RotatedFiles(path, archive)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var in []RotatedFile
+	var in []securitylog.File
 	for _, f := range files {
 		if f.Dir == dir {
 			in = append(in, f)
@@ -144,7 +144,7 @@ func TestArchiveUpgradesEarlierFiles(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"audit.log.1", "audit.log.2"} {
-		if _, err := ReadPacked(filepath.Join(archive, name+packedSuffix)); err != nil || !recorded[name] {
+		if _, err := ReadPacked(filepath.Join(archive, name+securitylog.PackedSuffix)); err != nil || !recorded[name] {
 			t.Fatalf("%s: archived copy %v, recorded %v", name, err, recorded[name])
 		}
 	}
@@ -187,7 +187,7 @@ func TestArchiveFinishesAfterCrash(t *testing.T) {
 		t.Run(step, func(t *testing.T) {
 			dir := t.TempDir()
 			path, archive := filepath.Join(dir, "audit.log"), filepath.Join(dir, "archive")
-			name := filepath.Base(rotatedName(path, time.Now()))
+			name := filepath.Base(securitylog.RotatedName(path, time.Now()))
 			original := filepath.Join(dir, name)
 			content := []byte(`{"time":"2026-11-20T01:00:00Z","kind":"request.forwarded"}` + "\n")
 			if err := os.WriteFile(original, content, 0o600); err != nil {
@@ -231,7 +231,7 @@ func TestArchiveFinishesAfterCrash(t *testing.T) {
 // are evicted, each recorded with the disk-pressure reason; files holding
 // earlier eviction records are evicted too, so at least one record remains.
 func TestPressureEvictsOldest(t *testing.T) {
-	if _, err := disk.Of(t.TempDir()); err != nil || runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+	if _, err := securitylog.DiskOf(t.TempDir()); err != nil || runtime.GOOS != "linux" && runtime.GOOS != "windows" {
 		t.Skip("free space is read on Linux and Windows only")
 	}
 	a, path, archive := archiving(t, Settings{MaxBytes: 4 << 10, MaxFiles: 8, WhenFull: FullEvict, Storage: Storage{MinFree: 100}})
@@ -268,7 +268,7 @@ func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	r := newArchiver(&AuditLog{path: path, opener: os.OpenFile}, Settings{Storage: Storage{Archive: archive}})
-	if err := r.archive(RotatedFile{Name: filepath.Base(src), Dir: dir}); err == nil {
+	if err := r.archive(securitylog.File{Name: filepath.Base(src), Dir: dir}); err == nil {
 		t.Fatal("archive into a regular file succeeded")
 	}
 	if r.usable.Load() {

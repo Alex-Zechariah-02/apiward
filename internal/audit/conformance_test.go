@@ -1,110 +1,67 @@
-// The shared log conformance list (testdata/logconformance.json) run
-// against this log's rotated names, file listing order and packed headers;
-// Fetch's security log runs the same list and must agree on every case.
+// The shared log conformance cases (securitylogtest) run against this
+// log's rotated names, file listing order and packed headers; Fetch's
+// security log runs the same cases and must agree on every one.
 
 package audit
 
 import (
 	"compress/gzip"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
-	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
+	"github.com/Alex-Zechariah-02/apiward/securitylog/securitylogtest"
 )
 
-// conformance is the shared list decoded; unknown keys are refused so a new
-// case is never silently skipped.
-type conformance struct {
-	About  string `json:"about"`
-	Active string `json:"active"`
-	Names  []struct {
-		At   time.Time `json:"at"`
-		Name string    `json:"name"`
-	} `json:"rotated_names"`
-	Parsed []struct {
-		Name    string    `json:"name"`
-		Rotated bool      `json:"rotated"`
-		Time    time.Time `json:"time"`
-		Packed  bool      `json:"packed"`
-		Number  int       `json:"number"`
-	} `json:"parsed_names"`
-	Listed struct {
-		Files       []string            `json:"files"`
-		OldestFirst map[string][]string `json:"oldest_first"`
-		WhyTwo      string              `json:"why_two_orders"`
-	} `json:"listed_names"`
-	Pack struct {
-		Name    string `json:"name"`
-		Content string `json:"content"`
-		Comment string `json:"comment"`
-	} `json:"pack"`
-	Headers []struct {
-		Comment  string    `json:"comment"`
-		Accepted bool      `json:"accepted"`
-		First    time.Time `json:"first"`
-		Last     time.Time `json:"last"`
-		SHA256   string    `json:"sha256"`
-		Bytes    int64     `json:"bytes"`
-		Why      string    `json:"why"`
-	} `json:"header_reads"`
-	Scenarios []struct {
-		ID   string `json:"id"`
-		Rule string `json:"rule"`
-	} `json:"scenarios"`
-}
-
-func loadConformance(t *testing.T) conformance {
-	t.Helper()
-	file, err := os.Open(filepath.Join("testdata", "logconformance.json"))
+// RotatedFiles reads each shared name back: exactly the cases marked
+// Rotated, each with its Packed, Number and Time, and the listing case in
+// the gateway order (.1 oldest).
+func TestConformanceRotatedNames(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	want := map[string]securitylogtest.Parsed{}
+	for _, tc := range securitylogtest.ParsedNames() {
+		if tc.Rotated {
+			plain := strings.TrimSuffix(tc.Name, securitylog.PackedSuffix)
+			if kept, ok := want[plain]; !ok || kept.Packed {
+				want[plain] = tc
+			}
+		}
+		if runtime.GOOS == "windows" && strings.Contains(tc.Name, ":") {
+			t.Logf("%q is not a Windows file name", tc.Name)
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(dir, tc.Name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := RotatedFiles(filepath.Join(dir, securitylogtest.Active), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer file.Close()
-	var c conformance
-	dec := json.NewDecoder(file)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&c); err != nil {
-		t.Fatal(err)
+	if len(files) != len(want) {
+		t.Errorf("%d rotated files listed, want %d", len(files), len(want))
 	}
-	return c
-}
-
-// rotatedName writes each listed name, parseRotated reads it back, and the
-// listing order keeps earlier-version numbers in the gateway order (.1 oldest).
-func TestConformanceRotatedNames(t *testing.T) {
-	t.Parallel()
-	c := loadConformance(t)
-	for _, tc := range c.Names {
-		if name := rotatedName(c.Active, tc.At); name != tc.Name {
-			t.Errorf("rotatedName(%q, %s) = %q, want %q", c.Active, tc.At, name, tc.Name)
+	for _, f := range files {
+		tc := want[f.Plain()]
+		if f.Name != tc.Name || f.Packed != tc.Packed || f.Number != tc.Number || !f.Rotated.Equal(tc.Time) {
+			t.Errorf("%s listed as {Packed:%v Number:%d Rotated:%s}, want %s {Packed:%v Number:%d Rotated:%s}",
+				f.Name, f.Packed, f.Number, f.Rotated, tc.Name, tc.Packed, tc.Number, tc.Time)
 		}
 	}
-	ext := filepath.Ext(c.Active)
-	for _, tc := range c.Parsed {
-		f, ok := parseRotated(tc.Name, c.Active, ext)
-		if ok != tc.Rotated {
-			t.Errorf("parseRotated(%q) ok = %v, want %v", tc.Name, ok, tc.Rotated)
-			continue
-		}
-		if !ok {
-			continue
-		}
-		if f.Packed != tc.Packed || f.Number != tc.Number || !f.Rotated.Equal(tc.Time) {
-			t.Errorf("parseRotated(%q) = {Packed:%v Number:%d Rotated:%s}, want {Packed:%v Number:%d Rotated:%s}",
-				tc.Name, f.Packed, f.Number, f.Rotated, tc.Packed, tc.Number, tc.Time)
-		}
-	}
-	dir := t.TempDir()
-	for _, name := range c.Listed.Files {
+	listed := securitylogtest.Listed()
+	dir = t.TempDir()
+	for _, name := range listed.Files {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	files, err := RotatedFiles(filepath.Join(dir, c.Active), "")
+	files, err = RotatedFiles(filepath.Join(dir, securitylogtest.Active), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,8 +69,8 @@ func TestConformanceRotatedNames(t *testing.T) {
 	for _, f := range files {
 		names = append(names, f.Name)
 	}
-	if want := c.Listed.OldestFirst["apiward"]; !slices.Equal(names, want) {
-		t.Errorf("rotated files listed %v, want %v", names, want)
+	if !slices.Equal(names, listed.LowFirst) {
+		t.Errorf("rotated files listed %v, want %v", names, listed.LowFirst)
 	}
 }
 
@@ -121,10 +78,10 @@ func TestConformanceRotatedNames(t *testing.T) {
 // ReadPacked accepts or refuses each listed comment.
 func TestConformancePackHeader(t *testing.T) {
 	t.Parallel()
-	c := loadConformance(t)
 	dir := t.TempDir()
-	src := filepath.Join(dir, c.Pack.Name)
-	if err := os.WriteFile(src, []byte(c.Pack.Content), 0o600); err != nil {
+	packed := securitylogtest.Packed()
+	src := filepath.Join(dir, packed.Name)
+	if err := os.WriteFile(src, []byte(packed.Content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	archive := filepath.Join(dir, "archive")
@@ -134,7 +91,7 @@ func TestConformancePackHeader(t *testing.T) {
 	if _, err := pack(src, archive, 1<<30); err != nil {
 		t.Fatal(err)
 	}
-	gz, err := os.Open(filepath.Join(archive, c.Pack.Name+packedSuffix))
+	gz, err := os.Open(filepath.Join(archive, packed.Name+securitylog.PackedSuffix))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,13 +99,13 @@ func TestConformancePackHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if zr.Name != c.Pack.Name || zr.Comment != c.Pack.Comment {
-		t.Errorf("packed header = {%q %q}, want {%q %q}", zr.Name, zr.Comment, c.Pack.Name, c.Pack.Comment)
+	if zr.Name != packed.Name || zr.Comment != packed.Comment {
+		t.Errorf("packed header = {%q %q}, want {%q %q}", zr.Name, zr.Comment, packed.Name, packed.Comment)
 	}
 	if err := errors.Join(zr.Close(), gz.Close()); err != nil {
 		t.Fatal(err)
 	}
-	for i, tc := range c.Headers {
+	for i, tc := range securitylogtest.Headers() {
 		path := filepath.Join(dir, "header-case.gz")
 		out, err := os.Create(path)
 		if err != nil {
@@ -180,26 +137,4 @@ func TestConformancePackHeader(t *testing.T) {
 	}
 }
 
-// The list is shared with Fetch's security log: the two copies of it must
-// stay identical, and CI and the test gate place the Fetch checkout beside
-// the gateway's.
-func TestConformanceListIsShared(t *testing.T) {
-	t.Parallel()
-	paths := []string{
-		filepath.Join("testdata", "logconformance.json"),
-		filepath.Join("..", "..", "..", "fetch", "internal", "guard", "testdata", "logconformance.json"),
-	}
-	var lists [2]any
-	for i, path := range paths {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("%s: %v", path, err)
-		}
-		if err := json.Unmarshal(data, &lists[i]); err != nil {
-			t.Fatalf("%s: %v", path, err)
-		}
-	}
-	if !reflect.DeepEqual(lists[0], lists[1]) {
-		t.Errorf("%s and %s differ", paths[0], paths[1])
-	}
-}
+// Serial: TestConformanceListIsShared removed; the shared list moved to securitylogtest.

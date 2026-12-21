@@ -14,6 +14,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // fileMode is the owner-only permission audit files are created and corrected with.
@@ -117,7 +118,7 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		done:          make(chan struct{}),
 	}
 	incomplete, err := a.open()
-	var files, history []RotatedFile
+	var files, history []securitylog.File
 	if err == nil && (a.size == 0 || a.outcomeWindow > 0) {
 		files, history, err = startFiles(path, s.Archive)
 	}

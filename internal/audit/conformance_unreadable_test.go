@@ -12,30 +12,34 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
+	"github.com/Alex-Zechariah-02/apiward/securitylog/securitylogtest"
 )
 
 // unreadableFileKept runs the unreadable-file scenario at a one-byte archive budget.
-func unreadableFileKept(t *testing.T, c conformance) {
-	unreadableEviction(t, c, false)
+func unreadableFileKept(t *testing.T) {
+	unreadableEviction(t, false)
 }
 
 // unreadableFileCounted runs the unreadable-file scenario at a budget each file fits alone.
-func unreadableFileCounted(t *testing.T, c conformance) {
-	unreadableEviction(t, c, true)
+func unreadableFileCounted(t *testing.T) {
+	unreadableEviction(t, true)
 }
 
 // unreadableEviction runs the unreadable-file scenario with the budget counted selects.
-func unreadableEviction(t *testing.T, c conformance, counted bool) {
+func unreadableEviction(t *testing.T, counted bool) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "archive")
 	if err := os.Mkdir(archive, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	src := filepath.Join(dir, c.Pack.Name)
-	if err := os.WriteFile(src, []byte(c.Pack.Content), 0o600); err != nil {
+	packed := securitylogtest.Packed()
+	src := filepath.Join(dir, packed.Name)
+	if err := os.WriteFile(src, []byte(packed.Content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	gz := filepath.Join(archive, c.Pack.Name+packedSuffix)
+	gz := filepath.Join(archive, packed.Name+securitylog.PackedSuffix)
 	if _, err := pack(src, archive, 1<<30); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +58,7 @@ func unreadableEviction(t *testing.T, c conformance, counted bool) {
 	if err := os.WriteFile(damaged, []byte(strings.Repeat("not gzip", 512)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, c.Active)
+	path := filepath.Join(dir, securitylogtest.Active)
 	a := OpenAudit(path, Settings{MaxBytes: 1 << 20, MaxFiles: 4, WhenFull: FullEvict,
 		Storage: Storage{Archive: archive, ArchiveBytes: budget}})
 	defer func() {
@@ -85,7 +89,7 @@ func unreadableEviction(t *testing.T, c conformance, counted bool) {
 			evicted = append(evicted, e)
 		}
 	}
-	if len(evicted) != 1 || evicted[0].File != c.Pack.Name {
-		t.Fatalf("%d audit.evicted records %v, want exactly one naming %q", len(evicted), evicted, c.Pack.Name)
+	if len(evicted) != 1 || evicted[0].File != packed.Name {
+		t.Fatalf("%d audit.evicted records %v, want exactly one naming %q", len(evicted), evicted, packed.Name)
 	}
 }

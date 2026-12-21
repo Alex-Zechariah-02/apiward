@@ -1,7 +1,7 @@
 // Windows: a folder's disk identity names its volume, so a folder mounted
 // from another volume is not taken for its drive's volume.
 
-package disk
+package securitylog
 
 import (
 	"strings"
@@ -9,7 +9,7 @@ import (
 )
 
 func TestOfNamesVolume(t *testing.T) {
-	space, err := Of(t.TempDir())
+	space, err := DiskOf(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

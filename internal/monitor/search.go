@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 const (
@@ -141,7 +142,7 @@ func LogFiles(active, archive string) (files, missing []string, err error) {
 	return logFiles(active, archive, rotated)
 }
 
-func logFiles(active, archive string, rotated []audit.RotatedFile) (files, missing []string, err error) {
+func logFiles(active, archive string, rotated []securitylog.File) (files, missing []string, err error) {
 	for attempt := range 2 {
 		evicted, err := audit.Tombstones(active)
 		if err != nil {

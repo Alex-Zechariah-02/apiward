@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // TransitionMatch selects an event for a transition. A nonempty Reason
@@ -83,7 +84,7 @@ func (a *AuditLog) scanActive(ctx context.Context, scan *transitionScan) (err er
 	return scan.read(ctx, io.NewSectionReader(file, 0, end), filepath.Base(a.path))
 }
 
-func (s *transitionScan) rotated(ctx context.Context, rotation RotatedFile) (err error) {
+func (s *transitionScan) rotated(ctx context.Context, rotation securitylog.File) (err error) {
 	name := rotation.Plain()
 	if rotation.Packed {
 		damage, err := readPacked(rotation.Path(), func(input io.Reader) error {

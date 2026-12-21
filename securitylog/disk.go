@@ -1,7 +1,8 @@
 // A file system's free and total space (-1 when unknown) and an identity
-// shared by folders on the same file system.
+// shared by the folders on it: the disk-pressure rule of both logs and the
+// store's space check read it.
 
-package disk
+package securitylog
 
 import "math"
 
@@ -13,7 +14,8 @@ type Space struct {
 }
 
 // Below reports whether the disk's free space is under share of its size,
-// or under floor bytes; never for an unknown size.
+// or under floor bytes; never for an unknown size. A log without a released
+// reserve gives a floor of 0.
 func (d Space) Below(share float64, floor int64) bool {
 	if d.Total <= 0 {
 		return false

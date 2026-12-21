@@ -14,6 +14,8 @@ import (
 	"io"
 	"path/filepath"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // closedKind is the last record of a log stopped cleanly.
@@ -91,7 +93,7 @@ func recordKind(line []byte) (string, bool) {
 }
 
 // Recovery work survives a storage outage instead of entering the lossy queue.
-func (a *AuditLog) reconcile(incomplete int64, files ...RotatedFile) error {
+func (a *AuditLog) reconcile(incomplete int64, files ...securitylog.File) error {
 	end := a.size
 	if incomplete >= 0 {
 		entry := &auditEntry{event: a.stamp(Event{Kind: KindRecovered, File: filepath.Base(a.path), Offset: incomplete})}

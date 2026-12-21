@@ -17,15 +17,14 @@ import (
 // layerTable lists, for each internal package, the internal packages it may import.
 func layerTable() map[string][]string {
 	return map[string][]string{
-		"disk":        nil,
 		"fault":       nil,
 		"filecheck":   nil,
 		"adminui":     nil,
 		"policy":      nil,
 		"compile":     {"fault", "policy"},
 		"forward":     {"filecheck", "policy", "compile"},
-		"store":       {"disk", "fault", "filecheck", "policy"},
-		"audit":       {"disk", "fault", "filecheck"},
+		"store":       {"fault", "filecheck", "policy"},
+		"audit":       {"fault", "filecheck"},
 		"session":     nil,
 		"connections": nil,
 		"monitor":     {"policy", "compile", "audit"},
@@ -52,11 +51,13 @@ func layerTable() map[string][]string {
 // these, never the store, audit writer or forwarder directly.
 func exposedTable() map[string][]string {
 	return map[string][]string{
-		".":                 {"gateway"},
-		"policy":            {"policy", "compile"},
-		"policy/policytest": nil,
-		"examples/embed":    nil,
-		"module":            nil,
+		".":                           {"gateway"},
+		"policy":                      {"policy", "compile"},
+		"policy/policytest":           nil,
+		"examples/embed":              nil,
+		"module":                      nil,
+		"securitylog":                 {"filecheck"},
+		"securitylog/securitylogtest": nil,
 	}
 }
 

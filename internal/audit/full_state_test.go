@@ -69,7 +69,7 @@ func TestRecoveredSpaceFailureEvictsNothing(t *testing.T) {
 		t.Fatalf("rotated files %v (%v), want one", files, err)
 	}
 	r := &archiver{live: filepath.Dir(a.path), log: a}
-	if at := r.underPressure(files, 0).at; at != -1 {
+	if at := r.underPressure(files, 0).At; at != -1 {
 		t.Fatalf("a space failure the log recovered from picked file %d after an unrelated failure", at)
 	}
 }

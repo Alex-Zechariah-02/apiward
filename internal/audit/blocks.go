@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // blockSize is the uncompressed size of one member: big enough that the
@@ -226,7 +228,7 @@ func (p plainLog) End() (int64, error) { return End(p.File) }
 
 // OpenLog opens an audit file, plain or compressed, for reading at offsets.
 func OpenLog(path string) (LogReader, error) {
-	if strings.HasSuffix(path, packedSuffix) {
+	if strings.HasSuffix(path, securitylog.PackedSuffix) {
 		return openPacked(path)
 	}
 	file, err := OpenShared(path)

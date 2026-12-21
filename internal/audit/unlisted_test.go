@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestUnlistedArchiveKeepsRotatedAdmissions(t *testing.T) {
@@ -24,7 +26,7 @@ func TestUnlistedArchiveKeepsRotatedAdmissions(t *testing.T) {
 	line := func(id string, at time.Time) string {
 		return `{"schema":8,"time":"` + at.Format(time.RFC3339Nano) + `","seq":1,"kind":"request.admitted","request_id":"` + id + `","operation":"read"}` + "\n"
 	}
-	if err := os.WriteFile(rotatedName(path, now.Add(-time.Second)), []byte(line("r", now.Add(-2*time.Second))), 0o600); err != nil {
+	if err := os.WriteFile(securitylog.RotatedName(path, now.Add(-time.Second)), []byte(line("r", now.Add(-2*time.Second))), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte(line("b", now)), 0o600); err != nil {

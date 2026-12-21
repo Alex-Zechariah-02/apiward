@@ -20,8 +20,8 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/disk"
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // Reasons an audit.evicted record gives.
@@ -31,17 +31,6 @@ const (
 	evictPressure = "disk_pressure"
 )
 
-type eviction struct {
-	at   int
-	seen uint64
-}
-
-type unreadable struct{ err error }
-
-func (u unreadable) Error() string { return "cannot be described: " + u.err.Error() }
-
-func (u unreadable) Unwrap() error { return u.err }
-
 // trim evicts until every bound holds or nothing is left to evict.
 func (r *archiver) trim() {
 	files, err := RotatedFiles(r.log.path, r.dir)
@@ -49,98 +38,67 @@ func (r *archiver) trim() {
 		slog.Error("listing security log files for eviction", "error", err)
 		return
 	}
-	kept := map[string]bool{}
-	for _, rule := range []struct {
-		reason string
-		pick   func([]RotatedFile, uint64) eviction
-	}{
-		{evictArchive, func(c []RotatedFile, seen uint64) eviction {
-			return r.overArchive(c, seen, keptBytes(files, kept, true))
-		}},
-		{evictLog, func(c []RotatedFile, seen uint64) eviction {
-			return r.overLive(c, seen, keptBytes(files, kept, false))
-		}},
-		{evictPressure, r.underPressure},
-	} {
-		for len(files) > 0 && r.ctx.Err() == nil {
-			candidates := slices.DeleteFunc(slices.Clone(files), func(f RotatedFile) bool { return kept[f.Path()] })
-			picked := rule.pick(candidates, r.spaceSeen)
-			at := picked.at
-			if at < 0 {
-				break
+	left, err := securitylog.Trim(r.ctx, files, securitylog.Pass{
+		Rules: []securitylog.Rule{
+			{Reason: evictArchive, Pick: func(c []securitylog.File, kept func(bool) int64) securitylog.Choice {
+				return r.overArchive(c, r.spaceSeen, kept(true))
+			}},
+			{Reason: evictLog, Pick: func(c []securitylog.File, kept func(bool) int64) securitylog.Choice {
+				return r.overLive(c, r.spaceSeen, kept(false))
+			}},
+			{Reason: evictPressure, Pick: func(c []securitylog.File, _ func(bool) int64) securitylog.Choice {
+				return r.underPressure(c, r.spaceSeen)
+			}},
+		},
+		Evict: func(files []securitylog.File, at int, reason string, picked securitylog.Choice) error {
+			if err := r.evict(files, at, reason); err != nil {
+				return err
 			}
-			index := slices.IndexFunc(files, func(f RotatedFile) bool { return f.Path() == candidates[at].Path() })
-			if err := r.evict(files, index, rule.reason); err != nil {
-				if _, ok := errors.AsType[unreadable](err); ok {
-					slog.Error("a security log file cannot be described; it stays and is retried at the next pass", "file", files[index].Name, "error", err)
-					kept[files[index].Path()] = true
-					continue
-				}
-				slog.Error("evicting a security log file; retried at the next pass", "file", files[index].Name, "error", err)
-				return
-			}
-			r.spaceSeen = picked.seen
-			files = slices.Delete(files, index, index+1)
-		}
+			r.spaceSeen = picked.Seen
+			return nil
+		},
+		Report: reportEviction,
+	})
+	if err != nil {
+		return
 	}
-	r.sweep(files)
+	r.sweep(left)
+}
+
+// reportEviction logs a file the pass could not evict: an unreadable one
+// stays, any other failure ends the pass; both are retried at the next pass.
+func reportEviction(f securitylog.File, err error) {
+	if _, ok := errors.AsType[securitylog.Unreadable](err); ok {
+		slog.Error("a security log file cannot be described; it stays and is retried at the next pass", "file", f.Name, "error", err)
+		return
+	}
+	slog.Error("evicting a security log file; retried at the next pass", "file", f.Name, "error", err)
 }
 
 // overArchive picks the oldest archived file while the archive exceeds its
 // bound, or -1.
 // kept is the bytes of the archived files that this pass keeps, which count
 // against the bound but are never picked.
-func (r *archiver) overArchive(files []RotatedFile, seen uint64, kept int64) eviction {
+func (r *archiver) overArchive(files []securitylog.File, seen uint64, kept int64) securitylog.Choice {
 	if r.budget <= 0 {
-		return eviction{at: -1, seen: seen}
+		return securitylog.Choice{At: -1, Seen: seen}
 	}
-	return eviction{at: oldestOver(files, true, r.budget-kept), seen: seen}
+	return securitylog.Choice{At: securitylog.OldestOver(files, true, r.budget-kept), Seen: seen}
 }
 
 // overLive picks the oldest rotated file in the active folder while the
 // folder, the active file included, exceeds its bound, or -1.
 // kept is the bytes of the live folder's files that this pass keeps, which
 // count against the bound but are never picked.
-func (r *archiver) overLive(files []RotatedFile, seen uint64, kept int64) eviction {
-	return eviction{at: oldestOver(files, false, r.log.budget()-r.log.snapshot().active-kept), seen: seen}
-}
-
-// keptBytes is the size of the files of one folder that this pass keeps.
-func keptBytes(files []RotatedFile, kept map[string]bool, archived bool) int64 {
-	var sum int64
-	for _, f := range files {
-		if kept[f.Path()] && f.Archived == archived {
-			sum += f.Bytes
-		}
-	}
-	return sum
-}
-
-// oldestOver picks the oldest file of one folder (the archive when archived,
-// else the live folder) while that folder's files hold more than bound bytes, or -1.
-func oldestOver(files []RotatedFile, archived bool, bound int64) int {
-	var held int64
-	first := -1
-	for i, f := range files {
-		if f.Archived != archived {
-			continue
-		}
-		held += f.Bytes
-		if first < 0 {
-			first = i
-		}
-	}
-	if first < 0 || held <= bound {
-		return -1
-	}
-	return first
+func (r *archiver) overLive(files []securitylog.File, seen uint64, kept int64) securitylog.Choice {
+	return securitylog.Choice{At: securitylog.OldestOver(files, false, r.log.budget()-r.log.snapshot().active-kept), Seen: seen}
 }
 
 // underPressure picks the oldest file on a disk below its free-space
 // threshold, or -1. While a reserve is released a disk must also have twice
 // the reserve free. Each write refused for want of space also picks one file
 // on the log disk, whatever its free space reads (a quota or inode limit).
-func (r *archiver) underPressure(files []RotatedFile, seen uint64) eviction {
+func (r *archiver) underPressure(files []securitylog.File, seen uint64) securitylog.Choice {
 	fails := r.log.spaceFails.Load()
 	// Failures the log recovered from need no eviction.
 	seen = max(seen, r.log.spaceSettled.Load())
@@ -148,12 +106,12 @@ func (r *archiver) underPressure(files []RotatedFile, seen uint64) eviction {
 	if r.reserve > 0 && r.held.Load() < r.reserve {
 		floor = 2 * r.reserve
 	}
-	liveDisk, liveErr := disk.Of(r.live)
-	archiveDisk, archiveErr := disk.Of(r.dir)
+	liveDisk, liveErr := securitylog.DiskOf(r.live)
+	archiveDisk, archiveErr := securitylog.DiskOf(r.dir)
 	shared := liveErr == nil && archiveErr == nil && liveDisk.ID == archiveDisk.ID
 	for _, root := range []struct {
 		dir   string
-		space disk.Space
+		space securitylog.Space
 		err   error
 		live  bool
 	}{
@@ -169,26 +127,26 @@ func (r *archiver) underPressure(files []RotatedFile, seen uint64) eviction {
 		for i, f := range files {
 			if shared || f.Archived != root.live {
 				if full {
-					return eviction{at: i, seen: seen + 1}
+					return securitylog.Choice{At: i, Seen: seen + 1}
 				}
-				return eviction{at: i, seen: seen}
+				return securitylog.Choice{At: i, Seen: seen}
 			}
 		}
 	}
-	return eviction{at: -1, seen: seen}
+	return securitylog.Choice{At: -1, Seen: seen}
 }
 
 // evict records files[at] and deletes it; a file newer than another still
 // present leaves a tombstone first.
-func (r *archiver) evict(files []RotatedFile, at int, reason string) error {
+func (r *archiver) evict(files []securitylog.File, at int, reason string) error {
 	f := files[at]
 	e, err := describeStored(f)
 	if err != nil {
-		return unreadable{err}
+		return securitylog.Unreadable{Err: err}
 	}
 	digest, err := fileDigest(f.Path())
 	if err != nil {
-		return unreadable{err}
+		return securitylog.Unreadable{Err: err}
 	}
 	where := placeLive
 	if f.Archived {
@@ -231,7 +189,7 @@ func (r *archiver) recordEviction(e Event) error {
 
 // describeStored describes a file: from its gzip header when compressed,
 // else by reading it.
-func describeStored(f RotatedFile) (Event, error) {
+func describeStored(f securitylog.File) (Event, error) {
 	if !f.Packed {
 		return describe(f.Path(), "")
 	}
@@ -269,7 +227,7 @@ func tombstone(dir, name string) error {
 
 // sweep removes tombstones no reader needs: those of files present again and
 // those older than the oldest file present, whose gap is never checked.
-func (r *archiver) sweep(files []RotatedFile) {
+func (r *archiver) sweep(files []securitylog.File) {
 	names, err := Tombstones(r.log.path)
 	if err != nil {
 		slog.Error("listing security log tombstones; swept at the next pass", "error", err)
@@ -278,12 +236,10 @@ func (r *archiver) sweep(files []RotatedFile) {
 	if len(names) == 0 {
 		return
 	}
-	base := filepath.Base(r.log.path)
-	ext := filepath.Ext(base)
 	for name := range names {
-		gone, ok := parseRotated(name, base, ext)
-		present := slices.ContainsFunc(files, func(f RotatedFile) bool { return f.Plain() == name })
-		if ok && !present && len(files) > 0 && compareAge(gone, files[0]) > 0 {
+		gone, ok := securitylog.Parse(name, r.log.path)
+		present := slices.ContainsFunc(files, func(f securitylog.File) bool { return f.Plain() == name })
+		if ok && !present && len(files) > 0 && securitylog.LowFirst.Compare(gone, files[0]) > 0 {
 			continue
 		}
 		if err := os.Remove(filepath.Join(r.live, name+evictedSuffix)); err != nil {

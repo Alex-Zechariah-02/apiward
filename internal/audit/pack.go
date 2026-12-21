@@ -21,12 +21,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // describe reads a rotated file once: its size, SHA-256 and the times of its
@@ -86,7 +86,7 @@ func pack(src, dir string, room int64) (Event, error) {
 	if err != nil {
 		return Event{}, err
 	}
-	target := filepath.Join(dir, filepath.Base(src)+packedSuffix)
+	target := filepath.Join(dir, filepath.Base(src)+securitylog.PackedSuffix)
 	if err := vacant(target, e.Digest); err != nil {
 		return Event{}, err
 	}
@@ -130,7 +130,7 @@ func writePacked(src, temporary string, e Event) (stored int64, err error) {
 	if err != nil {
 		return 0, err
 	}
-	stored, err = writeBlocks(out, io.NewSectionReader(in, 0, end), gzip.Header{Name: filepath.Base(src), Comment: headerComment(e), ModTime: e.Last})
+	stored, err = writeBlocks(out, io.NewSectionReader(in, 0, end), gzip.Header{Name: filepath.Base(src), Comment: securitylog.Header{First: e.First, Last: e.Last, Digest: e.Digest, Bytes: e.Bytes}.Comment(), ModTime: e.Last})
 	if err == nil {
 		err = out.Sync()
 	}
@@ -143,96 +143,34 @@ func writePacked(src, temporary string, e Event) (stored int64, err error) {
 	return stored, nil
 }
 
-// headerComment is the description a compressed file carries.
-func headerComment(e Event) string {
-	return fmt.Sprintf("first=%s last=%s sha256=%s bytes=%d", e.First.Format(time.RFC3339Nano), e.Last.Format(time.RFC3339Nano), e.Digest, e.Bytes)
-}
-
-// Packed is the description in a compressed file's header.
-type Packed struct {
-	First, Last time.Time
-	Digest      string // SHA-256 of the uncompressed content
-	Bytes       int64  // uncompressed size
-}
-
-var (
-	errFirstTime  = errors.New("invalid first time in its gzip header")
-	errLastTime   = errors.New("invalid last time in its gzip header")
-	errPackedSize = fmt.Errorf("the size in its gzip header is not 0 to %d bytes", MaxAuditBytes)
-)
-
-type headerError struct{ name, field string }
-
-func (e *headerError) Error() string {
-	return e.name + ": missing " + e.field + " in its gzip header"
-}
-
 // ReadPacked reads the description in the header of the compressed file path.
-func ReadPacked(path string) (p Packed, err error) {
+func ReadPacked(path string) (h securitylog.Header, err error) {
 	file, err := OpenShared(path)
 	if err != nil {
-		return Packed{}, err
+		return securitylog.Header{}, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	zr, err := gzip.NewReader(file)
 	if err != nil {
-		return Packed{}, err
+		return securitylog.Header{}, err
 	}
 	defer func() { err = errors.Join(err, zr.Close()) }()
 	return readPackedHeader(filepath.Base(path), zr)
 }
 
-func readPackedHeader(name string, zr *gzip.Reader) (Packed, error) {
-	var p Packed
-	var hasFirst, hasLast, hasBytes bool
-	for field := range strings.FieldsSeq(zr.Comment) {
-		key, value, _ := strings.Cut(field, "=")
-		switch key {
-		case "first":
-			hasFirst = true
-			at, err := time.Parse(time.RFC3339Nano, value)
-			if err != nil {
-				return Packed{}, fmt.Errorf("%s: %w", name, errFirstTime)
-			}
-			p.First = at
-		case "last":
-			hasLast = true
-			at, err := time.Parse(time.RFC3339Nano, value)
-			if err != nil {
-				return Packed{}, fmt.Errorf("%s: %w", name, errLastTime)
-			}
-			p.Last = at
-		case "sha256":
-			p.Digest = value
-		case "bytes":
-			hasBytes = true
-			size, err := strconv.ParseInt(value, 10, 64)
-			if err != nil || size < 0 || size > MaxAuditBytes {
-				return Packed{}, fmt.Errorf("%s: %w", name, errPackedSize)
-			}
-			p.Bytes = size
-		}
+func readPackedHeader(name string, zr *gzip.Reader) (securitylog.Header, error) {
+	h, err := securitylog.ParseComment(zr.Comment, MaxAuditBytes)
+	if err != nil {
+		return securitylog.Header{}, fmt.Errorf("%s: %w", name, err)
 	}
-	if !hasFirst {
-		return Packed{}, &headerError{name: name, field: "first"}
-	}
-	if !hasLast {
-		return Packed{}, &headerError{name: name, field: "last"}
-	}
-	if p.Digest == "" {
-		return Packed{}, &headerError{name: name, field: "sha256"}
-	}
-	if !hasBytes {
-		return Packed{}, &headerError{name: name, field: "bytes"}
-	}
-	return p, nil
+	return h, nil
 }
 
 // OpenRecords opens a log file for reading its records: a compressed file
 // through a gzip reader. Closing the result closes the file.
 func OpenRecords(path string) (io.ReadCloser, error) {
 	file, err := OpenShared(path)
-	if err != nil || !strings.HasSuffix(path, packedSuffix) {
+	if err != nil || !strings.HasSuffix(path, securitylog.PackedSuffix) {
 		return file, err
 	}
 	zr, err := gzip.NewReader(file)

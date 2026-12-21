@@ -2,7 +2,7 @@
 // f_bavail, so ext4's root reserve does not count) and its device number,
 // which tells whether two folders share a disk.
 
-package disk
+package securitylog
 
 import (
 	"math"
@@ -12,10 +12,10 @@ import (
 	"syscall"
 )
 
-// Of reports the free and total bytes of dir's file system and its identity,
+// DiskOf reports the free and total bytes of dir's file system and its identity,
 // both read from one open descriptor, so a folder swapped between the two
 // reads cannot pair one disk's space with another's identity.
-func Of(dir string) (Space, error) {
+func DiskOf(dir string) (Space, error) {
 	fd, err := syscall.Open(dir, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return Space{}, &os.PathError{Op: "open", Path: dir, Err: err}

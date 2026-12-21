@@ -1,7 +1,7 @@
 // Windows: a disk's free space for the gateway's user (quotas included)
 // and its volume's name, which tells whether two folders share a disk.
 
-package disk
+package securitylog
 
 import (
 	"path/filepath"
@@ -10,8 +10,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Of reports the free and total bytes of dir's volume and its identity.
-func Of(dir string) (Space, error) {
+// DiskOf reports the free and total bytes of dir's volume and its identity.
+func DiskOf(dir string) (Space, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return Space{}, err

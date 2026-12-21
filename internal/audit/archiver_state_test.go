@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestNewArchiverProbesBeforePublishingUsable(t *testing.T) {
@@ -87,7 +89,7 @@ func TestReleasedReserveFloorAppliesInSamePass(t *testing.T) {
 	r.released.Store(&released)
 	r.pass()
 
-	stored := source + packedSuffix
+	stored := source + securitylog.PackedSuffix
 	if fileExists(stored) {
 		t.Fatal("the rotated file survived disk-pressure eviction")
 	}

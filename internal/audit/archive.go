@@ -23,6 +23,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // archiveCheck is how often the archiver looks without a rotation: the
@@ -82,7 +83,7 @@ type archiver struct {
 
 func newArchiver(log *AuditLog, s Settings) *archiver {
 	ctx, cancel := context.WithCancel(context.Background())
-	general, evict := reserveSplit(s.Reserve)
+	general, evict := securitylog.SplitReserve(s.Reserve)
 	r := &archiver{log: log, live: filepath.Dir(log.path), dir: s.Archive, budget: s.ArchiveBytes, plain: s.Plain,
 		minFree: float64(s.MinFree) / 100, reserve: s.Reserve, generalReserve: general, evictReserve: evict, pause: defaultReservePause, wake: make(chan struct{}, 1), stop: make(chan struct{}),
 		done: make(chan struct{}), ctx: ctx, cancel: cancel}
@@ -163,7 +164,7 @@ func (r *archiver) pass() {
 }
 
 // archive keeps the original until its new copy has been recorded.
-func (r *archiver) archive(f RotatedFile) error {
+func (r *archiver) archive(f securitylog.File) error {
 	var e Event
 	var err error
 	where := placeLive

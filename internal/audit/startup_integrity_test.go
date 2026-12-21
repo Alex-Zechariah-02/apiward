@@ -12,6 +12,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestRotatedFilesPrefersLiveArchiveDuplicates(t *testing.T) {
@@ -27,7 +29,7 @@ func TestRotatedFilesPrefersLiveArchiveDuplicates(t *testing.T) {
 			var copies []string
 			for i := range 16 {
 				at := now.Add(time.Duration(i) * time.Second)
-				original := rotatedName(path, at)
+				original := securitylog.RotatedName(path, at)
 				seedEvents(t, original, Event{Kind: RequestForwarded, Time: at})
 				if mode == "packed" {
 					if _, err := pack(original, dir, unboundedArchive); err != nil {
@@ -36,7 +38,7 @@ func TestRotatedFilesPrefersLiveArchiveDuplicates(t *testing.T) {
 					if err := os.Remove(original); err != nil {
 						t.Fatal(err)
 					}
-					original += packedSuffix
+					original += securitylog.PackedSuffix
 				}
 				copies = append(copies, original)
 				snapshotFile(t, original, filepath.Join(archive, filepath.Base(original)))
@@ -73,7 +75,7 @@ func TestRotatedFilesPrefersLiveArchiveDuplicates(t *testing.T) {
 				if events := records(t, dest); len(events) != 1 || events[0].Kind != RequestForwarded {
 					t.Errorf("archive copy %s has unexpected records: %v", dest, events)
 				}
-				if !recorded[RotatedFile{Name: filepath.Base(original)}.Plain()] {
+				if !recorded[securitylog.File{Name: filepath.Base(original)}.Plain()] {
 					t.Errorf("archiving %s was not recorded", original)
 				}
 			}
@@ -140,8 +142,8 @@ func TestStartupReconcilesAcrossRotatedFiles(t *testing.T) {
 			dir := t.TempDir()
 			path, archive := filepath.Join(dir, "audit.log"), filepath.Join(dir, "archive")
 			now := time.Now().UTC()
-			old := rotatedName(path, now.Add(-2*time.Second))
-			recent := rotatedName(path, now.Add(-time.Second))
+			old := securitylog.RotatedName(path, now.Add(-2*time.Second))
+			recent := securitylog.RotatedName(path, now.Add(-time.Second))
 			prior := Event{Kind: RequestAdmitted, RequestID: "prior", Time: now.Add(-time.Second)}
 			if mode == "closed-predecessor" {
 				seedEvents(t, old, prior, Event{Kind: closedKind, Time: prior.Time})
@@ -213,7 +215,7 @@ func TestStartupRestoresRotationMarker(t *testing.T) {
 			dir := t.TempDir()
 			path, archive := filepath.Join(dir, "audit.log"), filepath.Join(dir, "archive")
 			now := time.Now().UTC()
-			first, last := rotatedName(path, now.Add(-time.Second)), rotatedName(path, now)
+			first, last := securitylog.RotatedName(path, now.Add(-time.Second)), securitylog.RotatedName(path, now)
 			seedEvents(t, first, Event{Kind: RequestForwarded, Time: now})
 			seedEvents(t, last, Event{Kind: RequestForwarded, Time: now})
 			if mode == "empty-active-with-archive" {

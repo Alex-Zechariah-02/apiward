@@ -8,11 +8,10 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"sync/atomic"
 	"time"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/disk"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 type diskSpace struct {
@@ -72,9 +71,9 @@ func (r *archiver) measure() {
 		dir   string
 		space *atomic.Pointer[diskSpace]
 	}{{r.live, &r.logSpace}, {r.dir, &r.archiveSpace}} {
-		d, err := disk.Of(side.dir)
+		d, err := securitylog.DiskOf(side.dir)
 		if err != nil {
-			d = disk.Space{Free: -1, Total: -1}
+			d = securitylog.Space{Free: -1, Total: -1}
 		}
 		side.space.Store(&diskSpace{free: d.Free, total: d.Total})
 	}
@@ -94,7 +93,7 @@ func (r *archiver) measure() {
 }
 
 func (r *archiver) measureArchive() error {
-	files, err := listRotated(r.dir, filepath.Base(r.log.path))
+	files, err := securitylog.Scan(r.dir, r.log.path)
 	if err != nil {
 		return err
 	}
@@ -132,11 +131,11 @@ func (r *archiver) keepReserve() {
 		if at := item.released.Load(); at != nil && time.Since(*at) < r.pause {
 			continue
 		}
-		d, err := disk.Of(r.live)
+		d, err := securitylog.DiskOf(r.live)
 		if err != nil || (d.Total > 0 && (d.Below(r.minFree, 2*r.reserve) || d.Free-item.size < int64(r.minFree*float64(d.Total)))) {
 			continue
 		}
-		if err := makeReserve(item.path, item.size); err != nil {
+		if err := securitylog.MakeReserve(item.path, item.size); err != nil {
 			slog.Error("making the audit reserve; retried at the next pass", "path", item.path, "error", err)
 			continue
 		}

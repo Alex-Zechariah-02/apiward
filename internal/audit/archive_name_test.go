@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
@@ -28,7 +30,7 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 				if _, err := pack(source, archive, unboundedArchive); err != nil {
 					t.Fatal(err)
 				}
-				target += packedSuffix
+				target += securitylog.PackedSuffix
 			} else {
 				held, err := os.ReadFile(source)
 				if err != nil {
@@ -52,7 +54,7 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := &archiver{log: &AuditLog{}, dir: archive, plain: mode == "plain"}
-			if _, err := r.store(RotatedFile{Name: name, Dir: live, Bytes: info.Size()}, r.dir); err == nil {
+			if _, err := r.store(securitylog.File{Name: name, Dir: live, Bytes: info.Size()}, r.dir); err == nil {
 				t.Fatal("a copy replaced a different archived file of the same name")
 			}
 			after, err := os.ReadFile(target)
@@ -87,14 +89,14 @@ func TestArchiveDirectoryNameKeepsPassGoing(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(live, newer), []byte(`{"time":"2026-11-20T02:00:00Z","kind":"request.forwarded"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(archive, older+packedSuffix), 0o700); err != nil {
+	if err := os.Mkdir(filepath.Join(archive, older+securitylog.PackedSuffix), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	r.pass()
-	if info, err := os.Stat(filepath.Join(archive, newer+packedSuffix)); err != nil || !info.Mode().IsRegular() {
+	if info, err := os.Stat(filepath.Join(archive, newer+securitylog.PackedSuffix)); err != nil || !info.Mode().IsRegular() {
 		t.Fatal("the pass did not archive the rotated file after the blocked one")
 	}
-	if info, err := os.Stat(filepath.Join(live, older+packedSuffix)); err != nil || !info.Mode().IsRegular() {
+	if info, err := os.Stat(filepath.Join(live, older+securitylog.PackedSuffix)); err != nil || !info.Mode().IsRegular() {
 		t.Fatal("the blocked rotation did not stay packed in the log folder")
 	}
 }

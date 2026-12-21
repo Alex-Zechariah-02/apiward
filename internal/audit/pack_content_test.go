@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestPackEndsAtContent(t *testing.T) {
@@ -30,7 +32,7 @@ func TestPackEndsAtContent(t *testing.T) {
 	if e.Bytes != int64(len(records)) {
 		t.Fatalf("packed description holds %d bytes, want %d", e.Bytes, len(records))
 	}
-	packed, err := OpenRecords(path + packedSuffix)
+	packed, err := OpenRecords(path + securitylog.PackedSuffix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +70,7 @@ func TestReadPackedRefusesMissingFields(t *testing.T) {
 	first := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
 	e := Event{First: first, Last: first.Add(time.Second), Digest: strings.Repeat("0", 64), Bytes: 1}
 	for _, missing := range []string{"first", "last", "bytes", "sha256"} {
-		fields := strings.Fields(headerComment(e))
+		fields := strings.Fields(securitylog.Header{First: e.First, Last: e.Last, Digest: e.Digest, Bytes: e.Bytes}.Comment())
 		kept := make([]string, 0, len(fields)-1)
 		for _, field := range fields {
 			if !strings.HasPrefix(field, missing+"=") {
@@ -84,12 +86,12 @@ func TestReadPackedRefusesMissingFields(t *testing.T) {
 		if err := zw.Close(); err != nil {
 			t.Fatal(err)
 		}
-		path := filepath.Join(dir, "audit-"+missing+".log"+packedSuffix)
+		path := filepath.Join(dir, "audit-"+missing+".log"+securitylog.PackedSuffix)
 		if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		var fieldErr *headerError
-		if _, err := ReadPacked(path); !errors.As(err, &fieldErr) || fieldErr.field != missing {
+		var fieldErr securitylog.FieldError
+		if _, err := ReadPacked(path); !errors.As(err, &fieldErr) || fieldErr.Field != missing {
 			t.Errorf("%s missing: ReadPacked gave %v", missing, err)
 		}
 	}

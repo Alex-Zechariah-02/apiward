@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/disk"
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // OpenForMigration opens a database at an earlier schema version and returns
@@ -72,7 +72,7 @@ func (s *DB) enableIncrementalVacuum(ctx context.Context, from int) error {
 			return fmt.Errorf("sizing database for auto-vacuum conversion: %w", err)
 		}
 		need := vacuumSpace(info.Size())
-		space, err := disk.Of(filepath.Dir(realPath))
+		space, err := securitylog.DiskOf(filepath.Dir(realPath))
 		if err != nil {
 			return fmt.Errorf("checking free space for auto-vacuum conversion: %w", err)
 		}

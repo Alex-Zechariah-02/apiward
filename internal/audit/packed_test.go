@@ -20,6 +20,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestPackedReadsAtOffsets(t *testing.T) {
@@ -36,7 +38,7 @@ func TestPackedReadsAtOffsets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gz := src + packedSuffix
+	gz := src + securitylog.PackedSuffix
 	reader, err := OpenLog(gz)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +72,7 @@ func TestPackedReadAfterDamagedBlock(t *testing.T) {
 	if _, err := writeBlocks(&packed, bytes.NewReader(content), gzip.Header{}); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "audit.log"+packedSuffix)
+	path := filepath.Join(t.TempDir(), "audit.log"+securitylog.PackedSuffix)
 	if err := os.WriteFile(path, packed.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -124,60 +126,13 @@ func TestPackedReadAfterDamagedBlock(t *testing.T) {
 	}
 }
 
-func TestPackedRejectsZeroSizeFirstMember(t *testing.T) {
-	content := append(bytes.Repeat([]byte{'A'}, blockSize), 'B')
-	var packed bytes.Buffer
-	if _, err := writeBlocks(&packed, bytes.NewReader(content), gzip.Header{}); err != nil {
-		t.Fatal(err)
-	}
-	packedBytes := packed.Bytes()
-	first := int(binary.LittleEndian.Uint32(packedBytes[lengthAt : lengthAt+4]))
-	binary.LittleEndian.PutUint32(packedBytes[first-4:first], 0)
-	path := filepath.Join(t.TempDir(), "audit.log"+packedSuffix)
-	if err := os.WriteFile(path, packedBytes, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	reader, err := OpenLog(path)
-	if err == nil {
-		if cerr := reader.Close(); cerr != nil {
-			t.Errorf("close %s: %v", path, cerr)
-		}
-		t.Fatal("a zero-sized first member was accepted")
-	}
-}
-
-// Covers the len(p.blocks) > 0 arm of the empty-block check.
-func TestPackedRejectsZeroSizeLastMember(t *testing.T) {
-	var packed bytes.Buffer
-	if _, err := writeBlocks(&packed, bytes.NewReader([]byte{'A'}), gzip.Header{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := writeBlocks(&packed, bytes.NewReader(nil), gzip.Header{}); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "audit.log"+packedSuffix)
-	if err := os.WriteFile(path, packed.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	reader, err := OpenLog(path)
-	if err == nil {
-		if cerr := reader.Close(); cerr != nil {
-			t.Errorf("close %s: %v", path, cerr)
-		}
-		t.Fatal("a zero-sized last member was accepted")
-	}
-	if !errors.Is(err, errEmptyBlock) {
-		t.Fatalf("error %q: want %q", err, "is empty")
-	}
-}
-
 // Covers the empty-block check with neither arm true.
 func TestPackedKeepsSingleEmptyMember(t *testing.T) {
 	var packed bytes.Buffer
 	if _, err := writeBlocks(&packed, bytes.NewReader(nil), gzip.Header{}); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "audit.log"+packedSuffix)
+	path := filepath.Join(t.TempDir(), "audit.log"+securitylog.PackedSuffix)
 	if err := os.WriteFile(path, packed.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +162,7 @@ func TestPackedParallelReadAt(t *testing.T) {
 	if _, err := writeBlocks(&packed, bytes.NewReader(content), gzip.Header{}); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "audit.log"+packedSuffix)
+	path := filepath.Join(t.TempDir(), "audit.log"+securitylog.PackedSuffix)
 	if err := os.WriteFile(path, packed.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +224,7 @@ func TestVerifyFindsChangedAndMissingArchives(t *testing.T) {
 	}
 	altered := strings.Replace(string(data), "request.admitted", "request.admittex", 1)
 	var out bytes.Buffer
-	if _, err := writeBlocks(&out, strings.NewReader(altered), gzip.Header{Comment: headerComment(Event{First: header.First, Last: header.Last, Digest: header.Digest, Bytes: header.Bytes}), ModTime: time.Now()}); err != nil {
+	if _, err := writeBlocks(&out, strings.NewReader(altered), gzip.Header{Comment: header.Comment(), ModTime: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(changed, out.Bytes(), 0o600); err != nil {

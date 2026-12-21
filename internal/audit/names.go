@@ -1,9 +1,9 @@
-// Rotated audit file names: <name>-<UTC time>.<ext>, the time to the
-// millisecond (the scheme of Go's lumberjack writer), so a name never
-// repeats after files are moved away and names sort by age. A compressed
-// file adds ".gz"; files named <name>.<n> by earlier versions are still
-// listed, older than any other. A rotated file lives in the active file's
-// folder until the archiver moves it to the archive folder.
+// The audit log's rotated files across the active file's folder and the
+// archive folder: securitylog names, scans and ages them (earlier-version
+// files LowFirst), and this file merges the copies of one file, lists the
+// tombstones of evicted files and picks a name no file holds yet. A
+// rotated file lives in the active file's folder until the archiver moves
+// it to the archive folder.
 
 package audit
 
@@ -16,21 +16,16 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
-// rotatedLayout is the time in a rotated file's name; it holds no colon,
-// which Windows refuses in file names.
-const rotatedLayout = "2006-01-02T15-04-05.000"
-
-// packedSuffix marks a gzip-compressed file; evictedSuffix an empty
-// tombstone naming a file evicted while older files remained; reserveSuffix
-// ends both reserve files' names.
+// evictedSuffix ends an empty tombstone naming a file evicted while older
+// files remained; reserveSuffix ends both reserve files' names.
 const (
-	packedSuffix  = ".gz"
 	evictedSuffix = ".evicted"
 	reserveSuffix = ".reserve"
 )
@@ -39,7 +34,7 @@ const (
 // compressed file's suffix hides rotated files from the listing and makes the
 // active file read as gzip; a tombstone's or reserve's makes it read as one.
 func CheckName(active string) error {
-	for _, suffix := range []string{packedSuffix, evictedSuffix, reserveSuffix} {
+	for _, suffix := range []string{securitylog.PackedSuffix, evictedSuffix, reserveSuffix} {
 		if strings.HasSuffix(filepath.Base(active), suffix) {
 			return fmt.Errorf("the file name must not end with %q", suffix)
 		}
@@ -47,39 +42,12 @@ func CheckName(active string) error {
 	return nil
 }
 
-// RotatedFile is one rotated file of the log. Name is its stored base name;
-// Plain is the name audit.rotated records, without ".gz". Number is set for
-// a file an earlier version named <name>.<n>; Rotated for the others.
-type RotatedFile struct {
-	Name    string
-	Dir     string
-	Rotated time.Time
-	Number  int
-	Bytes   int64
-	Packed  bool
-	// Archived reports that the file was listed from the archive folder.
-	Archived bool
-}
-
-// Path is the file's full path.
-func (f RotatedFile) Path() string { return filepath.Join(f.Dir, f.Name) }
-
-// Plain is the file's name before compression.
-func (f RotatedFile) Plain() string { return strings.TrimSuffix(f.Name, packedSuffix) }
-
-// rotatedName is the path a file rotated at at gets.
-func rotatedName(active string, at time.Time) string {
-	dir, base := filepath.Split(active)
-	ext := filepath.Ext(base)
-	return filepath.Join(dir, strings.TrimSuffix(base, ext)+"-"+at.UTC().Format(rotatedLayout)+ext)
-}
-
 // RotatedFiles lists the rotated files of the active file in its folder and
 // in archive ("" for none), oldest first, one entry per plain name: while a
 // file is being compressed both copies exist, and the original is listed.
 // Between copies in the same format, the live one takes precedence.
 // An archive folder that cannot be listed adds nothing: the archiver's probe marks it unavailable.
-func RotatedFiles(active, archive string) ([]RotatedFile, error) {
+func RotatedFiles(active, archive string) ([]securitylog.File, error) {
 	found, err := listFiles(active, archive)
 	if err != nil {
 		return nil, err
@@ -90,14 +58,14 @@ func RotatedFiles(active, archive string) ([]RotatedFile, error) {
 // listing is the rotated files of a log, and unlisted, the error that kept
 // an existing archive folder from being listed (its files are then missing).
 type listing struct {
-	files    []RotatedFile
+	files    []securitylog.File
 	unlisted error
 }
 
 // listFiles is RotatedFiles that also reports an unlisted archive folder.
 func listFiles(active, archive string) (listing, error) {
 	live := filepath.Dir(active)
-	files, err := listRotated(live, filepath.Base(active))
+	files, err := securitylog.Scan(live, active)
 	if err != nil {
 		return listing{}, err
 	}
@@ -105,8 +73,8 @@ func listFiles(active, archive string) (listing, error) {
 	if archive != "" {
 		dir, err := resolveFolder(archive)
 		if err == nil {
-			var archived []RotatedFile
-			archived, err = listRotated(dir, filepath.Base(active))
+			var archived []securitylog.File
+			archived, err = securitylog.Scan(dir, active)
 			if err == nil {
 				for i := range archived {
 					archived[i].Archived = true
@@ -119,19 +87,19 @@ func listFiles(active, archive string) (listing, error) {
 			unlisted = err
 		}
 	}
-	slices.SortFunc(files, func(a, b RotatedFile) int {
-		return cmp.Or(compareAge(a, b),
+	slices.SortFunc(files, func(a, b securitylog.File) int {
+		return cmp.Or(securitylog.LowFirst.Compare(a, b),
 			cmp.Compare(boolRank(a.Packed), boolRank(b.Packed)),
 			cmp.Compare(boolRank(a.Dir != live), boolRank(b.Dir != live)))
 	})
-	return listing{files: slices.CompactFunc(files, func(a, b RotatedFile) bool { return a.Plain() == b.Plain() }), unlisted: unlisted}, nil
+	return listing{files: slices.CompactFunc(files, func(a, b securitylog.File) bool { return a.Plain() == b.Plain() }), unlisted: unlisted}, nil
 }
 
 // startFiles lists the rotated files at a start and the history the start
 // reconciliation reads. An unlisted archive leaves no history: an archived
 // file may hold the outcome of an admission in a live one, while the active
 // file follows every rotated file.
-func startFiles(active, archive string) (files, history []RotatedFile, err error) {
+func startFiles(active, archive string) (files, history []securitylog.File, err error) {
 	found, err := listFiles(active, archive)
 	if err != nil {
 		return nil, nil, err
@@ -149,76 +117,11 @@ func resolveFolder(dir string) (string, error) {
 	return filepath.EvalSymlinks(dir)
 }
 
-// listRotated lists the rotated files of base found in dir.
-func listRotated(dir, base string) ([]RotatedFile, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	ext := filepath.Ext(base)
-	var files []RotatedFile
-	for _, entry := range entries {
-		file, ok := parseRotated(entry.Name(), base, ext)
-		// A directory or link named like a rotated file is not one: only
-		// regular files are counted, packed or evicted.
-		if !ok || !entry.Type().IsRegular() {
-			continue
-		}
-		info, err := entry.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			continue // moved away while listed
-		}
-		if err != nil {
-			return nil, err
-		}
-		file.Dir, file.Bytes = dir, info.Size()
-		files = append(files, file)
-	}
-	return files, nil
-}
-
-// compareAge orders earlier-version files first, by number, then by time.
-func compareAge(a, b RotatedFile) int {
-	switch earlierA, earlierB := a.Number > 0, b.Number > 0; {
-	case earlierA && earlierB:
-		return cmp.Compare(a.Number, b.Number)
-	case earlierA:
-		return -1
-	case earlierB:
-		return 1
-	}
-	return a.Rotated.Compare(b.Rotated)
-}
-
 func boolRank(b bool) int {
 	if b {
 		return 1
 	}
 	return 0
-}
-
-// parseRotated reads name as a rotated file of base: <stem><time><ext> or
-// the earlier <base>.<n>, either with ".gz".
-func parseRotated(name, base, ext string) (RotatedFile, bool) {
-	plain, packed := strings.CutSuffix(name, packedSuffix)
-	file := RotatedFile{Name: name, Packed: packed}
-	if suffix, found := strings.CutPrefix(plain, base+"."); found {
-		if n, err := strconv.Atoi(suffix); err == nil && n >= 1 && strconv.Itoa(n) == suffix {
-			file.Number = n
-			return file, true
-		}
-	}
-	stem := strings.TrimSuffix(base, ext) + "-"
-	middle, found := strings.CutPrefix(plain, stem)
-	if !found || !strings.HasSuffix(middle, ext) {
-		return RotatedFile{}, false
-	}
-	at, err := time.Parse(rotatedLayout, strings.TrimSuffix(middle, ext))
-	if err != nil {
-		return RotatedFile{}, false
-	}
-	file.Rotated = at
-	return file, true
 }
 
 // Tombstones lists the plain names of files evicted while an older file
@@ -250,8 +153,8 @@ func (a *AuditLog) freeName(at time.Time) (string, error) {
 		dirs = append(dirs, a.archive.dir)
 	}
 	for {
-		name := rotatedName(a.path, at)
-		taken, err := anyExists(dirs, filepath.Base(name), filepath.Base(name)+packedSuffix)
+		name := securitylog.RotatedName(a.path, at)
+		taken, err := anyExists(dirs, filepath.Base(name), filepath.Base(name)+securitylog.PackedSuffix)
 		if err != nil {
 			return "", err
 		}

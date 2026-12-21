@@ -15,22 +15,25 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
+	"github.com/Alex-Zechariah-02/apiward/securitylog/securitylogtest"
 )
 
 // Every scenario in the shared list has a driver here and every driver a
 // list entry; the map lives inside the test so neither side can drift.
 func TestConformanceScenarios(t *testing.T) {
 	t.Parallel()
-	drivers := map[string]func(*testing.T, conformance){
+	drivers := map[string]func(*testing.T){
 		"evicted-before-unlink":   evictedBeforeUnlink,
 		"full-disk-while-down":    evictWhileDown,
 		"restart-at-eviction":     restartAtEviction,
 		"unreadable-file-kept":    unreadableFileKept,
 		"unreadable-file-counted": unreadableFileCounted,
 	}
-	c := loadConformance(t)
+	scenarios := securitylogtest.Scenarios()
 	listed := map[string]bool{}
-	for _, s := range c.Scenarios {
+	for _, s := range scenarios {
 		listed[s.ID] = true
 	}
 	for id := range drivers {
@@ -38,20 +41,20 @@ func TestConformanceScenarios(t *testing.T) {
 			t.Errorf("driver %q is not in the shared list", id)
 		}
 	}
-	for _, s := range c.Scenarios {
+	for _, s := range scenarios {
 		drive, ok := drivers[s.ID]
 		if !ok {
 			t.Errorf("scenario %q has no driver", s.ID)
 			continue
 		}
-		t.Run(s.ID, func(t *testing.T) { drive(t, c) })
+		t.Run(s.ID, drive)
 	}
 }
 
 // evicted-before-unlink: the oldest archived file is deleted only after its
 // synced record naming it, and an eviction the closed log refuses leaves
 // its file in place. The gateway's eviction test already proves this rule.
-func evictedBeforeUnlink(t *testing.T, _ conformance) {
+func evictedBeforeUnlink(t *testing.T) {
 	TestEvictionRecordsBeforeDeleting(t)
 }
 
@@ -59,9 +62,9 @@ func evictedBeforeUnlink(t *testing.T, _ conformance) {
 // want of space releases the general reserve and counts a space failure; the
 // archiver evicts through the eviction reserve into the replacement file,
 // whose records read evicted, recovered, admitted in that order.
-func evictWhileDown(t *testing.T, c conformance) {
+func evictWhileDown(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, c.Active)
+	path := filepath.Join(dir, securitylogtest.Active)
 	archive := filepath.Join(dir, "archive")
 	// The writer meets both faults itself: after the next rotation the active
 	// file opens read-only, so its next write fails; then the replacement file
@@ -146,14 +149,15 @@ func evictWhileDown(t *testing.T, c conformance) {
 // restart-at-eviction: an eviction record whose wait ends is withdrawn — it
 // is never written and its file stays; after a restart the archiver evicts
 // the file under its budget with exactly one record naming it.
-func restartAtEviction(t *testing.T, c conformance) {
+func restartAtEviction(t *testing.T) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "archive")
 	if err := os.Mkdir(archive, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	src := filepath.Join(dir, c.Pack.Name)
-	if err := os.WriteFile(src, []byte(c.Pack.Content), 0o600); err != nil {
+	packed := securitylogtest.Packed()
+	src := filepath.Join(dir, packed.Name)
+	if err := os.WriteFile(src, []byte(packed.Content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pack(src, archive, 1<<30); err != nil {
@@ -162,7 +166,7 @@ func restartAtEviction(t *testing.T, c conformance) {
 	if err := os.Remove(src); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, c.Active)
+	path := filepath.Join(dir, securitylogtest.Active)
 	// The writer is held by not starting it, as heldAudit does: the eviction
 	// record waits in its one-slot channel until its wait ends.
 	a := &AuditLog{boot: "test", opener: os.OpenFile, path: path, maxBytes: 1 << 20, maxFiles: 4,
@@ -172,7 +176,7 @@ func restartAtEviction(t *testing.T, c conformance) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), spaceRetry/20)
 	defer cancel()
-	if err := a.commitEviction(ctx, Event{Kind: KindEvicted, File: c.Pack.Name}); !errors.Is(err, context.DeadlineExceeded) {
+	if err := a.commitEviction(ctx, Event{Kind: KindEvicted, File: packed.Name}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("eviction record wait: %v, want the deadline", err)
 	}
 	go a.run()
@@ -187,7 +191,7 @@ func restartAtEviction(t *testing.T, c conformance) {
 	if err := a.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	gz := filepath.Join(archive, c.Pack.Name+packedSuffix)
+	gz := filepath.Join(archive, packed.Name+securitylog.PackedSuffix)
 	if !fileExists(gz) {
 		t.Fatal("packed file lost while its record was withdrawn")
 	}
@@ -214,7 +218,7 @@ func restartAtEviction(t *testing.T, c conformance) {
 			evicted = append(evicted, e)
 		}
 	}
-	if len(evicted) != 1 || evicted[0].File != c.Pack.Name {
-		t.Fatalf("%d audit.evicted records %v, want exactly one naming %q", len(evicted), evicted, c.Pack.Name)
+	if len(evicted) != 1 || evicted[0].File != packed.Name {
+		t.Fatalf("%d audit.evicted records %v, want exactly one naming %q", len(evicted), evicted, packed.Name)
 	}
 }

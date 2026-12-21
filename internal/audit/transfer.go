@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 const unboundedArchive = math.MaxInt64
@@ -20,11 +21,11 @@ var errArchiveFull = errors.New("audit archive capacity exhausted")
 
 var errNameTaken = errors.New("audit archive holds a different file of that name")
 
-func (r *archiver) store(f RotatedFile, dir string) (Event, error) {
+func (r *archiver) store(f securitylog.File, dir string) (Event, error) {
 	name := f.Name
 	compress := !f.Packed && !r.plain
 	if compress {
-		name += packedSuffix
+		name += securitylog.PackedSuffix
 	}
 	occupied, err := archiveSize(filepath.Join(dir, name))
 	if err != nil {
@@ -63,7 +64,7 @@ func vacant(target, digest string) error {
 		// A directory or other special file holds the name: the copy cannot be published there, so the rotation stays in the log folder.
 		return errNameTaken
 	}
-	held, err := describeStored(RotatedFile{Name: filepath.Base(target), Dir: filepath.Dir(target), Packed: strings.HasSuffix(target, packedSuffix)})
+	held, err := describeStored(securitylog.File{Name: filepath.Base(target), Dir: filepath.Dir(target), Packed: strings.HasSuffix(target, securitylog.PackedSuffix)})
 	if err != nil {
 		return errors.Join(errNameTaken, err)
 	}
@@ -89,7 +90,7 @@ func archiveSize(path string) (int64, error) {
 
 // place copies f into dir under the same name (temporary name, sync,
 // rename, folder sync) and returns its description.
-func place(f RotatedFile, dir string) (Event, error) {
+func place(f securitylog.File, dir string) (Event, error) {
 	e, err := describeStored(f)
 	if err != nil {
 		return Event{}, err

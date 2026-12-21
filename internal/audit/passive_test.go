@@ -9,13 +9,15 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestPassiveLogMovesNoFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
-	rotated := rotatedName(path, time.Now().UTC().Add(-time.Second))
+	rotated := securitylog.RotatedName(path, time.Now().UTC().Add(-time.Second))
 	seedEvents(t, rotated, Event{Kind: RequestForwarded, Time: time.Now().UTC()})
 	archive := filepath.Join(dir, "archive")
 

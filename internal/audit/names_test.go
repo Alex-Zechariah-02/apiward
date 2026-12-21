@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestListRotatedSkipsNonRegularEntries(t *testing.T) {
@@ -18,7 +20,7 @@ func TestListRotatedSkipsNonRegularEntries(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "audit.log.3"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	files, err := listRotated(dir, "audit.log")
+	files, err := securitylog.Scan(dir, "audit.log")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestOpenRefusesReplacedFile(t *testing.T) {
@@ -52,7 +54,7 @@ func TestCloseNamesStartupFailure(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "audit.log")
 	seedEvents(t, path, Event{Kind: RequestAdmitted, RequestID: "unresolved", Time: time.Now().UTC()})
-	packed := rotatedName(path, time.Now().Add(-time.Second)) + packedSuffix
+	packed := securitylog.RotatedName(path, time.Now().Add(-time.Second)) + securitylog.PackedSuffix
 	if err := os.WriteFile(packed, []byte("not gzip"), 0o600); err != nil {
 		t.Fatal(err)
 	}

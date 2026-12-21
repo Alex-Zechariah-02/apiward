@@ -1,6 +1,6 @@
 // Tests Linux block-to-byte multiplication overflow saturation.
 
-package disk
+package securitylog
 
 import (
 	"math"
