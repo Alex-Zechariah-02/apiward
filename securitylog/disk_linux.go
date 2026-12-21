@@ -29,6 +29,10 @@ func DiskOf(dir string) (Space, error) {
 	if err := syscall.Fstat(fd, &st); err != nil {
 		return Space{}, &os.PathError{Op: "stat", Path: dir, Err: err}
 	}
+	// A block size the kernel never reports leaves the space unknown.
+	if fs.Bsize <= 0 {
+		return Space{Free: -1, Total: -1, ID: strconv.FormatUint(st.Dev, 10)}, nil
+	}
 	return Space{Free: mulBytes(fs.Bavail, fs.Bsize), Total: mulBytes(fs.Blocks, fs.Bsize), ID: strconv.FormatUint(st.Dev, 10)}, nil
 }
 
