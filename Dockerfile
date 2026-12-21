@@ -26,6 +26,7 @@ COPY cmd ./cmd
 COPY internal ./internal
 COPY module ./module
 COPY policy ./policy
+COPY securitylog ./securitylog
 COPY --from=dashboard /src/dashboard/dist ./internal/adminui/dist
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go build -trimpath -ldflags="-s -w" -tags embedui -o /out/apiward ./cmd/apiward
