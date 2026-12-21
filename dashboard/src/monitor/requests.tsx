@@ -41,22 +41,45 @@ function checkStates(event: Pick<RequestEvent, 'checks' | 'decision'>): StepStat
   })
 }
 
+// stoppingModule returns the ID of an extension module that refused or failed
+// the request, if any.
+function stoppingModule(modules?: RequestEvent['modules']): string | undefined {
+  if (!modules) return undefined
+  return Object.entries(modules).find(([, result]) => result === 'REJECT' || result === 'FAIL')?.[0]
+}
+
 // DecisionPath shows the checks a request cleared, the one that decided it
 // and those it never reached.
-function DecisionPath({ event }: { event: Pick<RequestEvent, 'checks' | 'stage' | 'decision' | 'operation'> }) {
+function DecisionPath({ event }: { event: Pick<RequestEvent, 'checks' | 'stage' | 'decision' | 'operation' | 'code' | 'modules'> }) {
   const states = checkStates(event)
   const allowed = event.decision === 'allowed'
   const early = beforeRouting(event)
+  const mod = stoppingModule(event.modules)
+  const answeredLocally = allowed && states.some((s) => s === 'unreached')
   const name = stages.find((s) => s.id === event.stage)?.name ?? event.stage
   const cleared = states.filter((s) => s === 'passed').length
   const summary = event.checks === null
     ? 'Checks not recorded'
-    : allowed
-      ? (states.some((s) => s === 'inapplicable') ? 'Cleared applicable checks' : 'Cleared every check')
-      : early
-        ? `Decided before routing, at ${name}`
-        : `Cleared ${cleared} checks, decided at ${name}`
-  const label = event.checks === null ? 'Not Recorded' : allowed ? 'All Passed' : early ? 'Before Routing' : name
+    : mod
+      ? `Stopped by module ${mod}`
+      : answeredLocally
+        ? (event.code === 'cors_preflight' ? 'Preflight answered at Route' : `Answered at ${name}`)
+        : allowed
+          ? (states.some((s) => s === 'inapplicable') ? 'Cleared applicable checks' : 'Cleared every check')
+          : early
+            ? `Decided before routing, at ${name}`
+            : `Cleared ${cleared} checks, decided at ${name}`
+  const label = event.checks === null
+    ? 'Not Recorded'
+    : mod
+      ? `Module ${mod}`
+      : answeredLocally
+        ? (event.code === 'cors_preflight' ? 'Preflight Answered' : `Answered at ${name}`)
+        : allowed
+          ? 'All Passed'
+          : early
+            ? 'Before Routing'
+            : name
   const labelClass = event.checks === null ? 'dp-label' : `dp-label dp-label-${event.decision}`
   return (
     <span className="decision-path">
@@ -136,6 +159,7 @@ export function EventRows({ events, label }: { events: RequestEvent[]; label: st
 // CheckList shows each of the gateway's checks for one request, in order,
 // with what happened at it.
 export function CheckList({ event }: { event: RequestEvent }) {
+  const mod = stoppingModule(event.modules)
   return (
     <>
       <ol className="path-steps" aria-label="The gateway's checks, in order">
@@ -150,6 +174,7 @@ export function CheckList({ event }: { event: RequestEvent }) {
         ))}
       </ol>
       {event.checks === null ? <p className="hint">This record was written before check results were recorded.</p> : null}
+      {mod ? <p className="hint">Stopped by extension module <code>{mod}</code>.</p> : null}
     </>
   )
 }

@@ -216,52 +216,55 @@ test.describe.serial('request drawer', () => {
     await expect(drawer(admin)).toHaveCount(0)
   })
 
-  test('a legacy allowed record without checks shows Not Recorded instead of All Passed', async () => {
-    const legacyId = '11111111111111111111111111111111'
-    const legacy = {
-      request_id: legacyId,
-      time: anonymous.time,
-      method: 'GET',
-      path: '/inventory/merchants',
-      operation: 'inventory.merchants',
-      api: 'inventory',
-      subject: null,
-      roles: [],
-      client_address: anonymous.client_address,
-      decision: 'allowed',
-      status: 200,
-      stage: 'forward',
-      code: null,
-      generation: anonymous.generation,
-      checks: null,
-      version: 1,
-      temporary_rules: [],
-      duration_ms: 1.2,
+  test('a legacy allowed record, a module refusal and a preflight show accurate check labels', async () => {
+    const base = {
+      time: anonymous.time, method: 'GET', path: '/inventory/merchants', operation: 'inventory.merchants',
+      api: 'inventory', subject: null, roles: [], client_address: anonymous.client_address,
+      generation: anonymous.generation, version: 1, temporary_rules: [], duration_ms: 1.2,
     }
+    const legacyId = '11111111111111111111111111111111'
+    const modId = '22222222222222222222222222222222'
+    const preId = '33333333333333333333333333333333'
+    const items = [
+      { ...base, request_id: legacyId, decision: 'allowed', status: 200, stage: 'forward', code: null, checks: null },
+      { ...base, request_id: modId, decision: 'refused', status: 403, stage: 'permit', code: 'probe_refused',
+        checks: { ingress: 'PASS', route: 'PASS', access: 'PASS', token: 'NA', blocked: 'NA', role: 'NA', rate: 'NE', validation: 'NE', record: 'NE' },
+        modules: { authorise_a: 'REJECT' } },
+      { ...base, request_id: preId, method: 'OPTIONS', decision: 'allowed', status: 204, stage: 'route', code: 'cors_preflight',
+        checks: { ingress: 'PASS', route: 'PASS', access: 'NE', token: 'NE', blocked: 'NE', role: 'NE', rate: 'NE', validation: 'NE', record: 'NE' } },
+    ]
     const logRoute = '**/admin/security-log*'
-    const eventsRoute = `**/admin/events?ref=${legacyId}*`
-    await admin.route(logRoute, (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ items: [legacy], next: null, complete: true, files_searched: ['audit.log'], files_missing: [], unreadable_lines: 0 }),
-      }),
-    )
+    const eventsRoute = '**/admin/events?ref=*'
+    await admin.route(logRoute, (route) => {
+      const url = new URL(route.request().url())
+      const ref = url.searchParams.get('ref')
+      const matched = ref ? items.filter((item) => item.request_id === ref) : items
+      return route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ items: matched, next: null, complete: true, files_searched: ['audit.log'], files_missing: [], unreadable_lines: 0 }),
+      })
+    })
     await admin.route(eventsRoute, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], next: null }) }),
     )
     try {
       await go(admin, 'Security Log')
       await admin.getByRole('button', { name: 'Search', exact: true }).click()
-      const row = admin.getByRole('main').getByRole('row').filter({ hasText: legacyId.slice(0, 8) })
-      await expect(row).toContainText('Not Recorded')
-      await expect(row).not.toContainText('All Passed')
+      const row = (id: string) => admin.getByRole('main').getByRole('row').filter({ hasText: id.slice(0, 8) })
+      await expect(row(legacyId)).toContainText('Not Recorded')
+      await expect(row(legacyId)).not.toContainText('All Passed')
+      await expect(row(modId)).toContainText('Module authorise_a')
+      await expect(row(preId)).toContainText('Preflight Answered')
+      await expect(row(preId)).not.toContainText('All Passed')
+      await expect(row(preId).getByRole('img')).toHaveAttribute('aria-label', 'Preflight answered at Route')
       await openLink(admin, legacyId).click()
       const checks = drawer(admin).getByRole('list', { name: "The gateway's checks, in order" })
       await expect(checks.getByRole('listitem').filter({ hasText: 'Route' })).toContainText('Not Recorded')
       await expect(checks.getByRole('listitem').filter({ hasText: 'Forward' })).toContainText('Not Recorded')
       await admin.keyboard.press('Escape')
-      await expect(drawer(admin)).toHaveCount(0)
+      await openLink(admin, modId).click()
+      await expect(drawer(admin)).toContainText('Stopped by extension module authorise_a.')
+      await admin.keyboard.press('Escape')
     } finally {
       await admin.unroute(logRoute)
       await admin.unroute(eventsRoute)

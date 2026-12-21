@@ -45,6 +45,7 @@ export interface RequestEvent {
   // when the endpoint's forward rule changed it.
   upstream?: string | null
   forwarded_path?: string | null
+  modules?: Record<string, CheckResult>
   // path_truncated says the gateway recorded only the start of a long path.
   path_truncated?: true
 }
@@ -111,6 +112,17 @@ function decodeIntArray(raw: unknown): Decoded<number[]> {
   })
 }
 
+function decodeModules(raw: unknown): Decoded<Record<string, CheckResult> | undefined> {
+  if (raw === undefined) return ok(undefined)
+  if (!isRecord(raw)) return bad
+  const out: Record<string, CheckResult> = {}
+  for (const [id, value] of Object.entries(raw)) {
+    if (!isCheckResult(value)) return bad
+    out[id] = value
+  }
+  return ok(out)
+}
+
 function optNullableStr(raw: unknown): Decoded<string | null | undefined> {
   if (raw === undefined) return ok(undefined)
   return nullableStr(raw)
@@ -124,12 +136,13 @@ export const decodeRequestEvent: Decoder<RequestEvent> = (raw) => {
   const operation = nullableStr(raw.operation), api = nullableStr(raw.api), subject = nullableStr(raw.subject), code = nullableStr(raw.code)
   const roles = strArray(raw.roles), upstream = optNullableStr(raw.upstream), forwarded_path = optNullableStr(raw.forwarded_path)
   const checks = decodeCheckResults(raw.checks), version = decodeNullableInt(raw.version), temporary_rules = decodeIntArray(raw.temporary_rules)
+  const modules = decodeModules(raw.modules)
   if (
     request_id === undefined || time === undefined || method === undefined || path === undefined ||
     client_address === undefined || generation === undefined || status === undefined || duration_ms === undefined ||
     !isDecision(raw.decision) || !isStage(raw.stage) ||
     !operation.ok || !api.ok || !subject.ok || !code.ok || !roles.ok || !upstream.ok || !forwarded_path.ok ||
-    !checks.ok || !version.ok || !temporary_rules.ok
+    !checks.ok || !version.ok || !temporary_rules.ok || !modules.ok
   ) return bad
   if (raw.path_truncated !== undefined && raw.path_truncated !== true) return bad
   return ok({
@@ -137,7 +150,7 @@ export const decodeRequestEvent: Decoder<RequestEvent> = (raw) => {
     roles: roles.value, client_address, decision: raw.decision, status, stage: raw.stage, code: code.value,
     generation, checks: checks.value, version: version.value, temporary_rules: temporary_rules.value,
     duration_ms, upstream: upstream.value, forwarded_path: forwarded_path.value,
-    path_truncated: raw.path_truncated,
+    modules: modules.value, path_truncated: raw.path_truncated,
   })
 }
 
