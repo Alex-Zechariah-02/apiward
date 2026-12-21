@@ -70,6 +70,12 @@ func checksFrom(event audit.Event) (CheckResults, bool) {
 		(canonical == audit.StageReject || canonical == audit.StageFail) {
 		checks.Ingress = canonical
 	}
+	// Capture refusal (no active policy or held) reports under record,
+	// matching entryStage.
+	if capture := result(audit.StageCapture); checks.Record == audit.StageNotRun &&
+		(capture == audit.StageReject || capture == audit.StageFail) {
+		checks.Record = capture
+	}
 	// Body framing refuses before the schema check, so its result reports
 	// under validation when it, not validation, settled the request.
 	if checks.Validation = result(audit.StageBody); checks.Validation != audit.StageReject && checks.Validation != audit.StageFail {

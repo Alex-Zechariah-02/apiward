@@ -174,6 +174,7 @@ export function CheckList({ event }: { event: RequestEvent }) {
         ))}
       </ol>
       {event.checks === null ? <p className="hint">This record was written before check results were recorded.</p> : null}
+      {event.checks !== null && beforeRouting(event) ? <p className="hint">Decided before endpoint matching; earlier checks did not run.</p> : null}
       {mod ? <p className="hint">Stopped by extension module <code>{mod}</code>.</p> : null}
     </>
   )

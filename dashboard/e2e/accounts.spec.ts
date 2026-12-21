@@ -85,7 +85,7 @@ test.describe.serial('dashboard', () => {
     if (!early) throw new Error('expected cold-start refusal event')
     expect(early.stage).toBe('record')
     await admin.evaluate((ref) => (window.location.hash = `#/overview?ref=${ref}`), early.request_id)
-    await expect(checks.getByRole('listitem').filter({ hasText: 'Route' })).toContainText('Not Checked')
+    await expect(checks.getByRole('listitem').filter({ hasText: 'Route' })).toContainText('Not Reached')
     await expect(checks.getByRole('listitem').filter({ hasText: 'Record' })).toContainText('Refused Here')
     await expect(admin.getByRole('dialog').getByText('Decided before endpoint matching; earlier checks did not run.')).toBeVisible()
     await admin.keyboard.press('Escape')

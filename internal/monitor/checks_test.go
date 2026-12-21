@@ -112,6 +112,14 @@ func TestViewCarriesChecksAndPolicy(t *testing.T) {
 	if got := View(authMod).Checks; got == nil || got.Blocked != audit.StagePass || got.Role != audit.StagePass {
 		t.Errorf("authenticated authorise module failure: checks %+v, want blocked/role PASS", got)
 	}
+	// Cold-start capture refusal (no active policy) reports under record,
+	// with routing and later checks not reached.
+	coldStart := withStages(map[int]string{
+		audit.StageIngress: audit.StagePass, audit.StageCapture: audit.StageReject,
+	})
+	if got := View(coldStart).Checks; got == nil || got.Ingress != audit.StagePass || got.Route != audit.StageNotRun || got.Record != audit.StageReject {
+		t.Errorf("cold-start capture refusal: checks %+v, want ingress PASS, route NE, record REJECT", got)
+	}
 
 	// A recorded revision and overrides name the policy; the rules sort.
 	view := View(audit.Event{Revision: 7, Overrides: []int64{9, 3, 5}})
