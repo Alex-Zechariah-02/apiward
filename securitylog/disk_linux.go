@@ -29,11 +29,17 @@ func DiskOf(dir string) (Space, error) {
 	if err := syscall.Fstat(fd, &st); err != nil {
 		return Space{}, &os.PathError{Op: "stat", Path: dir, Err: err}
 	}
-	// A block size the kernel never reports leaves the space unknown.
+	return spaceOf(&fs, st.Dev), nil
+}
+
+// spaceOf is the Space of a statfs reading of the device dev: unknown (-1)
+// for a block size the kernel never reports.
+func spaceOf(fs *syscall.Statfs_t, dev uint64) Space {
+	id := strconv.FormatUint(dev, 10)
 	if fs.Bsize <= 0 {
-		return Space{Free: -1, Total: -1, ID: strconv.FormatUint(st.Dev, 10)}, nil
+		return Space{Free: -1, Total: -1, ID: id}
 	}
-	return Space{Free: mulBytes(fs.Bavail, fs.Bsize), Total: mulBytes(fs.Blocks, fs.Bsize), ID: strconv.FormatUint(st.Dev, 10)}, nil
+	return Space{Free: mulBytes(fs.Bavail, fs.Bsize), Total: mulBytes(fs.Blocks, fs.Bsize), ID: id}
 }
 
 // mulBytes multiplies a block count by a block size without overflowing int64.

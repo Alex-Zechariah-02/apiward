@@ -76,8 +76,8 @@ func (s *DB) enableIncrementalVacuum(ctx context.Context, from int) error {
 		if err != nil {
 			return fmt.Errorf("checking free space for auto-vacuum conversion: %w", err)
 		}
-		if space.Free >= 0 && space.Free < need {
-			return fmt.Errorf("insufficient free space for auto-vacuum conversion: need %d bytes, have %d bytes free", need, space.Free)
+		if err := roomFor(space, need); err != nil {
+			return err
 		}
 	}
 	if _, err := s.db.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
@@ -85,6 +85,16 @@ func (s *DB) enableIncrementalVacuum(ctx context.Context, from int) error {
 	}
 	if _, err := s.db.ExecContext(ctx, "VACUUM"); err != nil {
 		return fmt.Errorf("vacuuming database for auto-vacuum conversion: %w", err)
+	}
+	return nil
+}
+
+// roomFor refuses a conversion that needs need bytes on a disk with less
+// free space. An unknown reading (-1) does not refuse: the VACUUM then
+// reports a full disk itself.
+func roomFor(space securitylog.Space, need int64) error {
+	if space.Free >= 0 && space.Free < need {
+		return fmt.Errorf("insufficient free space for auto-vacuum conversion: need %d bytes, have %d bytes free", need, space.Free)
 	}
 	return nil
 }

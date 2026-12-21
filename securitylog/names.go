@@ -116,8 +116,12 @@ const (
 
 // Compare returns a negative number when a is older than b, a positive one
 // when it is newer and 0 for the same age: earlier-version files come
-// first, by number in o's direction, then the others by rotation time.
+// first, by number in o's direction, then the others by rotation time. It
+// panics for an Order other than LowFirst or HighFirst, whatever the files.
 func (o Order) Compare(a, b File) int {
+	if o != LowFirst && o != HighFirst {
+		panic("securitylog: an Order other than LowFirst or HighFirst")
+	}
 	switch earlierA, earlierB := a.Number > 0, b.Number > 0; {
 	case earlierA && earlierB:
 		return o.numbers(a.Number, b.Number)
@@ -131,11 +135,8 @@ func (o Order) Compare(a, b File) int {
 
 // numbers compares two earlier-version numbers in o's direction.
 func (o Order) numbers(a, b int) int {
-	switch o {
-	case LowFirst:
-		return cmp.Compare(a, b)
-	case HighFirst:
+	if o == HighFirst {
 		return cmp.Compare(b, a)
 	}
-	panic("securitylog: an Order other than LowFirst or HighFirst")
+	return cmp.Compare(a, b)
 }

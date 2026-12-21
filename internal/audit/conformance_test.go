@@ -136,5 +136,3 @@ func TestConformancePackHeader(t *testing.T) {
 		}
 	}
 }
-
-// Serial: TestConformanceListIsShared removed; the shared list moved to securitylogtest.

@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -50,11 +51,11 @@ func (r *archiver) trim() {
 				return r.underPressure(c, r.spaceSeen)
 			}},
 		},
-		Evict: func(files []securitylog.File, at int, reason string, picked securitylog.Choice) error {
+		Evict: func(files []securitylog.File, at int, reason string, seen uint64) error {
 			if err := r.evict(files, at, reason); err != nil {
 				return err
 			}
-			r.spaceSeen = picked.Seen
+			r.spaceSeen = seen
 			return nil
 		},
 		Report: reportEviction,
@@ -68,7 +69,7 @@ func (r *archiver) trim() {
 // reportEviction logs a file the pass could not evict: an unreadable one
 // stays, any other failure ends the pass; both are retried at the next pass.
 func reportEviction(f securitylog.File, err error) {
-	if _, ok := errors.AsType[securitylog.Unreadable](err); ok {
+	if errors.Is(err, securitylog.ErrUnreadable) {
 		slog.Error("a security log file cannot be described; it stays and is retried at the next pass", "file", f.Name, "error", err)
 		return
 	}
@@ -142,11 +143,11 @@ func (r *archiver) evict(files []securitylog.File, at int, reason string) error 
 	f := files[at]
 	e, err := describeStored(f)
 	if err != nil {
-		return securitylog.Unreadable{Err: err}
+		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
 	}
 	digest, err := fileDigest(f.Path())
 	if err != nil {
-		return securitylog.Unreadable{Err: err}
+		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
 	}
 	where := placeLive
 	if f.Archived {

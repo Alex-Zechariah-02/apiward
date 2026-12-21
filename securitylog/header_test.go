@@ -6,8 +6,10 @@ package securitylog_test
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
@@ -44,13 +46,32 @@ func TestParseCommentNamesMissingField(t *testing.T) {
 	}
 }
 
+func TestParseCommentLargestLimit(t *testing.T) {
+	t.Parallel()
+	h, err := securitylog.ParseComment(described+"9223372036854775807", math.MaxInt64)
+	if err != nil || h.Bytes != math.MaxInt64 {
+		t.Fatalf("the largest size at the largest limit: %+v, %v", h, err)
+	}
+}
+
 func TestOrderRefusesUnknown(t *testing.T) {
 	t.Parallel()
-	defer func() {
-		if recover() == nil {
-			t.Error("an unnamed Order compared two numbered files")
-		}
-	}()
-	var unnamed securitylog.Order
-	unnamed.Compare(securitylog.File{Number: 1}, securitylog.File{Number: 2})
+	at := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name string
+		a, b securitylog.File
+	}{
+		{"numbered", securitylog.File{Number: 1}, securitylog.File{Number: 2}},
+		{"timed", securitylog.File{Rotated: at}, securitylog.File{Rotated: at.Add(time.Second)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("an unnamed Order compared two %s files", tc.name)
+				}
+			}()
+			var unnamed securitylog.Order
+			unnamed.Compare(tc.a, tc.b)
+		})
+	}
 }

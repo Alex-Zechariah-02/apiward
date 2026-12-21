@@ -12,13 +12,10 @@ import (
 	"slices"
 )
 
-// Unreadable is the error an eviction returns for a file it cannot describe.
+// ErrUnreadable marks the error an eviction returns for a file it cannot
+// describe, wrapped with its cause: fmt.Errorf("%w: %w", ErrUnreadable, err).
 // Trim keeps that file and goes on.
-type Unreadable struct{ Err error }
-
-func (u Unreadable) Error() string { return "cannot be described: " + u.Err.Error() }
-
-func (u Unreadable) Unwrap() error { return u.Err }
+var ErrUnreadable = errors.New("cannot be described")
 
 // Choice is a rule's pick. At indexes the candidates, -1 for none. Seen is
 // the space-failure count that the caller records once the file is gone.
@@ -36,17 +33,18 @@ type Rule struct {
 	Pick   func(candidates []File, kept func(archived bool) int64) Choice
 }
 
-// Pass is one eviction pass. Evict removes files[at] for reason. Report
-// hears each file that Evict failed on, before Trim keeps it (Unreadable) or
+// Pass is one eviction pass. Evict removes files[at] for reason; files is
+// the listing left and seen is the picking rule's Choice.Seen. Report hears
+// each file that Evict failed on, before Trim keeps it (ErrUnreadable) or
 // ends the pass (any other error).
 type Pass struct {
 	Rules  []Rule
-	Evict  func(files []File, at int, reason string, picked Choice) error
+	Evict  func(files []File, at int, reason string, seen uint64) error
 	Report func(f File, err error)
 }
 
-// Trim runs each rule of p until it picks nothing, the listing is empty or
-// ctx ends. It returns the files left, and the error that ended the pass.
+// Trim runs each rule of p until it picks nothing, every file left is kept
+// or ctx ends. It returns the files left, and the error that ended the pass.
 // files itself is not changed.
 func Trim(ctx context.Context, files []File, p Pass) ([]File, error) {
 	files = slices.Clone(files)
@@ -63,18 +61,21 @@ func Trim(ctx context.Context, files []File, p Pass) ([]File, error) {
 	for _, rule := range p.Rules {
 		for len(files) > 0 && ctx.Err() == nil {
 			candidates := slices.DeleteFunc(slices.Clone(files), func(f File) bool { return kept[f.Path()] })
+			if len(candidates) == 0 {
+				break
+			}
 			picked := rule.Pick(candidates, held)
 			if picked.At < 0 {
 				break
 			}
 			at := slices.IndexFunc(files, func(f File) bool { return f.Path() == candidates[picked.At].Path() })
-			err := p.Evict(files, at, rule.Reason, picked)
+			err := p.Evict(files, at, rule.Reason, picked.Seen)
 			if err == nil {
 				files = slices.Delete(files, at, at+1)
 				continue
 			}
 			p.Report(files[at], err)
-			if _, ok := errors.AsType[Unreadable](err); !ok {
+			if !errors.Is(err, ErrUnreadable) {
 				return files, err
 			}
 			kept[files[at].Path()] = true

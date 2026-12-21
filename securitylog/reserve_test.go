@@ -72,3 +72,44 @@ func TestRemoveReserve(t *testing.T) {
 		t.Fatalf("no reserve path: %v, %v", removed, err)
 	}
 }
+
+// A negative size is refused before the file system is touched: no reserve
+// file and no temporary is left.
+func TestMakeReserveRefusesNegativeSize(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "orders.reserve")
+	if err := securitylog.MakeReserve(path, -1); err == nil {
+		t.Fatal("a negative size made a reserve")
+	}
+	for _, name := range []string{path, path + ".tmp"} {
+		if _, err := os.Stat(name); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s is there or its stat failed: %v", name, err)
+		}
+	}
+}
+
+// A failed unlink restores the release time it swapped in: the refill
+// pause does not start for a reserve that is still there.
+func TestRemoveReserveKeepsTimeOnFailedUnlink(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "orders.reserve")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "held"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var released atomic.Pointer[time.Time]
+	stored := time.Now()
+	released.Store(&stored)
+	removed, err := securitylog.RemoveReserve(path, &released)
+	if removed || err == nil {
+		t.Fatalf("RemoveReserve on a folder that holds a file = %v, %v", removed, err)
+	}
+	if released.Load() != &stored {
+		t.Fatal("the release time moved for a reserve that is still there")
+	}
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		t.Fatalf("the folder is gone: %v", err)
+	}
+}

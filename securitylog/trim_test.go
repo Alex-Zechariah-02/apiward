@@ -7,6 +7,7 @@ package securitylog_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -33,9 +34,9 @@ func TestTrimCountsUnreadableFile(t *testing.T) {
 	var evicted, reported []string
 	left, err := securitylog.Trim(context.Background(), listing, securitylog.Pass{
 		Rules: []securitylog.Rule{budget(101)},
-		Evict: func(files []securitylog.File, at int, _ string, _ securitylog.Choice) error {
+		Evict: func(files []securitylog.File, at int, _ string, _ uint64) error {
 			if files[at].Name == "old.log.gz" {
-				return securitylog.Unreadable{Err: errors.New("not gzip")}
+				return fmt.Errorf("%w: not gzip", securitylog.ErrUnreadable)
 			}
 			evicted = append(evicted, files[at].Name)
 			return nil
@@ -59,7 +60,7 @@ func TestTrimStopsAtFailure(t *testing.T) {
 			reasons = append(reasons, "log_budget")
 			return securitylog.Choice{At: -1}
 		}}},
-		Evict: func(_ []securitylog.File, _ int, reason string, _ securitylog.Choice) error {
+		Evict: func(_ []securitylog.File, _ int, reason string, _ uint64) error {
 			reasons = append(reasons, reason)
 			return failed
 		},
@@ -70,7 +71,7 @@ func TestTrimStopsAtFailure(t *testing.T) {
 	if !errors.Is(err, failed) || len(left) != 2 || !slices.Equal(reasons, []string{"archive_budget"}) {
 		t.Fatalf("left %v, err %v, reasons %v", left, err, reasons)
 	}
-	pass.Evict = func(_ []securitylog.File, _ int, reason string, _ securitylog.Choice) error {
+	pass.Evict = func(_ []securitylog.File, _ int, reason string, _ uint64) error {
 		reasons = append(reasons, reason)
 		return nil
 	}
@@ -83,6 +84,130 @@ func TestTrimStopsAtFailure(t *testing.T) {
 	cancel()
 	if left, err := securitylog.Trim(ended, listing, pass); err != nil || len(left) != 2 {
 		t.Fatalf("an ended pass evicted: left %v, err %v", left, err)
+	}
+}
+
+// Evict's at indexes the listing, so a kept file does not move the next
+// pick onto a wrong file, and the pass hands Evict the rule's Seen count.
+func TestTrimEvictsListingIndex(t *testing.T) {
+	t.Parallel()
+	listing := []securitylog.File{archived("old.log.gz", 100), archived("new.log.gz", 100)}
+	type call struct {
+		name string
+		seen uint64
+	}
+	var calls []call
+	var reported []string
+	left, err := securitylog.Trim(context.Background(), listing, securitylog.Pass{
+		Rules: []securitylog.Rule{{Reason: "archive_budget", Pick: func(c []securitylog.File, _ func(bool) int64) securitylog.Choice {
+			return securitylog.Choice{At: securitylog.OldestOver(c, true, 0), Seen: 7}
+		}}},
+		Evict: func(files []securitylog.File, at int, _ string, seen uint64) error {
+			calls = append(calls, call{name: files[at].Name, seen: seen})
+			if files[at].Name == "old.log.gz" {
+				return fmt.Errorf("%w: not gzip", securitylog.ErrUnreadable)
+			}
+			return nil
+		},
+		Report: func(f securitylog.File, err error) {
+			if !errors.Is(err, securitylog.ErrUnreadable) {
+				t.Errorf("reported error %v, want ErrUnreadable", err)
+			}
+			reported = append(reported, f.Name)
+		},
+	})
+	if err != nil || !slices.Equal(calls, []call{{"old.log.gz", 7}, {"new.log.gz", 7}}) || !slices.Equal(reported, []string{"old.log.gz"}) {
+		t.Fatalf("calls %v, reported %v, err %v", calls, reported, err)
+	}
+	if len(left) != 1 || left[0].Name != "old.log.gz" {
+		t.Fatalf("left %v", left)
+	}
+}
+
+// A rule whose files are all kept or gone is never called: the pass breaks
+// on empty candidates before it asks Pick.
+func TestTrimSkipsRuleWithoutCandidates(t *testing.T) {
+	t.Parallel()
+	listing := []securitylog.File{archived("a.log.gz", 100), archived("b.log.gz", 100)}
+	pick := func(c []securitylog.File, _ func(bool) int64) securitylog.Choice {
+		if len(c) == 0 {
+			t.Error("Pick saw no candidates")
+			return securitylog.Choice{At: -1}
+		}
+		return securitylog.Choice{At: 0}
+	}
+	left, err := securitylog.Trim(context.Background(), listing, securitylog.Pass{
+		Rules: []securitylog.Rule{{Reason: "first", Pick: pick}, {Reason: "second", Pick: pick}},
+		Evict: func([]securitylog.File, int, string, uint64) error {
+			return fmt.Errorf("%w: not gzip", securitylog.ErrUnreadable)
+		},
+		Report: func(_ securitylog.File, err error) {
+			if !errors.Is(err, securitylog.ErrUnreadable) {
+				t.Errorf("reported error %v, want ErrUnreadable", err)
+			}
+		},
+	})
+	if err != nil || !slices.Equal(left, listing) {
+		t.Fatalf("left %v, err %v", left, err)
+	}
+}
+
+// An eviction error keeps its file however deep ErrUnreadable is wrapped.
+func TestTrimKeepsWrappedUnreadable(t *testing.T) {
+	t.Parallel()
+	listing := []securitylog.File{archived("old.log.gz", 100), archived("new.log.gz", 100)}
+	var evicted []string
+	left, err := securitylog.Trim(context.Background(), listing, securitylog.Pass{
+		Rules: []securitylog.Rule{budget(101)},
+		Evict: func(files []securitylog.File, at int, _ string, _ uint64) error {
+			if files[at].Name == "old.log.gz" {
+				return fmt.Errorf("describing old.log.gz: %w", fmt.Errorf("%w: not gzip", securitylog.ErrUnreadable))
+			}
+			evicted = append(evicted, files[at].Name)
+			return nil
+		},
+		Report: func(_ securitylog.File, err error) {
+			if !errors.Is(err, securitylog.ErrUnreadable) {
+				t.Errorf("reported error %v, want ErrUnreadable", err)
+			}
+		},
+	})
+	if err != nil || !slices.Equal(evicted, []string{"new.log.gz"}) {
+		t.Fatalf("evicted %v, err %v", evicted, err)
+	}
+	if len(left) != 1 || left[0].Name != "old.log.gz" {
+		t.Fatalf("left %v", left)
+	}
+}
+
+// A file the archive rule kept counts against the archive's bound only:
+// the log rule sees its folder empty and never picks the log file.
+func TestTrimKeptArchiveFileNotChargedToLog(t *testing.T) {
+	t.Parallel()
+	listing := []securitylog.File{archived("a.log.gz", 100), {Name: "l.log", Dir: "live", Bytes: 100}}
+	var evicted []string
+	left, err := securitylog.Trim(context.Background(), listing, securitylog.Pass{
+		Rules: []securitylog.Rule{budget(50), {Reason: "log_budget", Pick: func(c []securitylog.File, kept func(bool) int64) securitylog.Choice {
+			return securitylog.Choice{At: securitylog.OldestOver(c, false, 150-kept(false))}
+		}}},
+		Evict: func(files []securitylog.File, at int, _ string, _ uint64) error {
+			if files[at].Name == "a.log.gz" {
+				return fmt.Errorf("%w: not gzip", securitylog.ErrUnreadable)
+			}
+			evicted = append(evicted, files[at].Name)
+			return nil
+		},
+		Report: func(_ securitylog.File, err error) {
+			if !errors.Is(err, securitylog.ErrUnreadable) {
+				t.Errorf("reported error %v, want ErrUnreadable", err)
+			}
+		},
+	})
+	if err != nil || slices.Contains(evicted, "l.log") {
+		t.Fatalf("evicted %v, err %v", evicted, err)
+	}
+	if !slices.Equal(left, listing) {
+		t.Fatalf("left %v, want %v", left, listing)
 	}
 }
 
