@@ -42,8 +42,6 @@ jobs:
             ~/.cache/ci-tools
             ~/.cache/staticcheck
           key: ${{ runner.os }}-apiward-tools-${{ hashFiles('go.mod') }}-${{ env.GOIMPORTS_PKG }}-${{ env.GOVULNCHECK_PKG }}-${{ env.STATICCHECK_PKG }}-${{ env.GOSEC_PKG }}
-          restore-keys: |
-            ${{ runner.os }}-apiward-tools-${{ hashFiles('go.mod') }}-
       - shell: bash
         run: |
           set -euo pipefail
@@ -140,7 +138,6 @@ jobs:
           path: apiward
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: matrix.shard == 1
         with:
           repository: Alex-Zechariah-02/fetch
           ref: ${{ env.FETCH_REF }}
@@ -201,6 +198,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: apiward
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Alex-Zechariah-02/fetch
+          ref: ${{ env.FETCH_REF }}
+          path: fetch
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:

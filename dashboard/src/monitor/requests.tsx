@@ -52,10 +52,12 @@ function DecisionPath({ event }: { event: Pick<RequestEvent, 'checks' | 'stage' 
   const summary = event.checks === null
     ? 'Checks not recorded'
     : allowed
-      ? 'Cleared every check'
+      ? (states.some((s) => s === 'inapplicable') ? 'Cleared applicable checks' : 'Cleared every check')
       : early
         ? `Decided before routing, at ${name}`
         : `Cleared ${cleared} checks, decided at ${name}`
+  const label = event.checks === null ? 'Not Recorded' : allowed ? 'All Passed' : early ? 'Before Routing' : name
+  const labelClass = event.checks === null ? 'dp-label' : `dp-label dp-label-${event.decision}`
   return (
     <span className="decision-path">
       <span className="dp-steps" role="img" aria-label={summary}>
@@ -63,7 +65,7 @@ function DecisionPath({ event }: { event: Pick<RequestEvent, 'checks' | 'stage' 
           <span key={s.id} className={`dp-step dp-${states[n] === 'skipped' ? 'unreached' : states[n]}`} title={`${s.name}: ${stepWords[states[n]]}`} />
         ))}
       </span>
-      <span className={`dp-label dp-label-${event.decision}`}>{allowed ? 'All Passed' : early ? 'Before Routing' : name}</span>
+      <span className={labelClass}>{label}</span>
     </span>
   )
 }

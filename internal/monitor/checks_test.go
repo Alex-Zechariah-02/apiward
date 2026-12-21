@@ -90,6 +90,29 @@ func TestViewCarriesChecksAndPolicy(t *testing.T) {
 		t.Errorf("CheckNames: %v", CheckNames())
 	}
 
+	// Authorise-phase extension refusals/failures leave built-in blocked and
+	// role checks accurate rather than fabricating a role refusal.
+	pubMod := withStages(map[int]string{
+		audit.StageIngress: audit.StagePass, audit.StageCapture: audit.StagePass,
+		audit.StageCanonical: audit.StagePass, audit.StageRoute: audit.StagePass,
+		audit.StageAccess: audit.StagePass, audit.StageJWT: audit.StageNotApplicable,
+		audit.StageRBAC: audit.StageReject,
+	})
+	pubMod.Modules = map[string]string{"authorise_a": audit.StageReject}
+	if got := View(pubMod).Checks; got == nil || got.Blocked != audit.StageNotApplicable || got.Role != audit.StageNotApplicable {
+		t.Errorf("public authorise module refusal: checks %+v, want blocked/role NA", got)
+	}
+	authMod := withStages(map[int]string{
+		audit.StageIngress: audit.StagePass, audit.StageCapture: audit.StagePass,
+		audit.StageCanonical: audit.StagePass, audit.StageRoute: audit.StagePass,
+		audit.StageAccess: audit.StagePass, audit.StageJWT: audit.StagePass,
+		audit.StageRBAC: audit.StageFail,
+	})
+	authMod.Modules = map[string]string{"authorise_a": audit.StageFail}
+	if got := View(authMod).Checks; got == nil || got.Blocked != audit.StagePass || got.Role != audit.StagePass {
+		t.Errorf("authenticated authorise module failure: checks %+v, want blocked/role PASS", got)
+	}
+
 	// A recorded revision and overrides name the policy; the rules sort.
 	view := View(audit.Event{Revision: 7, Overrides: []int64{9, 3, 5}})
 	if view.Version == nil || *view.Version != 7 || !slices.Equal(view.TemporaryRules, []int64{3, 5, 9}) {

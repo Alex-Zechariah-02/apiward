@@ -79,15 +79,32 @@ func checksFrom(event audit.Event) (CheckResults, bool) {
 	case audit.StagePass, audit.StageNotApplicable, audit.StageNotRun:
 		checks.Blocked, checks.Role = rbac, rbac
 	default:
-		// RBAC covers the blocked list and the role permit; a block or a
-		// gateway failure refused before the permit was checked.
-		if event.Error == compile.CodeBlocked || event.Reason == compile.CodeBlocked || event.Error == compile.CodeUnavailable {
+		// An Authorise-phase extension records its stop against StageRBAC;
+		// preserve the built-in results instead of reporting the extension
+		// stop as a role refusal.
+		if moduleStopped(event.Modules) {
+			if checks.Token == audit.StageNotApplicable {
+				checks.Blocked, checks.Role = audit.StageNotApplicable, audit.StageNotApplicable
+			} else {
+				checks.Blocked, checks.Role = audit.StagePass, audit.StagePass
+			}
+		} else if event.Error == compile.CodeBlocked || event.Reason == compile.CodeBlocked || event.Error == compile.CodeUnavailable {
 			checks.Blocked, checks.Role = rbac, audit.StageNotRun
 		} else {
 			checks.Blocked, checks.Role = audit.StagePass, rbac
 		}
 	}
 	return checks, true
+}
+
+// moduleStopped reports whether any extension module refused or failed.
+func moduleStopped(modules map[string]string) bool {
+	for _, result := range modules {
+		if result == audit.StageReject || result == audit.StageFail {
+			return true
+		}
+	}
+	return false
 }
 
 // policyFrom reads the policy a request ran under: the recorded base

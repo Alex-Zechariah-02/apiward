@@ -215,4 +215,56 @@ test.describe.serial('request drawer', () => {
     await admin.keyboard.press('Escape')
     await expect(drawer(admin)).toHaveCount(0)
   })
+
+  test('a legacy allowed record without checks shows Not Recorded instead of All Passed', async () => {
+    const legacyId = '11111111111111111111111111111111'
+    const legacy = {
+      request_id: legacyId,
+      time: anonymous.time,
+      method: 'GET',
+      path: '/inventory/merchants',
+      operation: 'inventory.merchants',
+      api: 'inventory',
+      subject: null,
+      roles: [],
+      client_address: anonymous.client_address,
+      decision: 'allowed',
+      status: 200,
+      stage: 'forward',
+      code: null,
+      generation: anonymous.generation,
+      checks: null,
+      version: 1,
+      temporary_rules: [],
+      duration_ms: 1.2,
+    }
+    const logRoute = '**/admin/security-log*'
+    const eventsRoute = `**/admin/events?ref=${legacyId}*`
+    await admin.route(logRoute, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: [legacy], next: null, complete: true, files_searched: ['audit.log'], files_missing: [], unreadable_lines: 0 }),
+      }),
+    )
+    await admin.route(eventsRoute, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], next: null }) }),
+    )
+    try {
+      await go(admin, 'Security Log')
+      await admin.getByRole('button', { name: 'Search', exact: true }).click()
+      const row = admin.getByRole('main').getByRole('row').filter({ hasText: legacyId.slice(0, 8) })
+      await expect(row).toContainText('Not Recorded')
+      await expect(row).not.toContainText('All Passed')
+      await openLink(admin, legacyId).click()
+      const checks = drawer(admin).getByRole('list', { name: "The gateway's checks, in order" })
+      await expect(checks.getByRole('listitem').filter({ hasText: 'Route' })).toContainText('Not Recorded')
+      await expect(checks.getByRole('listitem').filter({ hasText: 'Forward' })).toContainText('Not Recorded')
+      await admin.keyboard.press('Escape')
+      await expect(drawer(admin)).toHaveCount(0)
+    } finally {
+      await admin.unroute(logRoute)
+      await admin.unroute(eventsRoute)
+    }
+  })
 })
