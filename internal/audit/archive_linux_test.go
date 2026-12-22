@@ -1,6 +1,6 @@
 // Linux archive folder tests: a folder the gateway can write to but not
-// list, and a folder it cannot search or resolve, which does not stop
-// rotation.
+// list, a folder it cannot search or resolve, which does not stop rotation,
+// and a folder whose sync fails after an eviction.
 
 //go:build linux
 
@@ -8,9 +8,12 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // An archive folder that takes writes but cannot be listed would hide the
@@ -107,5 +110,34 @@ func TestSameFolderFollowsLinks(t *testing.T) {
 	same, err := sameFolder(archive, live)
 	if err != nil || same {
 		t.Fatalf("sameFolder(%q, %q) = %v, %v; want false, nil", archive, live, same, err)
+	}
+}
+
+// A folder that can be searched but not read takes the unlink and refuses the
+// folder sync: the eviction still counts, so the next pass does not evict
+// another file for the same refused write.
+func TestEvictionCountsUnsyncedFile(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores the folder's mode bits")
+	}
+	a, path, archive := archiving(t, Settings{MaxBytes: 4 << 10, MaxFiles: 64, WhenFull: FullEvict})
+	t.Cleanup(func() {
+		if err := errors.Join(os.Chmod(archive, 0o700), a.Close(context.Background())); err != nil {
+			t.Error(err)
+		}
+	})
+	commitUntil(t, a, func() bool { return len(stored(t, path, archive, archive)) >= 1 })
+	a.archive.halt(t.Context())
+	oldest := stored(t, path, archive, archive)[0]
+	if err := os.Chmod(archive, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	err := a.archive.evict(securitylog.Eviction{File: oldest, Reason: evictPressure, Seen: 3})
+	if err == nil || fileExists(oldest.Path()) {
+		t.Fatalf("eviction error %v, file present %v; want a failed folder sync after the unlink", err, fileExists(oldest.Path()))
+	}
+	if n, p, seen := a.evictions.Load(), a.archive.pressure.Load(), a.archive.spaceSeen; n != 1 || p != 1 || seen != 3 {
+		t.Fatalf("evictions %d, pressure %d, seen %d; want 1, 1 and 3", n, p, seen)
 	}
 }

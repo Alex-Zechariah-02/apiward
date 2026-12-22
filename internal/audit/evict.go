@@ -51,13 +51,7 @@ func (r *archiver) trim() {
 				return r.underPressure(c, r.spaceSeen)
 			}},
 		},
-		Evict: func(picked securitylog.Eviction) error {
-			if err := r.evict(picked); err != nil {
-				return err
-			}
-			r.spaceSeen = picked.Seen
-			return nil
-		},
+		Evict:  r.evict,
 		Report: reportEviction,
 	})
 	if err != nil {
@@ -138,7 +132,8 @@ func (r *archiver) underPressure(files []securitylog.File, seen uint64) security
 }
 
 // evict records picked.File and deletes it; a file newer than another still
-// present leaves a tombstone first.
+// present leaves a tombstone first. The eviction counts once the file is
+// gone, also when the folder sync then fails.
 func (r *archiver) evict(picked securitylog.Eviction) error {
 	f := picked.File
 	e, err := describeStored(f)
@@ -165,19 +160,17 @@ func (r *archiver) evict(picked securitylog.Eviction) error {
 	if err := os.Remove(f.Path()); err != nil {
 		return err
 	}
+	r.spaceSeen = picked.Seen
+	r.log.evictions.Add(1)
+	if picked.Reason == evictPressure {
+		r.pressure.Add(1)
+	}
 	if f.Archived {
 		r.stored.Add(-f.Bytes)
 	} else {
 		r.log.liveChanged()
 	}
-	if err := filecheck.SyncDir(f.Dir); err != nil {
-		return err
-	}
-	r.log.evictions.Add(1)
-	if picked.Reason == evictPressure {
-		r.pressure.Add(1)
-	}
-	return nil
+	return filecheck.SyncDir(f.Dir)
 }
 
 // recordEviction writes an audit.evicted record through commitEviction so it

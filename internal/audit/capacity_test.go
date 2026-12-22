@@ -94,6 +94,7 @@ func TestEvictionRecordsBeforeDeleting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.archive.halt(t.Context()) // evict belongs to one goroutine
 	if err := a.archive.evict(securitylog.Eviction{File: files[0], Reason: evictArchive}); err != nil {
 		t.Fatal(err)
 	}

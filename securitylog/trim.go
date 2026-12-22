@@ -54,7 +54,7 @@ type Eviction struct {
 	Seen   uint64
 }
 
-// Pass is one eviction pass. Evict removes e.File for e.Reason. Report hears
+// Pass is one eviction pass; every field is required. Evict removes e.File for e.Reason. Report hears
 // each file that Evict failed on, before Trim keeps it (ErrUnreadable) or
 // ends the pass (any other error).
 type Pass struct {
@@ -84,7 +84,8 @@ func Trim(ctx context.Context, files []File, p Pass) ([]File, error) {
 			if len(candidates) == 0 {
 				break
 			}
-			choice := rule.Pick(candidates, held)
+			// The rule gets a copy: what it does there never changes which file goes.
+			choice := rule.Pick(slices.Clone(candidates), held)
 			if !choice.picked {
 				break
 			}
