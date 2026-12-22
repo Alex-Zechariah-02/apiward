@@ -18,12 +18,8 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
-// testPassword returns a fresh administrator password for one test.
 func testPassword() string { return "pw-" + session.NewToken() }
 
-// installEnv creates a fresh installation with the operator install command,
-// for a first administrator named root, and starts the gateway on it. It
-// returns the enrolment secret the command printed.
 func installEnv(t *testing.T, binary string) (*gatewaytest.Env, string) {
 	t.Helper()
 	e := gatewaytest.NewEnv(t)
@@ -37,7 +33,6 @@ func installEnv(t *testing.T, binary string) (*gatewaytest.Env, string) {
 	return e, secret
 }
 
-// enrol consumes an enrolment secret over the Admin API.
 func enrol(e *gatewaytest.Env, name, secret, password string) (int, string) {
 	e.T.Helper()
 	body := string(gatewaytest.MustJSON(map[string]string{"name": name, "secret": secret, "password": password}))
@@ -45,8 +40,6 @@ func enrol(e *gatewaytest.Env, name, secret, password string) (int, string) {
 	return code, data
 }
 
-// addAdmin enrols another administrator through the operator command (with
-// the gateway stopped) and the Admin API, and logs it in.
 func addAdmin(e *gatewaytest.Env, binary, name, permissions string) (gatewaytest.AdminSession, string) {
 	e.T.Helper()
 	e.Stop()

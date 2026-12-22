@@ -215,7 +215,6 @@ func (e *Env) Run(binary string, extraEnv ...string) {
 	e.Launch(binary, []string{"run", "--config", e.Config}, extraEnv...)
 }
 
-// WaitOutput waits until the running gateway has written text.
 func (e *Env) WaitOutput(text string) {
 	e.T.Helper()
 	// Like readiness, 30 s only stops a gateway that never writes the line.

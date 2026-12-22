@@ -250,7 +250,6 @@ func (q *calls) wait(ctx context.Context) error {
 	return q.drain(ctx)
 }
 
-// drain waits until no call is counted in, or ctx ends.
 func (q *calls) drain(ctx context.Context) error {
 	// No bound of its own: Stop's caller sets it through ctx.
 	for q.active.Load() != 0 {

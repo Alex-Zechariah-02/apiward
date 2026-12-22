@@ -41,7 +41,6 @@ func TestActivationAndConfirmation(t *testing.T) {
 	}
 	expectEnforced(e, false, base.Generation)
 
-	// Activation.
 	before := time.Now()
 	code, activated, body := e.Activate(harness, candidate, 60, `"r1"`, "activate-confirm-path-1")
 	after := time.Now()
@@ -134,7 +133,6 @@ func TestActivationAndConfirmation(t *testing.T) {
 		t.Fatalf("refused confirmations changed the status: %+v", s)
 	}
 
-	// Explicit confirmation.
 	code, confirmed, body := e.Resolve(harness, "confirm", 2, `"r1"`, "confirm-path-confirm")
 	if code != http.StatusOK || confirmed.Outcome != "committed" || confirmed.Disposition != store.DispositionConfirmed ||
 		confirmed.Revision != 2 || confirmed.Provisional != 2 || confirmed.RollbackTarget != 1 || confirmed.Generation == "" {

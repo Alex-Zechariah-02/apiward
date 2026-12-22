@@ -118,7 +118,6 @@ export function StageForm(props: {
     setBase(props.ifMatch)
   }
 
-  // show puts a document written against base in the editor and opens it.
   function show(document: string, base: string | undefined) {
     edit(document)
     setBase(base)

@@ -38,7 +38,6 @@ export function blank(key: number): Row {
   return { key, method: 'GET', target: '', id: null, open: false, roles: [], count, seconds, checked: false, bytes: '4096', schema: starter }
 }
 
-// suggestedId names an endpoint after its API and the path's last fixed part.
 export function suggestedId(api: string, target: string): string {
   const segment =
     target
@@ -48,7 +47,6 @@ export function suggestedId(api: string, target: string): string {
   return segment ? `${api}.${segment}` : ''
 }
 
-// rowId is the row's endpoint ID: the one typed, or the suggested one.
 export function rowId(api: string, row: Row): string {
   return row.id ?? suggestedId(api, row.target)
 }

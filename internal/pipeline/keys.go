@@ -219,19 +219,16 @@ func isTrustValue(value string) bool {
 	return true
 }
 
-// keyList returns the loaded keys, in configuration order.
 func (v *Verifier) Keys() []KeyInfo { return v.info }
 
-// keySet is the SHA-256 of the complete named key set.
+// Fingerprint is the SHA-256 of the complete named key set.
 func (v *Verifier) Fingerprint() string { return v.fingerprint }
 
-// trustedIssuer is the only issuer whose tokens verify.
 func (v *Verifier) Issuer() string { return v.issuer }
 
-// trustedAudience is the audience a token must name.
 func (v *Verifier) Audience() string { return v.audience }
 
-// count returns the tokens the key verified since the gateway started.
+// Count returns the tokens the key verified since the gateway started.
 func (u *KeyUse) Count() uint64 {
 	if u == nil {
 		return 0

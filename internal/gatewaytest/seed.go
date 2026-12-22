@@ -242,7 +242,6 @@ func QueryRows(t *testing.T, path, query string) []string {
 	return list
 }
 
-// Count runs a query whose one result is a count.
 func Count(t *testing.T, db *sql.DB, query string, args ...any) int {
 	t.Helper()
 	var n int

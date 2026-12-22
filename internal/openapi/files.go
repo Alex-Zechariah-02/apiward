@@ -63,7 +63,6 @@ func readLimited(path string, limit int64, name string) ([]byte, error) {
 	return data, nil
 }
 
-// newFile is one output: its path and its whole content.
 type newFile struct {
 	path string
 	data []byte

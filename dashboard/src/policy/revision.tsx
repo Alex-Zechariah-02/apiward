@@ -38,7 +38,6 @@ export function RevisionDetail(props: {
   // rounded is a number either compared version holds that the browser rounded: their comparison would not be exact.
   const rounded = inexact ?? props.confirmedInexact
 
-  // Opening a revision moves focus to it.
   useEffect(() => {
     heading.current?.focus()
   }, [])

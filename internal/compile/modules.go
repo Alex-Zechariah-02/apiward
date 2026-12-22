@@ -13,7 +13,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
-// ModuleCheck is one module's compiled check.
 type ModuleCheck struct {
 	ID    string
 	Check module.Check

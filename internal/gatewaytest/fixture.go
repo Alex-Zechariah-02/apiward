@@ -151,7 +151,6 @@ func (f *FixtureProcess) Receipts() []fixture.Receipt {
 	return *body.Receipts
 }
 
-// State reads the fixture's current state.
 func (f *FixtureProcess) State() fixture.State {
 	f.T.Helper()
 	return f.DecodeState(f.Call(http.MethodGet, "/state", f.Secret))
@@ -167,7 +166,6 @@ func (f *FixtureProcess) DecodeState(code int, data []byte) fixture.State {
 	return s
 }
 
-// ReceiptCounts is the number of receipts each fixture holds.
 func ReceiptCounts(fixtures map[string]*FixtureProcess) map[string]int {
 	counts := map[string]int{}
 	for name, f := range fixtures {

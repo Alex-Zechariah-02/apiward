@@ -42,7 +42,6 @@ var argonPrefix = fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$", argon2.Version, 
 //go:embed passwords.txt
 var passwordsText string
 
-// commonPasswords is passwordsText in lower case, sorted for binary search.
 var commonPasswords = sync.OnceValue(func() []string {
 	list := strings.Split(strings.ToLower(strings.TrimSpace(passwordsText)), "\n")
 	slices.Sort(list)

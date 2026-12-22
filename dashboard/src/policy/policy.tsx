@@ -224,7 +224,6 @@ export function PolicyView({ admin, can, open }: ViewProps) {
   )
 }
 
-// The parts of the Versions page, one tab each.
 type Part = 'roles' | 'endpoints' | 'addresses' | 'history'
 const parts: [Part, string][] = [
   ['roles', 'Roles'],

@@ -163,7 +163,6 @@ func eventOf(e *gatewaytest.Env, requestID string, want int) map[string]any {
 	return events[want-1]
 }
 
-// The handler needs a forwarder.
 func TestNewHandlerRefusesIncompleteSetup(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)

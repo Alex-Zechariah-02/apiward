@@ -9,7 +9,6 @@ import { admin, finish, listAll, open, ready } from './setup'
 
 const unresolved = () => admin.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found|A change was refused after you left its page)$/ })
 
-// draft puts the active version, changed by extra trailing blank lines, in the Changes editor.
 async function draft(lines: number) {
   await go(admin, 'Changes')
   const main = admin.getByRole('main')

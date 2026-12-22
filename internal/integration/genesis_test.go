@@ -49,7 +49,6 @@ func bootstrapped(t *testing.T, binary string) (*gatewaytest.Env, string, store.
 	return e, password, staged.Candidate
 }
 
-// publishedEvents returns the transition.published events of one transition.
 func publishedEvents(events []map[string]any, transition string) []map[string]any {
 	var found []map[string]any
 	for _, ev := range events {
@@ -100,7 +99,6 @@ func TestGenesisEstablishesDenyAllBase(t *testing.T) {
 		t.Fatal("a refused request left bootstrap mode")
 	}
 
-	// Genesis.
 	code, outcome := establish(e, root, "/admin/genesis", denyAll.ID, denyAll.Checksum)
 	if code != http.StatusOK || outcome.Outcome != "committed" || outcome.Revision == 0 || outcome.Generation == "" {
 		t.Fatalf("genesis: %d %+v", code, outcome)
@@ -159,7 +157,6 @@ func TestGenesisEstablishesDenyAllBase(t *testing.T) {
 		t.Fatalf("withdrawing the established candidate: %d %s", code, body)
 	}
 
-	// History and audit agree with the response.
 	code, body, _ = e.As(root, http.MethodGet, "/admin/history/"+outcome.Transition, "")
 	entry := fromJSON[store.HistoryEntry](t, body)
 	if code != http.StatusOK || entry.Actor != "root" || entry.Outcome != "committed" || entry.Revision != outcome.Revision ||

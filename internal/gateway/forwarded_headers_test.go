@@ -21,13 +21,10 @@ import (
 
 const keywordItem = `{"kind":"alpha","count":1}`
 
-// probeRequest is GET /a/probe with the given extra header lines and a valid
-// X-Probe.
 func probeRequest(lines string) string {
 	return "GET /a/probe HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n" + lines + "X-Probe: on\r\n\r\n"
 }
 
-// itemRequest is a valid POST /a/item with the given extra header lines.
 func itemRequest(lines string) string {
 	return fmt.Sprintf("POST /a/item HTTP/1.1\r\nHost: gw\r\nConnection: close\r\nContent-Type: application/json\r\n"+
 		"Idempotency-Key: k-123456\r\n%sContent-Length: %d\r\n\r\n%s", lines, len(keywordItem), keywordItem)

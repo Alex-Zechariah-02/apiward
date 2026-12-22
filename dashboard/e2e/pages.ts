@@ -30,12 +30,10 @@ export async function go(page: Page, name: string) {
   await expect(page.getByText(/^Reading/)).toHaveCount(0)
 }
 
-// revisions opens Versions: the active policy in detail and every version.
 export async function revisions(page: Page) {
   await go(page, 'Versions')
 }
 
-// versionsPart opens one of the Versions page's tabs.
 export async function versionsPart(page: Page, name: 'Roles' | 'Endpoints' | 'Service Addresses' | 'Version History') {
   await page.getByRole('tablist', { name: 'Versions sections' }).getByRole('tab', { name, exact: true }).click()
 }

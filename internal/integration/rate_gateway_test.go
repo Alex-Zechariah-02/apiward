@@ -58,7 +58,6 @@ func (c *controlledClock) set(ms int64) {
 
 func (c *controlledClock) env() string { return "GATEWAY_RATE_CLOCK=" + c.path }
 
-// sendAs sends n identical requests for subject and returns their statuses.
 func sendAs(e *gatewaytest.Env, subject, method, path, body string, n int, header ...string) []int {
 	e.T.Helper()
 	contentType := ""
@@ -143,8 +142,6 @@ func TestRateLimitThroughGateway(t *testing.T) {
 	e.AssertReceipts(3, 0, 0)
 }
 
-// newRateEnv starts a fault-injection gateway whose limiter reads the
-// controlled clock.
 func newRateEnv(t *testing.T, policy func(e *gatewaytest.Env) policy.Policy, at int64) (*gatewaytest.Env, *controlledClock) {
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, policy(e), gatewaytest.SeedOptions{})

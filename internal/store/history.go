@@ -182,7 +182,6 @@ func storedTime(ms int64) time.Time {
 	return time.UnixMilli(ms).UTC()
 }
 
-// optionalTime is a nullable stored millisecond time.
 func optionalTime(ms sql.NullInt64) *time.Time {
 	if !ms.Valid {
 		return nil

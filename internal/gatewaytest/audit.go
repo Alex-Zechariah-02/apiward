@@ -161,7 +161,6 @@ func (e *Env) EventsWhen(done func([]map[string]any) bool) []map[string]any {
 	}
 }
 
-// CountKind counts the events of one kind.
 func CountKind(events []map[string]any, kind string) int {
 	n := 0
 	for _, ev := range events {
@@ -172,7 +171,6 @@ func CountKind(events []map[string]any, kind string) int {
 	return n
 }
 
-// HasKinds reports whether events holds at least one event of every kind.
 func HasKinds(events []map[string]any, kinds ...string) bool {
 	for _, kind := range kinds {
 		if CountKind(events, kind) == 0 {

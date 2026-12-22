@@ -38,7 +38,6 @@ func TestAuditRotationAndRetention(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Plain)
 	e.Status() // signs the harness in while the log has room
 
-	// Concurrent clients until admission stops.
 	var mu sync.Mutex
 	refused := 0
 	var wg sync.WaitGroup

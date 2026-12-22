@@ -70,7 +70,6 @@ func TestNativeStartAndStopRelease(t *testing.T) {
 	}
 }
 
-// refusedAddress reports whether err is a listener failure at addr.
 func refusedAddress(err error, addr string) bool {
 	opErr, ok := errors.AsType[*net.OpError](err)
 	return errors.Is(err, ErrListen) && ok && opErr.Addr != nil && opErr.Addr.String() == addr

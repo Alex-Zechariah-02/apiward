@@ -198,7 +198,6 @@ func hasType(value any, name string) bool {
 	return false
 }
 
-// count is the number of JSON values in a decoded value.
 func count(value any) int {
 	n := 1
 	switch v := value.(type) {

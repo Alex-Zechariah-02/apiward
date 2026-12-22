@@ -27,7 +27,6 @@ func SchemaVersions() []int {
 	return []int{SchemaVersion, LatestSchemaVersion}
 }
 
-// SupportedSchema reports whether version is a policy schema version the gateway accepts.
 func SupportedSchema(version int) bool {
 	return slices.Contains(SchemaVersions(), version)
 }
@@ -219,10 +218,8 @@ func methods() [MethodCount]string {
 		http.MethodPatch, http.MethodDelete, http.MethodOptions}
 }
 
-// MethodCount is how many methods an operation may bind.
 const MethodCount = 7
 
-// IsMethod reports whether an operation may bind method.
 func IsMethod(method string) bool {
 	list := methods()
 	return slices.Contains(list[:], method)

@@ -100,7 +100,6 @@ func (rc *Receiver) Receipts() []Receipt {
 	return append([]Receipt(nil), rc.got...)
 }
 
-// Count is the number of requests the receiver has recorded.
 func (rc *Receiver) Count() int { return len(rc.Receipts()) }
 
 func (rc *Receiver) reset() {

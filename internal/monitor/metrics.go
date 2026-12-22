@@ -232,8 +232,6 @@ func adminFailureNames() [adminFailures]string {
 // String is the failure's label value and refusal reason.
 func (f AdminFailure) String() string { return adminFailureNames()[f] }
 
-// AdminFailed counts one Admin API failure.
 func (o *Observations) AdminFailed(f AdminFailure) { o.admin[f].Add(1) }
 
-// KeyReloadFailed counts one refused key reload.
 func (o *Observations) KeyReloadFailed() { o.keyReloads.Add(1) }

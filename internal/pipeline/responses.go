@@ -58,7 +58,6 @@ func (s *statusRecorder) Write(data []byte) (int, error) {
 // forwarder can flush a streamed response through the recorder.
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
-// Interface guard
 var _ http.Handler = (*Handler)(nil)
 
 // RetrySoon tells the client of a refusal that frees up within a moment to

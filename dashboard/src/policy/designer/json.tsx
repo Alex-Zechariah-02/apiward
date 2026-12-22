@@ -92,7 +92,6 @@ function JsonTools(props: { text: string; name: string; editable: boolean; limit
   )
 }
 
-// JsonView is the JSON tab: the whole document to copy, download, load, edit and apply.
 export function JsonView(props: {
   draft: DesignerDraft
   pendingId: number | undefined

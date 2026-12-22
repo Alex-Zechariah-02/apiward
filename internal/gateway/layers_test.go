@@ -194,7 +194,6 @@ func TestNoExampleImports(t *testing.T) {
 	}
 }
 
-// hasGoFiles reports whether dir directly holds a Go file.
 func hasGoFiles(dir string) (bool, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -203,7 +202,6 @@ func hasGoFiles(dir string) (bool, error) {
 	return slices.ContainsFunc(entries, func(e os.DirEntry) bool { return !e.IsDir() && strings.HasSuffix(e.Name(), ".go") }), nil
 }
 
-// modulePath reads the module path from go.mod.
 func modulePath(t *testing.T, root string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(root, "go.mod"))

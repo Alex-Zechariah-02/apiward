@@ -98,7 +98,6 @@ func claimPorts(first, last int) (net.Listener, error) {
 	return nil, fmt.Errorf("every share of test ports %d-%d is held by another test process", first, last)
 }
 
-// Port is the port of a host:port address.
 func Port(addr string) string {
 	_, p, err := net.SplitHostPort(addr)
 	if err != nil {

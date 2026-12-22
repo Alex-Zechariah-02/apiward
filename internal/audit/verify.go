@@ -43,7 +43,6 @@ type ChainReport struct {
 // Valid reports whether nothing was found altered or missing.
 func (r ChainReport) Valid() bool { return len(r.Problems) == 0 && len(r.Missing) == 0 }
 
-// chainLine is what verification reads of one record.
 type chainLine struct {
 	ID        string `json:"event_id"`
 	Kind      string `json:"kind"`

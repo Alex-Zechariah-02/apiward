@@ -147,7 +147,6 @@ export async function propose(page: Page, permit: { role: string; operation: str
   return stage(page, { text: JSON.stringify(document, null, 2) })
 }
 
-// signedInPage opens the dashboard in a new browser context and signs in.
 export async function signedInPage(browser: Browser, name: string, secret = password) {
   const context = await newContext(browser)
   const page = await context.newPage()

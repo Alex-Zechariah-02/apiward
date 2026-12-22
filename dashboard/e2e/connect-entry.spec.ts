@@ -9,7 +9,6 @@ const flow = () => page.getByRole('dialog', { name: 'Connect an API' })
 const heading = () => flow().locator('h3[tabindex="-1"]')
 const toolbar = () => page.locator('.designer-bar').getByRole('button', { name: 'Connect an API', exact: true })
 
-// tabTo presses Tab until the target has keyboard focus.
 async function tabTo(target: Locator) {
   for (let i = 0; i < 40; i++) {
     await page.keyboard.press('Tab')

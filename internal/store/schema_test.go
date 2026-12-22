@@ -23,8 +23,6 @@ func TestDatabaseVersion(t *testing.T) {
 	}
 }
 
-// memory applies the migrations, each changed by rewrite, to a new in-memory
-// database.
 func memory(t *testing.T, rewrite func(string) string) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")

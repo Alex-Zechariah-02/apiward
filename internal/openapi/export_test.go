@@ -45,7 +45,6 @@ func exported(t *testing.T, p policy.Policy, options ExportOptions, format Forma
 	return object, report, data
 }
 
-// at walks a decoded description by member names and list indexes.
 func at(t *testing.T, value any, path ...any) any {
 	t.Helper()
 	for _, step := range path {

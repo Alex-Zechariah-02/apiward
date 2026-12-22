@@ -107,7 +107,6 @@ func CatalogueRoles(c fixture.Catalogue) map[string]string {
 	return roles
 }
 
-// LoadCatalogue reads the fixture operation catalogue.
 func LoadCatalogue(t *testing.T) fixture.Catalogue {
 	t.Helper()
 	c, err := fixture.LoadCatalogue()

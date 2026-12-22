@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// WaitFor polls cond until it holds or the limit passes.
 func WaitFor(t *testing.T, limit time.Time, what string, cond func() bool) {
 	t.Helper()
 	ticker := time.NewTicker(25 * time.Millisecond)
@@ -60,7 +59,6 @@ func (b *LogBuffer) snapshot() (string, <-chan struct{}) {
 	return b.buf.String(), b.changed
 }
 
-// String is everything written so far.
 func (b *LogBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()

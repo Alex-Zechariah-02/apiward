@@ -53,9 +53,9 @@ func (e *Env) ProvisionalFrom(s AdminSession, policy policy.Policy, parent, seco
 	return staged.Candidate, outcome
 }
 
-// CpaCandidate differs from ProtectedPolicy(alice, bob) in three ways: bob
-// (READER) loses GET /b/* and gains POST /a/item, and API a moves from
-// upstream A to upstream C.
+// CpaCandidate differs from ProtectedPolicy in three ways: bob (READER) loses
+// GET /b/* and gains POST /a/item, and API a moves from upstream A to
+// upstream C.
 func (e *Env) CpaCandidate() policy.Policy {
 	p := e.ProtectedPolicy()
 	p.Upstreams = append(p.Upstreams, policy.Upstream{ID: "C", Dial: e.C.Addr})
@@ -83,7 +83,6 @@ func (e *Env) Stage(s AdminSession, policy any, ifMatch, key string) (int, Stage
 	return code, reply, data
 }
 
-// OperationContainment is a request to contain one operation for seconds.
 func OperationContainment(operation string, seconds int64) controller.OverrideRequest {
 	return controller.OverrideRequest{Type: store.OverrideContainment, Control: store.ControlOperation, Operation: operation, ExpiresInSeconds: seconds}
 }

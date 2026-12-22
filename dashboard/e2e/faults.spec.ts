@@ -12,7 +12,6 @@ import { activate, advanced, go, shot, trialStep } from './pages'
 import { admin, adminCall, finish, listAll, open, ready } from './setup'
 import { endTrial, saveChange, saveInexact } from './elsewhere'
 
-// reviewChange opens change id for review on Changes.
 async function reviewChange(id: number) {
   // Opening Changes from another page reads its draft list again.
   await go(admin, 'Overview')

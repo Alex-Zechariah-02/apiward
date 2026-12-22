@@ -20,12 +20,10 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
-// Get sends a GET to the data plane and returns its status and body.
 func (e *Env) Get(path string, header ...string) (int, string) {
 	return e.Request(http.MethodGet, path, "", "", header...)
 }
 
-// Request sends one data-plane request and returns its status and body.
 func (e *Env) Request(method, path, contentType, body string, header ...string) (int, string) {
 	e.T.Helper()
 	reply, data := e.Exchange(method, path, contentType, body, header...)
@@ -59,8 +57,6 @@ func replyOf(resp *http.Response) Reply {
 	}
 }
 
-// Exchange sends one request to the data plane and returns the reply and
-// its body.
 func (e *Env) Exchange(method, path, contentType, body string, header ...string) (Reply, string) {
 	e.T.Helper()
 	req, err := http.NewRequest(method, "http://"+e.DataAddr+path, strings.NewReader(body))
@@ -122,7 +118,6 @@ func (e *Env) Raw(request string) (int, string) {
 	return reply.StatusCode, data
 }
 
-// RawResponse is Raw returning the reply and its body.
 func (e *Env) RawResponse(request string) (Reply, string) {
 	e.T.Helper()
 	resp, conn := e.rawReply(request)
@@ -173,10 +168,8 @@ func (e *Env) rawReply(request string) (*http.Response, net.Conn) {
 	return resp, conn
 }
 
-// AnyObject is a body schema that accepts any JSON object.
 const AnyObject = `{"type":"object","additionalProperties":true}`
 
-// JSONBody declares a JSON body with the given size limit and schema.
 func JSONBody(maxBytes int64, schema string) *policy.BodyRule {
 	return &policy.BodyRule{MaxBytes: maxBytes, Schema: json.RawMessage(schema)}
 }

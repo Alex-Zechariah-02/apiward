@@ -113,8 +113,6 @@ func TestMigrateFromVersionOne(t *testing.T) {
 	}
 }
 
-// queryLatestMigration returns the identity of the recorded migration, read
-// through the running gateway's history.
 func queryLatestMigration(t *testing.T, e *gatewaytest.Env) string {
 	t.Helper()
 	for _, h := range historyItems(e, e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)) {

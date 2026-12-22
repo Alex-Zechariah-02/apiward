@@ -39,7 +39,6 @@ func checkBackup(ctx context.Context, backup string) (backupManifest, os.FileInf
 	return manifest, info, checkBackupDatabase(ctx, backup, manifest)
 }
 
-// backupChecks reads and checks the backup's manifest.
 func backupChecks(backup string) (backupManifest, error) {
 	var manifest backupManifest
 	data, err := readBounded(manifestPath(backup), maxManifestBytes)

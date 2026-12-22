@@ -174,7 +174,6 @@ const (
 	dayMinutes    = 24 * 60
 )
 
-// about words a number of seconds as minutes, hours or days.
 func about(seconds float64) string {
 	minutes := math.Round(seconds / minuteSeconds)
 	switch {

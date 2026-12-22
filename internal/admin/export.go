@@ -109,7 +109,6 @@ func writeLogCSV(w http.ResponseWriter, result monitor.Result, next *string, mis
 	}
 }
 
-// optional is the text of value, empty when it is absent.
 func optional(value *string) string {
 	if value == nil {
 		return ""

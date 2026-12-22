@@ -106,7 +106,6 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request, who c
 	defer heartbeat.Stop()
 	expiry := time.NewTimer(time.Until(who.session.Expires))
 	defer expiry.Stop()
-	// One buffer and encoder serve every frame of the stream.
 	var frame bytes.Buffer
 	encoder := json.NewEncoder(&frame)
 	checked := time.Now()

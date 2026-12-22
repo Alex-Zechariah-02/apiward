@@ -151,7 +151,6 @@ func TestOperatorRunVerifiesWithKeys(t *testing.T) {
 	verifyOperatorRun(t, seeded)
 }
 
-// verifyOperatorRun checks the audit log of e against its key set.
 func verifyOperatorRun(t *testing.T, e *gatewaytest.Env) {
 	t.Helper()
 	keys, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, "jwks")

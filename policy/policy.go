@@ -18,7 +18,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
-// The policy document's types.
 type (
 	Policy          = document.Policy
 	Upstream        = document.Upstream

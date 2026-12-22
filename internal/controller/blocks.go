@@ -255,7 +255,6 @@ func (c *Controller) Unblock(ctx context.Context, t store.TransitionRecord, matc
 	return c.changeBlock(ctx, t, "", match)
 }
 
-// BlockAddress adds entry's range to the blocked address list.
 func (c *Controller) BlockAddress(ctx context.Context, t store.TransitionRecord, entry store.BlockedAddress) (json.RawMessage, int) {
 	t.Kind = store.KindAddressBlock
 	return c.changeAddress(ctx, t, entry, nil)

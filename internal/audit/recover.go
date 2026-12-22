@@ -133,7 +133,6 @@ func (a *AuditLog) reopen() error {
 	return nil
 }
 
-// setAside removes or renames the file at the active path, if any.
 func (a *AuditLog) setAside() error {
 	info, err := os.Lstat(a.path)
 	if errors.Is(err, fs.ErrNotExist) {

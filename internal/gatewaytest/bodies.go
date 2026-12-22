@@ -17,8 +17,6 @@ func SizedBody(tag string, size int) string {
 	return `{"p":"` + tag + strings.Repeat("x", size-8-len(tag)) + `"}`
 }
 
-// ChunkedBody encodes body in chunks of at most size bytes, followed by the
-// last chunk.
 func ChunkedBody(body string, size int) string {
 	if size < 1 {
 		panic(fmt.Sprintf("ChunkedBody: chunk size %d is not positive", size))

@@ -11,7 +11,6 @@ import { expect, test } from '@playwright/test'
 import { advanced, go, startDraft } from './pages'
 import { admin, finish, open, ready } from './setup'
 
-// draftOf reads the draft change a save's answer names.
 function draftOf(body: unknown): number {
   if (typeof body === 'object' && body !== null && 'candidate' in body) {
     const candidate = body.candidate

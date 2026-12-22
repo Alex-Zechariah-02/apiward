@@ -36,7 +36,6 @@ func (b BlockedAccounts) Find(subject string) (BlockedAccount, bool) {
 	return entry, found
 }
 
-// Len is the number of blocked accounts.
 func (b BlockedAccounts) Len() int { return len(b.entries) }
 
 // All yields the blocked accounts in no particular order.

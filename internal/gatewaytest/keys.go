@@ -17,7 +17,6 @@ import (
 // gateway looks when the configuration names none.
 const IdentityFile = "identity.pem"
 
-// writeKeys writes e's issuer public key and a new identity key.
 func writeKeys(t *testing.T, e *Env) {
 	t.Helper()
 	// Owner-only, as an operator's trust files should be; the gateway reads it as the same user.

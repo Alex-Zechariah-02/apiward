@@ -79,7 +79,6 @@ func (a *AuditLog) refusalBudget(address string) bool {
 	return true
 }
 
-// Summarise counts one ingress refusal by its reason and client address.
 func (a *AuditLog) Summarise(reason, address string) {
 	s := &a.summary
 	s.mu.Lock()

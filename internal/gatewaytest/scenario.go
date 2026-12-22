@@ -177,7 +177,6 @@ func checkGatewayRefusal(t *testing.T, e *Env, sc fixture.Scenario, status int, 
 	}
 }
 
-// FindEvent returns the event of a kind for one request, or nil.
 func FindEvent(events []map[string]any, kind, requestID string) map[string]any {
 	for _, ev := range events {
 		if ev["kind"] == kind && ev["request_id"] == requestID {

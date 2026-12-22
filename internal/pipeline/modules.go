@@ -102,7 +102,6 @@ func (h *Handler) runModules(q *request, r *http.Request, phase module.Phase, v 
 	return true
 }
 
-// hasCheck reports whether checks holds the check of the module id.
 func hasCheck(checks iter.Seq[compile.ModuleCheck], id string) bool {
 	for c := range checks {
 		if c.ID == id {

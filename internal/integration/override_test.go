@@ -59,7 +59,6 @@ func activeOverrides(e *gatewaytest.Env, s gatewaytest.AdminSession) overridesVi
 	return fromJSON[overridesView](e.T, body)
 }
 
-// storedOverrides reads every override of a stopped gateway.
 func storedOverrides(t *testing.T, path string) []store.Override {
 	t.Helper()
 	db := gatewaytest.Inspect(t, path)
@@ -72,8 +71,6 @@ func storedOverrides(t *testing.T, path string) []store.Override {
 	return list
 }
 
-// probe sends one request as subject (or anonymously when subject is empty)
-// and returns its status.
 func probe(e *gatewaytest.Env, subject, method, path string) int {
 	e.T.Helper()
 	var header []string

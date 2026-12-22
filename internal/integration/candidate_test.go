@@ -16,7 +16,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
-// candidatePage reads the first page of stored candidates.
 func candidatePage(e *gatewaytest.Env, s gatewaytest.AdminSession) []store.CandidateRecord {
 	e.T.Helper()
 	code, body, _ := e.As(s, http.MethodGet, "/admin/candidates?limit=100", "")

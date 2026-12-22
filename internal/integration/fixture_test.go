@@ -16,7 +16,8 @@ func resetFixture(f *gatewaytest.FixtureProcess) fixture.State {
 	return f.DecodeState(f.Call(http.MethodPost, "/reset", f.Secret))
 }
 
-// newFixtureEnv starts the three fixtures and a gateway serving gatewaytest.FixturePolicy.
+// newFixtureEnv starts the three fixtures and a gateway serving
+// gatewaytest.FixturePolicy, with the account former-01 blocked.
 func newFixtureEnv(t *testing.T) (*gatewaytest.Env, map[string]*gatewaytest.FixtureProcess) {
 	t.Helper()
 	fixtures := gatewaytest.StartFixtures(t)

@@ -166,7 +166,6 @@ func (a *AuditLog) Failed() bool {
 // OpenErr is why the log could not open its file, or nil.
 func (a *AuditLog) OpenErr() error { return a.openErr }
 
-// Path is the active audit file's path.
 func (a *AuditLog) Path() string { return a.path }
 
 // Lost is the number of refused events not yet counted in the file.

@@ -22,7 +22,6 @@ export async function held(page: Page, pattern: RegExp, send: () => Promise<void
   await sent
 }
 
-// gate holds whoever waits on it until open is called.
 export function gate(): { wait: Promise<void>; open: () => void } {
   let open = () => {}
   const wait = new Promise<void>((resolve) => (open = resolve))

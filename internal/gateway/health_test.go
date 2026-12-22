@@ -120,7 +120,6 @@ func TestHealthListenLoopback(t *testing.T) {
 	}
 }
 
-// fmtWeakenings joins the settings the weakening warnings name.
 func fmtWeakenings(cfg nativeConfig) string {
 	var names []string
 	for _, w := range weakenings(cfg) {
@@ -129,7 +128,6 @@ func fmtWeakenings(cfg nativeConfig) string {
 	return strings.Join(names, " ")
 }
 
-// status returns the HTTP status of a GET on a local listener.
 func status(t *testing.T, address, path string) int {
 	t.Helper()
 	// 5 s: a probe of a local listener; a hang must fail, not stall.

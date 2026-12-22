@@ -42,7 +42,6 @@ func forwarder(t *testing.T, n *Network, pool PoolSettings, u policy.Upstream, m
 	}
 }
 
-// requireIdle requires the pool to hold want idle connections.
 func requireIdle(t *testing.T, p *connPool, want int64) {
 	t.Helper()
 	if got := p.stats().Idle; got != want {

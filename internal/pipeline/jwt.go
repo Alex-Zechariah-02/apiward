@@ -121,7 +121,7 @@ type loadedKey struct {
 	use KeyUse
 }
 
-// use returns the counters of one key, or nil for a key not loaded.
+// Use returns the counters of one key, or nil for a key not loaded.
 func (v *Verifier) Use(kid string) *KeyUse {
 	entry := v.entries[kid]
 	if entry == nil {

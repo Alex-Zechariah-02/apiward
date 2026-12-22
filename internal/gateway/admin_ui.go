@@ -123,7 +123,6 @@ type inflated struct {
 
 func (i inflated) Close() error { return errors.Join(i.Reader.Close(), i.file.Close()) }
 
-// openRegular opens name when it is a regular file and returns its size.
 func openRegular(files fs.FS, name string) (fs.File, int64, error) {
 	f, err := files.Open(name)
 	if err != nil {

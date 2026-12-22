@@ -6,7 +6,6 @@ import { expect } from '@playwright/test'
 import type { Policy } from '../src/shared/api'
 import { adminCall } from './setup'
 
-// dropPermit removes the first permission of a policy.
 export function dropPermit(document: Policy) {
   document.permits = document.permits.filter((permit) => permit !== document.permits[0])
 }

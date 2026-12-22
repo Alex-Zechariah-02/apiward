@@ -78,8 +78,6 @@ type AddressIndex struct {
 	v4, v6 []int
 }
 
-// NewAddressIndex builds the index of list.
-// Len is how many ranges the index holds.
 func (index *AddressIndex) Len() int { return len(index.ranges) }
 
 func NewAddressIndex(list BlockedAddresses) *AddressIndex {

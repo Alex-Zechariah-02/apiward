@@ -47,7 +47,6 @@ func overrides(ctx context.Context, q querier, clause string, args ...any) (list
 	return list, rows.Err()
 }
 
-// Override reads one override by its identifier.
 func (s *DB) Override(ctx context.Context, id int64) (Override, bool, error) {
 	list, err := overrides(ctx, s.db, `WHERE id = ?`, id)
 	if err != nil || len(list) == 0 {

@@ -25,8 +25,6 @@ func TestCandidateReceiptSurvivesMetadataReadFailure(t *testing.T) {
 	}
 }
 
-// stageThroughReadFault stages twice under the read fault point, then once
-// more on a plain binary, and checks that one candidate and receipt result.
 func stageThroughReadFault(t *testing.T, point string) {
 	e := gatewaytest.NewEnv(t)
 	policy := e.ProtectedPolicy()

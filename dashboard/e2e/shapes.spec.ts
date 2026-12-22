@@ -7,8 +7,7 @@ import type { Policy } from '../src/shared/api'
 import { applyJson, baseline, designer, discard, finish, open, page, ready } from './designer'
 import { dialogButton } from './pages'
 
-// served answers GET /admin/policy with the gateway's own answer, its
-// document changed by edit.
+// The gateway's own answer is reused, so it differs only by the edit.
 async function served(edit: (document: Record<string, unknown>) => void) {
   await page.route('**/admin/policy', async (route) => {
     if (route.request().method() !== 'GET') return route.continue()

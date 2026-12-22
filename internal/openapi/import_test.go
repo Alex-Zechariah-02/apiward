@@ -44,7 +44,6 @@ func fixture(t testing.TB, name string) []byte {
 	return data
 }
 
-// generic re-reads JSON-encodable data as maps and slices for comparison.
 func generic(t *testing.T, value any) any {
 	t.Helper()
 	raw, err := json.Marshal(value)

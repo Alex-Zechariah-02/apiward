@@ -28,8 +28,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
-// writeCertificate writes a self-signed certificate for host and its PKCS #8
-// key, mode 0600, and returns the certificate.
 func writeCertificate(t *testing.T, certFile, keyFile, host string, serial int64) *x509.Certificate {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

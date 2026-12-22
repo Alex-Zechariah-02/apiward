@@ -59,7 +59,6 @@ const (
 	gib = 1 << 30
 )
 
-// size words a byte count in MiB or GiB.
 func size(bytes int64) string {
 	if bytes >= gib {
 		return fmt.Sprintf("%.1f GiB", float64(bytes)/gib)

@@ -108,7 +108,6 @@ export function AddRule(props: {
     setValidation((v) => (v.seq === seq ? { ...v, check: reply, checking: false } : v))
   }
 
-  // A quick rule fills every step and goes straight to the review.
   function applyPreset(preset: Preset) {
     setKind(preset.kind)
     setOperation(preset.operation)
@@ -155,7 +154,6 @@ export function AddRule(props: {
     ) : check ? (
       <Problem reply={check} />
     ) : null
-  // An edit forgets an earlier check.
   function edit<T>(set: (value: T) => void) {
     return (value: T) => {
       set(value)

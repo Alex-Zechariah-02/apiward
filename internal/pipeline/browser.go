@@ -17,7 +17,6 @@ import (
 // are per API and client address, apart from any operation's.
 const keyPreflight = "preflight"
 
-// isPreflight reports whether r is a CORS preflight request.
 func isPreflight(r *http.Request) bool {
 	return r.Method == http.MethodOptions && r.Header.Get("Origin") != "" && r.Header.Get("Access-Control-Request-Method") != ""
 }

@@ -101,7 +101,6 @@ func revision(p policy.Policy) []any {
 	return []any{document, store.DocumentChecksum(document), time.Now().UnixMilli()}
 }
 
-// Int reads the single integer that query returns from the database at path.
 func Int(t testing.TB, path, query string) int {
 	t.Helper()
 	db, err := sql.Open("sqlite", store.DatabaseURI(path))
@@ -120,15 +119,12 @@ func Int(t testing.TB, path, query string) int {
 	return n
 }
 
-// AnyObject is a body schema that accepts any JSON object.
 const AnyObject = `{"type":"object","additionalProperties":true}`
 
-// JSONBody is a body rule of at most maxBytes checked against schema.
 func JSONBody(maxBytes int64, schema string) *policy.BodyRule {
 	return &policy.BodyRule{MaxBytes: maxBytes, Schema: json.RawMessage(schema)}
 }
 
-// Rate is a per-account sliding-window rule of count requests per window.
 func Rate(count, windowSeconds int64) *policy.RateRule {
 	return &policy.RateRule{Algorithm: "sliding-window", Count: count, WindowSeconds: windowSeconds, Key: "subject"}
 }
@@ -154,8 +150,6 @@ func Policy(withB bool) policy.Policy {
 	return p
 }
 
-// Protected is Policy(true) with authentication on every allowed operation
-// and the roles READER and WRITER.
 func Protected() policy.Policy {
 	p := Policy(true)
 	for i := range p.Operations {

@@ -62,7 +62,7 @@ func (e *Env) NativeSettings() map[string]any {
 	}
 }
 
-// Section returns the named object of native settings.
+// Section returns the named object of native settings, created when absent.
 func Section(settings map[string]any, name string) map[string]any {
 	s, ok := settings[name].(map[string]any)
 	if !ok {
@@ -72,7 +72,6 @@ func Section(settings map[string]any, name string) map[string]any {
 	return s
 }
 
-// WriteNative writes settings as e's configuration file.
 func (e *Env) WriteNative(settings map[string]any) {
 	e.T.Helper()
 	document, err := json.MarshalIndent(settings, "", "  ")

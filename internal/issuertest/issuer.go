@@ -139,7 +139,6 @@ func (i *Issuer) Token(t testing.TB, claims map[string]any) string {
 	return compact
 }
 
-// TokenFor is a valid token for subject.
 func (i *Issuer) TokenFor(t testing.TB, subject string) string {
 	t.Helper()
 	return i.Token(t, ValidClaims(subject))

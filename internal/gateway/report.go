@@ -20,7 +20,6 @@ import (
 // weakening is one setting in force that weakens protection.
 type weakening struct{ setting, message string }
 
-// weakenings lists the settings in force that weaken protection.
 func weakenings(cfg nativeConfig) []weakening {
 	var list []weakening
 	if cfg.unsigned {

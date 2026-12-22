@@ -18,7 +18,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
 
-// draining returns the pending count of the gateway's drain line, or -1.
 func draining(e *gatewaytest.Env) int {
 	m := regexp.MustCompile(`"msg":"draining the audit log","pending":(\d+)`).FindStringSubmatch(e.Output.String())
 	if m == nil {
@@ -92,7 +91,6 @@ func holdWriter(e *gatewaytest.Env) (string, string) {
 	return hold, held
 }
 
-// rejectedIDs counts the request.rejected records of each request.
 func rejectedIDs(events []map[string]any) map[string]int {
 	ids := map[string]int{}
 	for _, ev := range events {

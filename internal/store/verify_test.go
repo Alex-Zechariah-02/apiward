@@ -13,8 +13,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
-// A failed PRAGMA foreign_keys read keeps its error in the chain Verify
-// returns.
 func TestVerifyKeepsReadError(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "gateway.db")

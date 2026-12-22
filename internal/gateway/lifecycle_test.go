@@ -32,7 +32,6 @@ import (
 // what each lifecycle step leaves behind through the deployment itself: its
 // admin listener, database lock, audit file, timers and goroutines.
 
-// controllerConfig is the configuration of e's deployment.
 func controllerConfig(e *gatewaytest.Env) controller.Config {
 	return controller.Config{
 		Database:    e.Database,
@@ -42,8 +41,6 @@ func controllerConfig(e *gatewaytest.Env) controller.Config {
 	}
 }
 
-// own creates a controller for cfg in the test process and stops it when the
-// test ends.
 func own(e *gatewaytest.Env, cfg controller.Config) (*controller.Controller, *gatewaytest.LogBuffer) {
 	e.T.Helper()
 	logs := &gatewaytest.LogBuffer{}
@@ -55,8 +52,6 @@ func own(e *gatewaytest.Env, cfg controller.Config) (*controller.Controller, *ga
 	return c, logs
 }
 
-// testAdmin returns the Admin API handler of c with its own rate counters and
-// no dashboard files.
 func testAdmin(c *controller.Controller) http.Handler {
 	return admin.New(admin.Deps{Control: c, Limiter: pipeline.NewLimiter(policy.DefaultRateCounters), Logger: slog.New(slog.DiscardHandler)}).Handler()
 }
@@ -67,7 +62,6 @@ const (
 	adminServer = "controller.(*Controller).startAdmin."
 )
 
-// goroutines counts the goroutines whose stack holds frame.
 func goroutines(frame string) int {
 	buf := make([]byte, 1<<20)
 	for {

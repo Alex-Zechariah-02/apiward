@@ -55,7 +55,6 @@ func upload(t *testing.T, client *http.Client, url string, body io.Reader, lengt
 	return done
 }
 
-// bodyRead wraps a request body: its first Read sends once on read.
 type bodyRead struct {
 	io.ReadCloser
 	once sync.Once
@@ -69,8 +68,6 @@ func (b *bodyRead) Read(p []byte) (int, error) {
 	return b.ReadCloser.Read(p)
 }
 
-// recordReads serves h with each request body wrapped in a bodyRead, so a
-// request body's first read lands a token on read.
 func recordReads(h http.Handler, read chan<- struct{}) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Body = &bodyRead{ReadCloser: r.Body, read: read}

@@ -19,7 +19,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
-// writeBackup runs the backup command and returns the backup's manifest.
 func writeBackup(e *gatewaytest.Env, output string) manifestFile {
 	e.T.Helper()
 	out, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, "backup", "--output", output)
@@ -33,8 +32,6 @@ func writeBackup(e *gatewaytest.Env, output string) manifestFile {
 	return fromJSON[manifestFile](e.T, string(data))
 }
 
-// recoverAdministrator enrols root on a stopped gateway, starts it and logs
-// root in with every permission.
 func recoverAdministrator(e *gatewaytest.Env) gatewaytest.AdminSession {
 	e.T.Helper()
 	e.Stop()
@@ -50,8 +47,6 @@ func recoverAdministrator(e *gatewaytest.Env) gatewaytest.AdminSession {
 	return e.MustLogin("root", password)
 }
 
-// establishRecoveryBase stages a deny-all candidate and confirms it as the
-// recovery base.
 func establishRecoveryBase(e *gatewaytest.Env, s gatewaytest.AdminSession) controller.Outcome {
 	e.T.Helper()
 	code, staged, body := e.Stage(s, denyAllPolicy(e), `"r0"`, "recovery-deny-all")
@@ -277,8 +272,6 @@ type manifestFile struct {
 	Bytes         int64     `json:"bytes"`
 }
 
-// backupFormatName names the manifest format.
 const backupFormatName = "gateway-backup-1"
 
-// manifestOf is the manifest path of the backup at path.
 func manifestOf(backup string) string { return backup + ".manifest.json" }

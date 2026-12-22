@@ -95,7 +95,6 @@ func runNative(configPath string, modules *module.Registry, logger *slog.Logger)
 	return status
 }
 
-// nativeGateway is one running native gateway.
 type nativeGateway struct {
 	controller *controller.Controller
 	data       *http.Server

@@ -104,7 +104,6 @@ func (m *mapper) add(found []*candidate, method, path string, item map[string]an
 	return append(found, c)
 }
 
-// notice records ignored members present in an object.
 func (m *mapper) notice(object map[string]any, names ...string) {
 	for _, name := range names {
 		if _, present := object[name]; present {
@@ -118,7 +117,6 @@ func (m *mapper) refuse(method, path string, r *refusal) {
 		Message: r.message, Field: policy.Clip(r.field), Suggestion: r.suggestion})
 }
 
-// operation maps one method of one path item.
 func (m *mapper) operation(method, path string, item map[string]any, itemPointer string) (*candidate, *refusal) {
 	pointer := itemPointer + "/" + method
 	upper := strings.ToUpper(method)

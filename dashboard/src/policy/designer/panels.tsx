@@ -88,7 +88,6 @@ function TracePanel({
   )
 }
 
-// CheckName names one of the gateway's checks with its explanation.
 function CheckName({ name }: { name: string }) {
   const check = stages.find((item) => item.name === name)
   return check ? <Explain term={check.name} plain={check.plain} technical={check.technical} /> : <>{name}</>

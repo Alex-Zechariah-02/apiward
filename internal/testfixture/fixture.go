@@ -93,7 +93,6 @@ type Service struct {
 	receipts []Receipt
 }
 
-// New returns the named fixture with its seed data loaded.
 func New(name string) (*Service, error) {
 	// Eight random bytes, so each fixture process is told apart in receipts.
 	instance := make([]byte, 8)

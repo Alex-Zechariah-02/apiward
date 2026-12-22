@@ -1,6 +1,5 @@
 /* Policy pages: APIs, request rules, policy as code and the draft bar. */
 
-/* APIs */
 .api-head {
   align-items: flex-start;
 }
@@ -57,7 +56,6 @@
   color: var(--accent-active);
 }
 
-/* Policy as code */
 .code-block {
   max-height: 24rem;
   margin: 0;

@@ -110,7 +110,6 @@ func (a *AuditLog) settle(batch []*auditEntry, err error) {
 	}
 }
 
-// fill adds the events already queued to batch, up to auditBatchSize.
 func (a *AuditLog) fill(batch []*auditEntry) []*auditEntry {
 	for len(batch) < BatchSize {
 		select {

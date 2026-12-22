@@ -11,7 +11,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
-// eventReason is the one record of a request and its reason.
 func eventReason(e *gatewaytest.Env, requestID string) (map[string]any, string) {
 	e.T.Helper()
 	ev := eventOf(e, requestID, 1)

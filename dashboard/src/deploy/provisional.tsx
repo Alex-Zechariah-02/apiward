@@ -59,7 +59,6 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
   const traffic = useLive(admin, () => (watched ? `/admin/traffic?window=${trafficWindow(activatedAt, gatewayNow(current.last))}` : null), decodeTraffic, [activatedAt, variant])
   useLivePoll([traffic], true, watched)
 
-  // runCheck runs readCheck and shows its result, unless it was aborted.
   async function runCheck(whileOpen: boolean) {
     const before = seen.current
     if (!before) return

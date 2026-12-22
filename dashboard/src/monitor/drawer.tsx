@@ -61,7 +61,6 @@ export function RequestDrawer({ admin }: { admin: Admin }) {
   const valid = parsedRef !== null
   const history = can('read_history')
   const manage = can('manage_subjects')
-  // handOff opens the Blocking page with a block dialog for value.
   const handOff = (key: MemoryKey<string>, value: string) => () => {
     memory?.set(key, value)
     navigate?.('blocking')

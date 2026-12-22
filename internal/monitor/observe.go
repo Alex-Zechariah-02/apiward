@@ -118,14 +118,12 @@ func (o *Observations) Close() {
 	}
 }
 
-// Viewers returns the number of open live views.
 func (o *Observations) Viewers() int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return len(o.viewers)
 }
 
-// Retained returns the number of requests kept in the window.
 func (o *Observations) Retained() int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -135,7 +133,6 @@ func (o *Observations) Retained() int {
 // Window returns the number of requests the window keeps at most.
 func (o *Observations) Window() int { return o.ring.size }
 
-// Feed delivers the viewer's requests.
 func (v *Viewer) Feed() <-chan Entry { return v.events }
 
 // Closing closes when the observations close.

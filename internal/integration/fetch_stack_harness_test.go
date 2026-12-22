@@ -181,7 +181,6 @@ func (s *fetchStack) website() {
 	s.call("HEAD", "/", "", "", http.StatusMethodNotAllowed)
 }
 
-// receiptCount is the number of receipts the service at index recorded.
 func (s *fetchStack) receiptCount(index int) int {
 	s.t.Helper()
 	count, err := countReceipts(s.control(index, "/receipts"))
@@ -191,7 +190,6 @@ func (s *fetchStack) receiptCount(index int) int {
 	return count
 }
 
-// countReceipts is the number of receipts a service's receipt view lists.
 func countReceipts(data []byte) (int, error) {
 	var view struct {
 		Receipts *[]stackReceipt `json:"receipts"`

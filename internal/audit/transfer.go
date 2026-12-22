@@ -110,7 +110,6 @@ func place(f securitylog.File, dir string) (Event, error) {
 	return e, filecheck.SyncDir(dir)
 }
 
-// copyFile copies src to a new file dst and syncs it.
 func copyFile(src, dst string) (err error) {
 	in, err := OpenShared(src)
 	if err != nil {

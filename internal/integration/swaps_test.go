@@ -146,7 +146,6 @@ func TestRepeatedSwapsUnderLoad(t *testing.T) {
 	}
 }
 
-// workingSet reports the process's working set as shown by tasklist.
 func workingSet(t *testing.T, pid int) string {
 	t.Helper()
 	out, err := exec.Command("tasklist", "/FI", "PID eq "+strconv.Itoa(pid), "/FO", "CSV", "/NH").Output()

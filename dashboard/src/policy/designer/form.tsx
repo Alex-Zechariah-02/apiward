@@ -115,7 +115,6 @@ function Permits(props: FormProps) {
   )
 }
 
-// The Form list names its groups as headings, in title case.
 const groupTitles: Record<BoxKind, string> = { role: 'Roles', operation: 'Endpoints', api: 'APIs', upstream: 'Service Addresses' }
 
 // listed is a group's boxes in list order. Endpoints are grouped by their

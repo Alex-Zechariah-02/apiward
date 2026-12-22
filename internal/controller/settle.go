@@ -56,7 +56,6 @@ func (c *Controller) settle(ctx context.Context, now time.Time, scope settlement
 	return c.endDue(ctx, a, now, scope)
 }
 
-// dueAt computes the endings of a due at now.
 func dueAt(a store.Authority, now time.Time, scope settlement) due {
 	d := due{next: make([]store.Override, 0, len(a.Overrides))}
 	for _, o := range a.Overrides {

@@ -11,7 +11,6 @@ import (
 	"testing"
 )
 
-// stderrOf runs the command line and returns its exit status and stderr.
 func stderrOf(t *testing.T, args ...string) (int, string) {
 	t.Helper()
 	reader, writer, err := os.Pipe()

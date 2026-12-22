@@ -72,7 +72,6 @@ export function useHandoff(key: MemoryKey<string>, take: (value: string) => void
   }, [memory, key])
 }
 
-// BlockedSwitch chooses what the Blocking page lists: accounts or addresses.
 export function BlockedSwitch({ view, onView }: { view: 'accounts' | 'addresses'; onView: (view: 'accounts' | 'addresses') => void }) {
   return (
     <div className="segmented page-switch" role="group" aria-label="Show Blocked">

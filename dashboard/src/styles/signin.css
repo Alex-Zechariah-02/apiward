@@ -1,6 +1,5 @@
 /* The brand mark and the sign-in page. */
 
-/* Brand */
 .brand {
   display: flex;
   align-items: center;
@@ -40,7 +39,6 @@
   text-overflow: ellipsis;
 }
 
-/* Sign-in */
 .entry {
   display: grid;
   justify-items: center;

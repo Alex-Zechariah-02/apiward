@@ -118,8 +118,6 @@ func SummaryRefusals(t testing.TB, events []map[string]any) int {
 	return total
 }
 
-// RecordOf returns a record of one of the requests ids among events, or nil
-// when none has one.
 func RecordOf(events []map[string]any, ids []string) map[string]any {
 	wanted := map[any]bool{}
 	for _, id := range ids {

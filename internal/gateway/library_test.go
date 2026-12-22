@@ -19,7 +19,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
-// openEmbedded opens e's seeded deployment as an embedded gateway.
 func openEmbedded(e *gatewaytest.Env) *Embedded {
 	e.T.Helper()
 	gatewaytest.Seed(e.T, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
@@ -39,7 +38,6 @@ func openEmbedded(e *gatewaytest.Env) *Embedded {
 	return lib
 }
 
-// auditRecord returns the record of kind for request id, or nil.
 func auditRecord(e *gatewaytest.Env, id, kind string) map[string]any {
 	e.T.Helper()
 	match := func(ev map[string]any) bool { return ev["request_id"] == id && ev["kind"] == kind }

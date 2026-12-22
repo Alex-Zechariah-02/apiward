@@ -27,7 +27,6 @@ type auditEntry struct {
 	answers uint64
 }
 
-// Acknowledged entry states.
 const (
 	entryQueued int32 = iota
 	entryTaken
@@ -137,7 +136,6 @@ func (a *AuditLog) enqueue(entry *auditEntry, at time.Time) error {
 	return nil
 }
 
-// claim takes one queue place while fewer than limit are taken.
 func (a *AuditLog) claim(limit int) bool {
 	for {
 		taken := a.places.Load()
@@ -154,7 +152,6 @@ func (a *AuditLog) claim(limit int) bool {
 // strings; the writer numbers it (seal) as it writes it.
 func (a *AuditLog) stamp(e Event) Event { return a.stampAt(e, time.Now().UTC()) }
 
-// stampAt is stamp with the record's time given.
 func (a *AuditLog) stampAt(e Event, at time.Time) Event {
 	e.Schema = EventSchema
 	e.Time = at

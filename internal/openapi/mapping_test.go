@@ -69,7 +69,6 @@ func TestImportReportsUnsupportedMediaTypeParameters(t *testing.T) {
 	}
 }
 
-// imported runs the import of a JSON description and fails on an error.
 func imported(t *testing.T, spec string, options Options) *Report {
 	t.Helper()
 	_, report, err := Import([]byte(spec), JSON, options)

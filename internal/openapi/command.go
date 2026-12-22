@@ -27,7 +27,6 @@ const (
 	ValidateUsage = `apiward policy validate --policy <policy.json> [--config <settings>]`
 )
 
-// command is one subcommand: its flags and what it runs once they parse.
 type command struct {
 	usage    string
 	required []string
@@ -89,7 +88,6 @@ func CommandWith(args []string, stderr io.Writer, read LimitsReader, modules *mo
 	return code
 }
 
-// start resolves the limits and runs the command.
 func (c command) start(values map[string]string, read LimitsReader, modules *module.Registry, stderr io.Writer) (int, error) {
 	var limits policy.Limits
 	if path := values["config"]; path != "" {
@@ -231,7 +229,6 @@ func runValidate(values map[string]string, limits policy.Limits, modules *module
 	return ExitComplete, nil
 }
 
-// readPolicy reads and strictly decodes a policy file within limits.
 func readPolicy(path, name string, limits policy.Limits, modules *module.Registry) (policy.Policy, error) {
 	document, err := readLimited(path, int64(limits.PolicyBytes), name)
 	if err != nil {

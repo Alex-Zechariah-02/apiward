@@ -81,12 +81,10 @@ var (
 	errAdminUI           = errors.New("admin UI files are invalid")
 )
 
-// refuse names the setting err refuses.
 func refuse(setting string, err error) error {
 	return &settingError{setting: setting, err: err}
 }
 
-// refuseCause names the setting err refuses and classifies its cause.
 func refuseCause(setting string, cause, err error) error {
 	return &settingError{setting: setting, cause: cause, err: err}
 }

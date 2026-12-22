@@ -77,19 +77,16 @@ async function lostChange(document: Policy, keys: string[]) {
   await expect(offered()).toBeVisible()
 }
 
-// dismiss dismisses the found outcome.
 async function dismiss() {
   await listed().getByRole('button', { name: /^Dismiss/ }).click()
   await expect(listed()).toHaveCount(0)
 }
 
-// expectSaved dismisses the found outcome and checks that the draft stays saved, with count draft changes in all.
 async function expectSaved(count: number) {
   await dismiss()
   await expectDraftSaved(count)
 }
 
-// expectDraftSaved checks that the Policy page shows the draft saved, with count draft changes in all.
 async function expectDraftSaved(count: number) {
   await expect(page.getByText('Saved as a draft change', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeDisabled()

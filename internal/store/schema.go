@@ -129,7 +129,6 @@ func schemaObjects(ctx context.Context, q querier) (map[string]string, error) {
 	return objects, nil
 }
 
-// describe appends the rows query returns for name to text.
 func describe(ctx context.Context, q querier, query, name string, text *strings.Builder) (err error) {
 	rows, err := q.QueryContext(ctx, query, name)
 	if err != nil {

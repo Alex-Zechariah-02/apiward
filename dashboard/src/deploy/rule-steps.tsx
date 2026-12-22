@@ -90,7 +90,6 @@ export function useChoice(offered: readonly { id: string }[]): [string, (id: str
   return [shown, choose]
 }
 
-// RuleAction is the first step: a quick rule, or the exact action.
 export function RuleAction(props: {
   id: string
   policy: Policy
@@ -132,7 +131,6 @@ export function RuleAction(props: {
   )
 }
 
-// RuleTarget is the second step: the endpoint, and the role or request count.
 export function RuleTarget(props: {
   id: string
   policy: Policy
@@ -212,7 +210,6 @@ export function RuleTarget(props: {
   )
 }
 
-// RuleLifetime is the third step: how long the rule lasts.
 export function RuleLifetime(props: {
   id: string
   errors: Errors

@@ -115,7 +115,6 @@ func TestFetchStalledViewerCannotBlockEnforcement(t *testing.T) {
 	t.Fatalf("viewer loss was not disclosed: %v", scanner.Err())
 }
 
-// streamDrops reads gateway_event_stream_dropped_total from observed's metrics.
 func streamDrops(t *testing.T, observed *monitor.Observations) uint64 {
 	t.Helper()
 	reply := httptest.NewRecorder()

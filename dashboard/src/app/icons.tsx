@@ -16,7 +16,6 @@ import {
   Lightbulb,
 } from '@phosphor-icons/react'
 
-// The navigation's icons, one per view.
 const icons = {
   overview: SquaresFour,
   traffic: Pulse,

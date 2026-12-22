@@ -33,7 +33,6 @@ const (
 	runUnanchored                 // reported as starting without a verifiable checkpoint
 )
 
-// anchoring reports whether the run still needs its anchor.
 func (p runPhase) anchoring() bool { return p == runAnchoring || p == runRefused }
 
 // anchor verifies the first checkpoint of a mid-run rotated file by signature

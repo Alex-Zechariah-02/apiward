@@ -205,7 +205,6 @@ func (m *mapper) crossCheck(found []*candidate, kept []policy.Operation) []*cand
 	return accepted
 }
 
-// accept adds a checked operation to the result and its entries to the report.
 func accept(c *candidate, result *policy.Policy, report *Report) {
 	result.Operations = append(result.Operations, c.op)
 	if c.widened {

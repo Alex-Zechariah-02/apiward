@@ -85,8 +85,6 @@ func TestHistoricalRestoreQuarantinesProvisional(t *testing.T) {
 	}
 }
 
-// expectNothingServed checks that no protected or public probe reaches any
-// receiver.
 func expectNothingServed(e *gatewaytest.Env) {
 	e.T.Helper()
 	e.ResetReceivers()

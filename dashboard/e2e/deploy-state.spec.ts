@@ -27,7 +27,6 @@ async function startTrial(document: Policy) {
   expect(started.status).toBeLessThan(300)
 }
 
-// resolveTrial keeps or undoes the trial and returns its version.
 async function resolveTrial(action: 'confirm' | 'rollback'): Promise<number> {
   const trial = await adminCall('GET', '/admin/provisional')
   const revision = (trial.body as { activation: { revision: number } }).activation.revision

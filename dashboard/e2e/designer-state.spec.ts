@@ -11,7 +11,6 @@ import { aborted, held } from './held'
 import { advanced, dialogButton, go } from './pages'
 import { applyJson, baseline, designer, discard, finish, formItem, node, open, page, ready, selected, stagedDraft } from './designer'
 
-// without is the baseline without one role and its permits.
 function without(role: string): Policy {
   const document = structuredClone(baseline)
   document.roles = document.roles.filter((item) => item.id !== role)

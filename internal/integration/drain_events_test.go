@@ -24,7 +24,6 @@ func lossOf(t testing.TB, events []map[string]any) int {
 	return n
 }
 
-// kindsFrom counts the kinds of the events from the one with request ID held on.
 func kindsFrom(events []map[string]any, held string) map[string]int {
 	kinds := map[string]int{}
 	from := false

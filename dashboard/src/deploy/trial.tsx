@@ -36,7 +36,6 @@ export function sinceStart(traffic: Traffic, activatedAt: string) {
 // scrolling on a small screen; the rest are counted and are on the trial card.
 const listed = 8
 
-// The dialog open on the trial, if any.
 export type Asking = 'confirm' | 'rollback' | null
 
 export type Check =
@@ -93,7 +92,6 @@ function TrafficFigures({ traffic, activatedAt, now }: { traffic: Traffic; activ
   )
 }
 
-// CheckedFacts lists what the confirmation's fresh reads found.
 function CheckedFacts({ check }: { check: Extract<Check, { phase: 'ready' }> }) {
   const counts = check.traffic ? sinceStart(check.traffic, check.view.activation.activated_at) : null
   return (
@@ -112,8 +110,6 @@ function CheckedFacts({ check }: { check: Extract<Check, { phase: 'ready' }> }) 
   )
 }
 
-// KeepDialog asks to keep the change on trial, with what the fresh reads found
-// and anything the administrator must review before it can be sent.
 export function KeepDialog(props: {
   asked: ProvisionalView
   asking: Asking

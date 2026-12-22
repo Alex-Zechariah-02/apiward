@@ -10,7 +10,6 @@ import { actorName, Problem, ShowMore } from '../shared/replies'
 import { Remaining, Time, useNow } from '../shared/time'
 import { Badge, Empty, TableScroll } from '../shared/ui'
 
-// ChangeSummary says in one line what the change on trial changes.
 function ChangeSummary({ view }: { view: ProvisionalView }) {
   if (view.changes.length === 0) return <>No control changed.</>
   const first = view.changes[0]
@@ -38,7 +37,6 @@ export function DeadlineBar(props: { from: string; until: string }) {
   )
 }
 
-// A long list of changed controls shows this many, then the rest on request.
 const shownChanges = 12
 
 function ChangedControls({ changes }: { changes: ProvisionalView['changes'] }) {
@@ -60,7 +58,6 @@ const dispositions: Record<string, { tone: 'ok' | 'neutral' | 'refused'; word: s
   quarantined: { tone: 'refused', word: 'Set aside after a restore' },
 }
 
-// ActivationHistory lists every trial and how it ended.
 export function ActivationHistory({ admin, reads }: { admin: Admin; reads: unknown }) {
   const history = usePaged(admin, '/admin/activations', decodeActivation, [reads])
   return (
@@ -115,7 +112,6 @@ export function ActivationHistory({ admin, reads }: { admin: Admin; reads: unkno
   )
 }
 
-// TrialSide lists what the change on trial changed and where it came from.
 export function TrialSide({ view }: { view: ProvisionalView }) {
   return (
     <div className="trial-side">
@@ -156,7 +152,6 @@ export function TrialSide({ view }: { view: ProvisionalView }) {
   )
 }
 
-// TrialTile is the change on trial as an Overview tile, with Undo and a link to Changes.
 export function TrialTile(props: {
   view: ProvisionalView | undefined
   current: Resource<ProvisionalView>

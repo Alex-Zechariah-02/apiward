@@ -14,7 +14,6 @@ import (
 	"net/netip"
 )
 
-// Client address modes.
 const (
 	AddressFull   = "full"
 	AddressPrefix = "prefix"

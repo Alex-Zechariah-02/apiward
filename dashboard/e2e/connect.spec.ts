@@ -18,7 +18,6 @@ async function step(title: string, plain: string, technical: RegExp) {
   await expect(flow().locator('.wizard-technical')).toHaveText(technical)
 }
 
-// fieldError checks that a field is marked invalid and names what to fix beside it.
 async function fieldError(field: Locator, text: string) {
   await expect(field).toHaveAttribute('aria-invalid', 'true')
   const described = (await field.getAttribute('aria-describedby')) ?? ''
@@ -33,7 +32,6 @@ async function draftJson(): Promise<Policy> {
   return JSON.parse(text)
 }
 
-// connect walks the flow for the analytics API on the existing reports service.
 async function connect(body: string | null) {
   await page.getByRole('button', { name: 'Connect an API', exact: true }).click()
   await flow().getByLabel('Service Address', { exact: true }).selectOption('reports-svc')

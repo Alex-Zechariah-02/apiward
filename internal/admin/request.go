@@ -88,7 +88,6 @@ func parseETag(tag string) (int64, bool) {
 	return revision, true
 }
 
-// idempotencyKey reads the required Idempotency-Key header.
 func idempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 	values := r.Header.Values("Idempotency-Key")
 	valid := len(values) == 1 && len(values[0]) >= minKeyLength && len(values[0]) <= maxKeyLength
@@ -178,7 +177,6 @@ func lookahead[T any](rows []T, limit int, cursor func(T) int64) ([]T, string) {
 	return page, strconv.FormatInt(cursor(page[limit-1]), 10)
 }
 
-// numericCursor reads an integer list cursor; absent means from the start.
 func numericCursor(w http.ResponseWriter, after string) (int64, bool) {
 	if after == "" {
 		return 0, true

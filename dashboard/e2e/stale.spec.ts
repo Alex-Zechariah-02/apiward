@@ -13,7 +13,6 @@ import { activate, advanced, go } from './pages'
 import { admin, adminCall, finish, open, ready } from './setup'
 import { endTrial, keepChange, saveChange, saveInexact } from './elsewhere'
 
-// holdStatus holds every status read of page until the returned release runs.
 async function holdStatus(page: Page): Promise<() => Promise<void>> {
   let release = () => {}
   const held = new Promise<void>((done) => {

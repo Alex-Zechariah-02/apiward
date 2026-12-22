@@ -77,14 +77,11 @@ func fetch(addr, path string) (int, string, error) {
 	return resp.StatusCode, string(data), err
 }
 
-// outcomeOf returns the outcome event of an admitted request.
 func outcomeOf(e *gatewaytest.Env, requestID string) map[string]any {
 	e.T.Helper()
 	return eventOf(e, requestID, 2)
 }
 
-// failedOutcome reports whether ev records a forwarding failure answered
-// with status and code, with the given delivery reason.
 func failedOutcome(ev map[string]any, status int, code, reason string) bool {
 	got, ok := ev["reason"].(string)
 	return ev["kind"] == "request.forwarded" && ev["decision"] == "upstream_failure" &&

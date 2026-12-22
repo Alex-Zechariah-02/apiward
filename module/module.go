@@ -55,7 +55,6 @@ func (p Phase) String() string {
 	return fmt.Sprintf("Phase(%d)", int(p))
 }
 
-// Info identifies a module.
 type Info struct {
 	ID      string // 1-32 of a-z, 0-9, '_'; unique; also the policy member name
 	Phase   Phase
@@ -67,7 +66,6 @@ type Operation struct {
 	ID, API, Method, Target string
 }
 
-// Control is a module.
 type Control interface {
 	// Info is read once, by NewRegistry; the registry uses that answer from
 	// then on.
@@ -168,7 +166,6 @@ func (r Result) Reason() string {
 // The ID is a policy operation member and appears in status and records, so it stays plain.
 var idFormat = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
-// ValidID reports whether id is a valid module ID.
 func ValidID(id string) bool { return idFormat.MatchString(id) }
 
 // builtins are the gateway's own controls, which the pipeline runs itself
@@ -188,7 +185,6 @@ func (b builtin) Info() Info { return b.info }
 
 func (builtin) Compile(Operation, json.RawMessage) (Check, error) { return nil, nil }
 
-// isBuiltin reports whether id names one of builtins.
 func isBuiltin(id string) bool {
 	return slices.ContainsFunc(builtins(), func(b Info) bool { return b.ID == id })
 }

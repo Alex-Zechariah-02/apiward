@@ -10,7 +10,6 @@ import { Time } from '../shared/time'
 
 const stepNames = ['Review changes', 'Preview impact', 'Start trial']
 
-// Stepper shows where a change is in its path to a trial. A finished step
 // can be opened again; the next one opens with Next.
 export function Stepper({ step, onStep }: { step: number; onStep: (step: number) => void }) {
   return (
@@ -46,7 +45,6 @@ export function CandidateStatus({ status }: { status: string }) {
     )
   return <Badge tone={status === 'established' ? 'ok' : status === 'quarantined' ? 'refused' : 'neutral'}>{words}</Badge>
 }
-// CandidateFacts is the review step: what the draft change is based on, how it
 // differs from the active version, and its full document.
 // inexact is a number in the change or the active version that the browser
 // rounded: a comparison or document shown from rounded numbers could mislead.

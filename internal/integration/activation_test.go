@@ -27,7 +27,6 @@ func confirmPolicy(e *gatewaytest.Env, s gatewaytest.AdminSession, policy policy
 	return outcome
 }
 
-// storedActivations reads every activation record of a stopped gateway.
 func storedActivations(t *testing.T, path string) []store.ActivationRecord {
 	t.Helper()
 	db, err := sql.Open("sqlite", store.DatabaseURI(path))

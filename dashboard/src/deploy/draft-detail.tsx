@@ -83,7 +83,6 @@ export function CandidateDetail(props: {
     setTyped('')
   }
 
-  // Opening a change for review moves focus to it.
   useEffect(() => {
     heading.current?.focus()
   }, [])

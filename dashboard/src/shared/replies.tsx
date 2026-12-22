@@ -53,7 +53,6 @@ export function Problem<T>(props: { reply: Reply<T> }) {
   )
 }
 
-// undecidedTitle names an answer that left the outcome unknown: the gateway answered, but not whether it applied the change.
 const undecidedTitle = 'Outcome unknown: the answer did not say whether it was applied'
 
 // ShowMore reads the next page of a list, and says why when it cannot.

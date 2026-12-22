@@ -101,7 +101,6 @@ func openCertificate(t *dataTLS, logger *slog.Logger) (*servingCertificate, erro
 	return s, nil
 }
 
-// reload reads the certificate files again.
 func (s *servingCertificate) reload() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -116,7 +115,6 @@ func (s *servingCertificate) reload() {
 	s.audit.Record(audit.Event{Kind: "tls.reloaded", Expires: c.Leaf.NotAfter})
 }
 
-// valid reports whether the current certificate is valid at now.
 func (s *servingCertificate) valid(now time.Time) bool {
 	leaf := s.current.Load().Leaf
 	return !now.Before(leaf.NotBefore) && now.Before(leaf.NotAfter)

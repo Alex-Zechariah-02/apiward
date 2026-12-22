@@ -104,7 +104,6 @@ type Deps struct {
 	JWKS    func() []byte
 }
 
-// New returns the Admin API of d.Control.
 func New(d Deps) *Server {
 	c := d.Control
 	var info buildInfo

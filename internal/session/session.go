@@ -20,7 +20,6 @@ const tokenBytes = 32
 
 var tokenLength = base64.RawURLEncoding.EncodedLen(tokenBytes)
 
-// NewToken returns 32 random bytes in URL-safe base64.
 func NewToken() string {
 	token := make([]byte, tokenBytes)
 	rand.Read(token)

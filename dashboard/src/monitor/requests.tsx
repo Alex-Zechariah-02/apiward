@@ -48,8 +48,6 @@ function stoppingModule(modules?: RequestEvent['modules']): string | undefined {
   return Object.entries(modules).find(([, result]) => result === 'REJECT' || result === 'FAIL')?.[0]
 }
 
-// DecisionPath shows the checks a request cleared, the one that decided it
-// and those it never reached.
 function DecisionPath({ event }: { event: Pick<RequestEvent, 'checks' | 'stage' | 'decision' | 'operation' | 'code' | 'modules'> }) {
   const states = checkStates(event)
   const allowed = event.decision === 'allowed'
@@ -156,8 +154,6 @@ export function EventRows({ events, label }: { events: RequestEvent[]; label: st
   )
 }
 
-// CheckList shows each of the gateway's checks for one request, in order,
-// with what happened at it.
 export function CheckList({ event }: { event: RequestEvent }) {
   const mod = stoppingModule(event.modules)
   return (

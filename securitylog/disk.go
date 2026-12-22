@@ -1,6 +1,5 @@
-// A file system's free and total space (-1 when unknown) and an identity
-// shared by the folders on it: the disk-pressure rule of both logs and the
-// store's space check read it.
+// Disk space readings, for the disk-pressure rule of both logs and the store's
+// space check.
 
 package securitylog
 

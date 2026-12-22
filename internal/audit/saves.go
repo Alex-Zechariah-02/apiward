@@ -24,7 +24,6 @@ func saveBounds() [saveBoundCount]float64 {
 // typical synced write, a twentieth of the default save wait.
 const SlowSave = 100 * time.Millisecond
 
-// slowReport bounds the slow-save log lines to one a minute.
 const slowReport = time.Minute
 
 // saves is the histogram; buckets count waits up to each bound, the last
@@ -39,7 +38,6 @@ type saves struct {
 	longest time.Duration
 }
 
-// observe records one wait.
 func (s *saves) observe(wait time.Duration) {
 	at := saveBoundCount
 	for i, bound := range saveBounds() {
@@ -86,7 +84,6 @@ type SaveTimes struct {
 	Slow    int64
 }
 
-// Saves reads the histogram.
 func (a *AuditLog) Saves() SaveTimes {
 	s := &a.saves
 	t := SaveTimes{

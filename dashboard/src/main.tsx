@@ -36,8 +36,6 @@ import './app/theme'
 import { App } from './app/app'
 import { loadFonts } from './app/fonts'
 
-// Starts the Dashboard once its fonts are ready.
-
 function render() {
   const root = document.getElementById('root')
   if (!root) throw new Error('missing #root element')

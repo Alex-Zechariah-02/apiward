@@ -8,10 +8,6 @@ import { activate, dialogButton, enrol, go, resolve, shot, signIn, stage } from 
 import { expectLayoutOnlyStorage } from './storage'
 import { establish } from './setup'
 
-// The Policy Designer suite's shared deployment and steps: each spec file
-// opens its own native Gateway and signs in, and the steps below drive the
-// Designer as an administrator would.
-
 export const password = 'designer controlled local password 42'
 export let demo: Demo
 export let context: BrowserContext

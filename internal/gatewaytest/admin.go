@@ -69,7 +69,6 @@ func (e *Env) AdminSend(method, path, body string, header ...string) (int, strin
 	return resp.StatusCode, string(data), resp.Header
 }
 
-// Login starts a session and returns it with the response status.
 func (e *Env) Login(name, password string) (AdminSession, int) {
 	e.T.Helper()
 	body := string(MustJSON(map[string]string{"name": name, "password": password}))

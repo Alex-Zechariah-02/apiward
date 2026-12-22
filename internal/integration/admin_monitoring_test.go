@@ -21,7 +21,6 @@ type historyItem struct {
 	Outcome      string `json:"outcome"`
 }
 
-// historyPage reads one page of the history with the given query.
 func historyPage(e *gatewaytest.Env, query string) ([]historyItem, string) {
 	e.T.Helper()
 	code, body, _ := e.HarnessCall(http.MethodGet, "/admin/history?"+query, "")
@@ -35,7 +34,6 @@ func historyPage(e *gatewaytest.Env, query string) ([]historyItem, string) {
 	return page.Items, page.Next
 }
 
-// historyPages reads every page of a history listing, limit at a time.
 func historyPages(e *gatewaytest.Env, query string, limit int) []historyItem {
 	e.T.Helper()
 	var items []historyItem

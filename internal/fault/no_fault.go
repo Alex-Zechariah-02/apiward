@@ -14,7 +14,6 @@ func CancelPoint(context.Context, string) {}
 
 func CrashPoint(string) {}
 
-// WriteAudit writes data at offset and makes it durable with sync.
 func WriteAudit(file *os.File, data []byte, offset int64, sync func(*os.File) error) error {
 	return writeAudit(file, data, offset, sync)
 }

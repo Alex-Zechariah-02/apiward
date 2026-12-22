@@ -15,10 +15,8 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
-// bodyBytes is the body bound schemaPolicy gives orders.create.
 const bodyBytes = 1024
 
-// schemaPolicy is threeAPIPolicy with the given body schema on orders.create.
 func schemaPolicy(schema string) policy.Policy {
 	p := threeAPIPolicy()
 	p.Operations[2].Body = gatewaytest.JSONBody(bodyBytes, schema)
@@ -197,7 +195,6 @@ func properties(n int) string {
 	return strings.Join(items, ",")
 }
 
-// nested returns an object schema with object properties nested levels deep.
 func nested(levels int) string {
 	schema := `{"type":"string"}`
 	for range levels {
