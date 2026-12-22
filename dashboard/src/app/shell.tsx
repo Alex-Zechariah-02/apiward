@@ -4,7 +4,8 @@ import { lazy, Suspense, useContext, useEffect, useEffectEvent, useRef, useState
 import { type Admin } from '../shared/http'
 import type { Permission, Reply, SessionInfo, Status } from '../shared/api'
 import { Problem } from '../shared/replies'
-import { inactive, liveMs, usePoll, useRereadWhen, useResource } from '../shared/hooks'
+import { inactive, useRereadWhen } from '../shared/hooks'
+import { useLive, useLivePoll } from '../shared/live'
 import { Outcomes } from '../shared/register'
 import { Can, GatewayState, Navigate, type Gateway } from '../shared/context'
 import { anyBody, decodeStatus } from '../shared/decode'
@@ -70,7 +71,7 @@ export function Shell(props: {
   const firstView = useRef(true)
   usePageScrollbar()
 
-  const status = useResource((signal) => admin.get('/admin/status', decodeStatus, signal), [])
+  const status = useLive(admin, () => '/admin/status', decodeStatus, [])
   const can = (permission: Permission) => session.permissions.includes(permission)
   // Each change of view rereads the status.
   useRereadWhen(view, status.refresh)
@@ -80,7 +81,7 @@ export function Shell(props: {
   // trial or temporary rule is active it goes on after the inactivity pause.
   const facts = status.last?.body
   const critical = facts !== undefined && (facts.provisional !== undefined || (facts.overrides?.length ?? 0) > 0)
-  usePoll([status], liveMs, critical)
+  useLivePoll([status], critical)
   const factsKey = facts ? JSON.stringify(facts) : ''
   const [version, setVersion] = useState(0)
   const [counted, setCounted] = useState<string | null>(null)

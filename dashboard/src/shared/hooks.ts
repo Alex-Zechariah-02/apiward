@@ -173,15 +173,9 @@ export function inactive(): boolean {
   return Date.now() - lastInput >= inactiveAfterMs
 }
 
-// liveMs is how often a visible page rereads what it shows: every second,
-// so administrators never act on figures several seconds old. Each read is
-// a small JSON answer from the admin listener; the 10-minute inactivity
-// pause above still stops them on an unattended page.
-export const liveMs = 1_000
-
 // loggedMs is how often a page rereads what the gateway records in its
 // security log on each read (alerts, history): every second would add a
-// record each second.
+// record each second. Reads it leaves out repeat every second (live.ts).
 export const loggedMs = 5_000
 
 // usePoll rereads resources every ms while the page is visible (ms null: no

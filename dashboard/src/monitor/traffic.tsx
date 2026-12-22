@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { decodePage } from '../shared/decode'
-import { liveMs, usePoll, useResource } from '../shared/hooks'
+import { useResource } from '../shared/hooks'
+import { useLive, useLivePoll } from '../shared/live'
 import { useGatewayState } from '../shared/context'
 import { PageHeader } from '../app/header'
 import { Problem } from '../shared/replies'
@@ -28,8 +29,8 @@ export function LiveTraffic({ admin }: ViewProps) {
   const state = useGatewayState()
   // Opens on the last minute, the gateway's default window and the closest to live.
   const [span, setSpan] = useState<TrafficWindow>(liveTrafficWindow)
-  const traffic = useResource((signal) => admin.get(`/admin/traffic?window=${span}`, decodeTraffic, signal), [span])
-  usePoll([traffic], liveMs, state.critical)
+  const traffic = useLive(admin, () => `/admin/traffic?window=${span}`, decodeTraffic, [span])
+  useLivePoll([traffic], state.critical)
   const [events, setEvents] = useState<RequestEvent[]>([])
   const [paused, setPaused] = useState(false)
   const [held, setHeld] = useState(0)

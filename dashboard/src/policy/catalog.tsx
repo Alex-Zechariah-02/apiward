@@ -4,7 +4,8 @@ import { useContext, useState } from 'react'
 import { upstreamAddress, type Policy } from '../shared/api'
 import { decodeRevision } from '../shared/decode'
 import { addressRule, corsRule, forwardRule, whenRule } from '../shared/rules'
-import { liveMs, usePoll, useResource } from '../shared/hooks'
+import { useResource } from '../shared/hooks'
+import { useLive, useLivePoll } from '../shared/live'
 import { useGatewayState } from '../shared/context'
 import { ViewMemory } from '../shared/memory'
 import { RequestRules } from './request-rules'
@@ -39,8 +40,8 @@ export function ApisView({ admin, can, open }: ViewProps) {
   const [query, setQuery] = useState('')
   const policy = useResource((signal) => admin.get('/admin/policy', decodeRevision, signal), [])
   // Five minutes give each API's figures enough requests to mean something while staying current.
-  const traffic = useResource((signal) => admin.get('/admin/traffic?window=300', decodeTraffic, signal), [])
-  usePoll([traffic], liveMs, state.critical)
+  const traffic = useLive(admin, () => '/admin/traffic?window=300', decodeTraffic, [])
+  useLivePoll([traffic], state.critical)
   // The last figures read stay shown when a refresh fails; the problem
   // notice above says the latest read failed.
   const health = traffic.last?.body.by_api ?? []

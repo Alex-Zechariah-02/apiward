@@ -4,7 +4,8 @@ import { useState } from 'react'
 import type { Admin } from '../shared/http'
 import type { HistoryEntry } from '../shared/api'
 import { decodeHistoryEntry, decodePage } from '../shared/decode'
-import { liveMs, loggedMs, usePoll, useRereadWhen, useResource } from '../shared/hooks'
+import { loggedMs, usePoll, useRereadWhen, useResource } from '../shared/hooks'
+import { useLive, useLivePoll } from '../shared/live'
 import { useGatewayState } from '../shared/context'
 import { actorName, Problem, ReplyView } from '../shared/replies'
 import { TableScroll, type Tone } from '../shared/ui'
@@ -13,6 +14,7 @@ import { EventRows } from './requests'
 import { defaultTrafficWindow, TrafficCards, type TrafficWindow } from './summary'
 import { decodeRequestEvent, decodeTraffic, type Traffic, apiName } from '../shared/wire'
 import { refusedDecision } from '../shared/checks'
+import type { TransitionKind } from '../shared/contract'
 
 const recentRefusalsLimit = 5
 const timelineLimit = 6
@@ -22,9 +24,9 @@ const timelineLimit = 6
 export function OverviewLive({ admin, history }: { admin: Admin; history: boolean }) {
   const state = useGatewayState()
   const [span, setSpan] = useState<TrafficWindow>(defaultTrafficWindow)
-  const traffic = useResource((signal) => admin.get(`/admin/traffic?window=${span}`, decodeTraffic, signal), [span])
-  const refusals = useResource((signal) => admin.get(`/admin/events?decision=${refusedDecision}&limit=${recentRefusalsLimit}`, decodePage(decodeRequestEvent), signal), [])
-  usePoll([traffic, refusals], liveMs, state.critical)
+  const traffic = useLive(admin, () => `/admin/traffic?window=${span}`, decodeTraffic, [span])
+  const refusals = useLive(admin, () => `/admin/events?decision=${refusedDecision}&limit=${recentRefusalsLimit}`, decodePage(decodeRequestEvent), [])
+  useLivePoll([traffic, refusals], state.critical)
   const t = traffic.last?.body
   // Recent refusals show only when there are some: the Refusals card already
   // says when nothing was refused.
@@ -119,8 +121,10 @@ function ApiFigures({ traffic }: { traffic: Traffic }) {
 
 // Each kind of policy event: what to call its subject and what happened.
 // A revision is named by its number and an account by its ID. An undo
-// records the revision it restores, so its words say that one is back.
-const timelineKinds: Record<string, { name: string; word: string; tone: Tone }> = {
+// records the revision it restores, so its words say that one is back. A kind
+// with null stays off the timeline; a new kind does not compile until it is here.
+type TimelineKind = { name: string; word: string; tone: Tone }
+const timelineKinds: Record<TransitionKind, TimelineKind | null> = {
   genesis: { name: 'revision', word: 'First Policy', tone: 'ok' },
   recovery_base: { name: 'revision', word: 'Starting Policy After a Restore', tone: 'pending' },
   'cpa.activate': { name: 'revision', word: 'Put on Trial', tone: 'pending' },
@@ -135,13 +139,19 @@ const timelineKinds: Record<string, { name: string; word: string; tone: Tone }> 
   'address.block': { name: 'account', word: 'Blocked', tone: 'refused' },
   'address.unblock': { name: 'account', word: 'Unblocked', tone: 'ok' },
   'keys.reload': { name: 'Signing keys', word: 'Reloaded', tone: 'neutral' },
+  'candidate.create': null,
+  'candidate.withdraw': null,
+  publish: null,
+  'admin.enrol': null,
+  'admin.password': null,
+  'operator.clock_reset': null,
+  'operator.disable': null,
+  'operator.enrol': null,
+  'operator.install': null,
+  'operator.migrate': null,
+  'operator.restore': null,
 }
-
-// timelineKind is the table's entry for kind; a kind the table lacks (one
-// added to the gateway later) is shown by the name the gateway sent.
-function timelineKind(kind: string): { name: string; word: string; tone: Tone } {
-  return Object.hasOwn(timelineKinds, kind) ? timelineKinds[kind] : { name: kind, word: '', tone: 'neutral' }
-}
+const timelineShown = new Map(Object.entries(timelineKinds).flatMap(([kind, shown]) => (shown ? [[kind, shown] as const] : [])))
 
 function timelineName(entry: HistoryEntry, kind: { name: string }): string {
   if (kind.name === 'revision') return entry.revision ? `Version ${entry.revision}` : 'Policy'
@@ -151,7 +161,7 @@ function timelineName(entry: HistoryEntry, kind: { name: string }): string {
 
 // The timeline is one read: the gateway lists the newest committed entries
 // of the timeline's kinds itself, however long the history is.
-const timelinePath = `/admin/history?order=desc&outcome=committed&limit=${timelineLimit}&kind=${Object.keys(timelineKinds).join(',')}`
+const timelinePath = `/admin/history?order=desc&outcome=committed&limit=${timelineLimit}&kind=${[...timelineShown.keys()].join(',')}`
 
 // PolicyTimeline lists the latest policy events from the administrative
 // history, newest first: trials, confirmations, rollbacks, temporary
@@ -181,7 +191,8 @@ function PolicyTimeline({ admin }: { admin: Admin }) {
           return (
             <ol className="timeline">
               {items.map((e) => {
-                const kind = timelineKind(e.kind)
+                const kind = timelineShown.get(e.kind)
+                if (!kind) return null // The gateway sends only the kinds asked for.
                 return (
                   <li key={e.seq} className={`timeline-item tone-${kind.tone}`}>
                     <span className="timeline-dot" aria-hidden="true" />

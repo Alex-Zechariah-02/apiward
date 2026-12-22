@@ -2,9 +2,10 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { newKey, type Admin } from '../shared/http'
-import type { Outcome, ProvisionalView, Reply } from '../shared/api'
+import type { Outcome, ProvisionalView } from '../shared/api'
 import { decodeOutcome, decodeProvisional } from '../shared/decode'
-import { useMutation, liveMs, usePoll, useRereadWhen, useResource } from '../shared/hooks'
+import { useMutation, useRereadWhen, useResource } from '../shared/hooks'
+import { useLive, useLivePoll } from '../shared/live'
 import { useGatewayState } from '../shared/context'
 import { useQuestion } from '../shared/question'
 import { MutationResult, Problem, Receipt } from '../shared/replies'
@@ -12,7 +13,7 @@ import { gatewayNow, Remaining, Time } from '../shared/time'
 import { Confirm } from '../shared/dialogs'
 import { type Asking, type Check, KeepDialog, readCheck, type Seen, trafficWindow, TrialTraffic } from './trial'
 import { DeadlineBar, TrialSide, TrialTile } from './activation'
-import { decodeTraffic, type Traffic } from '../shared/wire'
+import { decodeTraffic } from '../shared/wire'
 
 // TrialDecision shows the change on trial (the provisional policy) with the
 // server's deadline and its changed controls, and offers confirmation and
@@ -52,16 +53,11 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
   // server refuses it if that has changed.
   const etag = current.reply && current.reply.kind !== 'unknown' && current.reply.kind !== 'aborted' ? current.reply.etag : null
 
-  // The trial's traffic, reread every 3 s while it is shown in full.
+  // The trial's traffic, reread every second while it is shown in full.
   const activatedAt = view?.activation.activated_at
-  const traffic = useResource<Traffic>(
-    (signal) =>
-      activatedAt && variant === 'full'
-        ? admin.get(`/admin/traffic?window=${trafficWindow(activatedAt, gatewayNow(current.last))}`, decodeTraffic, signal)
-        : Promise.resolve<Reply<Traffic>>({ kind: 'aborted' }),
-    [activatedAt, variant],
-  )
-  usePoll([traffic], activatedAt && variant === 'full' ? liveMs : null, true)
+  const watched = activatedAt !== undefined && variant === 'full'
+  const traffic = useLive(admin, () => (watched ? `/admin/traffic?window=${trafficWindow(activatedAt, gatewayNow(current.last))}` : null), decodeTraffic, [activatedAt, variant])
+  useLivePoll([traffic], true, watched)
 
   // runCheck runs readCheck and shows its result, unless it was aborted.
   async function runCheck(whileOpen: boolean) {
