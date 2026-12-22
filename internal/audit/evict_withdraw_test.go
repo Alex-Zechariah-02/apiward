@@ -38,7 +38,7 @@ func TestWithdrawnEvictionRecordIsNotWritten(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	if err := a.commitEviction(ctx, Event{Kind: KindEvicted, File: "old.log"}); !errors.Is(err, context.DeadlineExceeded) {
+	if err := a.commitEviction(ctx, Event{Kind: KindEvicted, File: "old.log"}, 0); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("eviction record wait: %v, want the deadline", err)
 	}
 	if err := os.Remove(hold); err != nil {

@@ -197,7 +197,7 @@ func TestNoSpaceEvictionKeepsAccounting(t *testing.T) {
 	}
 	evicted := make(chan error, 1)
 	go func() {
-		evicted <- a.commitEviction(context.Background(), Event{Kind: "audit.evicted", File: "audit-1.log", Reason: evictPressure})
+		evicted <- a.commitEviction(context.Background(), Event{Kind: "audit.evicted", File: "audit-1.log", Reason: evictPressure}, 0)
 	}()
 	// Queued before the writer starts, so its first receive is this eviction
 	// while the log still has no space.

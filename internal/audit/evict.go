@@ -67,6 +67,10 @@ func reportEviction(f securitylog.File, err error) {
 		slog.Error("a security log file cannot be described; it stays and is retried at the next pass", "file", f.Name, "error", err)
 		return
 	}
+	if errors.Is(err, errSettled) {
+		slog.Info("the security log recovered; no file is evicted for its last failure", "file", f.Name)
+		return
+	}
 	slog.Error("evicting a security log file; retried at the next pass", "file", f.Name, "error", err)
 }
 
@@ -96,7 +100,7 @@ func (r *archiver) overLive(files []securitylog.File, seen uint64, kept int64) s
 func (r *archiver) underPressure(files []securitylog.File, seen uint64) securitylog.Choice {
 	fails := r.log.spaceFails.Load()
 	// Failures the log recovered from need no eviction.
-	seen = max(seen, r.log.spaceSettled.Load())
+	answered := max(seen, r.log.spaceSettled.Load())
 	floor := int64(0)
 	if r.reserve > 0 && r.held.Load() < r.reserve {
 		floor = 2 * r.reserve
@@ -115,14 +119,14 @@ func (r *archiver) underPressure(files []securitylog.File, seen uint64) security
 	} {
 		state := r.log.currentHealth()
 		same, err := sameFolder(root.dir, r.live)
-		full := err == nil && same && (state == healthNoSpace || state == healthDown) && fails > seen
+		full := err == nil && same && (state == healthNoSpace || state == healthDown) && fails > answered
 		if root.err != nil || !full && !root.space.Below(r.minFree, floor) {
 			continue
 		}
 		for i, f := range files {
 			if shared || f.Archived != root.live {
 				if full {
-					return securitylog.Take(i, seen+1)
+					return securitylog.Take(i, answered+1)
 				}
 				return securitylog.Take(i, seen)
 			}
@@ -149,7 +153,12 @@ func (r *archiver) evict(picked securitylog.Eviction) error {
 		where = placeArchive
 	}
 	e.Kind, e.File, e.Bytes, e.Digest, e.Reason, e.Target, e.Archived = KindEvicted, f.Plain(), f.Bytes, digest, picked.Reason, where, 0
-	if err := r.recordEviction(e); err != nil {
+	// Only a pick that answers a refused write raises the count.
+	answers := uint64(0)
+	if picked.Seen > r.spaceSeen {
+		answers = picked.Seen
+	}
+	if err := r.recordEviction(e, answers); err != nil {
 		return err
 	}
 	if picked.Older {
@@ -175,10 +184,10 @@ func (r *archiver) evict(picked securitylog.Eviction) error {
 
 // recordEviction writes an audit.evicted record through commitEviction so it
 // can use the eviction reserve while the log refuses other writes for noSpace.
-func (r *archiver) recordEviction(e Event) error {
+func (r *archiver) recordEviction(e Event, answers uint64) error {
 	ctx, cancel := context.WithTimeout(context.Background(), recordWait)
 	defer cancel()
-	return r.log.commitEviction(ctx, e)
+	return r.log.commitEviction(ctx, e, answers)
 }
 
 // describeStored describes a file: from its gzip header when compressed,

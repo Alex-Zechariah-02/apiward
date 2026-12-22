@@ -176,7 +176,7 @@ func restartAtEviction(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), spaceRetry/20)
 	defer cancel()
-	if err := a.commitEviction(ctx, Event{Kind: KindEvicted, File: packed.Name}); !errors.Is(err, context.DeadlineExceeded) {
+	if err := a.commitEviction(ctx, Event{Kind: KindEvicted, File: packed.Name}, 0); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("eviction record wait: %v, want the deadline", err)
 	}
 	go a.run()

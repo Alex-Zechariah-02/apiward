@@ -49,7 +49,7 @@ func (a *AuditLog) markSpace() bool {
 // commitEviction writes and syncs an audit.evicted record, using the eviction
 // reserve when the log is refusing admissions for want of space (noSpace).
 // Only eviction records call commitEviction.
-func (a *AuditLog) commitEviction(ctx context.Context, e Event) error {
+func (a *AuditLog) commitEviction(ctx context.Context, e Event, answers uint64) error {
 	if a.currentHealth() == healthFailed {
 		return errAuditFailed
 	}
@@ -58,7 +58,7 @@ func (a *AuditLog) commitEviction(ctx context.Context, e Event) error {
 		a.mu.RUnlock()
 		return errAuditFailed
 	}
-	entry := &auditEntry{event: a.stamp(e), done: make(chan error, 1)}
+	entry := &auditEntry{event: a.stamp(e), done: make(chan error, 1), answers: answers}
 	select {
 	case a.evictCh <- entry:
 		a.mu.RUnlock()
@@ -80,6 +80,11 @@ func (a *AuditLog) commitEviction(ctx context.Context, e Event) error {
 
 // Only the archiver's eviction record may spend the eviction reserve.
 func (a *AuditLog) writeEviction(entry *auditEntry) error {
+	// Recovery runs on this goroutine too, so it cannot settle the failure
+	// between this check and the record.
+	if entry.answers != 0 && entry.answers <= a.spaceSettled.Load() {
+		return errSettled
+	}
 	state := a.currentHealth()
 	switch state {
 	case healthFailed:

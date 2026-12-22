@@ -38,7 +38,7 @@ func TestEvictionWriteMeetsFullDisk(t *testing.T) {
 	}
 	// /dev/full refuses both the write and the rollback, so retrying on
 	// the same handle cannot establish durability.
-	err := a.commitEviction(context.Background(), Event{Kind: "audit.evicted", File: "audit-1.log", Reason: evictPressure})
+	err := a.commitEviction(context.Background(), Event{Kind: "audit.evicted", File: "audit-1.log", Reason: evictPressure}, 0)
 	if !errors.Is(err, errDown) {
 		t.Fatalf("eviction with failed rollback: %v, want %v", err, errDown)
 	}

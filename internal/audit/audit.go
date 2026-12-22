@@ -48,6 +48,9 @@ const EventSchema = 9
 
 var (
 	errAuditFailed = errors.New("audit log unavailable")
+	// errSettled refuses an eviction for a write failure that the log has
+	// recovered from since the file was picked.
+	errSettled     = errors.New("the audit log recovered before the eviction")
 	errAuditClosed = errors.New("closed")
 	errQueueFull   = errors.New("queue full")
 	// errStorageFull refuses a batch while every audit file is in use.

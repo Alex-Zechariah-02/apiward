@@ -22,6 +22,9 @@ type auditEntry struct {
 	// state settles an acknowledged entry once: the writer takes it, or a
 	// Commit whose wait ended withdraws it first, so it is never written.
 	state atomic.Int32
+	// answers is the refused write an eviction answers, counted as
+	// spaceFails; 0 for an eviction over a budget or for free space.
+	answers uint64
 }
 
 // Acknowledged entry states.
