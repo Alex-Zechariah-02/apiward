@@ -86,6 +86,10 @@ func TestUnderPressureEvictsOnSpaceFails(t *testing.T) {
 	if got := r.underPressure(files, 2); got != (securitylog.Choice{}) {
 		t.Fatalf("healthDown after spaceFail seen: picked %+v, want nothing", got)
 	}
+	// A failure's recovery between the counter reads can leave seen above fails.
+	if got := r.underPressure(files, 3); got != (securitylog.Choice{}) {
+		t.Fatalf("healthDown with seen above spaceFails: picked %+v, want nothing", got)
+	}
 }
 
 // One refused write evicts one file in a whole pass, also while the log is
