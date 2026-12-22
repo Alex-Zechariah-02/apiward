@@ -22,8 +22,6 @@ export function targetWords(target: string): string {
   return target
 }
 
-// TargetLink names a target and, when it is a numbered version, draft change
-// or temporary rule, links to it on its own page.
 export function TargetLink({ target }: { target: string }) {
   const match = targetForm.exec(target)
   const words = targetWords(target)

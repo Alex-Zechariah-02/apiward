@@ -77,7 +77,6 @@ export function addressRule(ranges: string[] | undefined): string | null {
   return ranges?.length ? `Only from ${ranges.join(', ')}` : null
 }
 
-// overrideChange says in words what an override does to the base policy.
 export function overrideChange(o: Pick<Override, 'type' | 'control' | 'operation' | 'role' | 'count'>, policy?: Policy): string {
   if (o.control === 'rate') {
     const base = policy?.operations.find((op) => op.id === o.operation)?.rate?.count

@@ -37,7 +37,6 @@ type File struct {
 	Archived bool
 }
 
-// Path is the file's full path.
 func (f File) Path() string { return filepath.Join(f.Dir, f.Name) }
 
 // Plain is the file's name before packing.
