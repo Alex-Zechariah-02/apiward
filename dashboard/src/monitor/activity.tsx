@@ -153,6 +153,12 @@ const timelineKinds: Record<TransitionKind, TimelineKind | null> = {
 }
 const timelineShown = new Map(Object.entries(timelineKinds).flatMap(([kind, shown]) => (shown ? [[kind, shown] as const] : [])))
 
+// timelineKind is the table's entry for kind; a kind that this build does not
+// know is shown by the name the gateway sent, never left out.
+function timelineKind(kind: string): TimelineKind {
+  return timelineShown.get(kind) ?? { name: kind, word: '', tone: 'neutral' }
+}
+
 function timelineName(entry: HistoryEntry, kind: { name: string }): string {
   if (kind.name === 'revision') return entry.revision ? `Version ${entry.revision}` : 'Policy'
   if (kind.name === 'account') return entry.target || 'Account'
@@ -191,8 +197,7 @@ function PolicyTimeline({ admin }: { admin: Admin }) {
           return (
             <ol className="timeline">
               {items.map((e) => {
-                const kind = timelineShown.get(e.kind)
-                if (!kind) return null // The gateway sends only the kinds asked for.
+                const kind = timelineKind(e.kind)
                 return (
                   <li key={e.seq} className={`timeline-item tone-${kind.tone}`}>
                     <span className="timeline-dot" aria-hidden="true" />
