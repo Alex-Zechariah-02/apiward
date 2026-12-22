@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"slices"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
@@ -90,12 +89,7 @@ func (s *Server) handleSecurityLog(w http.ResponseWriter, r *http.Request, who c
 		return
 	}
 	defer s.scanDone()
-	files, missing, err := monitor.LogFiles(s.audit.Path(), s.audit.ArchivePath())
-	if err != nil {
-		s.fail(w, r, &who, "gateway_unavailable", monitor.FailLog, err)
-		return
-	}
-	result, err := monitor.Search(r.Context(), files, start, query, limit, scan)
+	result, err := monitor.SearchLog(r.Context(), s.audit.Path(), s.audit.ArchivePath(), start, query, limit, scan)
 	switch {
 	case r.Context().Err() != nil:
 		return // the client has gone
@@ -106,11 +100,7 @@ func (s *Server) handleSecurityLog(w http.ResponseWriter, r *http.Request, who c
 		s.fail(w, r, &who, "gateway_unavailable", monitor.FailLog, err)
 		return
 	}
-	for _, name := range result.Missing {
-		if !slices.Contains(missing, name) {
-			missing = append(missing, name)
-		}
-	}
+	missing := result.Missing
 	var next *string
 	if result.Next != nil {
 		encoded := monitor.EncodeCursor(*result.Next)
