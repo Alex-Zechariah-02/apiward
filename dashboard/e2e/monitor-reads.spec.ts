@@ -126,8 +126,8 @@ test.describe.serial('monitor reads', () => {
   })
 
   // searchBusy opens the Security Log and searches while the gateway answers the first busy searches as it answers a
-  // second one at a time. It returns the times the searches were sent.
-  async function searchBusy(busy: number): Promise<number[]> {
+  // second one at a time, naming wait seconds. It returns the times the searches were sent.
+  async function searchBusy(busy: number, wait = 1): Promise<number[]> {
     await go(admin, 'Security Log')
     const form = admin.getByRole('search', { name: 'Search the Security Log' })
     await form.getByLabel('Decision').selectOption('allowed')
@@ -137,7 +137,7 @@ test.describe.serial('monitor reads', () => {
     await admin.route('**/admin/security-log?**', async (route) => {
       sent.push(Date.now())
       if (sent.length > busy) return route.continue()
-      return route.fulfill({ status: 503, headers: { 'Retry-After': '1' }, json: { error: 'busy' } })
+      return route.fulfill({ status: 503, headers: { 'Retry-After': String(wait) }, json: { error: 'busy' } })
     })
     await search.click()
     return sent
@@ -162,6 +162,14 @@ test.describe.serial('monitor reads', () => {
     expect(sent).toHaveLength(3)
     await admin.waitForTimeout(1_500)
     expect(sent).toHaveLength(3)
+    await admin.unrouteAll({ behavior: 'ignoreErrors' })
+  })
+
+  test('a log search refused for longer than five seconds says so at once', async () => {
+    await go(admin, 'Overview')
+    const sent = await searchBusy(Infinity, 6)
+    await expect(busyNotice()).toBeVisible({ timeout: 5_000 })
+    expect(sent).toHaveLength(1)
     await admin.unrouteAll({ behavior: 'ignoreErrors' })
   })
 })
