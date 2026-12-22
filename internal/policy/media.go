@@ -24,3 +24,11 @@ func IsJSONMedia(fields []string) bool {
 	}
 	return true
 }
+
+// IdentityCoded accepts no Content-Encoding field or one naming only
+// identity: the body is checked as the bytes received, so a coded one would
+// be checked as something other than what the upstream decodes (RFC 9110
+// section 15.5.16).
+func IdentityCoded(fields []string) bool {
+	return len(fields) == 0 || len(fields) == 1 && strings.EqualFold(strings.TrimSpace(fields[0]), "identity")
+}

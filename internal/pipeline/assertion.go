@@ -28,9 +28,6 @@ import (
 )
 
 const (
-	// AssertionHeader carries the assertion; like every X-Gateway- header a
-	// client's copy is removed at ingress.
-	AssertionHeader = "X-Gateway-Assertion"
 	// JWKSPath is where the admin listener publishes the public key.
 	JWKSPath = "/.well-known/apiward/jwks.json"
 	// AssertionIssuer is the "iss" of every assertion; the key ID tells

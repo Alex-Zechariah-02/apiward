@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 // The gateway accepts only a single RSA public key of adequate size, and
@@ -77,7 +78,7 @@ func TestTrustMaterialValidation(t *testing.T) {
 		{"no issuer", testTrust("", issuertest.Audience, valid)},
 		{"no audience", testTrust(issuertest.Name, "", valid)},
 		{"issuer with a space", testTrust("issuer one", issuertest.Audience, valid)},
-		{"overlong audience", testTrust(issuertest.Name, strings.Repeat("a", maxTrustValue+1), valid)},
+		{"overlong audience", testTrust(issuertest.Name, strings.Repeat("a", policy.MaxTrustValue+1), valid)},
 	}
 	for _, tc := range cases {
 		if v, err := LoadVerifier(tc.config); err == nil {

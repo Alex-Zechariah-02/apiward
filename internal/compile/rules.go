@@ -67,5 +67,5 @@ func CompileRate(rule policy.RateRule, field string) (*RateRule, error) {
 // IsGatewayHeader reports whether only the gateway may set the named header.
 func IsGatewayHeader(name string) bool {
 	name = http.CanonicalHeaderKey(name)
-	return name == RequestIDHeader || strings.HasPrefix(name, "X-Gateway-")
+	return name == RequestIDHeader || strings.HasPrefix(name, policy.GatewayPrefix)
 }

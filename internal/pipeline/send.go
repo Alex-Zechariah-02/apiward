@@ -17,6 +17,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/forward"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 // send reserves the upstream slot, signs the identity assertion, records the
@@ -53,15 +54,15 @@ func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule 
 	q.pass(audit.StageAudit)
 
 	r.Header.Set(compile.RequestIDHeader, q.event.RequestID)
-	r.Header.Set("X-Gateway-Generation", g.ID())
+	r.Header.Set(policy.GenerationHeader, g.ID())
 	if !rule.Public() {
 		// The upstream can rely on these for its own object-level rules: client
 		// copies were removed at ingress.
-		r.Header.Set("X-Gateway-Subject", q.event.Subject)
-		r.Header.Set("X-Gateway-Roles", strings.Join(roles, ","))
+		r.Header.Set(policy.SubjectHeader, q.event.Subject)
+		r.Header.Set(policy.RolesHeader, strings.Join(roles, ","))
 	}
 	if assertion != "" {
-		r.Header.Set(AssertionHeader, assertion)
+		r.Header.Set(policy.AssertionHeader, assertion)
 	}
 	bound := forward.Bind(r.Context(), destination, q.keys.Network, q.forwardedFor)
 	r = r.WithContext(bound)

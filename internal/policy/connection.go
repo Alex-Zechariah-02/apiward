@@ -8,6 +8,21 @@ import (
 	"strings"
 )
 
+const (
+	// GatewayPrefix starts the name of each header below: a client's copy is
+	// removed at ingress.
+	GatewayPrefix = "X-Gateway-"
+	// SubjectHeader is the gateway-owned verified-subject header.
+	SubjectHeader = "X-Gateway-Subject"
+	// RolesHeader is the gateway-owned verified-roles header.
+	RolesHeader = "X-Gateway-Roles"
+	// GenerationHeader is the gateway-owned generation header.
+	GenerationHeader = "X-Gateway-Generation"
+	// AssertionHeader carries the assertion; like every X-Gateway- header a
+	// client's copy is removed at ingress.
+	AssertionHeader = "X-Gateway-Assertion"
+)
+
 // ConnectionNames returns, in canonical form, the field names that the
 // Connection fields of header nominate; the reverse proxy removes each of
 // them before forwarding (RFC 9110, section 7.6.1). It reads every field line

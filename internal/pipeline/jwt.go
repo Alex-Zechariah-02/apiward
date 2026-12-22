@@ -279,7 +279,7 @@ func (v *Verifier) checkAudience(value any) string {
 // is refused rather than converted.
 func numericDate(value any) (time.Time, bool) {
 	seconds, ok := value.(float64)
-	if !ok || seconds < 0 || seconds > maxNumericDate {
+	if !ok || seconds < 0 || seconds > policy.MaxNumericDate {
 		return time.Time{}, false
 	}
 	whole := math.Floor(seconds)

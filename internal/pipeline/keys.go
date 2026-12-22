@@ -22,20 +22,11 @@ import (
 )
 
 const (
-	// maxTrustValue bounds the issuer and audience: both are short names or
-	// URLs, and RFC 7519 sets no bound of its own.
-	maxTrustValue = 256
-	// maxRSABits is the largest key common tools generate; verification
-	// cost grows with the key, so larger keys would slow every request.
-	maxRSABits = 8192
 	// MaxKeys bounds the key set: a rotation keeps two or three keys, and
 	// every key is read again on each reload.
 	MaxKeys = 64
 	// MaxClockSkew bounds the clock skew setting.
 	MaxClockSkew = 300 * time.Second
-	// maxNumericDate is 9999-12-31T23:59:59Z, so every accepted time claim
-	// converts to a time.Time without overflow.
-	maxNumericDate = 253402300799
 )
 
 var (
@@ -117,7 +108,7 @@ type KeyUse struct {
 // any other material is refused.
 func LoadVerifier(c TrustConfig) (*Verifier, error) {
 	if !isTrustValue(c.Issuer) || !isTrustValue(c.Audience) {
-		return nil, trustCause{cause: ErrTrustIdentity, msg: fmt.Sprintf("issuer and audience must each be 1 to %d printable ASCII characters", maxTrustValue)}
+		return nil, trustCause{cause: ErrTrustIdentity, msg: fmt.Sprintf("issuer and audience must each be 1 to %d printable ASCII characters", policy.MaxTrustValue)}
 	}
 	if len(c.Keys) == 0 || len(c.Keys) > MaxKeys {
 		return nil, fmt.Errorf("keys must contain 1 to %d named public keys", MaxKeys)
@@ -148,16 +139,15 @@ func LoadVerifier(c TrustConfig) (*Verifier, error) {
 	return v, nil
 }
 
-// The RSA sizes are the allowed smallest RSA key sizes; the base is the default.
+// The allowed smallest RSA key sizes above the default, policy.MinRSABits.
 const (
-	baseRSABits   int = 2048
 	mediumRSABits int = 3072
 	highRSABits   int = 4096
 )
 
 // bounds resolves the clock skew and the smallest RSA key size.
 func (c TrustConfig) bounds() (time.Duration, int, error) {
-	skew, minBits := policy.DefaultClockSkew, baseRSABits
+	skew, minBits := policy.DefaultClockSkew, policy.MinRSABits
 	if c.ClockSkew != nil {
 		parsed, err := time.ParseDuration(*c.ClockSkew)
 		if err != nil || parsed < 0 || parsed > MaxClockSkew {
@@ -167,9 +157,9 @@ func (c TrustConfig) bounds() (time.Duration, int, error) {
 	}
 	if c.MinRSABits != nil {
 		switch *c.MinRSABits {
-		case baseRSABits, mediumRSABits, highRSABits:
+		case policy.MinRSABits, mediumRSABits, highRSABits:
 		default:
-			return 0, 0, fmt.Errorf("min_rsa_bits must be %d, %d or %d", baseRSABits, mediumRSABits, highRSABits)
+			return 0, 0, fmt.Errorf("min_rsa_bits must be %d, %d or %d", policy.MinRSABits, mediumRSABits, highRSABits)
 		}
 		minBits = *c.MinRSABits
 	}
@@ -209,8 +199,8 @@ func readVerificationKey(path string, minBits int) (*rsa.PublicKey, string, erro
 	if !ok {
 		return nil, "", errors.New("public key is not an RSA key")
 	}
-	if bits := key.N.BitLen(); bits < minBits || bits > maxRSABits {
-		return nil, "", fmt.Errorf("RSA key has %d bits, want %d to %d", bits, minBits, maxRSABits)
+	if bits := key.N.BitLen(); bits < minBits || bits > policy.MaxRSABits {
+		return nil, "", fmt.Errorf("RSA key has %d bits, want %d to %d", bits, minBits, policy.MaxRSABits)
 	}
 
 	sum := sha256.Sum256(block.Bytes)
@@ -218,7 +208,7 @@ func readVerificationKey(path string, minBits int) (*rsa.PublicKey, string, erro
 }
 
 func isTrustValue(value string) bool {
-	if value == "" || len(value) > maxTrustValue {
+	if value == "" || len(value) > policy.MaxTrustValue {
 		return false
 	}
 	for i := 0; i < len(value); i++ {

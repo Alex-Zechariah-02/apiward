@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
@@ -94,7 +93,7 @@ func readBody(r *http.Request, body []byte, rule *compile.BodyRule) (any, *rejec
 	if !policy.IsJSONMedia(r.Header.Values("Content-Type")) {
 		return nil, &rejection{http.StatusUnsupportedMediaType, unsupportedMediaType, "media_type"}
 	}
-	if !identityCoded(r.Header.Values("Content-Encoding")) {
+	if !policy.IdentityCoded(r.Header.Values("Content-Encoding")) {
 		return nil, &rejection{http.StatusUnsupportedMediaType, unsupportedMediaType, "content_encoding"}
 	}
 	document, reason := policy.DecodeBounded(body, policy.MaxJSONDepth, policy.BodyValues(rule.MaxBytes()))
@@ -115,14 +114,6 @@ func readBody(r *http.Request, body []byte, rule *compile.BodyRule) (any, *rejec
 // at most policy.MaxBodyLimit), so maxBytes+1 cannot overflow.
 func readLimited(body io.Reader, maxBytes int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(body, maxBytes+1))
-}
-
-// identityCoded accepts no Content-Encoding field or one naming only
-// identity: the body is checked as the bytes received, so a coded one would
-// be checked as something other than what the upstream decodes (RFC 9110
-// section 15.5.16).
-func identityCoded(fields []string) bool {
-	return len(fields) == 0 || len(fields) == 1 && strings.EqualFold(strings.TrimSpace(fields[0]), "identity")
 }
 
 // ValidateRequest checks the declared request headers and the decoded body

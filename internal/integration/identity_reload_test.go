@@ -17,6 +17,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 func writeEdIdentityPair(t *testing.T, dir, prefix string) (privPath, pubPath, kid string) {
@@ -106,7 +107,7 @@ func TestReloadIdentityKey(t *testing.T) {
 	if code, body := e.Get("/a/x", "Authorization", "Bearer "+token); code != http.StatusOK {
 		t.Fatalf("initial GET /a/x: %d %s", code, body)
 	}
-	if got := jwtHeaderKid(t, e.A.Receipts()[0].Headers.Get(pipeline.AssertionHeader)); got != kid1 {
+	if got := jwtHeaderKid(t, e.A.Receipts()[0].Headers.Get(policy.AssertionHeader)); got != kid1 {
 		t.Fatalf("initial assertion kid = %q, want %q", got, kid1)
 	}
 
@@ -127,7 +128,7 @@ func TestReloadIdentityKey(t *testing.T) {
 	if code, body := e.Get("/a/x", "Authorization", "Bearer "+token); code != http.StatusOK {
 		t.Fatalf("reloaded GET /a/x: %d %s", code, body)
 	}
-	if got := jwtHeaderKid(t, e.A.Receipts()[0].Headers.Get(pipeline.AssertionHeader)); got != kid2 {
+	if got := jwtHeaderKid(t, e.A.Receipts()[0].Headers.Get(policy.AssertionHeader)); got != kid2 {
 		t.Fatalf("reloaded assertion kid = %q, want %q", got, kid2)
 	}
 

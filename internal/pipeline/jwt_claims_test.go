@@ -56,7 +56,7 @@ func TestClaimProfile(t *testing.T) {
 		{"exp a string", claimsAt(map[string]any{"exp": "1800000600"}), "invalid_claims"},
 		{"exp a boolean", claimsAt(map[string]any{"exp": true}), "invalid_claims"},
 		{"exp negative", claimsAt(map[string]any{"exp": -1}), "invalid_claims"},
-		{"exp after year 9999", claimsAt(map[string]any{"exp": maxNumericDate + 1}), "invalid_claims"},
+		{"exp after year 9999", claimsAt(map[string]any{"exp": policy.MaxNumericDate + 1}), "invalid_claims"},
 		{"nbf a string", claimsAt(map[string]any{"nbf": "0"}), "invalid_claims"},
 
 		// Zero leeway: valid strictly before exp, and from nbf onwards.

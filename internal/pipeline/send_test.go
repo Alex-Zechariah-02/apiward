@@ -268,7 +268,7 @@ func TestAssertionBound(t *testing.T) {
 	}
 	var sent string
 	s := setup{ops: []policy.Operation{public("GET", "/a/*")}, signer: signer, forward: func(w http.ResponseWriter, r *http.Request) error {
-		sent = r.Header.Get(AssertionHeader)
+		sent = r.Header.Get(policy.AssertionHeader)
 		w.WriteHeader(http.StatusOK)
 		return nil
 	}}

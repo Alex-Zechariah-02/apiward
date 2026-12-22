@@ -24,7 +24,7 @@ func DecodeJSON(data []byte) (any, string) {
 
 // DecodeBounded is DecodeJSON with the caller's nesting and value limits.
 func DecodeBounded(data []byte, maxDepth, maxValues int) (any, string) {
-	if !utf8.Valid(data) || hasLoneSurrogate(data) {
+	if !utf8.Valid(data) || HasLoneSurrogate(data) {
 		return nil, "invalid_encoding"
 	}
 	type container struct {
@@ -122,12 +122,12 @@ func DecodeBounded(data []byte, maxDepth, maxValues int) (any, string) {
 	}
 }
 
-// hasLoneSurrogate reports a \u escape of a UTF-16 surrogate that is not part
+// HasLoneSurrogate reports a \u escape of a UTF-16 surrogate that is not part
 // of a high-low pair. JSON syntax allows it, but it encodes no character:
 // encoding/json replaces it with U+FFFD while other parsers keep or reject
 // it. A backslash can only occur inside a string of a document that also
 // passes the decoder, so escapes are found by scanning for backslashes.
-func hasLoneSurrogate(data []byte) bool {
+func HasLoneSurrogate(data []byte) bool {
 	surrogate := func(i int) (rune, bool) {
 		if i+6 > len(data) || data[i] != '\\' || data[i+1] != 'u' {
 			return 0, false

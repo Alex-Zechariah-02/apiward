@@ -34,7 +34,7 @@ func TestTokenBounds(t *testing.T) {
 	if !isCompactToken(segment(10)+"."+segment(10)+"."+segment(policy.MaxTokenBytes-22)) || isCompactToken(segment(10)+"."+segment(10)+"."+segment(policy.MaxTokenBytes-21)) {
 		t.Error("a token of exactly MaxTokenBytes must pass and one byte more must not")
 	}
-	if _, ok := numericDate(float64(maxNumericDate)); !ok {
+	if _, ok := numericDate(float64(policy.MaxNumericDate)); !ok {
 		t.Error("the last NumericDate was refused")
 	}
 	v := testVerifier(t)
@@ -55,7 +55,7 @@ func TestTokenBounds(t *testing.T) {
 
 func TestTrustBounds(t *testing.T) {
 	file := keyFile(t, issuer)
-	for _, value := range []string{strings.Repeat("i", maxTrustValue), "!~"} {
+	for _, value := range []string{strings.Repeat("i", policy.MaxTrustValue), "!~"} {
 		if _, err := LoadVerifier(testTrust(value, value, file)); err != nil {
 			t.Errorf("issuer %.10q: %v", value, err)
 		}
@@ -196,7 +196,7 @@ func TestAssertionAtBound(t *testing.T) {
 	}
 	var sent string
 	s := setup{ops: []policy.Operation{public("GET", "/a/*")}, signer: signer, forward: func(w http.ResponseWriter, r *http.Request) error {
-		sent = r.Header.Get(AssertionHeader)
+		sent = r.Header.Get(policy.AssertionHeader)
 		w.WriteHeader(http.StatusOK)
 		return nil
 	}}
@@ -218,13 +218,13 @@ func TestAssertionAtBound(t *testing.T) {
 	t.Fatal("no path was refused for its assertion's size")
 }
 
-// A verification key whose modulus has exactly maxRSABits bits is accepted;
+// A verification key whose modulus has exactly MaxRSABits bits is accepted;
 // one bit more is refused.
 func TestVerificationKeyAtBound(t *testing.T) {
 	for _, tc := range []struct {
 		bits int
 		ok   bool
-	}{{maxRSABits, true}, {maxRSABits + 1, false}} {
+	}{{policy.MaxRSABits, true}, {policy.MaxRSABits + 1, false}} {
 		modulus := new(big.Int).Lsh(big.NewInt(1), uint(tc.bits-1))
 		modulus.SetBit(modulus, 0, 1)
 		der, err := x509.MarshalPKIXPublicKey(&rsa.PublicKey{N: modulus, E: 65537})

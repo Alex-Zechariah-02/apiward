@@ -57,7 +57,7 @@ type container struct {
 func checkMembers(data []byte, maxDepth int, modules []string) error {
 	// encoding/json replaces malformed Unicode. Policy, operator and Admin
 	// inputs must retain the same unambiguous UTF-8 representation as bodies.
-	if !utf8.Valid(data) || hasLoneSurrogate(data) {
+	if !utf8.Valid(data) || HasLoneSurrogate(data) {
 		return Invalid(CodeSchemaInvalid, "")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
