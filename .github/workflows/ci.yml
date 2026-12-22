@@ -100,12 +100,21 @@ jobs:
           ref: ${{ env.FETCH_REF }}
           path: fetch
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - &setup-go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: apiward/go.mod
-          cache-dependency-path: |
-            apiward/go.sum
-            fetch/go.sum
+          cache: false
+      # Each run saves what it compiled for the next. setup-go's own cache names only
+      # the go.sum files: it never takes in a source change. Dashboard shards share one.
+      - &go-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ github.job }}-${{ github.job != 'dashboard' && matrix.shard || 'all' }}-${{ hashFiles('apiward/go.mod') }}-${{ github.sha }}
+          restore-keys: ${{ github.job }}-${{ github.job != 'dashboard' && matrix.shard || 'all' }}-${{ hashFiles('apiward/go.mod') }}-
       - shell: bash
         run: |
           go list ./... > "$RUNNER_TEMP/packages.txt"
@@ -143,12 +152,8 @@ jobs:
           ref: ${{ env.FETCH_REF }}
           path: fetch
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: apiward/go.mod
-          cache-dependency-path: |
-            apiward/go.sum
-            fetch/go.sum
+      - *setup-go
+      - *go-cache
       # The race detector covers every package except integration, whose tests
       # drive separately built gateway programs it does not instrument.
       - shell: bash
@@ -257,12 +262,8 @@ jobs:
           ref: ${{ env.FETCH_REF }}
           path: fetch
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: apiward/go.mod
-          cache-dependency-path: |
-            apiward/go.sum
-            fetch/go.sum
+      - *setup-go
+      - *go-cache
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26.15.1
