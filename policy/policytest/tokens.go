@@ -108,13 +108,21 @@ func Claims(issuer, audience string, now time.Time) []Claim {
 		}
 		return roles
 	}
-	list := func(items []string) string { return `["` + strings.Join(items, `","`) + `"]` }
+	list := func(items []string) string {
+		quoted := make([]string, len(items))
+		for i, item := range items {
+			quoted[i] = strconv.Quote(item)
+		}
+		return "[" + strings.Join(quoted, ",") + "]"
+	}
+	// A foreign value differs from the trusted one, whatever that is.
+	foreignIssuer, foreignAudience := strconv.Quote(issuer+"-other"), strconv.Quote(audience+"-other")
 	longest := strings.Repeat("s", 128)
 	role := strings.Repeat("r", 64)
 	return []Claim{
 		accepted("no roles", nil, "user-1"),
 		accepted("roles out of order and repeated", change{"roles": `["b","a","b"]`}, "user-1", "a", "b"),
-		accepted("audience in a list", change{"aud": list([]string{"other", audience})}, "user-1"),
+		accepted("audience in a list", change{"aud": list([]string{audience + "-other", audience})}, "user-1"),
 		accepted("subject at the bound", change{"sub": strconv.Quote(longest)}, longest),
 		accepted("role at the bound", change{"roles": list([]string{role})}, "user-1", role),
 		accepted("roles at the bound", change{"roles": list(numbered(64))}, "user-1", numbered(64)...),
@@ -135,9 +143,9 @@ func Claims(issuer, audience string, now time.Time) []Claim {
 		refused("null start", change{"nbf": "null"}, "invalid_claims"),
 		refused("start as text", change{"nbf": `"1"`}, "invalid_claims"),
 		refused("no issuer", change{"iss": ""}, "invalid_claims"),
-		refused("another issuer", change{"iss": `"other"`}, "wrong_issuer"),
+		refused("another issuer", change{"iss": foreignIssuer}, "wrong_issuer"),
 		refused("no audience", change{"aud": ""}, "invalid_claims"),
-		refused("another audience", change{"aud": `"other"`}, "wrong_audience"),
+		refused("another audience", change{"aud": foreignAudience}, "wrong_audience"),
 		refused("empty audience list", change{"aud": "[]"}, "wrong_audience"),
 		refused("number in the audience list", change{"aud": `[` + strconv.Quote(audience) + `,1]`}, "invalid_claims"),
 		refused("null roles", change{"roles": "null"}, "invalid_claims"),
@@ -148,8 +156,8 @@ func Claims(issuer, audience string, now time.Time) []Claim {
 		refused("role with a slash", change{"roles": `["a/b"]`}, "invalid_claims"),
 		refused("role over the bound", change{"roles": list([]string{role + "r"})}, "invalid_claims"),
 		refused("roles over the bound", change{"roles": list(numbered(65))}, "invalid_claims"),
-		refused("another issuer and a wrong role", change{"iss": `"other"`, "roles": `["-a"]`}, "wrong_issuer"),
-		refused("another audience and a wrong role", change{"aud": `"other"`, "roles": `["-a"]`}, "wrong_audience"),
+		refused("another issuer and a wrong role", change{"iss": foreignIssuer, "roles": `["-a"]`}, "wrong_issuer"),
+		refused("another audience and a wrong role", change{"aud": foreignAudience, "roles": `["-a"]`}, "wrong_audience"),
 		refused("expired with a wrong role", change{"exp": "1", "roles": `["-a"]`}, "invalid_claims"),
 	}
 }
