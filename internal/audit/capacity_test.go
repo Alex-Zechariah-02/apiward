@@ -94,7 +94,7 @@ func TestEvictionRecordsBeforeDeleting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.archive.evict(files, 0, evictArchive); err != nil {
+	if err := a.archive.evict(securitylog.Eviction{File: files[0], Reason: evictArchive}); err != nil {
 		t.Fatal(err)
 	}
 	if fileExists(files[0].Path()) {
@@ -108,7 +108,7 @@ func TestEvictionRecordsBeforeDeleting(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A closed log refuses the record, so the next file must stay.
-	if err := a.archive.evict(files, 1, evictArchive); err == nil || !fileExists(files[1].Path()) {
+	if err := a.archive.evict(securitylog.Eviction{File: files[1], Older: true, Reason: evictArchive}); err == nil || !fileExists(files[1].Path()) {
 		t.Fatalf("an eviction whose record failed removed the file (%v)", err)
 	}
 	sum := sha256.Sum256(oldest)

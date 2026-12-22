@@ -17,11 +17,22 @@ import (
 // Trim keeps that file and goes on.
 var ErrUnreadable = errors.New("cannot be described")
 
-// Choice is a rule's pick. At indexes the candidates, -1 for none. Seen is
-// the space-failure count that the caller records once the file is gone.
+// Choice is a rule's pick: one candidate, or nothing for the zero value.
+// Take makes it.
 type Choice struct {
-	At   int
-	Seen uint64
+	picked bool
+	at     int
+	seen   uint64
+}
+
+// Take picks candidates[at], or nothing when at is negative (OldestOver's
+// answer when no file must go). seen is the space-failure count that the
+// caller records once the file is gone.
+func Take(at int, seen uint64) Choice {
+	if at < 0 {
+		return Choice{}
+	}
+	return Choice{picked: true, at: at, seen: seen}
 }
 
 // Rule is one eviction rule. Pick chooses from candidates, the listed files
@@ -33,19 +44,28 @@ type Rule struct {
 	Pick   func(candidates []File, kept func(archived bool) int64) Choice
 }
 
-// Pass is one eviction pass. Evict removes files[at] for reason; files is
-// the listing left and seen is the picking rule's Choice.Seen. Report hears
+// Eviction is one file that a rule picked, a copy that Evict may keep.
+// Older reports that the listing still holds an older file. Seen is the
+// picking rule's count (Take).
+type Eviction struct {
+	File   File
+	Older  bool
+	Reason string
+	Seen   uint64
+}
+
+// Pass is one eviction pass. Evict removes e.File for e.Reason. Report hears
 // each file that Evict failed on, before Trim keeps it (ErrUnreadable) or
 // ends the pass (any other error).
 type Pass struct {
 	Rules  []Rule
-	Evict  func(files []File, at int, reason string, seen uint64) error
+	Evict  func(e Eviction) error
 	Report func(f File, err error)
 }
 
 // Trim runs each rule of p until it picks nothing, every file left is kept
 // or ctx ends. It returns the files left, and the error that ended the pass.
-// files itself is not changed.
+// files itself is not changed. files is sorted oldest first.
 func Trim(ctx context.Context, files []File, p Pass) ([]File, error) {
 	files = slices.Clone(files)
 	kept := map[string]bool{}
@@ -64,21 +84,22 @@ func Trim(ctx context.Context, files []File, p Pass) ([]File, error) {
 			if len(candidates) == 0 {
 				break
 			}
-			picked := rule.Pick(candidates, held)
-			if picked.At < 0 {
+			choice := rule.Pick(candidates, held)
+			if !choice.picked {
 				break
 			}
-			at := slices.IndexFunc(files, func(f File) bool { return f.Path() == candidates[picked.At].Path() })
-			err := p.Evict(files, at, rule.Reason, picked.Seen)
+			chosen := candidates[choice.at]
+			at := slices.IndexFunc(files, func(f File) bool { return f.Path() == chosen.Path() })
+			err := p.Evict(Eviction{File: chosen, Older: at > 0, Reason: rule.Reason, Seen: choice.seen})
 			if err == nil {
 				files = slices.Delete(files, at, at+1)
 				continue
 			}
-			p.Report(files[at], err)
+			p.Report(chosen, err)
 			if !errors.Is(err, ErrUnreadable) {
 				return files, err
 			}
-			kept[files[at].Path()] = true
+			kept[chosen.Path()] = true
 		}
 	}
 	return files, nil

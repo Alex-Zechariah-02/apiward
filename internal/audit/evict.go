@@ -51,11 +51,11 @@ func (r *archiver) trim() {
 				return r.underPressure(c, r.spaceSeen)
 			}},
 		},
-		Evict: func(files []securitylog.File, at int, reason string, seen uint64) error {
-			if err := r.evict(files, at, reason); err != nil {
+		Evict: func(picked securitylog.Eviction) error {
+			if err := r.evict(picked); err != nil {
 				return err
 			}
-			r.spaceSeen = seen
+			r.spaceSeen = picked.Seen
 			return nil
 		},
 		Report: reportEviction,
@@ -77,26 +77,26 @@ func reportEviction(f securitylog.File, err error) {
 }
 
 // overArchive picks the oldest archived file while the archive exceeds its
-// bound, or -1.
+// bound, or nothing.
 // kept is the bytes of the archived files that this pass keeps, which count
 // against the bound but are never picked.
 func (r *archiver) overArchive(files []securitylog.File, seen uint64, kept int64) securitylog.Choice {
 	if r.budget <= 0 {
-		return securitylog.Choice{At: -1, Seen: seen}
+		return securitylog.Choice{}
 	}
-	return securitylog.Choice{At: securitylog.OldestOver(files, true, r.budget-kept), Seen: seen}
+	return securitylog.Take(securitylog.OldestOver(files, true, r.budget-kept), seen)
 }
 
 // overLive picks the oldest rotated file in the active folder while the
-// folder, the active file included, exceeds its bound, or -1.
+// folder, the active file included, exceeds its bound, or nothing.
 // kept is the bytes of the live folder's files that this pass keeps, which
 // count against the bound but are never picked.
 func (r *archiver) overLive(files []securitylog.File, seen uint64, kept int64) securitylog.Choice {
-	return securitylog.Choice{At: securitylog.OldestOver(files, false, r.log.budget()-r.log.snapshot().active-kept), Seen: seen}
+	return securitylog.Take(securitylog.OldestOver(files, false, r.log.budget()-r.log.snapshot().active-kept), seen)
 }
 
 // underPressure picks the oldest file on a disk below its free-space
-// threshold, or -1. While a reserve is released a disk must also have twice
+// threshold, or nothing. While a reserve is released a disk must also have twice
 // the reserve free. Each write refused for want of space also picks one file
 // on the log disk, whatever its free space reads (a quota or inode limit).
 func (r *archiver) underPressure(files []securitylog.File, seen uint64) securitylog.Choice {
@@ -128,19 +128,19 @@ func (r *archiver) underPressure(files []securitylog.File, seen uint64) security
 		for i, f := range files {
 			if shared || f.Archived != root.live {
 				if full {
-					return securitylog.Choice{At: i, Seen: seen + 1}
+					return securitylog.Take(i, seen+1)
 				}
-				return securitylog.Choice{At: i, Seen: seen}
+				return securitylog.Take(i, seen)
 			}
 		}
 	}
-	return securitylog.Choice{At: -1, Seen: seen}
+	return securitylog.Choice{}
 }
 
-// evict records files[at] and deletes it; a file newer than another still
+// evict records picked.File and deletes it; a file newer than another still
 // present leaves a tombstone first.
-func (r *archiver) evict(files []securitylog.File, at int, reason string) error {
-	f := files[at]
+func (r *archiver) evict(picked securitylog.Eviction) error {
+	f := picked.File
 	e, err := describeStored(f)
 	if err != nil {
 		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
@@ -153,11 +153,11 @@ func (r *archiver) evict(files []securitylog.File, at int, reason string) error 
 	if f.Archived {
 		where = placeArchive
 	}
-	e.Kind, e.File, e.Bytes, e.Digest, e.Reason, e.Target, e.Archived = KindEvicted, f.Plain(), f.Bytes, digest, reason, where, 0
+	e.Kind, e.File, e.Bytes, e.Digest, e.Reason, e.Target, e.Archived = KindEvicted, f.Plain(), f.Bytes, digest, picked.Reason, where, 0
 	if err := r.recordEviction(e); err != nil {
 		return err
 	}
-	if at > 0 {
+	if picked.Older {
 		if err := tombstone(r.live, f.Plain()); err != nil {
 			return err
 		}
@@ -174,7 +174,7 @@ func (r *archiver) evict(files []securitylog.File, at int, reason string) error 
 		return err
 	}
 	r.log.evictions.Add(1)
-	if reason == evictPressure {
+	if picked.Reason == evictPressure {
 		r.pressure.Add(1)
 	}
 	return nil

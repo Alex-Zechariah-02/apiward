@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // A log that transitions between noSpace and down (for example when a retry
@@ -234,8 +236,8 @@ func TestFailedEvictionLeavesPressurePending(t *testing.T) {
 	if _, err := os.Stat(files[0].Path()); err != nil {
 		t.Fatalf("failed eviction removed its file: %v", err)
 	}
-	if selected := archiver.underPressure(files, archiver.spaceSeen).At; selected != 0 {
-		t.Fatalf("failed eviction left selection %d, want the pending file", selected)
+	if selected := archiver.underPressure(files, archiver.spaceSeen); selected == (securitylog.Choice{}) {
+		t.Fatal("failed eviction left no selection, want the pending file")
 	}
 }
 

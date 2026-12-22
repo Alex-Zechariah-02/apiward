@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestFullLogRefusesRecordsThatStillFit(t *testing.T) {
@@ -69,7 +71,7 @@ func TestRecoveredSpaceFailureEvictsNothing(t *testing.T) {
 		t.Fatalf("rotated files %v (%v), want one", files, err)
 	}
 	r := &archiver{live: filepath.Dir(a.path), log: a}
-	if at := r.underPressure(files, 0).At; at != -1 {
-		t.Fatalf("a space failure the log recovered from picked file %d after an unrelated failure", at)
+	if got := r.underPressure(files, 0); got != (securitylog.Choice{}) {
+		t.Fatalf("a space failure the log recovered from picked file %+v after an unrelated failure", got)
 	}
 }

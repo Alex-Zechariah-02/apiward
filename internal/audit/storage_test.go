@@ -46,16 +46,15 @@ func TestQueuedSpaceFailuresEachSelectOneFile(t *testing.T) {
 	log.spaceFails.Store(3)
 	r := &archiver{live: dir, log: log}
 	files := []securitylog.File{{Dir: dir, Name: "oldest"}, {Dir: dir, Name: "older"}, {Dir: dir, Name: "newer"}, {Dir: dir, Name: "newest"}}
-	var seen uint64
 	for i := range 3 {
+		seen := uint64(i)
 		picked := r.underPressure(files, seen)
-		if picked.At != 0 {
-			t.Fatalf("after %d evictions: selected index %d, want the oldest remaining file", i, picked.At)
+		if picked != securitylog.Take(0, seen+1) {
+			t.Fatalf("after %d evictions: picked %+v, want %+v", i, picked, securitylog.Take(0, seen+1))
 		}
-		seen = picked.Seen
 		files = files[1:]
 	}
-	if picked := r.underPressure(files, seen); picked.At != -1 {
-		t.Fatalf("after three evictions for three failures, selected index %d again", picked.At)
+	if picked := r.underPressure(files, 3); picked != (securitylog.Choice{}) {
+		t.Fatalf("after three evictions for three failures, picked %+v again", picked)
 	}
 }

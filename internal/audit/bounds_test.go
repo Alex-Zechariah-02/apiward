@@ -113,8 +113,8 @@ func TestLiveBoundCountsActiveFile(t *testing.T) {
 	r := &archiver{live: dir, log: &AuditLog{maxBytes: 50, maxFiles: 2}}
 	r.log.usage.Store(&usageState{active: 30})
 	files := []securitylog.File{{Name: "a", Dir: dir, Bytes: 40}, {Name: "b", Dir: dir, Bytes: 40}}
-	if at := r.overLive(files, 0, 0).At; at != 0 {
-		t.Fatalf("80 rotated bytes beside a 30-byte active file under a 100-byte bound: picked %d, want 0", at)
+	if got := r.overLive(files, 0, 0); got != securitylog.Take(0, 0) {
+		t.Fatalf("80 rotated bytes beside a 30-byte active file under a 100-byte bound: picked %+v, want %+v", got, securitylog.Take(0, 0))
 	}
 }
 
@@ -125,12 +125,12 @@ func TestPressureFloorWhileReserveReleased(t *testing.T) {
 	r := &archiver{live: dir, dir: t.TempDir(), reserve: 1 << 50, log: &AuditLog{}}
 	files := []securitylog.File{{Name: "a", Dir: dir, Bytes: 1}}
 	r.held.Store(r.reserve)
-	if at := r.underPressure(files, 0).At; at != -1 {
-		t.Fatalf("held reserve: picked %d, want none", at)
+	if got := r.underPressure(files, 0); got != (securitylog.Choice{}) {
+		t.Fatalf("held reserve: picked %+v, want none", got)
 	}
 	r.held.Store(r.reserve - 1)
-	if at := r.underPressure(files, 0).At; at != 0 {
-		t.Fatalf("released reserve below twice its size free: picked %d, want 0", at)
+	if got := r.underPressure(files, 0); got != securitylog.Take(0, 0) {
+		t.Fatalf("released reserve below twice its size free: picked %+v, want %+v", got, securitylog.Take(0, 0))
 	}
 }
 
