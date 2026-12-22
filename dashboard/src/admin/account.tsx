@@ -7,8 +7,7 @@ import type { SessionInfo } from '../shared/api'
 import { anyBody, decodeSession } from '../shared/decode'
 import { useMutation } from '../shared/hooks'
 import { describedBy, Field } from '../shared/ui'
-import { message } from '../shared/messages'
-import { passwordHint, passwordLength } from '../shared/password'
+import { passwordHint, passwordLength, passwordRefusal } from '../shared/password'
 import { MutationResult } from '../shared/replies'
 import { PageHeader } from '../app/header'
 import { Time, zoneLabel } from '../shared/time'
@@ -28,8 +27,7 @@ export function Account(props: { admin: Admin; session: SessionInfo; signedOut: 
   const lengthBad = passwordLength(next)
   // The gateway names why it refused the new password. The note lasts until
   // the password is changed.
-  const refusal = next === submitted && lastReply?.kind === 'refused' && lastReply.field === 'new_password' ? message(lastReply.reason ?? lastReply.error) : undefined
-  const lengthError = lengthBad ?? (refusal && `${refusal.title}. ${refusal.action}`)
+  const lengthError = lengthBad ?? (next === submitted ? passwordRefusal(lastReply, 'new_password') : undefined)
   const repeatError = repeat !== '' && repeat !== next ? 'The two passwords differ.' : undefined
   // Only a 401 that names the current password means it was wrong. A 401
   // without a field is a session that ended, which the client handles.

@@ -121,6 +121,15 @@ test.describe.serial('dashboard', () => {
     const enrolRefusal = admin.getByRole('alert').filter({ has: admin.locator('.more-details dd code', { hasText: /^401$/ }) })
     await expect(enrolRefusal).toHaveClass(/tone-refused/)
     await expect(moreDetail(enrolRefusal, 'Error code')).toHaveText('unauthenticated')
+    // A refused password shows the gateway's reason on its field, also a
+    // reason that the page's own length check did not find.
+    await admin.route('**/admin/enrol', (route) => route.fulfill({ status: 400, json: { error: 'bad_request', field: 'password', reason: 'too_long' } }))
+    await admin.getByLabel('Enrolment Secret').fill('not-the-enrolment-secret')
+    await admin.getByLabel('New Password', { exact: true }).fill(password)
+    await admin.getByLabel('Repeat the New Password').fill(password)
+    await admin.getByRole('button', { name: 'Enrol', exact: true }).click()
+    await expect(admin.getByLabel('New Password', { exact: true })).toHaveAccessibleDescription(/This password is too long\. Use at most 256 bytes/)
+    await admin.unroute('**/admin/enrol')
     await admin.getByRole('button', { name: 'Password', exact: true }).click()
     await admin.getByLabel('Administrator Name').fill('admin')
     await admin.getByLabel('Password', { exact: true }).fill('wrong password, long enough')

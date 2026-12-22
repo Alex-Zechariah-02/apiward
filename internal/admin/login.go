@@ -44,8 +44,8 @@ func (s *Server) handleEnrol(w http.ResponseWriter, r *http.Request) {
 		adminError(w, http.StatusBadRequest, "bad_request", "name")
 		return
 	}
-	if passwordProblem(body.Password) != "" {
-		adminError(w, http.StatusBadRequest, "bad_request", "password")
+	if problem := passwordProblem(body.Password); problem != "" {
+		invalidField(w, "password", problem)
 		return
 	}
 	if s.store == nil {

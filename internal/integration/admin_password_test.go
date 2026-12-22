@@ -62,3 +62,28 @@ func TestPasswordChangeNamesItsReason(t *testing.T) {
 		t.Fatalf("second session after the change: %d %s", code, answer)
 	}
 }
+
+func TestEnrolmentNamesItsReason(t *testing.T) {
+	t.Parallel()
+	e, secret := installEnv(t, gatewaytest.Binaries.Plain)
+
+	for _, tc := range []struct {
+		reason   string
+		password string
+	}{
+		{"too_short", strings.Repeat("a", 14)},
+		{"too_long", strings.Repeat("b", 257)},
+		{"too_common", "demon1q2w3e4r5t"},
+	} {
+		body := string(gatewaytest.MustJSON(map[string]string{"name": "root", "secret": secret, "password": tc.password}))
+		code, answer, _ := e.AdminSend(http.MethodPost, "/admin/enrol", body, "Origin", e.AdminOrigin())
+		refusal := fromJSON[map[string]string](t, answer)
+		if code != http.StatusBadRequest || refusal["error"] != "bad_request" || refusal["field"] != "password" || refusal["reason"] != tc.reason {
+			t.Errorf("%s: %d %s", tc.reason, code, answer)
+		}
+	}
+
+	if code, answer := enrol(e, "root", secret, testPassword()); code != http.StatusCreated {
+		t.Fatalf("enrolment after refused passwords: %d %s", code, answer)
+	}
+}

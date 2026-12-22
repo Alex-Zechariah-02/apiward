@@ -6,7 +6,7 @@ import { anyBody, decodeHealth, decodeSession } from '../shared/decode'
 import type { Reply, SessionInfo } from '../shared/api'
 import { useResource } from '../shared/hooks'
 import { describedBy, Field } from '../shared/ui'
-import { passwordHint, passwordLength } from '../shared/password'
+import { passwordHint, passwordLength, passwordRefusal } from '../shared/password'
 import { Problem } from '../shared/replies'
 
 // The gateway's state in plain words; the exact value stays beside it.
@@ -110,11 +110,9 @@ function EnrolForm(props: { enrolled: () => void }) {
   const [reply, setReply] = useState<Reply<unknown> | null>(null)
   const mismatch = repeat !== '' && repeat !== password ? 'The two passwords differ.' : undefined
   const length = passwordLength(password)
-  // With the length checked here, the gateway refuses the password only when
-  // it is on its list of common passwords; the note lasts until a new one is typed.
-  const commonReply = reply?.kind === 'refused' && reply.field === 'password'
-  const common = commonReply && password === '' ? 'This password is too common. Choose another.' : undefined
-  const passwordError = length ?? common
+  // The gateway names why it refused the password; the note lasts until a new one is typed.
+  const refusal = passwordRefusal(reply, 'password')
+  const passwordError = length ?? (password === '' ? refusal : undefined)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -181,7 +179,7 @@ function EnrolForm(props: { enrolled: () => void }) {
               Go to Sign-In
             </button>
           </div>
-        ) : reply && !commonReply ? (
+        ) : reply && !refusal ? (
           <Problem reply={reply} />
         ) : null}
       </div>
