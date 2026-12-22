@@ -151,12 +151,13 @@ test.describe.serial('Saved draft changes', () => {
     const revision = trial.body.activation.revision
     const undone = await api('POST', '/admin/provisional/rollback', { revision }, { 'If-Match': trial.etag, 'Idempotency-Key': crypto.randomUUID() })
     expect(undone.status).toBeLessThan(300)
-    // The page's own read of the trial ran before the undo: it gets the ended trial once.
-    await page.route('**/admin/provisional', (route) => route.fulfill({ status: 200, json: trial.body }), { times: 1 })
+    // The page's reads of the trial ran before the undo. A background read can come before the page opens, so each gets the ended trial until the notice shows.
+    await page.route('**/admin/provisional', (route) => route.fulfill({ status: 200, json: trial.body }))
     await page.getByRole('link', { name: 'Access Checker', exact: true }).click()
     await designer()
     const notice = page.getByText(`Version ${revision} is on trial until`, { exact: false })
     await expect(notice).toBeVisible()
+    await page.unroute('**/admin/provisional')
     // A block elsewhere moves the gateway's change marker.
     expect((await api('PUT', '/admin/blocked-accounts/cust-002', { reason: 'Trial notice check' }, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
     await expect(notice).toHaveCount(0, { timeout: 10_000 })
