@@ -5,7 +5,7 @@ import { Time } from '../shared/time'
 import { Problem } from '../shared/replies'
 import { CheckList, decisionTone, outcomeOf } from './requests'
 import type { RequestEvent } from '../shared/wire'
-import { reasonOf } from '../shared/checks'
+import { refusalOf } from '../shared/checks'
 
 // The facts of one request in the request drawer: what the gateway recorded,
 // each fact linked to the page where it lives.
@@ -14,6 +14,7 @@ import { reasonOf } from '../shared/checks'
 // linked to the page where it lives.
 export function RequestFacts(props: { event: RequestEvent; blocked: boolean; unread?: Reply<unknown>; block?: () => void; blockAddress?: () => void }) {
   const { event, blocked, unread, block, blockAddress } = props
+  const reason = refusalOf(event)
   return (
     <>
       <p className="drawer-outcome">
@@ -21,13 +22,13 @@ export function RequestFacts(props: { event: RequestEvent; blocked: boolean; unr
         <span>
           {event.decision === 'allowed'
             ? event.code === 'cors_preflight'
-              ? reasonOf(event.code)
+              ? reason
               : event.stage !== 'forward'
                 ? 'Answered by the gateway (not forwarded)'
                 : 'Forwarded to the service'
             : event.decision === 'unknown'
               ? 'Admitted before an unclean stop; forwarding is unknown'
-              : reasonOf(event.code)}
+              : reason}
         </span>
       </p>
       <dl className="facts drawer-facts">
@@ -131,7 +132,8 @@ export function RequestFacts(props: { event: RequestEvent; blocked: boolean; unr
           <dd>
             {event.code ? (
               <>
-                {reasonOf(event.code)} <code className="soft">{event.code}</code>
+                {reason === event.code ? null : `${reason} `}
+                <code className="soft">{event.code}</code>
               </>
             ) : event.decision === 'unknown' ? (
               'Gateway stopped before recording an outcome'

@@ -2,7 +2,7 @@
 // vocabulary for their results and an explanation of each check.
 
 import type { Control, Decision, Permission, Refusal, Stage, Unchecked } from './contract'
-import type { CheckResult, CheckResults } from './wire'
+import type { CheckResult, CheckResults, RequestEvent } from './wire'
 
 export type { Decision, Stage }
 
@@ -179,6 +179,12 @@ const reasons: Partial<Record<string, string>> = {
 
 export function reasonOf(code: string | null): string {
   return code ? (reasons[code] ?? code) : 'Allowed'
+}
+
+// refusalOf gives the reason of one request. The refusal code of a module
+// stays as it is, because a module can choose the text of a gateway code.
+export function refusalOf({ code, modules }: Pick<RequestEvent, 'code' | 'modules'>): string {
+  return code && Object.values(modules ?? {}).includes('REJECT') ? code : reasonOf(code)
 }
 
 // The kinds of control the gateway reports as changed, in plain words. A

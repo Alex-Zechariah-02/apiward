@@ -17,7 +17,7 @@ import { AddressesPanel, BlockedSwitch, useAddressList, useHandoff, type Handed 
 import { useBlockAction } from './block-action'
 import { maxReasonChars, maxSubjectChars } from '../shared/contract'
 import { decodeListedAccount, decodeUnblockedAccount } from './decode'
-import { reasonOf } from '../shared/checks'
+import { refusalOf } from '../shared/checks'
 import { decodeRequestEvent, type RequestEvent } from '../shared/wire'
 
 const recentLimit = 100
@@ -212,7 +212,7 @@ export function BlockingView(props: ViewProps) {
                             <>
                               <RequestLine event={e} className="soft" />
                               <span className={`cell-sub ${e.decision === 'allowed' ? '' : 'refused-word'}`}>
-                                {e.decision === 'allowed' ? 'Allowed' : e.decision === 'unknown' ? 'Unknown (Unclean Stop)' : reasonOf(e.code)}
+                                {e.decision === 'allowed' ? 'Allowed' : e.decision === 'unknown' ? 'Unknown (Unclean Stop)' : refusalOf(e)}
                               </span>
                             </>
                           ) : (

@@ -225,11 +225,18 @@ test.describe.serial('request drawer', () => {
     const legacyId = '11111111111111111111111111111111'
     const modId = '22222222222222222222222222222222'
     const preId = '33333333333333333333333333333333'
+    const busyId = '44444444444444444444444444444444'
+    const fullId = '55555555555555555555555555555555'
     const items = [
       { ...base, request_id: legacyId, decision: 'allowed', status: 200, stage: 'forward', code: null, checks: null },
-      { ...base, request_id: modId, decision: 'refused', status: 403, stage: 'permit', code: 'probe_refused',
+      { ...base, request_id: modId, decision: 'refused', status: 429, stage: 'permit', code: 'overloaded',
         checks: { ingress: 'PASS', route: 'PASS', access: 'PASS', token: 'NA', blocked: 'NA', role: 'NA', rate: 'NE', validation: 'NE', record: 'NE' },
         modules: Object.assign(Object.create(null), { ['__proto__']: 'REJECT' }) },
+      { ...base, request_id: busyId, operation: null, api: null, decision: 'refused', status: 503, stage: 'validation', code: 'overloaded',
+        checks: { ingress: 'REJECT', route: 'NE', access: 'NE', token: 'NE', blocked: 'NE', role: 'NE', rate: 'NE', validation: 'NE', record: 'NE' } },
+      { ...base, request_id: fullId, decision: 'refused', status: 503, stage: 'record', code: 'upstream_busy',
+        checks: { ingress: 'PASS', route: 'PASS', access: 'PASS', token: 'NA', blocked: 'NA', role: 'NA', rate: 'PASS', validation: 'PASS', record: 'REJECT' },
+        modules: { quota: 'PASS' } },
       { ...base, request_id: preId, method: 'OPTIONS', decision: 'allowed', status: 204, stage: 'route', code: 'cors_preflight',
         checks: { ingress: 'PASS', route: 'PASS', access: 'NE', token: 'NE', blocked: 'NE', role: 'NE', rate: 'NE', validation: 'NE', record: 'NE' } },
     ]
@@ -265,7 +272,14 @@ test.describe.serial('request drawer', () => {
       await admin.keyboard.press('Escape')
       await openLink(admin, modId).click()
       await expect(drawer(admin)).toContainText('Stopped by extension module __proto__.')
+      await expect(drawerFact(admin, 'Reason')).toHaveText('overloaded')
+      await expect(drawer(admin)).not.toContainText('Gateway Busy')
       await admin.keyboard.press('Escape')
+      for (const [id, reason] of [[busyId, 'Gateway Busy; Request Not Sent overloaded'], [fullId, 'Service Busy; Request Not Sent upstream_busy']]) {
+        await openLink(admin, id).click()
+        await expect(drawerFact(admin, 'Reason')).toHaveText(reason)
+        await admin.keyboard.press('Escape')
+      }
       await openLink(admin, preId).click()
       await expect(drawer(admin)).toContainText('Browser Preflight Answered')
       await expect(drawer(admin)).not.toContainText('Forwarded to the service')

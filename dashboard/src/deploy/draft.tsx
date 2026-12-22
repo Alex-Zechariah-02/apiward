@@ -10,7 +10,7 @@ import { Time } from '../shared/time'
 
 const stepNames = ['Review changes', 'Preview impact', 'Start trial']
 
-// can be opened again; the next one opens with Next.
+// A finished step opens again from here. The next one opens with Next.
 export function Stepper({ step, onStep }: { step: number; onStep: (step: number) => void }) {
   return (
     <ol className="stepper" aria-label="Steps">
@@ -45,7 +45,7 @@ export function CandidateStatus({ status }: { status: string }) {
     )
   return <Badge tone={status === 'established' ? 'ok' : status === 'quarantined' ? 'refused' : 'neutral'}>{words}</Badge>
 }
-// differs from the active version, and its full document.
+
 // inexact is a number in the change or the active version that the browser
 // rounded: a comparison or document shown from rounded numbers could mislead.
 export function CandidateFacts({ candidate, changes, inexact }: { candidate: Candidate; changes: Change[] | null; inexact?: string }) {
