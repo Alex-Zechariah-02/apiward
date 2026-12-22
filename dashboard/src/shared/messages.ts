@@ -49,7 +49,7 @@ export const messages: Record<string, Message> = {
   },
   too_many_attempts: { title: 'Too many failed sign-in attempts', action: 'Sign-in is locked for a while. Wait, then try again.' },
   unavailable: { title: 'The gateway cannot do this now', action: 'Try again shortly. If it goes on, open the Overview to see why.' },
-  busy: { title: 'The gateway is busy', action: 'It is checking other passwords. Try again in a moment.' },
+  busy: { title: 'The gateway is busy', action: 'It is doing the same work for another request. Try again in a moment.' },
   too_short: { title: 'This password is too short', action: `Use at least ${minPasswordChars} characters.` },
   too_long: { title: 'This password is too long', action: `Use at most ${maxPasswordBytes} bytes: fewer characters, or fewer accented or non-Latin ones.` },
   not_text: { title: 'The gateway could not read this password as text', action: 'Type it again.' },

@@ -227,7 +227,8 @@ export type Reply<T> =
   | { kind: 'ok'; status: number; body: T; etag: string | null; date?: number; inexact?: string }
   // reason is the refusal's own reason when the answer names one beside its error (a refused password).
   // reached is the endpoint an access check's path reaches when it is not the one asked about (null: none).
-  | { kind: 'refused'; status: number; error: string; field?: string; reason?: string; reached?: string | null; outcome?: Outcome; etag: string | null }
+  // wait is the seconds after which the answer says to ask again (its Retry-After).
+  | { kind: 'refused'; status: number; error: string; field?: string; reason?: string; reached?: string | null; outcome?: Outcome; etag: string | null; wait?: number }
   // code is the gateway's answer when one arrived but could not say whether the change was applied.
   | { kind: 'unknown'; message: string; code?: string }
   | { kind: 'aborted' }

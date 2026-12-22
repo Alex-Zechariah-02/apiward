@@ -12,6 +12,12 @@ import { inexactIn } from './json'
 // can still send is never reported as missing.
 const timeoutMs = writeTimeoutMs + 5_000
 
+// A refused read whose answer names a short wait is asked again after it, at
+// most rereads times: the gateway runs one security log search at a time, and
+// a search this page cancelled a moment ago can still hold the place.
+const rereads = 2
+const longestWait = 5 // seconds; a longer wait is the reader's to see
+
 export interface Admin {
   get<T>(path: string, decode: Decoder<T>, signal?: AbortSignal): Promise<Reply<T>>
   send<T>(request: MutationRequest, decode: Decoder<T>): Promise<Reply<T>>
@@ -84,6 +90,15 @@ export function adminClient(csrf: string, signedOut: () => void): Admin {
     return reply
   }
 
+  async function read<T>(path: string, decode: Decoder<T>, signal?: AbortSignal): Promise<Reply<T>> {
+    for (let left = rereads; ; left--) {
+      const reply = await call('GET', path, decode, {}, signal)
+      if (left === 0 || reply.kind !== 'refused' || reply.wait === undefined || reply.wait > longestWait) return reply
+      await pause(reply.wait * 1000, signal)
+      if (signal?.aborted) return { kind: 'aborted' }
+    }
+  }
+
   // prepare carries the CSRF token and the body; null when the body cannot be encoded as JSON.
   function prepare(r: { body?: unknown; rawBody?: string; ifMatch?: string; key?: string }): RequestInit | null {
     const headers: Record<string, string> = { 'X-CSRF-Token': csrf }
@@ -109,7 +124,7 @@ export function adminClient(csrf: string, signedOut: () => void): Admin {
   }
 
   return {
-    get: (path, decode, signal) => call('GET', path, decode, {}, signal),
+    get: read,
     send: async (r, decode) => {
       const init = prepare(r)
       if (!init) return unencodable
@@ -123,6 +138,19 @@ export function adminClient(csrf: string, signedOut: () => void): Admin {
       return init ? call('POST', q.path, decode, init, signal) : Promise.resolve(unencodable)
     },
   }
+}
+
+// pause resolves after ms, or as soon as signal aborts.
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms)
+    function done() {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    signal?.addEventListener('abort', done)
+  })
 }
 
 // request performs one call without a session token: sign-in, enrolment and
@@ -180,5 +208,6 @@ export async function request<T>(
     return { kind: 'ok', status: response.status, body: parsed.value, etag, date: Number.isNaN(date) ? undefined : date, ...(inexact === undefined ? {} : { inexact }) }
   }
 
-  return decodeRefusal(body, response.status, etag)
+  const wait = response.headers.get('Retry-After') ?? ''
+  return { ...decodeRefusal(body, response.status, etag), ...(/^\d+$/.test(wait) ? { wait: Number(wait) } : {}) }
 }

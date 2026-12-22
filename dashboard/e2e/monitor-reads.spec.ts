@@ -1,8 +1,8 @@
 // What the monitor pages read and keep: traffic figures slower to read than
 // the refresh, a request decided before the stream subscribes, a block on the
 // Policy Timeline, the Getting Started guide after a change that keeps the
-// version, Close after leaving a request and coming back, and an interval
-// chosen on the chart while the bars move on.
+// version, Close after leaving a request and coming back, an interval chosen
+// on the chart while the bars move on, and a log search the gateway is busy for.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
@@ -123,5 +123,45 @@ test.describe.serial('monitor reads', () => {
     const first = await start.innerText()
     await expect(start).not.toHaveText(first, { timeout: 10_000 })
     await expect(chosen).toHaveText(before)
+  })
+
+  // searchBusy opens the Security Log and searches while the gateway answers the first busy searches as it answers a
+  // second one at a time. It returns the times the searches were sent.
+  async function searchBusy(busy: number): Promise<number[]> {
+    await go(admin, 'Security Log')
+    const form = admin.getByRole('search', { name: 'Search the Security Log' })
+    await form.getByLabel('Decision').selectOption('allowed')
+    const search = form.getByRole('button', { name: 'Search', exact: true })
+    await expect(search).toBeEnabled()
+    const sent: number[] = []
+    await admin.route('**/admin/security-log?**', async (route) => {
+      sent.push(Date.now())
+      if (sent.length > busy) return route.continue()
+      return route.fulfill({ status: 503, headers: { 'Retry-After': '1' }, json: { error: 'busy' } })
+    })
+    await search.click()
+    return sent
+  }
+  const results = () => admin.getByRole('heading', { level: 2, name: /^\d+ requests?$/ })
+  const busyNotice = () => admin.getByText('The gateway is busy')
+
+  test('a log search the gateway is busy for runs again after the wait it names', async () => {
+    const sent = await searchBusy(1)
+    await expect(results()).toBeVisible()
+    await expect(busyNotice()).toHaveCount(0)
+    expect(sent).toHaveLength(2)
+    expect(sent[1] - sent[0]).toBeGreaterThanOrEqual(1_000)
+    await admin.unrouteAll({ behavior: 'ignoreErrors' })
+  })
+
+  test('a log search the gateway stays busy for says so and stops asking', async () => {
+    await go(admin, 'Overview')
+    const sent = await searchBusy(Infinity)
+    await expect(busyNotice()).toBeVisible()
+    await expect(results()).toHaveCount(0)
+    expect(sent).toHaveLength(3)
+    await admin.waitForTimeout(1_500)
+    expect(sent).toHaveLength(3)
+    await admin.unrouteAll({ behavior: 'ignoreErrors' })
   })
 })
