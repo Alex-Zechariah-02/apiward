@@ -67,7 +67,7 @@ func Main(m *testing.M, first, last int) {
 	if first < MinPort || first > last || last > MaxPort {
 		panic(fmt.Sprintf("test port block %d-%d is not within %d-%d", first, last, MinPort, MaxPort))
 	}
-	if err := checkEphemeral(first, last); err != nil {
+	if err := checkEphemeral(first, last, dynamicPorts); err != nil {
 		panic(err)
 	}
 	lock, err := claimPorts(first, last)

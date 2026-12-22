@@ -79,11 +79,12 @@ func checkBlock(first, last, low, high int, fix string) error {
 	return nil
 }
 
-// checkEphemeral refuses the block when the range the host gives outgoing
-// connections overlaps it, or when the range cannot be read (it then cannot
-// show that the block is safe); a host without the range file is not checked.
-func checkEphemeral(first, last int) error {
-	low, high, known, fix, err := dynamicPorts()
+// checkEphemeral refuses the block when the range that read gives (Main
+// passes dynamicPorts) overlaps it, or when the range cannot be read (it then
+// cannot show that the block is safe); a host without the range file is not
+// checked.
+func checkEphemeral(first, last int, read func() (low, high int, known bool, fix string, err error)) error {
+	low, high, known, fix, err := read()
 	if err != nil {
 		return err
 	}

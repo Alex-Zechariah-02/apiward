@@ -1,5 +1,5 @@
-// The ephemeral-range parsers and the block overlap check: the host is
-// never queried, the inputs are canned command and file text.
+// The ephemeral-range parsers, the block overlap check and the refusal
+// decision: the host is never queried, the inputs are canned text and answers.
 
 package gatewaytest
 
@@ -71,6 +71,40 @@ func TestCheckBlock(t *testing.T) {
 		}
 		if o.fix != fix {
 			t.Errorf("overlap error fix %q, want %q", o.fix, fix)
+		}
+	}
+}
+
+// Only a range that overlaps the block, or a failed reading, refuses the
+// block; a host that has no such range does not.
+func TestCheckEphemeralDecides(t *testing.T) {
+	t.Parallel()
+	const fix = "FIX COMMAND"
+	failed := errors.New("range not read")
+	for _, c := range []struct {
+		name      string
+		low, high int
+		known     bool
+		failure   error
+		overlap   bool
+	}{
+		{"overlap", 1024, 65534, true, nil, true},
+		{"above the block", 49152, 65535, true, nil, false},
+		{"unknown range", 1024, 65534, false, nil, false},
+		{"failed reading", 0, 0, false, failed, false},
+	} {
+		err := checkEphemeral(24000, 28999, func() (low, high int, known bool, command string, err error) {
+			return c.low, c.high, c.known, fix, c.failure
+		})
+		var o overlapError
+		if c.overlap {
+			if !errors.As(err, &o) || o.fix != fix {
+				t.Errorf("%s: checkEphemeral gave %v, want overlapError with fix %q", c.name, err, fix)
+			}
+			continue
+		}
+		if !errors.Is(err, c.failure) {
+			t.Errorf("%s: checkEphemeral gave %v, want %v", c.name, err, c.failure)
 		}
 	}
 }

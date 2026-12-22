@@ -5,6 +5,7 @@
 package securitylog
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -35,5 +36,20 @@ func TestSpaceOfReadsNamedVolume(t *testing.T) {
 	}
 	if space, err := spaceOf(`\\?\volume{00000000-0000-0000-0000-000000000000}\`); err == nil {
 		t.Fatalf("a volume that does not exist read as %+v", space)
+	}
+}
+
+// A folder that is gone has no space to read, but its volume does: DiskOf
+// reads the space of the volume that it named, not of the folder.
+func TestDiskOfReadsVolumeNotFolder(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	want, err := DiskOf(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := DiskOf(filepath.Join(dir, "gone"))
+	if err != nil || got.ID != want.ID || got.Total != want.Total {
+		t.Fatalf("DiskOf of a missing folder = %+v, %v; want the volume %q of %d bytes", got, err, want.ID, want.Total)
 	}
 }
