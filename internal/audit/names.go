@@ -43,8 +43,10 @@ func CheckName(active string) error {
 }
 
 // RotatedFiles lists the rotated files of the active file in its folder and
-// in archive ("" for none), oldest first, one entry per plain name: while a
-// file is being compressed both copies exist, and the original is listed.
+// in archive ("" for none), oldest first. Copies of one file list once:
+// while a file is being compressed both copies exist in the log folder and
+// the original is listed, and an archived copy of the same content is not
+// listed twice; a different file that shares the plain name stays listed.
 // Between copies in the same format, the live one takes precedence.
 // An archive folder that cannot be listed adds nothing: the archiver's probe marks it unavailable.
 func RotatedFiles(active, archive string) ([]securitylog.File, error) {
@@ -92,7 +94,35 @@ func listFiles(active, archive string) (listing, error) {
 			cmp.Compare(boolRank(a.Packed), boolRank(b.Packed)),
 			cmp.Compare(boolRank(a.Dir != live), boolRank(b.Dir != live)))
 	})
-	return listing{files: slices.CompactFunc(files, func(a, b securitylog.File) bool { return a.Plain() == b.Plain() }), unlisted: unlisted}, nil
+	listed := make([]securitylog.File, 0, len(files))
+	for _, f := range files {
+		plain := f.Plain()
+		drop := false
+		for i := len(listed) - 1; i >= 0 && listed[i].Plain() == plain; i-- {
+			if listed[i].Dir == f.Dir || sameContent(listed[i], f) {
+				drop = true
+				break
+			}
+		}
+		if !drop {
+			listed = append(listed, f)
+		}
+	}
+	return listing{files: listed, unlisted: unlisted}, nil
+}
+
+// sameContent reports whether two files of one plain name hold the same
+// content: describeStored gives each the digest of its original.
+func sameContent(kept, f securitylog.File) bool {
+	a, err := describeStored(kept)
+	if err != nil {
+		return false
+	}
+	b, err := describeStored(f)
+	if err != nil {
+		return false
+	}
+	return a.Digest == b.Digest
 }
 
 // startFiles lists the rotated files at a start and the history the start

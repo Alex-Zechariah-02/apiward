@@ -31,11 +31,7 @@ func (r *archiver) store(f securitylog.File, dir string) (Event, error) {
 	if err != nil {
 		return Event{}, err
 	}
-	room := int64(unboundedArchive)
-	if !r.log.evict && r.budget > 0 {
-		// A previous pass may have published the destination before recording it.
-		room = max(0, r.budget-r.stored.Load()) + occupied
-	}
+	room := r.room(occupied)
 	var e Event
 	switch {
 	case compress && room > 0:

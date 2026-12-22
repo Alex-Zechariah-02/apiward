@@ -2,7 +2,10 @@
 
 package securitylogtest
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Pack is a file to pack: its name, its content and the header comment
 // that packing it writes.
@@ -19,6 +22,15 @@ func Packed() Pack {
 		Content: "{\"time\":\"2026-12-20T09:15:04.123456789Z\",\"kind\":\"first\"}\n{\"time\":\"2026-12-20T09:20:00Z\",\"kind\":\"last\"}\n",
 		Comment: "first=2026-12-20T09:15:04.123456789Z last=2026-12-20T09:20:00Z sha256=635af9190ea55002833e057dab0a0378993fa8e40994ee9ee0cef31d4acf04b1 bytes=103",
 	}
+}
+
+// Padded returns the pack case with 4096 zero bytes after its content, as
+// a file zero-filled ahead of its writer leaves it; packing reads the same
+// name, description and comment as Packed.
+func Padded() Pack {
+	p := Packed()
+	p.Content += strings.Repeat("\x00", 4096)
+	return p
 }
 
 // Header is a gzip header comment that a log reads. Accepted reports

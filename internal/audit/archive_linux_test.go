@@ -20,6 +20,9 @@ import (
 // files moved there from the archive budget and from eviction: it is marked
 // unavailable, and rotated files stay compressed in the log folder.
 func TestUnlistableArchiveIsUnavailable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores the folder's mode bits")
+	}
 	dir := t.TempDir()
 	path, archive := filepath.Join(dir, "audit.log"), filepath.Join(dir, "archive")
 	// Write and search without read: files can be created but not listed.

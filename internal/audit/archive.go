@@ -222,6 +222,17 @@ func (r *archiver) record(e Event) error {
 	return r.log.Commit(ctx, e)
 }
 
+// room is how many bytes a copy may take in the archive: any size while the
+// log evicts or no bound is set, else the archive's free room plus what the
+// name being replaced already holds, since a previous pass may have
+// published the destination before recording it.
+func (r *archiver) room(occupied int64) int64 {
+	if r.log.evict || r.budget <= 0 {
+		return unboundedArchive
+	}
+	return max(0, r.budget-r.stored.Load()) + occupied
+}
+
 // probe checks the archive folder can be listed and takes a synced write,
 // creating it first: files that cannot be listed escape the archive budget
 // and eviction.

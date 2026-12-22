@@ -7,6 +7,7 @@ package audit
 import (
 	"compress/gzip"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -78,33 +79,42 @@ func TestConformanceRotatedNames(t *testing.T) {
 // ReadPacked accepts or refuses each listed comment.
 func TestConformancePackHeader(t *testing.T) {
 	t.Parallel()
+	for _, packed := range []securitylogtest.Pack{securitylogtest.Packed(), securitylogtest.Padded()} {
+		dir := t.TempDir()
+		src := filepath.Join(dir, packed.Name)
+		if err := os.WriteFile(src, []byte(packed.Content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		archive := filepath.Join(dir, "archive")
+		if err := os.Mkdir(archive, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pack(src, archive, 1<<30); err != nil {
+			t.Fatal(err)
+		}
+		gz, err := os.Open(filepath.Join(archive, packed.Name+securitylog.PackedSuffix))
+		if err != nil {
+			t.Fatal(err)
+		}
+		zr, err := gzip.NewReader(gz)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if zr.Name != packed.Name || zr.Comment != packed.Comment {
+			t.Errorf("packed header = {%q %q}, want {%q %q}", zr.Name, zr.Comment, packed.Name, packed.Comment)
+		}
+		body, err := io.ReadAll(zr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(body) != securitylogtest.Packed().Content {
+			t.Errorf("unpacked content = %q, want the pack case's %q", body, securitylogtest.Packed().Content)
+		}
+		if err := errors.Join(zr.Close(), gz.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	dir := t.TempDir()
-	packed := securitylogtest.Packed()
-	src := filepath.Join(dir, packed.Name)
-	if err := os.WriteFile(src, []byte(packed.Content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	archive := filepath.Join(dir, "archive")
-	if err := os.Mkdir(archive, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pack(src, archive, 1<<30); err != nil {
-		t.Fatal(err)
-	}
-	gz, err := os.Open(filepath.Join(archive, packed.Name+securitylog.PackedSuffix))
-	if err != nil {
-		t.Fatal(err)
-	}
-	zr, err := gzip.NewReader(gz)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if zr.Name != packed.Name || zr.Comment != packed.Comment {
-		t.Errorf("packed header = {%q %q}, want {%q %q}", zr.Name, zr.Comment, packed.Name, packed.Comment)
-	}
-	if err := errors.Join(zr.Close(), gz.Close()); err != nil {
-		t.Fatal(err)
-	}
 	for i, tc := range securitylogtest.Headers() {
 		path := filepath.Join(dir, "header-case.gz")
 		out, err := os.Create(path)

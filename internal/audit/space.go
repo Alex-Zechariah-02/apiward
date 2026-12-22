@@ -50,6 +50,9 @@ func (a *AuditLog) markSpace() bool {
 // reserve when the log is refusing admissions for want of space (noSpace).
 // Only eviction records call commitEviction.
 func (a *AuditLog) commitEviction(ctx context.Context, e Event, answers uint64) error {
+	if e.Kind != KindEvicted {
+		return errAuditFailed
+	}
 	if a.currentHealth() == healthFailed {
 		return errAuditFailed
 	}
