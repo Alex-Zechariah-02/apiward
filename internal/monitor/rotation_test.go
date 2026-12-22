@@ -3,12 +3,15 @@
 package monitor
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestLogFilesRechecksRotationSnapshot(t *testing.T) {
@@ -44,7 +47,14 @@ func TestLogFilesRechecksRotationSnapshot(t *testing.T) {
 			if err := os.WriteFile(active, []byte(content), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			files, missing, err := logFiles(active, "", snapshot)
+			first := true
+			files, missing, err := logFiles(active, func() ([]securitylog.File, error) {
+				if first {
+					first = false
+					return snapshot, nil
+				}
+				return audit.RotatedFiles(active, "")
+			})
 			want := []string{active, active + ".2"}
 			if tc.older {
 				want = append(want, active+".1")
@@ -53,6 +63,58 @@ func TestLogFilesRechecksRotationSnapshot(t *testing.T) {
 				t.Fatalf("rotation after listing: files %v, missing %v, error %v", files, missing, err)
 			}
 		})
+	}
+}
+
+// rotate moves active to <name>.<n> and writes a new active file whose first
+// record names it, as the writer does at a rotation.
+func rotate(active string, n int) error {
+	name := fmt.Sprintf("audit.log.%d", n)
+	if err := os.Rename(active, filepath.Join(filepath.Dir(active), name)); err != nil {
+		return err
+	}
+	marker := `{"event_id":"rotation","kind":"audit.rotated","file":"` + name + `"}` + "\n"
+	return os.WriteFile(active, []byte(marker), 0o600)
+}
+
+func TestLogFilesFollowsRepeatedRotations(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	active := filepath.Join(dir, "audit.log")
+	writeAuditFile(t, active, 1, 2, "")
+	rotations := 0
+	list := func() ([]securitylog.File, error) {
+		rotated, err := audit.RotatedFiles(active, "")
+		if err != nil || rotations == 3 {
+			return rotated, err
+		}
+		rotations++
+		return rotated, rotate(active, rotations)
+	}
+	files, missing, err := logFiles(active, list)
+	want := []string{active, active + ".3", active + ".2", active + ".1"}
+	if err != nil || !slices.Equal(files, want) || len(missing) != 0 {
+		t.Fatalf("repeated rotations: files %v, missing %v, error %v", files, missing, err)
+	}
+}
+
+func TestLogFilesStopsAtMaxListings(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	active := filepath.Join(dir, "audit.log")
+	writeAuditFile(t, active, 1, 2, "")
+	listings := 0
+	list := func() ([]securitylog.File, error) {
+		rotated, err := audit.RotatedFiles(active, "")
+		if err != nil {
+			return nil, err
+		}
+		listings++
+		return rotated, rotate(active, listings)
+	}
+	files, missing, err := logFiles(active, list)
+	if !errors.Is(err, errRotating) || files != nil || missing != nil || listings != maxListings {
+		t.Fatalf("rotation at every listing: files %v, missing %v, error %v after %d listings", files, missing, err, listings)
 	}
 }
 

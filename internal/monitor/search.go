@@ -134,16 +134,33 @@ func (q Query) matches(view RequestView) bool {
 // not checked: the oldest files are evicted, or moved away by an operator.
 // A file gone since it was listed is skipped; any other failure to read a
 // first record is returned. The list stays bounded by the files present.
+// A listing that changes while it is checked is taken again, up to
+// maxListings times: a log still moving fails the search with errRotating
+// rather than naming a present file as missing.
 func LogFiles(active, archive string) (files, missing []string, err error) {
-	rotated, err := audit.RotatedFiles(active, archive)
-	if err != nil {
-		return nil, nil, err
-	}
-	return logFiles(active, archive, rotated)
+	return logFiles(active, func() ([]securitylog.File, error) {
+		return audit.RotatedFiles(active, archive)
+	})
 }
 
-func logFiles(active, archive string, rotated []securitylog.File) (files, missing []string, err error) {
-	for attempt := range 2 {
+// maxListings bounds how often logFiles relists the audit files while they
+// keep moving.
+const maxListings = 8
+
+// errRotating ends a search whose audit files moved at every listing.
+var errRotating = errors.New("security log files moved during every listing")
+
+func logFiles(active string, list func() ([]securitylog.File, error)) (files, missing []string, err error) {
+	var rotated []securitylog.File
+	for attempt := range maxListings {
+		next, err := list()
+		if err != nil {
+			return nil, nil, err
+		}
+		if attempt > 0 && slices.Equal(rotated, next) {
+			return files, missing, nil
+		}
+		rotated = next
 		evicted, err := audit.Tombstones(active)
 		if err != nil {
 			return nil, nil, err
@@ -179,13 +196,9 @@ func logFiles(active, archive string, rotated []securitylog.File) (files, missin
 				missing = append(missing, head.File)
 			}
 		}
-		if !recheck || attempt == 1 {
+		if !recheck {
 			return files, missing, nil
 		}
-		rotated, err = audit.RotatedFiles(active, archive)
-		if err != nil {
-			return nil, nil, err
-		}
 	}
-	return files, missing, nil
+	return nil, nil, errRotating
 }
