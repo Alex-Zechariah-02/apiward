@@ -21,7 +21,6 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -179,7 +178,7 @@ func (r *archiver) evict(picked securitylog.Eviction) error {
 	} else {
 		r.log.liveChanged()
 	}
-	return filecheck.SyncDir(f.Dir)
+	return securitylog.SyncDir(f.Dir)
 }
 
 // recordEviction writes an audit.evicted record through commitEviction so it
@@ -225,7 +224,7 @@ func tombstone(dir, name string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(file.Close(), filecheck.SyncDir(dir))
+	return errors.Join(file.Close(), securitylog.SyncDir(dir))
 }
 
 // sweep removes tombstones no reader needs: those of files present again and

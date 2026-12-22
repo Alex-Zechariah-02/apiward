@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -99,11 +98,11 @@ func place(f securitylog.File, dir string) (Event, error) {
 	if err := copyFile(f.Path(), temporary); err != nil {
 		return Event{}, errors.Join(err, os.Remove(temporary))
 	}
-	if err := filecheck.Rename(temporary, target); err != nil {
+	if err := securitylog.Rename(temporary, target); err != nil {
 		return Event{}, errors.Join(err, os.Remove(temporary))
 	}
 	e.Archived = f.Bytes
-	return e, filecheck.SyncDir(dir)
+	return e, securitylog.SyncDir(dir)
 }
 
 func copyFile(src, dst string) (err error) {

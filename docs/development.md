@@ -19,7 +19,7 @@ Public packages:
 | `apiward` (root) | Run the gateway inside a Go program ([embedding.md](embedding.md)) |
 | `policy` | Policy document types, canonical encoding, offline check |
 | `module` | Contract for compile-time modules |
-| `securitylog` | File rules both security logs share: rotated names, listing order, pack header, disk readings, eviction pass, reserve files |
+| `securitylog` | File rules both security logs share: rotated names, listing order, pack header, disk readings, eviction pass, reserve files, durable renames and syncs |
 | `securitylog/securitylogtest` | Conformance cases both security logs run (tests only) |
 
 Programs:

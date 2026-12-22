@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // spaceRetry is how often a log without file-system space retries a write:
@@ -149,5 +151,5 @@ func (e syncError) Unwrap() error { return e.err }
 // a later write may pass; a failed sync is never one.
 func spaceError(err error) bool {
 	var failedSync syncError
-	return !errors.As(err, &failedSync) && noSpace(err)
+	return !errors.As(err, &failedSync) && securitylog.NoSpace(err)
 }

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
-	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -206,7 +205,7 @@ func (a *AuditLog) open() (int64, error) {
 	if err := file.Chmod(fileMode); err != nil {
 		return -1, err
 	}
-	if err := filecheck.SyncDir(filepath.Dir(a.path)); err != nil {
+	if err := securitylog.SyncDir(filepath.Dir(a.path)); err != nil {
 		return -1, err
 	}
 	end, err := End(file)
@@ -262,7 +261,7 @@ func (a *AuditLog) rotate() error {
 	if err != nil {
 		return err
 	}
-	if err := filecheck.Rename(a.path, rotated); err != nil {
+	if err := securitylog.Rename(a.path, rotated); err != nil {
 		return err
 	}
 	fault.CrashPoint("audit-after-rename")
@@ -285,7 +284,7 @@ func (a *AuditLog) rotate() error {
 	}
 	a.file, a.fresh = file, true
 	// The rename and the new file are durable before any record goes in it.
-	if err := filecheck.SyncDir(filepath.Dir(a.path)); err != nil {
+	if err := securitylog.SyncDir(filepath.Dir(a.path)); err != nil {
 		return err
 	}
 	a.archive.signal()

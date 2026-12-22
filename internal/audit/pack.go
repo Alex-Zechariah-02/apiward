@@ -25,7 +25,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
-	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -105,11 +104,11 @@ func pack(src, dir string, room int64) (Event, error) {
 		return Event{}, errArchiveFull
 	}
 	fault.CrashPoint("audit-pack-before-rename")
-	if err := filecheck.Rename(temporary, target); err != nil {
+	if err := securitylog.Rename(temporary, target); err != nil {
 		return Event{}, errors.Join(err, os.Remove(temporary))
 	}
 	e.Archived = stored
-	return e, filecheck.SyncDir(dir)
+	return e, securitylog.SyncDir(dir)
 }
 
 // writePacked writes src compressed to temporary, with e's description in

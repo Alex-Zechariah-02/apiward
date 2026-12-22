@@ -1,6 +1,7 @@
-// Linux: the active file may be zero-filled and synced with fdatasync.
+// Linux: the data sync is fdatasync(2), and a full disk or quota is ENOSPC
+// or EDQUOT.
 
-package audit
+package securitylog
 
 import (
 	"errors"
@@ -8,12 +9,10 @@ import (
 	"syscall"
 )
 
-const prefillSupported = true
-
-// syncData flushes the file's data and only the metadata needed to read it
+// SyncData flushes the file's data and only the metadata needed to read it
 // back (fdatasync(2)); a write into blocks already written and synced
 // changes neither size nor allocation, so no journal commit is needed.
-func syncData(file *os.File) error {
+func SyncData(file *os.File) error {
 	conn, err := file.SyscallConn()
 	if err != nil {
 		return err
@@ -36,8 +35,8 @@ func syncData(file *os.File) error {
 	return nil
 }
 
-// noSpace reports a write refused because the file system or the user's
+// NoSpace reports a write refused because the file system or the user's
 // quota has no space left.
-func noSpace(err error) bool {
+func NoSpace(err error) bool {
 	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT)
 }

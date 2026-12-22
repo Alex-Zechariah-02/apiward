@@ -10,6 +10,6 @@
 // disk runs low (or, under the opt-in refuse mode, never, and a full log
 // folder refuses records). A full disk first releases a reserve file; a
 // failed sync replaces the active file; protected admission stops only while
-// no record can be stored. It imports only fault and filecheck. The request
-// pipeline, the controller and the operator commands write to it.
+// no record can be stored. The request pipeline, the controller and the
+// operator commands write to it.
 package audit

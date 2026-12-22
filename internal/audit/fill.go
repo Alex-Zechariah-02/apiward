@@ -12,11 +12,18 @@ package audit
 import (
 	"errors"
 	"os"
+	"runtime"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 const fillStep = 1 << 20
+
+// prefillSupported reports whether zero-filling ahead of the writer pays:
+// only Linux's fdatasync leaves the file's size and allocation unchanged;
+// a zero-filled file showed no gain on other systems.
+const prefillSupported = runtime.GOOS == "linux"
 
 func (a *AuditLog) persist(data []byte) error {
 	end := a.size + int64(len(data))
@@ -26,7 +33,7 @@ func (a *AuditLog) persist(data []byte) error {
 		if err := a.reserve(end); err != nil {
 			return err
 		}
-		flush = syncData
+		flush = securitylog.SyncData
 	}
 	if err := fault.WriteAudit(a.file, data, a.size, func(file *os.File) error {
 		if err := flush(file); err != nil {
@@ -60,7 +67,7 @@ func (a *AuditLog) reserve(need int64) error {
 		}
 		at += int64(n)
 	}
-	if err := syncData(a.file); err != nil {
+	if err := securitylog.SyncData(a.file); err != nil {
 		return syncError{err}
 	}
 	a.filled = target

@@ -21,7 +21,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // errDown refuses a batch while the active file is being replaced; like a
@@ -122,7 +122,7 @@ func (a *AuditLog) reopen() error {
 		return err
 	}
 	a.fresh = true
-	if err := filecheck.SyncDir(filepath.Dir(a.path)); err != nil {
+	if err := securitylog.SyncDir(filepath.Dir(a.path)); err != nil {
 		return errors.Join(err, file.Close())
 	}
 	a.file, a.size, a.filled = file, 0, 0
@@ -142,13 +142,13 @@ func (a *AuditLog) setAside() error {
 		return err
 	}
 	if a.fresh {
-		return errors.Join(os.Remove(a.path), filecheck.SyncDir(filepath.Dir(a.path)))
+		return errors.Join(os.Remove(a.path), securitylog.SyncDir(filepath.Dir(a.path)))
 	}
 	rotated, err := a.freeName(time.Now())
 	if err != nil {
 		return err
 	}
-	if err := filecheck.Rename(a.path, rotated); err != nil {
+	if err := securitylog.Rename(a.path, rotated); err != nil {
 		return err
 	}
 	a.marker = filepath.Base(rotated)

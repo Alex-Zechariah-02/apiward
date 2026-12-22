@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
-	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -210,7 +209,7 @@ func (r *archiver) archive(f securitylog.File) error {
 		return err
 	}
 	r.log.liveChanged()
-	return filecheck.SyncDir(r.live)
+	return securitylog.SyncDir(r.live)
 }
 
 // record writes e through the writer and waits until it is synced. The
