@@ -13,24 +13,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
-// Refusal codes the data plane answers and records, shared by the request
-// pipeline, the access checker and the monitor's replay of recorded requests.
-const (
-	CodeBadRequest      = "bad_request"
-	CodeUnavailable     = "gateway_unavailable"
-	CodeNotFound        = "not_found"
-	CodeMethod          = "method_not_allowed"
-	CodeAddress         = "address_not_allowed"
-	CodeForbidden       = "forbidden"
-	CodeUnauthenticated = "unauthenticated"
-	// CodeBlocked refuses an account on the blocked list.
-	CodeBlocked   = "account_blocked"
-	CodePreflight = "cors_preflight"
-	CodeCORS      = "cors_refused"
-	// CodeNotCanonical refuses a rewritten path that is not canonical.
-	CodeNotCanonical = "path_not_canonical"
-)
-
 // Bounds of the host and headers a question may give: a host name with a
 // port, and as many headers as conditions allow, each as long as one.
 const (
@@ -146,8 +128,8 @@ func Unchecked() []string {
 // is on the blocked list; it is asked only for a protected operation.
 func (g *Generation) Decide(q Question, blocked func() bool) Answer {
 	answer := Answer{Roles: []string{}, Ignored: []string{}, NotChecked: []string{uncheckedAddress, uncheckedRate, uncheckedBody}}
-	refuse := func(check, code string) Answer {
-		answer.Check, answer.Code = check, code
+	refuse := func(check string, code Code) Answer {
+		answer.Check, answer.Code = check, code.String()
 		return answer
 	}
 	_, rule, code := g.Route(q.path, q.method, q.inbound)
@@ -175,8 +157,8 @@ func (g *Generation) Decide(q Question, blocked func() bool) Answer {
 		// As the request handler reads it: any reason but a block is the role check's.
 		switch reason {
 		case "":
-		case CodeBlocked:
-			return refuse(checkBlocked, reason)
+		case CodeBlocked.String():
+			return refuse(checkBlocked, CodeBlocked)
 		default:
 			return refuse(checkRole, CodeForbidden)
 		}
@@ -193,7 +175,7 @@ func (g *Generation) Decide(q Question, blocked func() bool) Answer {
 // no target matches the path, "method_not_allowed" when the target has no
 // operation for the method (t is then set, for its Allow header), and empty
 // when rule is selected.
-func (g *Generation) Route(path, method string, in Inbound) (t *target, rule *Rule, code string) {
+func (g *Generation) Route(path, method string, in Inbound) (t *target, rule *Rule, code Code) {
 	t, rule = g.Match(path, method, in)
 	switch {
 	case t == nil:
@@ -201,7 +183,7 @@ func (g *Generation) Route(path, method string, in Inbound) (t *target, rule *Ru
 	case rule == nil:
 		return t, nil, CodeMethod
 	}
-	return t, rule, ""
+	return t, rule, CodeNone
 }
 
 // Admit is the request order's permission decision for an operation that
@@ -212,7 +194,7 @@ func (g *Generation) Route(path, method string, in Inbound) (t *target, rule *Ru
 func (g *Generation) Admit(asserted []string, rule *Rule, blocked func() bool) (roles, ignored []string, reason string) {
 	roles, ignored, reason = g.Authorise(asserted, rule)
 	if blocked() {
-		return roles, ignored, CodeBlocked
+		return roles, ignored, CodeBlocked.String()
 	}
 	return roles, ignored, reason
 }

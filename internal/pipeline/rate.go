@@ -64,7 +64,7 @@ func (h *Handler) admitRate(q *request, stage int, key counterKey, rule *compile
 	case rateExceeded:
 		q.w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
 		q.event.Reason = "quota_exceeded"
-		q.reject(stage, http.StatusTooManyRequests, "rate_limited")
+		q.reject(stage, http.StatusTooManyRequests, compile.CodeRateLimited)
 		return false
 	case rateNoCapacity:
 		q.event.Reason = "rate_capacity"

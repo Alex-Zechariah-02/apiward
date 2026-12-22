@@ -16,15 +16,11 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 )
 
-// Codes and reasons the pipeline writes in more than one place.
+// Reasons the pipeline writes in more than one place.
 const (
-	codeInternal         = "internal_error"
-	codeTooLarge         = "payload_too_large"
-	unsupportedMediaType = "unsupported_media_type"
-	upstreamBusy         = "upstream_busy"
-	reasonPeer           = "invalid_peer_address"
-	reasonTooLarge       = "too_large"
-	reasonRead           = "read_failed"
+	reasonPeer     = "invalid_peer_address"
+	reasonTooLarge = "too_large"
+	reasonRead     = "read_failed"
 )
 
 // request tracks one request through the stages for its security event.
@@ -63,15 +59,15 @@ const (
 
 func (q *request) pass(stage int) { q.event.Stages[stage] = audit.StagePass }
 
-func (q *request) reject(stage int, status int, code string) {
-	q.refuse(stage, audit.StageReject, status, code, code)
+func (q *request) reject(stage int, status int, code compile.Code) {
+	q.refuse(stage, audit.StageReject, status, code.String(), code.String())
 }
 
 // fail ends the request at stage with 503 gateway_unavailable because a
 // module failed; reason names the module and says why, without request data,
 // and is what the record keeps as its error.
 func (q *request) fail(stage int, reason string) {
-	q.refuse(stage, audit.StageFail, http.StatusServiceUnavailable, compile.CodeUnavailable, reason)
+	q.refuse(stage, audit.StageFail, http.StatusServiceUnavailable, compile.CodeUnavailable.String(), reason)
 }
 
 // refuse records the stage result and the refusal, then answers with code.
@@ -103,13 +99,13 @@ func budgetedRefusal(stage, status int) bool {
 // summarise refuses at INGRESS a request no policy can act on. The security
 // log counts it under reason in its next ingress summary instead of keeping
 // a record of its own, so a flood of such requests costs no record each.
-func (q *request) summarise(reason string, status int, code string) {
+func (q *request) summarise(reason string, status int, code compile.Code) {
 	q.event.Reason = reason
-	q.settle(audit.StageIngress, audit.StageReject, status, code)
+	q.settle(audit.StageIngress, audit.StageReject, status, code.String())
 	q.audit.Summarise(reason, q.event.ClientAddress)
 	q.event.Time = time.Now().UTC()
 	q.outcome = outcomeRecorded
-	q.answer(status, code)
+	q.answer(status, code.String())
 }
 
 // settle completes the event of a refused request.
@@ -166,9 +162,9 @@ func (q *request) linger(control *http.ResponseController) {
 // forwarded records the outcome of a request that was handed to the
 // forwarder. The outcome record keeps the stage results, so security-log
 // views of the forward carry them.
-func (q *request) forwarded(status int, decision, code string) {
+func (q *request) forwarded(status int, decision string, code compile.Code) {
 	q.event.Kind, q.event.Stage = audit.RequestForwarded, audit.StageName(audit.StageForward)
-	q.event.Decision, q.event.Status, q.event.Error = decision, status, code
+	q.event.Decision, q.event.Status, q.event.Error = decision, status, code.String()
 	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
 	q.event.Time = q.audit.Record(q.event)
 	q.outcome = outcomeRecorded
@@ -189,9 +185,9 @@ func (q *request) answerPreflight(allowed bool) {
 // itself at ROUTE, with whatever headers the caller set: a CORS preflight or
 // one whose Max-Forwards is 0. It is never forwarded. A refused preflight
 // takes its record from the client address's refusal budget.
-func (q *request) answered(decision, code, result string) {
+func (q *request) answered(decision string, code compile.Code, result string) {
 	q.event.Kind, q.event.Stage, q.event.Status = "request.preflight", audit.StageName(audit.StageRoute), http.StatusNoContent
-	q.event.Decision, q.event.Error, q.event.Stages[audit.StageRoute] = decision, code, result
+	q.event.Decision, q.event.Error, q.event.Stages[audit.StageRoute] = decision, code.String(), result
 	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
 	if result == audit.StageReject {
 		q.event.Time = q.audit.RecordRefusal(q.event)
@@ -223,9 +219,9 @@ func (q *request) recoverPanic() {
 		panic(http.ErrAbortHandler)
 	}
 	q.event.Kind, q.event.Decision = audit.RequestRejected, audit.DecisionFailed
-	q.event.Status, q.event.Error, q.event.Reason = http.StatusInternalServerError, codeInternal, codeInternal
+	q.event.Status, q.event.Error, q.event.Reason = http.StatusInternalServerError, compile.CodeInternal.String(), compile.CodeInternal.String()
 	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
 	q.event.Time = q.audit.Record(q.event)
 	q.observations.Record(q.event)
-	writeError(q.w, http.StatusInternalServerError, codeInternal, q.event.RequestID)
+	writeError(q.w, http.StatusInternalServerError, compile.CodeInternal.String(), q.event.RequestID)
 }

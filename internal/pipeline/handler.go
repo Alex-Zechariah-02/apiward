@@ -56,7 +56,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// excess load costs as little as possible.
 	if !reserve(&h.inFlight, h.maxInFlight) {
 		RetrySoon(w)
-		q.summarise("overloaded", http.StatusServiceUnavailable, "overloaded")
+		q.summarise(compile.CodeOverloaded.String(), http.StatusServiceUnavailable, compile.CodeOverloaded)
 		return
 	}
 	defer h.inFlight.Add(-1)
@@ -109,7 +109,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the global ceiling; it reports whether the request goes on.
 func (h *Handler) receive(q *request, r *http.Request) ([]byte, bool) {
 	if reason := h.ingressRefusal(r); reason == reasonTooLarge {
-		q.summarise(reason, http.StatusRequestEntityTooLarge, codeTooLarge)
+		q.summarise(reason, http.StatusRequestEntityTooLarge, compile.CodeTooLarge)
 		return nil, false
 	} else if reason != "" {
 		q.summarise(reason, http.StatusBadRequest, compile.CodeBadRequest)
@@ -178,7 +178,7 @@ func (h *Handler) route(q *request, r *http.Request, g *compile.Generation, path
 	if r.Method == http.MethodOptions {
 		parsed, err := parseMaxForwards(r)
 		if err != nil {
-			q.event.Reason = "max_forwards"
+			q.event.Reason = compile.CodeHops.String()
 			q.reject(audit.StageRoute, http.StatusBadRequest, compile.CodeBadRequest)
 			return "", nil, maxForwards{}, false
 		}
@@ -247,9 +247,9 @@ func (h *Handler) identify(q *request, r *http.Request, g *compile.Generation, r
 	q.event.Roles, q.event.IgnoredRoles = roles, ignored
 	switch reason {
 	case "":
-	case compile.CodeBlocked:
+	case compile.CodeBlocked.String():
 		q.event.Reason = reason
-		q.reject(audit.StageRBAC, http.StatusForbidden, reason)
+		q.reject(audit.StageRBAC, http.StatusForbidden, compile.CodeBlocked)
 		return nil, false
 	default:
 		q.event.Reason = reason

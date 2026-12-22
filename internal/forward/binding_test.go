@@ -105,7 +105,7 @@ func TestUnusableBindingSendsNothing(t *testing.T) {
 		rec := httptest.NewRecorder()
 		err := p.Forward(rec, r.WithContext(tc.value(r.Context())))
 		status, code := ForwardFailure(err)
-		if status != http.StatusServiceUnavailable || code != "gateway_unavailable" || FailureReason(err) != "not_sent" || rec.Body.Len() != 0 || len(rec.Header()) != 0 {
+		if status != http.StatusServiceUnavailable || code.String() != "gateway_unavailable" || FailureReason(err) != "not_sent" || rec.Body.Len() != 0 || len(rec.Header()) != 0 {
 			t.Errorf("%s: %v maps to %d %s (%s), response %d %v", tc.name, err, status, code, FailureReason(err), rec.Code, rec.Header())
 		}
 	}

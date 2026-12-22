@@ -94,7 +94,7 @@ func checksFrom(event audit.Event) (CheckResults, bool) {
 			} else {
 				checks.Blocked, checks.Role = audit.StagePass, audit.StagePass
 			}
-		} else if event.Error == compile.CodeBlocked || event.Reason == compile.CodeBlocked || event.Error == compile.CodeUnavailable {
+		} else if event.Error == compile.CodeBlocked.String() || event.Reason == compile.CodeBlocked.String() || event.Error == compile.CodeUnavailable.String() {
 			checks.Blocked, checks.Role = rbac, audit.StageNotRun
 		} else {
 			checks.Blocked, checks.Role = audit.StagePass, rbac

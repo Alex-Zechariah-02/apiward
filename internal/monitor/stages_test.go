@@ -15,7 +15,7 @@ func TestStagesAreTheWireStages(t *testing.T) {
 	t.Parallel()
 	seen := map[string]bool{}
 	for _, name := range audit.StageNames() {
-		for _, code := range []string{"", compile.CodeBlocked} {
+		for _, code := range []string{"", compile.CodeBlocked.String()} {
 			got := stage(name, code)
 			if !slices.Contains(Stages(), got) {
 				t.Fatalf("stage(%q, %q) = %q, not one of Stages()", name, code, got)

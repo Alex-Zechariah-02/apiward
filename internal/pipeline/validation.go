@@ -17,7 +17,7 @@ import (
 // rejection is a request refused at a body or validation stage.
 type rejection struct {
 	status int
-	code   string
+	code   compile.Code
 	reason string
 }
 
@@ -65,7 +65,7 @@ func bufferBody(r *http.Request, maxBytes int64) ([]byte, *rejection) {
 		return nil, &rejection{http.StatusBadRequest, compile.CodeBadRequest, reasonRead}
 	}
 	if int64(len(body)) > maxBytes {
-		return nil, &rejection{http.StatusRequestEntityTooLarge, codeTooLarge, reasonTooLarge}
+		return nil, &rejection{http.StatusRequestEntityTooLarge, compile.CodeTooLarge, reasonTooLarge}
 	}
 	if body == nil {
 		body = []byte{}
@@ -88,13 +88,13 @@ func readBody(r *http.Request, body []byte, rule *compile.BodyRule) (any, *rejec
 	}
 	// bufferBody has already refused a body over the global ceiling.
 	if int64(len(body)) > rule.MaxBytes() {
-		return nil, &rejection{http.StatusRequestEntityTooLarge, codeTooLarge, reasonTooLarge}
+		return nil, &rejection{http.StatusRequestEntityTooLarge, compile.CodeTooLarge, reasonTooLarge}
 	}
 	if !policy.IsJSONMedia(r.Header.Values("Content-Type")) {
-		return nil, &rejection{http.StatusUnsupportedMediaType, unsupportedMediaType, "media_type"}
+		return nil, &rejection{http.StatusUnsupportedMediaType, compile.CodeMediaType, "media_type"}
 	}
 	if !policy.IdentityCoded(r.Header.Values("Content-Encoding")) {
-		return nil, &rejection{http.StatusUnsupportedMediaType, unsupportedMediaType, "content_encoding"}
+		return nil, &rejection{http.StatusUnsupportedMediaType, compile.CodeMediaType, "content_encoding"}
 	}
 	document, reason := policy.DecodeBounded(body, policy.MaxJSONDepth, policy.BodyValues(rule.MaxBytes()))
 	if reason != "" {

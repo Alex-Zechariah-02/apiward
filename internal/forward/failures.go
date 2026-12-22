@@ -12,21 +12,19 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 )
 
-const upstreamUnavailable = "upstream_unavailable"
-
 // ForwardFailure maps a forwarding failure to the gateway's answer: 504 when
 // the upstream timed out, 503 when no upstream could be used, and 502
 // otherwise.
-func ForwardFailure(err error) (int, string) {
+func ForwardFailure(err error) (int, compile.Code) {
 	switch {
 	case errors.Is(err, ErrUpstreamTimeout):
-		return http.StatusGatewayTimeout, "upstream_timeout"
+		return http.StatusGatewayTimeout, compile.CodeTimeout
 	case errors.Is(err, ErrNoUpstream):
 		return http.StatusServiceUnavailable, compile.CodeUnavailable
 	case errors.Is(err, errEjected):
-		return http.StatusServiceUnavailable, upstreamUnavailable
+		return http.StatusServiceUnavailable, compile.CodeUnreachable
 	}
-	return http.StatusBadGateway, upstreamUnavailable
+	return http.StatusBadGateway, compile.CodeUnreachable
 }
 
 // Delivery states what is known about whether an exchange reached an upstream

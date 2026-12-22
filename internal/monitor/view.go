@@ -204,7 +204,7 @@ func stage(recorded, code string) string {
 	case audit.StageName(audit.StageJWT):
 		return stageToken
 	case audit.StageName(audit.StageRBAC):
-		if code == compile.CodeBlocked {
+		if code == compile.CodeBlocked.String() {
 			return stageBlocked
 		}
 		return stagePermit

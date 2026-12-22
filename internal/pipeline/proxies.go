@@ -145,7 +145,7 @@ func (m maxForwards) apply(q *request, r *http.Request, allow string) bool {
 		return false
 	}
 	q.w.Header().Set("Allow", allow)
-	q.answered(audit.DecisionAllowed, "max_forwards", audit.StagePass)
+	q.answered(audit.DecisionAllowed, compile.CodeHops, audit.StagePass)
 	return true
 }
 

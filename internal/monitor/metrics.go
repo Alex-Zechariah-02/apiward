@@ -137,7 +137,7 @@ func codeLabel(code string) (label, moduleID string) {
 		if !found || !module.ValidID(id) {
 			id = policy.Unrouted
 		}
-		return compile.CodeUnavailable, id
+		return compile.CodeUnavailable.String(), id
 	}
 	if code == "" || token(code) {
 		return code, ""

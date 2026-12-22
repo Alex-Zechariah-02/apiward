@@ -207,7 +207,7 @@ func TestNativeForwardingFailureClassification(t *testing.T) {
 	for _, tc := range cases {
 		err := forward.ExchangeFailure(tc.err, tc.delivery)
 		status, code := forward.ForwardFailure(err)
-		if status != tc.status || code != tc.code || forward.FailureReason(err) != tc.reason || !errors.Is(err, tc.err) {
+		if status != tc.status || code.String() != tc.code || forward.FailureReason(err) != tc.reason || !errors.Is(err, tc.err) {
 			t.Errorf("%s: %v gives %d %s (%s), want %d %s (%s)", tc.name, err, status, code, forward.FailureReason(err), tc.status, tc.code, tc.reason)
 		}
 	}

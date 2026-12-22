@@ -59,7 +59,7 @@ func TestUpstreamThatStopsReadingTimesOut(t *testing.T) {
 	select {
 	case err := <-done:
 		status, code := ForwardFailure(err)
-		if !errors.Is(err, ErrUpstreamTimeout) || status != http.StatusGatewayTimeout || code != "upstream_timeout" || FailureReason(err) != "outcome_unknown" {
+		if !errors.Is(err, ErrUpstreamTimeout) || status != http.StatusGatewayTimeout || code.String() != "upstream_timeout" || FailureReason(err) != "outcome_unknown" {
 			t.Fatalf("%v maps to %d %s (%s)", err, status, code, FailureReason(err))
 		}
 	case <-time.After(10 * time.Second):

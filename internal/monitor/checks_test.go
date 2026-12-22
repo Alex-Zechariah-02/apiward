@@ -64,7 +64,7 @@ func TestViewCarriesChecksAndPolicy(t *testing.T) {
 			audit.StageCanonical: audit.StagePass, audit.StageRoute: audit.StagePass,
 			audit.StageAccess: audit.StagePass, audit.StageJWT: audit.StagePass,
 			audit.StageRBAC: audit.StageReject,
-		}), compile.CodeBlocked, compile.CodeBlocked, CheckResults{
+		}), compile.CodeBlocked.String(), compile.CodeBlocked.String(), CheckResults{
 			Ingress: audit.StagePass, Route: audit.StagePass, Access: audit.StagePass,
 			Token: audit.StagePass, Blocked: audit.StageReject, Role: audit.StageNotRun,
 			Rate: audit.StageNotRun, Validation: audit.StageNotRun, Record: audit.StageNotRun,
@@ -74,7 +74,7 @@ func TestViewCarriesChecksAndPolicy(t *testing.T) {
 			audit.StageCanonical: audit.StagePass, audit.StageRoute: audit.StagePass,
 			audit.StageAccess: audit.StagePass, audit.StageJWT: audit.StagePass,
 			audit.StageRBAC: audit.StageReject,
-		}), compile.CodeForbidden, "no_permit", CheckResults{
+		}), compile.CodeForbidden.String(), "no_permit", CheckResults{
 			Ingress: audit.StagePass, Route: audit.StagePass, Access: audit.StagePass,
 			Token: audit.StagePass, Blocked: audit.StagePass, Role: audit.StageReject,
 			Rate: audit.StageNotRun, Validation: audit.StageNotRun, Record: audit.StageNotRun,

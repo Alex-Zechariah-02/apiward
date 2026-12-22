@@ -87,6 +87,7 @@ func contractText() string {
 		values     []string
 	}{
 		{"unstoredReasons", "UnstoredReason", controller.UnstoredReasons()},
+		{"refusals", "Refusal", compile.Codes()},
 		{"limitKeys", "LimitKey", limitKeys()},
 		{"transitionKinds", "TransitionKind", store.Kinds()},
 		{"targetNouns", "TargetNoun", store.TargetNouns()},

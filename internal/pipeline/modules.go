@@ -91,7 +91,7 @@ func (h *Handler) runModules(q *request, r *http.Request, phase module.Phase, v 
 			q.event.Modules[c.ID] = audit.StagePass
 		case result.Refused():
 			q.event.Modules[c.ID] = audit.StageReject
-			q.reject(stage, result.Status(), result.Code())
+			q.refuse(stage, audit.StageReject, result.Status(), result.Code(), result.Code())
 			return false
 		default:
 			q.event.Modules[c.ID] = audit.StageFail

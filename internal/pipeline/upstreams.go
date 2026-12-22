@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 )
 
 // upstreamSlots counts the requests in flight to each upstream. An upstream
@@ -56,7 +57,7 @@ func (h *Handler) takeUpstream(q *request, upstream string) bool {
 		return true
 	}
 	RetrySoon(q.w)
-	q.event.Reason = upstreamBusy
-	q.reject(audit.StageAudit, http.StatusServiceUnavailable, upstreamBusy)
+	q.event.Reason = compile.CodeBusy.String()
+	q.reject(audit.StageAudit, http.StatusServiceUnavailable, compile.CodeBusy)
 	return false
 }

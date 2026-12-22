@@ -86,7 +86,7 @@ func TestInvalidCandidateLeavesStateUnchanged(t *testing.T) {
 	// malformed: it is refused before any transition is recorded.
 	malformed := `{"transition_id":"dup","expected_revision":1,"policy":{"schema_version":4,"schema_version":4,"profile":"core"}}`
 	reply := map[string]string{}
-	if code, body := e.AdminRaw(http.MethodPost, "/test/publish", malformed); code != http.StatusBadRequest || json.Unmarshal([]byte(body), &reply) != nil || reply["error"] != compile.CodeBadRequest {
+	if code, body := e.AdminRaw(http.MethodPost, "/test/publish", malformed); code != http.StatusBadRequest || json.Unmarshal([]byte(body), &reply) != nil || reply["error"] != compile.CodeBadRequest.String() {
 		t.Errorf("repeated member: %d %s", code, body)
 	}
 
@@ -100,7 +100,7 @@ func TestInvalidCandidateLeavesStateUnchanged(t *testing.T) {
 	// tested there.
 	provisional := `{"transition_id":"provisional","expected_revision":1,"provisional_seconds":60,"policy":` + string(gatewaytest.MustJSON(e.Policy(e.A, true))) + `}`
 	refusal := map[string]string{}
-	if code, body := e.AdminRaw(http.MethodPost, "/test/publish", provisional); code != http.StatusBadRequest || json.Unmarshal([]byte(body), &refusal) != nil || refusal["error"] != compile.CodeBadRequest {
+	if code, body := e.AdminRaw(http.MethodPost, "/test/publish", provisional); code != http.StatusBadRequest || json.Unmarshal([]byte(body), &refusal) != nil || refusal["error"] != compile.CodeBadRequest.String() {
 		t.Errorf("provisional publication through the hook: %d %s", code, body)
 	}
 

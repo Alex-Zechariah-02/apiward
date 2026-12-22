@@ -16,8 +16,8 @@ func TestModuleFailureLabelsValidIDs(t *testing.T) {
 		{"module Bad: x", "unknown"},
 	} {
 		label, module := codeLabel(tc.code)
-		if label != compile.CodeUnavailable || module != tc.module {
-			t.Errorf("%q: label %q module %q, want %q %q", tc.code, label, module, compile.CodeUnavailable, tc.module)
+		if label != compile.CodeUnavailable.String() || module != tc.module {
+			t.Errorf("%q: label %q module %q, want %q %q", tc.code, label, module, compile.CodeUnavailable.String(), tc.module)
 		}
 	}
 }

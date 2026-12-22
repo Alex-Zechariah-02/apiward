@@ -1,7 +1,7 @@
 // The gateway's request checks, in the fixed order it applies them, with one
 // vocabulary for their results and an explanation of each check.
 
-import type { Control, Decision, Permission, Stage, Unchecked } from './contract'
+import type { Control, Decision, Permission, Refusal, Stage, Unchecked } from './contract'
 import type { CheckResult, CheckResults } from './wire'
 
 export type { Decision, Stage }
@@ -150,10 +150,9 @@ export const uncheckedWords: Record<string, string> = {
   modules: "the endpoint's added checks, which run only on a real request",
 } satisfies Record<Unchecked, string>
 
-
 // Plain words for the gateway's refusal codes; the code stays one
-// hover away.
-const reasons: Record<string, string> = {
+// hover away. A module may answer a code of its own, which shows as it is.
+const reasons: Partial<Record<string, string>> = {
   bad_request: 'Request Refused by Validation',
   unauthenticated: 'Not Signed In or Token Not Accepted',
   forbidden: 'No Permission',
@@ -173,7 +172,10 @@ const reasons: Record<string, string> = {
   upstream_incomplete: 'Service Answer Cut Off; Outcome Unknown',
   internal_error: 'Gateway Error',
   path_not_canonical: 'Path Not in Canonical Form',
-}
+  overloaded: 'Gateway Busy; Request Not Sent',
+  upstream_busy: 'Service Busy; Request Not Sent',
+  max_forwards: 'Hop Limit Reached; Answered by the Gateway',
+} satisfies Record<Refusal, string>
 
 export function reasonOf(code: string | null): string {
   return code ? (reasons[code] ?? code) : 'Allowed'

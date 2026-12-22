@@ -89,11 +89,11 @@ func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule 
 		// the handler (writeError), which would leave the outcome unrecorded.
 		q.forwarded(status, audit.DecisionUpstream, code)
 		if !recorder.wrote {
-			writeError(w, status, code, q.event.RequestID)
+			writeError(w, status, code.String(), q.event.RequestID)
 		}
 		return
 	}
-	q.forwarded(recorder.status, audit.DecisionForwarded, "")
+	q.forwarded(recorder.status, audit.DecisionForwarded, compile.CodeNone)
 }
 
 // abandoned records a forward that ended in a panic, recovered as recovered.
@@ -105,7 +105,7 @@ func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule 
 // nothing was sent, and otherwise aborted the same way.
 func (q *request) abandoned(recovered any, recorder *statusRecorder) {
 	if recovered == nil || recovered == http.ErrAbortHandler {
-		q.forwarded(recorder.status, audit.DecisionUpstream, "upstream_incomplete")
+		q.forwarded(recorder.status, audit.DecisionUpstream, compile.CodeIncomplete)
 		if recovered != nil {
 			panic(recovered)
 		}
@@ -113,11 +113,11 @@ func (q *request) abandoned(recovered any, recorder *statusRecorder) {
 	}
 	slog.Error("panic in forwarder", "request_id", q.event.RequestID, "panic", fmt.Sprint(recovered), "stack", string(debug.Stack()))
 	if recorder.wrote {
-		q.forwarded(recorder.status, audit.DecisionFailed, codeInternal)
+		q.forwarded(recorder.status, audit.DecisionFailed, compile.CodeInternal)
 		panic(http.ErrAbortHandler)
 	}
-	q.forwarded(http.StatusInternalServerError, audit.DecisionFailed, codeInternal)
-	writeError(recorder.ResponseWriter, http.StatusInternalServerError, codeInternal, q.event.RequestID)
+	q.forwarded(http.StatusInternalServerError, audit.DecisionFailed, compile.CodeInternal)
+	writeError(recorder.ResponseWriter, http.StatusInternalServerError, compile.CodeInternal.String(), q.event.RequestID)
 }
 
 // upstreamMS is the upstream time the exchange bound to ctx measured, in

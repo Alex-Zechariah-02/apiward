@@ -5,6 +5,8 @@
 
 export const unstoredReasons = ['STORE_ERROR', 'UNAVAILABLE', 'AUDIT_UNAVAILABLE'] as const
 export type UnstoredReason = (typeof unstoredReasons)[number]
+export const refusals = ['bad_request', 'gateway_unavailable', 'not_found', 'method_not_allowed', 'address_not_allowed', 'forbidden', 'unauthenticated', 'account_blocked', 'cors_preflight', 'cors_refused', 'path_not_canonical', 'address_blocked', 'rate_limited', 'payload_too_large', 'unsupported_media_type', 'overloaded', 'upstream_busy', 'upstream_unavailable', 'upstream_timeout', 'upstream_incomplete', 'internal_error', 'max_forwards'] as const
+export type Refusal = (typeof refusals)[number]
 export const limitKeys = ['policy_bytes', 'temporary_rules', 'blocked_accounts', 'blocked_addresses', 'live_views', 'administrator_sessions', 'audit_files', 'audit_active_bytes', 'audit_archive_bytes', 'rate_counters', 'recent_requests'] as const
 export type LimitKey = (typeof limitKeys)[number]
 export const transitionKinds = ['account.block', 'account.unblock', 'address.block', 'address.unblock', 'admin.enrol', 'admin.password', 'candidate.create', 'candidate.withdraw', 'cpa.activate', 'cpa.confirm', 'cpa.rollback', 'cpa.timeout', 'genesis', 'keys.reload', 'operator.clock_reset', 'operator.disable', 'operator.enrol', 'operator.install', 'operator.migrate', 'operator.restore', 'publish', 'recovery_base', 'tpo.create', 'tpo.expire', 'tpo.revoke'] as const
