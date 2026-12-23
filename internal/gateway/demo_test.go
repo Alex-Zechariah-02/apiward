@@ -182,8 +182,10 @@ func TestNativeDemoCommands(t *testing.T) {
 			t.Fatalf("crashed demo leaked listener %s", addr)
 		}
 	}
-	if _, code := gatewaytest.DemoCommand(t, "run", "-dir", dir, "-gateway", filepath.Join(parent, "absent.exe"), "-services", gatewaytest.Binaries.Services, "-accounts", gatewaytest.Binaries.Accounts); code != 1 {
-		t.Fatal("partial demo startup did not report a failure")
+	// The gateway starts last, so an error that names it proves that the services ran before the cleanup.
+	absent := filepath.Join(parent, "absent.exe")
+	if output, code := gatewaytest.DemoCommand(t, "run", "-dir", dir, "-web", web, "-gateway", absent, "-services", gatewaytest.Binaries.Services, "-accounts", gatewaytest.Binaries.Accounts); code != 1 || !strings.Contains(output, absent) {
+		t.Fatalf("partial demo startup did not report the absent gateway: status %d\n%s", code, output)
 	}
 	for _, addr := range listeners {
 		if gatewaytest.Dialable(addr) {
