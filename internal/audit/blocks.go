@@ -229,7 +229,12 @@ func (p plainLog) End() (int64, error) { return End(p.File) }
 // OpenLog opens an audit file, plain or compressed, for reading at offsets.
 func OpenLog(path string) (LogReader, error) {
 	if strings.HasSuffix(path, securitylog.PackedSuffix) {
-		return openPacked(path)
+		packed, err := openPacked(path)
+		if err != nil {
+			// A nil *packedLog in a LogReader compares unequal to nil.
+			return nil, err
+		}
+		return packed, nil
 	}
 	file, err := OpenShared(path)
 	if err != nil {
