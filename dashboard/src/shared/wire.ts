@@ -56,13 +56,13 @@ export interface Traffic {
   allowed: number
   refused: number
   by_api: { api: string; total: number; allowed: number; refused: number; p50_ms: number; p95_ms: number }[]
-  refusal_reasons: { code: string; count: number }[]
+  refusal_reasons: { code: string; module?: string; count: number }[]
   per_second: { at: string; allowed: number; refused: number }[]
   // The busiest endpoints, who was refused most, the window before this one
   // (null when the gateway no longer holds all of it) and response time per
   // chart interval.
   by_operation?: { operation: string; api: string; total: number; allowed: number; refused: number; p50_ms: number; p95_ms: number }[]
-  top_refused?: { kind: 'account' | 'address'; id: string; refused: number; latest_code: string }[]
+  top_refused?: { kind: 'account' | 'address'; id: string; refused: number; latest_code: string; module?: string }[]
   previous?: { total: number; allowed: number; refused: number } | null
   latency?: { at: string; count: number; p50_ms: number; p95_ms: number }[]
   // The window is complete from covers_from; before it the gateway no
@@ -164,8 +164,8 @@ const decodeApiRow: Decoder<Traffic['by_api'][number]> = (raw) => {
 
 const decodeReasonRow: Decoder<Traffic['refusal_reasons'][number]> = (raw) => {
   if (!isRecord(raw)) return bad
-  const code = str(raw.code), count = num(raw.count)
-  return code !== undefined && count !== undefined ? ok({ code, count }) : bad
+  const code = str(raw.code), count = num(raw.count), module = optStr(raw.module)
+  return code !== undefined && count !== undefined && module.ok ? ok({ code, module: module.value, count }) : bad
 }
 
 const decodeSecondRow: Decoder<Traffic['per_second'][number]> = (raw) => {
@@ -185,8 +185,8 @@ const decodeOperationRow: Decoder<NonNullable<Traffic['by_operation']>[number]> 
 const decodeTopRefusedRow: Decoder<NonNullable<Traffic['top_refused']>[number]> = (raw) => {
   if (!isRecord(raw)) return bad
   const kind = raw.kind === 'account' || raw.kind === 'address' ? raw.kind : undefined
-  const id = str(raw.id), refused = num(raw.refused), latest_code = str(raw.latest_code)
-  return kind && id !== undefined && refused !== undefined && latest_code !== undefined ? ok({ kind, id, refused, latest_code }) : bad
+  const id = str(raw.id), refused = num(raw.refused), latest_code = str(raw.latest_code), module = optStr(raw.module)
+  return kind && id !== undefined && refused !== undefined && latest_code !== undefined && module.ok ? ok({ kind, id, refused, latest_code, module: module.value }) : bad
 }
 
 const decodeLatencyRow: Decoder<NonNullable<Traffic['latency']>[number]> = (raw) => {

@@ -27,7 +27,7 @@ What the gateway reports about its own traffic: the metrics listener, the Admin 
 ## Admin API reads
 
 - `GET /admin/health` needs no session; it answers `{"state"}` with `200` in normal, bootstrap and recovery mode, and `503` with `"unavailable"` otherwise.
-- `GET /admin/traffic?window=60|300|3600` summarises the window's requests; `covers_from` and `complete` say from when the answer holds every request.
+- `GET /admin/traffic?window=60|300|3600` summarises the window's requests; `covers_from` and `complete` say from when the answer holds every request. A refusal by an extension module is counted apart, with the ID of the module in `module`.
 - When the window has dropped requests from inside the time asked for, `complete` is `false` and `covers_from` is the oldest request kept; the Dashboard draws the seconds before it as no data.
 - `previous` (the window before) is `null` when the gateway no longer holds all of it.
 - `GET /admin/events` lists recent requests, newest first, filtered by `ref`, `subject`, `operation` and `decision` (any of the four decisions); `GET /admin/events/stream` streams them (Server-Sent Events).

@@ -5,6 +5,8 @@ package monitor
 import (
 	"slices"
 	"strings"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 )
 
 // TrafficGroup counts the requests of one API or one endpoint and keeps
@@ -28,6 +30,17 @@ func (g *TrafficGroup) Add(event *Entry) {
 	} else {
 		g.Refused++
 	}
+}
+
+// Refuser is the ID of the extension module that refused the request, or
+// empty: the first refusal ends a request, so at most one module has one.
+func (e *Entry) Refuser() string {
+	for id, result := range e.modules {
+		if result == audit.StageReject {
+			return id
+		}
+	}
+	return ""
 }
 
 // Percentiles returns the median and the 95th percentile of durations, which

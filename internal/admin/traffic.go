@@ -31,9 +31,12 @@ func windows() []int {
 	return []int{windowMinute, windowFive, windowHour}
 }
 
+// reason counts the refusals of one code. Module is the extension module that
+// chose the code, and is empty for the gateway's own refusals.
 type reason struct {
-	Code  string `json:"code"`
-	Count int    `json:"count"`
+	Code   string `json:"code"`
+	Module string `json:"module,omitempty"`
+	Count  int    `json:"count"`
 }
 
 type second struct {
@@ -47,6 +50,7 @@ type refusedBy struct {
 	ID         string `json:"id"`
 	Refused    int    `json:"refused"`
 	LatestCode string `json:"latest_code"`
+	Module     string `json:"module,omitempty"`
 }
 
 type totals struct {
@@ -93,7 +97,7 @@ func (s *Server) traffic(window int) summary {
 	apis := map[string]*monitor.TrafficGroup{}
 	operations := map[string]*monitor.TrafficGroup{}
 	refusers := map[string]*refusedBy{}
-	reasons := map[string]int{}
+	reasons := map[reason]int{}
 	seconds := map[int64]second{}
 	intervals := map[int64]interval{}
 	current, previous := totals{}, totals{}
@@ -148,7 +152,7 @@ func (s *Server) traffic(window int) summary {
 		sec.Refused++
 		seconds[at] = sec
 		if event.Code != "" {
-			reasons[event.Code]++
+			reasons[reason{Code: event.Code, Module: event.Refuser()}]++
 		}
 		kind, id := "address", event.ClientAddress
 		if event.Subject != "" {
@@ -156,7 +160,7 @@ func (s *Server) traffic(window int) summary {
 		}
 		key := kind + " " + id
 		if refusers[key] == nil {
-			refusers[key] = &refusedBy{Kind: kind, ID: id, LatestCode: event.Code}
+			refusers[key] = &refusedBy{Kind: kind, ID: id, LatestCode: event.Code, Module: event.Refuser()}
 		}
 		refusers[key].Refused++
 		return true
@@ -177,8 +181,11 @@ func (s *Server) traffic(window int) summary {
 	}
 	topRefused = monitor.TrafficTop(topRefused, func(e refusedBy) int { return e.Refused }, func(e refusedBy) string { return e.Kind + " " + e.ID }, monitor.TopLimit)
 	refusalReasons := []reason{}
-	for _, code := range slices.Sorted(maps.Keys(reasons)) {
-		refusalReasons = append(refusalReasons, reason{code, reasons[code]})
+	for _, entry := range slices.SortedFunc(maps.Keys(reasons), func(a, b reason) int {
+		return cmp.Or(strings.Compare(a.Code, b.Code), strings.Compare(a.Module, b.Module))
+	}) {
+		entry.Count = reasons[entry]
+		refusalReasons = append(refusalReasons, entry)
 	}
 	perSecond := []second{}
 	for _, at := range slices.Sorted(maps.Keys(seconds)) {

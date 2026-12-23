@@ -29,6 +29,23 @@ test.describe.serial('monitor reads', () => {
     await admin.unrouteAll({ behavior: 'ignoreErrors' })
   })
 
+  test('a refusal by an extension module keeps its own code beside a gateway refusal with the same code', async () => {
+    await go(admin, 'Changes')
+    await admin.route(/\/admin\/traffic\?/, async (route) => {
+      const reply = await route.fetch()
+      const body = await reply.json()
+      const refusal_reasons = [{ code: 'overloaded', count: 5 }, { code: 'overloaded', module: 'quota', count: 3 }]
+      const top_refused = [{ kind: 'account', id: 'cust-002', refused: 3, latest_code: 'overloaded', module: 'quota' }]
+      await route.fulfill({ response: reply, json: { ...body, refused: 8, refusal_reasons, top_refused } })
+    })
+    await go(admin, 'Live Traffic')
+    const lines = admin.getByRole('main').getByRole('listitem')
+    await expect(lines.filter({ hasText: 'Gateway Busy; Request Not Sent' })).toHaveText(/5$/)
+    await expect(lines.filter({ hasText: /^overloaded \(Module quota\)/ })).toHaveText(/3$/)
+    await expect(admin.getByRole('list', { name: 'Most Refused Accounts and Addresses' })).toContainText('overloaded (Module quota)')
+    await admin.unrouteAll({ behavior: 'ignoreErrors' })
+  })
+
   test('a request decided after the first read and before the stream subscribes still shows on Live Traffic', async () => {
     await go(admin, 'Changes')
     let release = () => {}

@@ -187,6 +187,12 @@ export function refusalOf({ code, modules }: Pick<RequestEvent, 'code' | 'module
   return code && Object.values(modules ?? {}).includes('REJECT') ? code : reasonOf(code)
 }
 
+// countedReason gives the reason of a group of refusals. The code of a module
+// stays as it is, with the ID of the module that chose it.
+export function countedReason(code: string | null, module?: string): string {
+  return code && module ? `${code} (Module ${module})` : reasonOf(code)
+}
+
 // The kinds of control the gateway reports as changed, in plain words. A
 // permit target is written "ROLE:operation".
 export const controlWords: Record<string, string> = {

@@ -7,7 +7,7 @@ import { AccountLink, XRef } from '../shared/links'
 import { Time } from '../shared/time'
 import { TrafficChart } from './chart'
 import type { Traffic } from '../shared/wire'
-import { reasonOf } from '../shared/checks'
+import { countedReason } from '../shared/checks'
 
 // Change states a figure against the window before, in words and an arrow,
 // so it never depends on colour alone.
@@ -94,7 +94,7 @@ function RefusalsCard({ traffic }: { traffic: Traffic }) {
                         <code>{r.id}</code>
                       )}
                       <span className="cell-sub">
-                        {r.kind === 'account' ? 'Account' : 'Client address'} · <span title={r.latest_code}>{reasonOf(r.latest_code || null)}</span>
+                        {r.kind === 'account' ? 'Account' : 'Client address'} · <span title={r.latest_code}>{countedReason(r.latest_code || null, r.module)}</span>
                       </span>
                     </span>
                     <span className="num">{r.refused.toLocaleString()}</span>
@@ -151,9 +151,9 @@ function Reasons({ traffic }: { traffic: Traffic }) {
   return (
     <ul className="reasons">
       {traffic.refusal_reasons.map((r) => (
-        <li key={r.code}>
+        <li key={`${r.code} ${r.module ?? ''}`}>
           <span className="reason-name" title={r.code}>
-            {reasonOf(r.code)}
+            {countedReason(r.code, r.module)}
           </span>
           <span className="num">{r.count}</span>
           <svg className="reason-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true">

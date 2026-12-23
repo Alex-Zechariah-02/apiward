@@ -7,7 +7,7 @@ import { useResource } from '../shared/hooks'
 import { maxTrafficWindow, trafficWindows, type TrafficWindow } from '../monitor/summary'
 import { age, gatewayNow, staleAfterMs, Time, useNow } from '../shared/time'
 import { Confirm } from '../shared/dialogs'
-import { reasonOf, controlWords } from '../shared/checks'
+import { countedReason, controlWords } from '../shared/checks'
 import { decodeTraffic, type Traffic } from '../shared/wire'
 
 // trafficWindow is the smallest traffic window, in seconds, that reaches back
@@ -85,7 +85,7 @@ function TrafficFigures({ traffic, activatedAt, now }: { traffic: Traffic; activ
       </p>
       {traffic.refusal_reasons.length > 0 ? (
         <p className="hint">
-          Refused in the {windowWords}: {traffic.refusal_reasons.map((r) => `${reasonOf(r.code)} ${r.count}`).join(' · ')}
+          Refused in the {windowWords}: {traffic.refusal_reasons.map((r) => `${countedReason(r.code, r.module)} ${r.count}`).join(' · ')}
         </p>
       ) : null}
     </>
