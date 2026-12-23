@@ -64,7 +64,7 @@ func TestSecurityLogSearch(t *testing.T) {
 	writeAuditFile(t, active, 9, 12, `{"event_id":"e-13","kind":"request.forw`+strings.Repeat("\x00", 1<<20))
 	// Each file starts with the record naming the file rotated before it.
 	// audit.log.4 is gone from the middle: missing; the oldest file's
-	// predecessor (.1) is never checked.
+	// predecessor (.1) is never named missing.
 	for name, previous := range map[string]string{"audit.log": "audit.log.4", "audit.log.3": "audit.log.2", "audit.log.2": "audit.log.1"} {
 		path := filepath.Join(dir, name)
 		content, err := os.ReadFile(path)

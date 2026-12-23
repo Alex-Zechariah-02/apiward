@@ -3,12 +3,16 @@
 package monitor
 
 import (
+	"bytes"
+	"compress/gzip"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -75,6 +79,30 @@ func rotate(active string, n int) error {
 	}
 	marker := `{"event_id":"rotation","kind":"audit.rotated","file":"` + name + `"}` + "\n"
 	return os.WriteFile(active, []byte(marker), 0o600)
+}
+
+// pack writes path's content to path.gz as the one-member format a packed
+// audit file keeps: the AW extra field holds the member's compressed
+// length, which lands at bytes 16-19 once the member's size is known.
+func pack(t *testing.T, path string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	zw := gzip.NewWriter(&out)
+	zw.Extra = []byte("AW\x04\x00\x00\x00\x00\x00")
+	if _, err := zw.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	binary.LittleEndian.PutUint32(out.Bytes()[16:20], uint32(out.Len()))
+	if err := os.WriteFile(path+securitylog.PackedSuffix, out.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestLogFilesFollowsRepeatedRotations(t *testing.T) {
@@ -167,5 +195,78 @@ func TestSecurityLogScanKeepsOpenedIdentity(t *testing.T) {
 	rest, err := Search(t.Context(), []string{active, active + ".1"}, result.Next, Query{}, 100, PageScan)
 	if err != nil || !slices.Equal(refsOf(rest.Items), []string{"1"}) || rest.Next != nil {
 		t.Fatalf("resumed records = %v, next %v, error %v", refsOf(rest.Items), rest.Next, err)
+	}
+}
+
+// The archiver packing the oldest file while the folder is listed gives a
+// listing that names neither copy; the next listing finds the packed copy.
+func TestLogFilesFindsAPackedOldestFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	active := filepath.Join(dir, "audit.log")
+	at := time.Date(2026, 12, 20, 9, 15, 4, 0, time.UTC)
+	oldest := securitylog.RotatedName(active, at)
+	newer := securitylog.RotatedName(active, at.Add(time.Hour))
+	writeAuditFile(t, oldest, 1, 2, "")
+	writeAuditFile(t, newer, 3, 4, "")
+	writeAuditFile(t, active, 5, 6, "")
+	// Each file starts with the record naming the file rotated before it.
+	for path, previous := range map[string]string{active: filepath.Base(newer), newer: filepath.Base(oldest)} {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := `{"event_id":"rotation","kind":"audit.rotated","file":"` + previous + `"}` + "\n"
+		if err := os.WriteFile(path, append([]byte(head), content...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	packed := false
+	list := func() ([]securitylog.File, error) {
+		rotated, err := audit.RotatedFiles(active, "")
+		if err != nil || packed {
+			return rotated, err
+		}
+		packed = true
+		pack(t, oldest)
+		if err := os.Remove(oldest); err != nil {
+			return nil, err
+		}
+		// The listing taken mid-move names neither copy.
+		return rotated[1:], nil
+	}
+	files, missing, err := logFiles(active, list)
+	want := []string{active, newer, oldest + securitylog.PackedSuffix}
+	if err != nil || !slices.Equal(files, want) || len(missing) != 0 {
+		t.Fatalf("packed oldest: files %v, missing %v, error %v", files, missing, err)
+	}
+	result, err := Search(t.Context(), files, nil, Query{}, 100, PageScan)
+	if err != nil || !slices.Equal(refsOf(result.Items), []string{"6", "5", "4", "3", "2", "1"}) {
+		t.Fatalf("packed oldest records = %v, error %v", refsOf(result.Items), err)
+	}
+}
+
+// An oldest file that cannot be read stays listed; the scan reports it.
+func TestLogFilesLeavesADamagedOldestFileToTheScan(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	active := filepath.Join(dir, "audit.log")
+	oldest := securitylog.RotatedName(active, time.Date(2026, 12, 20, 9, 15, 4, 0, time.UTC))
+	damaged := oldest + securitylog.PackedSuffix
+	if err := os.WriteFile(damaged, []byte("not gzip"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeAuditFile(t, active, 1, 2, "")
+	content, err := os.ReadFile(active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := `{"event_id":"rotation","kind":"audit.rotated","file":"` + filepath.Base(oldest) + `"}` + "\n"
+	if err := os.WriteFile(active, append([]byte(head), content...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	files, missing, err := LogFiles(active, "")
+	if err != nil || !slices.Equal(files, []string{active, damaged}) || len(missing) != 0 {
+		t.Fatalf("damaged oldest: files %v, missing %v, error %v", files, missing, err)
 	}
 }

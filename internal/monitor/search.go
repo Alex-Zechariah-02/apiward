@@ -132,10 +132,12 @@ func (q Query) matches(view RequestView) bool {
 // from the newest down. missing names rotated files no longer present: each
 // file starts with an audit.rotated record naming the file rotated before
 // it, and a named file in neither folder, under either name, is missing
-// unless a tombstone says it was evicted. The oldest file's predecessor is
-// not checked: the oldest files are evicted, or moved away by an operator.
-// A file gone since it was listed is skipped; any other failure to read a
-// first record is returned. The list stays bounded by the files present.
+// unless a tombstone says it was evicted. An absent predecessor of the
+// oldest file repeats the listing and is never named missing: the oldest
+// files are evicted, or moved away by an operator. A file gone since it was
+// listed is skipped; any other failure to read a first record is returned,
+// except the oldest file's, which the scan reports. The list stays bounded
+// by the files present.
 // A listing that changes while it is checked is taken again, up to
 // maxListings times: a log still moving fails the search with errRotating
 // rather than naming a present file as missing.
@@ -176,11 +178,10 @@ func logFiles(active string, list func() ([]securitylog.File, error)) (files, mi
 		missing = []string{}
 		recheck := false
 		for i, path := range files {
-			if i > 0 && i == len(files)-1 {
-				break
-			}
+			oldest := i > 0 && i == len(files)-1
 			head, err := firstRecord(path)
-			if errors.Is(err, os.ErrNotExist) {
+			// The scan reports an unreadable oldest file when the scan reaches the file.
+			if errors.Is(err, os.ErrNotExist) || err != nil && oldest {
 				recheck = true
 				continue
 			}
