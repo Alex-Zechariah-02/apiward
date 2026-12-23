@@ -9,14 +9,17 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
 // The path is part of the signed assertion, so a longer path makes a
 // longer assertion. Probe GET /orders/detail/ plus n letters x: an answer
-// of Orders carries X-Service (404, no such order), Orders' own assertion
-// refusal would be a 401, and the gateway's refusal carries no X-Service.
-// A binary search finds the greatest n Orders answers: under 4096, and
-// refused by the gateway at n+1.
+// of Orders carries X-Service (404, no such order) and Orders' own
+// assertion refusal would be a 401. A binary search finds the greatest n
+// Orders answers: under 4096. At n+1 the gateway itself answers 400 with
+// the reason assertion_too_large recorded; the refusal carries no
+// X-Service and Orders gets no request.
 func TestFetchAcceptsEachAssertionSize(t *testing.T) {
 	// Serial: the demo stack listens on fixed ports.
 	s := startFetchStack(t)
@@ -25,6 +28,9 @@ func TestFetchAcceptsEachAssertionSize(t *testing.T) {
 		t.Helper()
 		response, _ := s.e.Exchange("GET", "/orders/detail/"+strings.Repeat("x", n), "application/json", "", "Authorization", "Bearer "+token)
 		if response.Header.Get("X-Service") != "orders" {
+			if response.StatusCode != http.StatusBadRequest {
+				t.Fatalf("the gateway answered %d for n=%d, want 400", response.StatusCode, n)
+			}
 			return false
 		}
 		if response.StatusCode == http.StatusUnauthorized {
@@ -50,8 +56,18 @@ func TestFetchAcceptsEachAssertionSize(t *testing.T) {
 	if low >= 4096 {
 		t.Fatalf("Orders answered n=%d; the gateway refused no size", low)
 	}
-	if probe(low + 1) {
-		t.Fatalf("Orders answered n=%d, one past the greatest it accepts", low+1)
+	count := s.receiptCount(1)
+	response, _ := s.call("GET", "/orders/detail/"+strings.Repeat("x", low+1), "", token, http.StatusBadRequest)
+	if response.Header.Get("X-Service") != "" || s.receiptCount(1) != count {
+		t.Fatalf("n=%d reached Orders", low+1)
+	}
+	ref := response.Header.Get("X-Request-Id")
+	events := s.e.EventsWhen(func(events []map[string]any) bool {
+		return gatewaytest.FindEvent(events, "request.rejected", ref) != nil
+	})
+	rejected := gatewaytest.FindEvent(events, "request.rejected", ref)
+	if rejected == nil || rejected["reason"] != "assertion_too_large" || rejected["stage"] != "BIND" {
+		t.Fatalf("n=%d refusal record %v", low+1, rejected)
 	}
 	s.stop(token)
 }
