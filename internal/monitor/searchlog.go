@@ -34,7 +34,8 @@ func plainName(path string) string {
 // changes during a round or a listed file is gone when the scan opens it. The
 // rounds share the scan bytes, and no round starts without any left. A name
 // that vanished and that the last listing does not hold is missing. An absent
-// active file starts no new round and is missing too.
+// active file starts no new round and is missing too. A repeated round whose
+// cursor did not move ends the search with errRotating.
 func searchLog(ctx context.Context, active string, list func() (files, missing []string, err error), start *Cursor, query Query, limit int, scan int64) (Result, error) {
 	// An active file not yet created compares as the empty ID.
 	id := func() (string, error) {
@@ -45,7 +46,7 @@ func searchLog(ctx context.Context, active string, list func() (files, missing [
 		return head.ID, err
 	}
 	var gone []string
-	for range maxListings {
+	for round := range maxListings {
 		before, err := id()
 		if err != nil {
 			return Result{}, err
@@ -69,6 +70,9 @@ func searchLog(ctx context.Context, active string, list func() (files, missing [
 			}
 			gone = append(gone, result.Missing...)
 			continue
+		}
+		if round > 0 && start != nil && result.Next != nil && start.First == result.Next.First && start.Offset == result.Next.Offset {
+			return Result{}, errRotating
 		}
 		for _, name := range gone {
 			listed := slices.ContainsFunc(files, func(path string) bool { return plainName(path) == plainName(name) })

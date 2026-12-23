@@ -111,6 +111,34 @@ func TestSearchLogStopsWithoutBudget(t *testing.T) {
 	}
 }
 
+// A discarded round that leaves a byte or two of budget can bring back the
+// cursor the search started from; that answer would repeat forever, so a
+// repeated round whose cursor did not move ends with errRotating.
+func TestSearchLogStopsWhenTheCursorStays(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	active := filepath.Join(dir, "audit.log")
+	writeAuditFile(t, active+".1", 1, 2, "")
+	writeAuditFile(t, active, 3, 4, "")
+	first, err := Search(t.Context(), []string{active + ".1"}, nil, Query{}, 1, PageScan)
+	if err != nil || first.Next == nil {
+		t.Fatalf("first page: %+v, %v", first.Next, err)
+	}
+	moved := false
+	list := func() ([]string, []string, error) {
+		files, missing, err := LogFiles(active, "")
+		if err != nil || moved {
+			return files, missing, err
+		}
+		moved = true
+		return files, missing, rotate(active, 2)
+	}
+	result, err := searchLog(t.Context(), active, list, first.Next, Query{}, 100, first.Next.Offset+1)
+	if !errors.Is(err, errRotating) {
+		t.Fatalf("repeated round with a stationary cursor: %+v, %v", result, err)
+	}
+}
+
 // A log without an active file, as while its disk is full, still answers from
 // the rotated files and names the active one as missing.
 func TestSearchLogAnswersWithoutActiveFile(t *testing.T) {

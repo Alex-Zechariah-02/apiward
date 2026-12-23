@@ -133,17 +133,18 @@ func (q Query) matches(view RequestView) bool {
 // file starts with an audit.rotated record naming the file rotated before
 // it, and a named file in neither folder, under either name, is missing
 // unless a tombstone says it was evicted. An absent predecessor of the
-// oldest file repeats the listing and is never named missing: the oldest
-// files are evicted, or moved away by an operator. A file gone since it was
-// listed is skipped; any other failure to read a first record is returned,
-// except the oldest file's, which the scan reports. The list stays bounded
-// by the files present.
+// oldest file repeats the listing and is never named missing — the oldest
+// files are evicted, or moved away by an operator — unless an archive
+// folder cannot be listed, which makes it missing: its own files may be
+// there. A file gone since it was listed is skipped; any other failure to
+// read a first record is returned, except the oldest file's, which the
+// scan reports. The list stays bounded by the files present.
 // A listing that changes while it is checked is taken again, up to
 // maxListings times: a log still moving fails the search with errRotating
 // rather than naming a present file as missing.
 func LogFiles(active, archive string) (files, missing []string, err error) {
-	return logFiles(active, func() ([]securitylog.File, error) {
-		return audit.RotatedFiles(active, archive)
+	return logFiles(active, func() (audit.Listing, error) {
+		return audit.ListFiles(active, archive)
 	})
 }
 
@@ -154,17 +155,17 @@ const maxListings = 8
 // errRotating ends a search whose audit files moved at every listing.
 var errRotating = errors.New("security log files moved during every listing")
 
-func logFiles(active string, list func() ([]securitylog.File, error)) (files, missing []string, err error) {
+func logFiles(active string, list func() (audit.Listing, error)) (files, missing []string, err error) {
 	var rotated []securitylog.File
 	for attempt := range maxListings {
-		next, err := list()
+		found, err := list()
 		if err != nil {
 			return nil, nil, err
 		}
-		if attempt > 0 && slices.Equal(rotated, next) {
+		if attempt > 0 && slices.Equal(rotated, found.Files) {
 			return files, missing, nil
 		}
-		rotated = next
+		rotated = found.Files
 		evicted, err := audit.Tombstones(active)
 		if err != nil {
 			return nil, nil, err
@@ -195,7 +196,7 @@ func logFiles(active string, list func() ([]securitylog.File, error)) (files, mi
 				continue
 			}
 			recheck = true
-			if i < len(files)-1 {
+			if i < len(files)-1 || found.Unlisted != nil {
 				missing = append(missing, head.File)
 			}
 		}

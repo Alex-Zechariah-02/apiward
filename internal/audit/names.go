@@ -50,26 +50,27 @@ func CheckName(active string) error {
 // Between copies in the same format, the live one takes precedence.
 // An archive folder that cannot be listed adds nothing: the archiver's probe marks it unavailable.
 func RotatedFiles(active, archive string) ([]securitylog.File, error) {
-	found, err := listFiles(active, archive)
+	found, err := ListFiles(active, archive)
 	if err != nil {
 		return nil, err
 	}
-	return found.files, nil
+	return found.Files, nil
 }
 
-// listing is the rotated files of a log, and unlisted, the error that kept
-// an existing archive folder from being listed (its files are then missing).
-type listing struct {
-	files    []securitylog.File
-	unlisted error
+// Listing is the rotated files of a log and, in Unlisted, the error that
+// kept an existing archive folder from being listed (its files are then
+// missing).
+type Listing struct {
+	Files    []securitylog.File
+	Unlisted error
 }
 
-// listFiles is RotatedFiles that also reports an unlisted archive folder.
-func listFiles(active, archive string) (listing, error) {
+// ListFiles is RotatedFiles that also reports an unlisted archive folder.
+func ListFiles(active, archive string) (Listing, error) {
 	live := filepath.Dir(active)
 	files, err := securitylog.Scan(live, active)
 	if err != nil {
-		return listing{}, err
+		return Listing{}, err
 	}
 	var unlisted error
 	if archive != "" {
@@ -108,7 +109,7 @@ func listFiles(active, archive string) (listing, error) {
 			listed = append(listed, f)
 		}
 	}
-	return listing{files: listed, unlisted: unlisted}, nil
+	return Listing{Files: listed, Unlisted: unlisted}, nil
 }
 
 // sameContent reports whether two files of one plain name hold the same
@@ -130,16 +131,16 @@ func sameContent(kept, f securitylog.File) bool {
 // file may hold the outcome of an admission in a live one, while the active
 // file follows every rotated file.
 func startFiles(active, archive string) (files, history []securitylog.File, err error) {
-	found, err := listFiles(active, archive)
+	found, err := ListFiles(active, archive)
 	if err != nil {
 		return nil, nil, err
 	}
-	history = found.files
-	if found.unlisted != nil {
-		slog.Error("audit archive folder not listed: the start reconciliation reads the active file only", "archive", archive, "error", found.unlisted)
+	history = found.Files
+	if found.Unlisted != nil {
+		slog.Error("audit archive folder not listed: the start reconciliation reads the active file only", "archive", archive, "error", found.Unlisted)
 		history = nil
 	}
-	return found.files, history, nil
+	return found.Files, history, nil
 }
 
 // resolveFolder is dir with every link resolved, so a path joined to it names the file that os.Stat of dir names.

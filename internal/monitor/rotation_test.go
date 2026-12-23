@@ -37,27 +37,26 @@ func TestLogFilesRechecksRotationSnapshot(t *testing.T) {
 				writeAuditFile(t, active+".1", 1, 2, "")
 			}
 			writeAuditFile(t, active, 3, 4, "")
-			snapshot, err := audit.RotatedFiles(active, "")
+			snapshot, err := audit.ListFiles(active, "")
 			if err != nil {
 				t.Fatal(err)
 			}
 			if err := os.Rename(active, active+".2"); err != nil {
 				t.Fatal(err)
 			}
-			var content string
-			if tc.marker {
-				content = `{"event_id":"rotation","kind":"audit.rotated","file":"audit.log.2"}` + "\n"
-			}
-			if err := os.WriteFile(active, []byte(content), 0o600); err != nil {
+			if err := os.WriteFile(active, nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
+			if tc.marker {
+				prependMarker(t, active, "audit.log.2")
+			}
 			first := true
-			files, missing, err := logFiles(active, func() ([]securitylog.File, error) {
+			files, missing, err := logFiles(active, func() (audit.Listing, error) {
 				if first {
 					first = false
 					return snapshot, nil
 				}
-				return audit.RotatedFiles(active, "")
+				return audit.ListFiles(active, "")
 			})
 			want := []string{active, active + ".2"}
 			if tc.older {
@@ -105,14 +104,26 @@ func pack(t *testing.T, path string) {
 	}
 }
 
+// prependMarker writes an audit.rotated first record naming previous before path's records.
+func prependMarker(t *testing.T, path, previous string) {
+	t.Helper()
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := `{"event_id":"rotation","kind":"audit.rotated","file":"` + previous + `"}` + "\n"
+	if err := os.WriteFile(path, append([]byte(marker), content...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLogFilesFollowsRepeatedRotations(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	active := filepath.Join(dir, "audit.log")
+	active := filepath.Join(t.TempDir(), "audit.log")
 	writeAuditFile(t, active, 1, 2, "")
 	rotations := 0
-	list := func() ([]securitylog.File, error) {
-		rotated, err := audit.RotatedFiles(active, "")
+	list := func() (audit.Listing, error) {
+		rotated, err := audit.ListFiles(active, "")
 		if err != nil || rotations == 3 {
 			return rotated, err
 		}
@@ -128,14 +139,13 @@ func TestLogFilesFollowsRepeatedRotations(t *testing.T) {
 
 func TestLogFilesStopsAtMaxListings(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	active := filepath.Join(dir, "audit.log")
+	active := filepath.Join(t.TempDir(), "audit.log")
 	writeAuditFile(t, active, 1, 2, "")
 	listings := 0
-	list := func() ([]securitylog.File, error) {
-		rotated, err := audit.RotatedFiles(active, "")
+	list := func() (audit.Listing, error) {
+		rotated, err := audit.ListFiles(active, "")
 		if err != nil {
-			return nil, err
+			return audit.Listing{}, err
 		}
 		listings++
 		return rotated, rotate(active, listings)
@@ -202,8 +212,7 @@ func TestSecurityLogScanKeepsOpenedIdentity(t *testing.T) {
 // listing that names neither copy; the next listing finds the packed copy.
 func TestLogFilesFindsAPackedOldestFile(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	active := filepath.Join(dir, "audit.log")
+	active := filepath.Join(t.TempDir(), "audit.log")
 	at := time.Date(2026, 12, 20, 9, 15, 4, 0, time.UTC)
 	oldest := securitylog.RotatedName(active, at)
 	newer := securitylog.RotatedName(active, at.Add(time.Hour))
@@ -212,28 +221,21 @@ func TestLogFilesFindsAPackedOldestFile(t *testing.T) {
 	writeAuditFile(t, active, 5, 6, "")
 	// Each file starts with the record naming the file rotated before it.
 	for path, previous := range map[string]string{active: filepath.Base(newer), newer: filepath.Base(oldest)} {
-		content, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		head := `{"event_id":"rotation","kind":"audit.rotated","file":"` + previous + `"}` + "\n"
-		if err := os.WriteFile(path, append([]byte(head), content...), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		prependMarker(t, path, previous)
 	}
 	packed := false
-	list := func() ([]securitylog.File, error) {
-		rotated, err := audit.RotatedFiles(active, "")
+	list := func() (audit.Listing, error) {
+		rotated, err := audit.ListFiles(active, "")
 		if err != nil || packed {
 			return rotated, err
 		}
 		packed = true
 		pack(t, oldest)
 		if err := os.Remove(oldest); err != nil {
-			return nil, err
+			return audit.Listing{}, err
 		}
 		// The listing taken mid-move names neither copy.
-		return rotated[1:], nil
+		return audit.Listing{Files: rotated.Files[1:]}, nil
 	}
 	files, missing, err := logFiles(active, list)
 	want := []string{active, newer, oldest + securitylog.PackedSuffix}
@@ -249,24 +251,46 @@ func TestLogFilesFindsAPackedOldestFile(t *testing.T) {
 // An oldest file that cannot be read stays listed; the scan reports it.
 func TestLogFilesLeavesADamagedOldestFileToTheScan(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	active := filepath.Join(dir, "audit.log")
+	active := filepath.Join(t.TempDir(), "audit.log")
 	oldest := securitylog.RotatedName(active, time.Date(2026, 12, 20, 9, 15, 4, 0, time.UTC))
 	damaged := oldest + securitylog.PackedSuffix
 	if err := os.WriteFile(damaged, []byte("not gzip"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	writeAuditFile(t, active, 1, 2, "")
-	content, err := os.ReadFile(active)
-	if err != nil {
-		t.Fatal(err)
-	}
-	head := `{"event_id":"rotation","kind":"audit.rotated","file":"` + filepath.Base(oldest) + `"}` + "\n"
-	if err := os.WriteFile(active, append([]byte(head), content...), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	prependMarker(t, active, filepath.Base(oldest))
 	files, missing, err := LogFiles(active, "")
 	if err != nil || !slices.Equal(files, []string{active, damaged}) || len(missing) != 0 {
 		t.Fatalf("damaged oldest: files %v, missing %v, error %v", files, missing, err)
+	}
+}
+
+// An unlisted archive folder (a regular file in its place) leaves the oldest file's absent predecessor missing.
+func TestLogFilesNamesAFileOfAnUnlistedArchive(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"active", "rotated"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			active := filepath.Join(dir, "audit.log")
+			archive := filepath.Join(dir, "archive-file")
+			if err := os.WriteFile(archive, []byte("a file, not a folder\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			writeAuditFile(t, active, 1, 2, "")
+			predecessor := "audit.log.1"
+			if name == "rotated" {
+				writeAuditFile(t, active+".2", 3, 4, "")
+				prependMarker(t, active+".2", "audit.log.1")
+				predecessor = "audit.log.2"
+			}
+			prependMarker(t, active, predecessor)
+			if _, missing, err := LogFiles(active, archive); err != nil || !slices.Equal(missing, []string{"audit.log.1"}) {
+				t.Fatalf("unlisted archive: missing %v, error %v", missing, err)
+			}
+			if _, missing, err := LogFiles(active, ""); err != nil || len(missing) != 0 {
+				t.Fatalf("listed archive: missing %v, error %v", missing, err)
+			}
+		})
 	}
 }
