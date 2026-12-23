@@ -139,6 +139,9 @@ func (q Query) matches(view RequestView) bool {
 // there. A file gone since it was listed is skipped; any other failure to
 // read a first record is returned, except the oldest file's, which the
 // scan reports. The list stays bounded by the files present.
+// With an archive folder that cannot be listed, the oldest file's evicted
+// predecessor is named missing too: a tombstone exists only while older
+// files stay, and they may be in that archive.
 // A listing that changes while it is checked is taken again, up to
 // maxListings times: a log still moving fails the search with errRotating
 // rather than naming a present file as missing.
@@ -192,7 +195,11 @@ func logFiles(active string, list func() (audit.Listing, error)) (files, missing
 			if i == 0 && head.Kind == "" {
 				recheck = true // rotation can expose an empty active file before its marker
 			}
-			if head.Kind != audit.KindRotated || head.File == "" || present[head.File] || evicted[head.File] {
+			if head.Kind != audit.KindRotated || head.File == "" || present[head.File] {
+				continue
+			}
+			// A tombstone exists only while older files stay in the archive.
+			if evicted[head.File] && (i < len(files)-1 || found.Unlisted == nil) {
 				continue
 			}
 			recheck = true
