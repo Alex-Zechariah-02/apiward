@@ -7,6 +7,7 @@
 
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { adminURL, applicationDist, controls, deployment, raw, siteURL, type Demo, type Receipt } from './env'
 import { activate, dialogButton, enrol, resolve, revisions, signIn, stage } from './pages'
@@ -271,7 +272,9 @@ export async function expectNoSecrets() {
 
   const built = [...walk(applicationDist), ...walk(join(demo.web, 'admin'))]
   const scanned = written.filter((file) => !holder.test(file))
-  for (const file of [...built, ...scanned]) check(file, readFileSync(file, 'utf8'))
+  // The built files and the archived logs are gzip files: their packed bytes would hide a secret.
+  const textOf = (file: string) => (file.endsWith('.gz') ? gunzipSync(readFileSync(file)).toString('utf8') : readFileSync(file, 'utf8'))
+  for (const file of [...built, ...scanned]) check(file, textOf(file))
   // A log that a program no longer writes under its name would leave that program's output unread.
   const logs = ['audit', 'gateway', ...Object.keys(controls)].map((name) => `${name}.log`)
   expect(scanned.map((file) => basename(file))).toEqual(expect.arrayContaining(['gateway.json', ...logs]))
