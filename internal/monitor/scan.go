@@ -32,7 +32,7 @@ func Search(ctx context.Context, files []string, start *Cursor, query Query, lim
 	var file audit.LogReader
 	if start != nil {
 		var err error
-		file, index, err = openCursor(files, *start)
+		file, index, err = openCursor(files, *start, &result)
 		if err != nil {
 			return result, err
 		}
@@ -73,7 +73,7 @@ func Search(ctx context.Context, files []string, start *Cursor, query Query, lim
 	return result, nil
 }
 
-func openCursor(files []string, start Cursor) (audit.LogReader, int, error) {
+func openCursor(files []string, start Cursor, result *Result) (audit.LogReader, int, error) {
 	order := slices.Clone(files)
 	if len(order) == 0 {
 		return nil, 0, ErrCursorGone
@@ -84,6 +84,7 @@ func openCursor(files []string, start Cursor) (audit.LogReader, int, error) {
 	for _, path := range order {
 		file, err := audit.OpenLog(path)
 		if errors.Is(err, os.ErrNotExist) {
+			result.Missing = append(result.Missing, filepath.Base(path))
 			continue
 		}
 		if err != nil {
@@ -108,6 +109,7 @@ func scanLogFile(ctx context.Context, file audit.LogReader, name string, end int
 	if err != nil {
 		return false, err
 	}
+	held := *budget
 	stop, stopped, err := scanLinesBackward(ctx, file, end, 0, budget, func(line []byte, _ int64) bool {
 		if view, ok := securityLogRecord(line, query, result); ok {
 			result.Items = append(result.Items, view)
@@ -115,6 +117,7 @@ func scanLogFile(ctx context.Context, file audit.LogReader, name string, end int
 		}
 		return false
 	})
+	result.Read += held - *budget
 	if err != nil {
 		return false, err
 	}

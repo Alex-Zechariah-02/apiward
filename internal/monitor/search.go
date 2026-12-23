@@ -58,6 +58,8 @@ type Result struct {
 	Searched   []string
 	Missing    []string
 	Unreadable int
+	// Read is how many bytes of the files the search read.
+	Read int64
 }
 
 const (

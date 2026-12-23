@@ -62,3 +62,105 @@ func TestSearchLogStopsWhenFilesKeepMoving(t *testing.T) {
 		t.Fatalf("files moving at every listing: %+v, %v after %d listings", result, err, calls)
 	}
 }
+
+func TestSearchLogSharesItsReadBudget(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	active := filepath.Join(dir, "audit.log")
+	writeAuditFile(t, active+".1", 1, 20, "")
+	writeAuditFile(t, active, 21, 22, "")
+	older, err := os.Stat(active + ".1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := os.Stat(active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan := live.Size() + older.Size()*3/2
+	moved := false
+	list := func() ([]string, []string, error) {
+		files, missing, err := LogFiles(active, "")
+		if err != nil || moved {
+			return files, missing, err
+		}
+		moved = true
+		return files, missing, rotate(active, 2)
+	}
+	result, err := searchLog(t.Context(), active, list, nil, Query{}, 100, scan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Next == nil || len(result.Items) >= 22 {
+		t.Fatalf("one budget over the rounds: next %+v, requests %v", result.Next, refsOf(result.Items))
+	}
+}
+
+// A log without an active file, as while its disk is full, still answers from
+// the rotated files and names the active one as missing.
+func TestSearchLogAnswersWithoutActiveFile(t *testing.T) {
+	t.Parallel()
+	active := filepath.Join(t.TempDir(), "audit.log")
+	writeAuditFile(t, active+".1", 1, 2, "")
+	result, err := SearchLog(t.Context(), active, "", nil, Query{}, 100, PageScan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refs := refsOf(result.Items); !slices.Equal(refs, []string{"2", "1"}) || !slices.Equal(result.Missing, []string{"audit.log"}) {
+		t.Fatalf("requests %v, missing %v", refs, result.Missing)
+	}
+}
+
+func TestSearchLogFollowsAMovedFile(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		start   *Cursor
+		removed bool
+		want    []string
+		missing []string
+	}{
+		{name: "page", want: []string{"4", "3", "2", "1"}},
+		{name: "cursor", start: &Cursor{File: "audit.log.1", First: "e-1", Offset: -1}, want: []string{"2", "1"}},
+		{name: "removed", removed: true, want: []string{"4", "3"}, missing: []string{"audit.log.1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			moved := filepath.Join(t.TempDir(), "audit.log.1")
+			active := filepath.Join(dir, "audit.log")
+			writeAuditFile(t, active+".1", 1, 2, "")
+			writeAuditFile(t, active, 3, 4, "")
+			calls := 0
+			list := func() ([]string, []string, error) {
+				calls++
+				if calls > 1 {
+					if tc.removed {
+						return []string{active}, []string{"audit.log.1"}, nil
+					}
+					return []string{active, moved}, nil, nil
+				}
+				var err error
+				if tc.removed {
+					err = os.Remove(active + ".1")
+				} else {
+					err = os.Rename(active+".1", moved)
+				}
+				if err != nil {
+					return nil, nil, err
+				}
+				return []string{active, active + ".1"}, nil, nil
+			}
+			result, err := searchLog(t.Context(), active, list, tc.start, Query{}, 100, PageScan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if refs := refsOf(result.Items); !slices.Equal(refs, tc.want) || !slices.Equal(result.Missing, tc.missing) {
+				t.Fatalf("requests %v, missing %v; want %v, missing %v", refs, result.Missing, tc.want, tc.missing)
+			}
+			if calls != 2 {
+				t.Fatalf("listings %d, want 2", calls)
+			}
+		})
+	}
+}
