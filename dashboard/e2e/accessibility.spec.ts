@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { adminURL } from './env'
+import { administrator, adminURL } from './env'
 import { createOverride, dialogButton, go, nav, record, revisions, shot, trial, trialStep, versionsPart } from './pages'
 import { admin, adminCall, finish, newContext, open, password, propose, ready, status } from './setup'
 
@@ -63,11 +63,11 @@ test.describe.serial('dashboard', () => {
     const name = page.getByLabel('Administrator Name')
     await tabTo(page, name)
     expect(await name.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none')
-    await page.keyboard.type('admin')
+    await page.keyboard.type(administrator)
     await page.keyboard.press('Tab')
     await page.keyboard.type(password)
     await page.keyboard.press('Enter')
-    await expect(page.getByText('Signed in as admin')).toBeAttached()
+    await expect(page.getByText(`Signed in as ${administrator}`)).toBeAttached()
 
     // Moving between views by keyboard puts focus on the new view's heading.
     await nav(page, 'Changes').focus()

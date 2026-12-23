@@ -8,7 +8,7 @@
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
-import { adminURL } from './env'
+import { administrator, adminURL } from './env'
 import { advanced, dialogButton, enrol, go, signIn, startDraft } from './pages'
 import { admin, adminCall, demo, finish, handedOut, listAll, newContext, open, password, ready } from './setup'
 import { inexactPolicy, keepChange } from './elsewhere'
@@ -69,7 +69,7 @@ test.describe.serial('resends and refusals', () => {
         await route.fetch()
         return route.abort('failed')
       }
-      if (keys.length === 2) return route.fulfill({ status: 503, json: { transition_id: `admin:admin:${key}`, outcome: 'rejected', reason: 'UNAVAILABLE' } })
+      if (keys.length === 2) return route.fulfill({ status: 503, json: { transition_id: `admin:${administrator}:${key}`, outcome: 'rejected', reason: 'UNAVAILABLE' } })
       return route.continue()
     })
     const save = main.getByRole('button', { name: 'Save Draft and Check', exact: true })
@@ -117,7 +117,7 @@ test.describe.serial('resends and refusals', () => {
       }
       await resendHeld
       const key = route.request().headers()['idempotency-key']
-      return route.fulfill({ status: 503, json: { transition_id: `admin:admin:${key}`, outcome: 'rejected', reason: 'STORE_ERROR' } })
+      return route.fulfill({ status: 503, json: { transition_id: `admin:${administrator}:${key}`, outcome: 'rejected', reason: 'STORE_ERROR' } })
     })
     try {
       const lookup = admin.waitForRequest((r) => r.url().includes('/admin/history/admin'))

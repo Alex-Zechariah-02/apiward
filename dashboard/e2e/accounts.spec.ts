@@ -2,7 +2,7 @@
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
-import { adminURL, raw, siteURL } from './env'
+import { administrator, adminURL, raw, siteURL } from './env'
 import { activate, dialogButton, go, record, resolve, shot, signIn, stage } from './pages'
 import { lookups } from './held'
 import { admin, adminCall, adminContext, adjust, demo, enrolled, establish, finish, listAll, open, password, propose, signedInPage, status } from './setup'
@@ -34,9 +34,9 @@ test.describe.serial('dashboard', () => {
     await expect(admin.getByText(/^ops-01 is blocked: its requests are refused from now on$/)).toBeVisible()
     const row = blockedList.getByRole('row').filter({ hasText: 'ops-01' })
     await expect(row).toContainText('Reported a stolen phone')
-    await expect(row).toContainText('by admin')
+    await expect(row).toContainText(`by ${administrator}`)
     expect((await adminCall('GET', '/admin/blocked-accounts')).body.items).toEqual([
-      expect.objectContaining({ subject: 'ops-01', reason: 'Reported a stolen phone', blocked_by: 'admin' }),
+      expect.objectContaining({ subject: 'ops-01', reason: 'Reported a stolen phone', blocked_by: administrator }),
     ])
     await shot(admin, '20-account-blocked')
 
@@ -101,7 +101,7 @@ test.describe.serial('dashboard', () => {
     expect(rolledBack.status).toBe(403)
     expect(rolledBack.receipts).toHaveLength(0)
 
-    const other = await signedInPage(browser, 'admin')
+    const other = await signedInPage(browser, administrator)
     let staleText: string | null = null
     try {
       await go(other.page, 'Blocking')
@@ -200,14 +200,14 @@ test.describe.serial('dashboard', () => {
       const tab = await adminContext.newPage()
       try {
         await tab.goto(adminURL + '/')
-        await expect(tab.getByText('Signed in as admin')).toBeAttached()
+        await expect(tab.getByText(`Signed in as ${administrator}`)).toBeAttached()
         await tab.getByRole('button', { name: 'Sign Out' }).click()
         await expect(tab.getByRole('heading', { name: 'Sign in' })).toBeVisible()
       } finally {
         await tab.close()
       }
       await expect(admin.getByText(/^Your session has ended\. Sign in again\./)).toBeVisible({ timeout: 20_000 })
-      await signIn(admin, 'admin', password)
+      await signIn(admin, administrator, password)
       await expect(unresolved).toContainText(`Block ${subject}`)
       await admin.unroute('**/admin/history/admin*')
       await unresolved.getByRole('button', { name: /^Check Its Outcome/ }).click()

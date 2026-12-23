@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { type Policy } from '../src/shared/api'
-import { adminURL, raw, siteURL } from './env'
+import { administrator, adminURL, raw, siteURL } from './env'
 import { activate, createOverride, dialogButton, enrol, go, record, resolve, revokeOverride, signIn, stage } from './pages'
 import { api, applyJson, baseline, demo, candidates, capture, currentPolicy, designer, expandAll, node, page, password, requests, restoreBaseline, selected, stagedDraft, open, ready, finish } from './designer'
 
@@ -60,7 +60,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await using second = await browser.newContext()
     const secondPage = await second.newPage()
     await secondPage.goto(adminURL + '/')
-    await signIn(secondPage, 'admin', password)
+    await signIn(secondPage, administrator, password)
     const other = structuredClone(baseline)
     other.operations.find((operation) => operation.id === 'orders.all')!.access = 'deny'
     await stage(secondPage, { text: JSON.stringify(other) })

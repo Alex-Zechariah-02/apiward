@@ -3,7 +3,7 @@
 
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import type { Candidate, Policy, Revision } from '../src/shared/api'
-import { adminURL, deployment, type Demo } from './env'
+import { administrator, adminURL, deployment, type Demo } from './env'
 import { activate, dialogButton, enrol, go, resolve, shot, signIn, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
 import { establish } from './setup'
@@ -159,8 +159,8 @@ export async function open(browser: Browser) {
   context.on('request', (request) => requests.push(`${request.method()} ${request.url()}`))
   page = await context.newPage()
   pagePolicy = (await page.goto(adminURL + '/'))?.headers()['content-security-policy'] ?? ''
-  await enrol(page, 'admin', enrolment, password)
-  await signIn(page, 'admin', password)
+  await enrol(page, administrator, enrolment, password)
+  await signIn(page, administrator, password)
 }
 
 // ready keeps the Fetch baseline as the active policy and opens the canvas.

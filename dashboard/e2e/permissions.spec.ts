@@ -2,6 +2,7 @@
 // with the exact permission name beside or behind it.
 
 import { expect, test, type Page } from '@playwright/test'
+import { administrator } from './env'
 import { go } from './pages'
 import { admin, enrolled, finish, open } from './setup'
 
@@ -28,7 +29,7 @@ test.describe.serial('Permission words', () => {
     const list = page.locator('.permission-list li')
     await expect(list).toHaveText(permissions.map(([label, id]) => `${label} ${id}`))
     await go(page, 'Team')
-    const row = page.getByRole('row').filter({ has: page.getByText('admin', { exact: true }) })
+    const row = page.getByRole('row').filter({ has: page.getByText(administrator, { exact: true }) })
     const chips = row.locator('.chip')
     await expect(chips).toHaveText(permissions.map(([label]) => label))
     for (const [index, [, id]] of permissions.entries()) {

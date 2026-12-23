@@ -6,7 +6,7 @@ import { rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, test } from '@playwright/test'
-import { adminURL, raw, siteURL } from './env'
+import { administrator, adminURL, raw, siteURL } from './env'
 import { fromOtherSite } from './othersite'
 import { advanced, dialogButton, enrol, go, moreDetail, record, shot, signIn, stage } from './pages'
 import { admin, adminCall, adminContext, adminRequests, admitted, auditEvents, call, demo, expectNoSecrets, finish, handedOut, open, password, ready, scriptDialogs, sessionCookie, status, strip, token } from './setup'
@@ -104,7 +104,7 @@ test.describe.serial('dashboard', () => {
     await demo.stop()
     await demo.start({ fault: 'audit-sync', armed })
     await admin.reload()
-    await signIn(admin, 'admin', password)
+    await signIn(admin, administrator, password)
     await go(admin, 'Overview')
     expect(await status()).toMatchObject({ state: 'normal', admission: 'ready', audit_failed: false })
     await expect(main.getByText('Accepting Requests', { exact: true })).toBeVisible()
@@ -150,7 +150,7 @@ test.describe.serial('dashboard', () => {
     await demo.stop()
     await demo.start({ fault: 'audit-fail-published' })
     await admin.reload()
-    await signIn(admin, 'admin', password)
+    await signIn(admin, administrator, password)
     await go(admin, 'Blocking')
     await admin.getByRole('main').getByRole('button', { name: 'Block an Account' }).click()
     await admin.getByLabel('Account ID').fill(subject)
@@ -177,7 +177,7 @@ test.describe.serial('dashboard', () => {
     await demo.stop()
     await demo.start()
     await admin.reload()
-    await signIn(admin, 'admin', password)
+    await signIn(admin, administrator, password)
     expect(await status()).toMatchObject({ state: 'normal', admission: 'ready', audit_failed: false })
     expect((await adminCall('DELETE', `/admin/blocked-accounts/${subject}`, undefined, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
     record('audit-pending-shown-applied', { subject, status: blocked.status })
@@ -189,7 +189,7 @@ test.describe.serial('dashboard', () => {
     await demo.stop()
     await demo.start({ fault: 'candidate-read-unavailable' })
     await admin.reload()
-    await signIn(admin, 'admin', password)
+    await signIn(admin, administrator, password)
     const drafts = async () => ((await adminCall('GET', '/admin/candidates?limit=100')).body.items as { id: number }[]).map((c) => c.id)
     const before = await drafts()
     const policy = (await adminCall('GET', '/admin/policy')).body.document
@@ -207,7 +207,7 @@ test.describe.serial('dashboard', () => {
     await demo.stop()
     await demo.start()
     await admin.reload()
-    await signIn(admin, 'admin', password)
+    await signIn(admin, administrator, password)
     expect((await adminCall('DELETE', `/admin/candidates/${saved[0]}`, undefined, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
     record('draft-read-failure-shown-saved', { candidate: saved[0] })
   })
@@ -235,7 +235,7 @@ test.describe.serial('dashboard', () => {
     await expect(admin.locator('.entry-state')).toContainText('Gateway: Restored from a backup, waiting for a starting policy')
     await expect(admin.locator('.entry-state code')).toHaveText('recovery_required')
     // The earlier administrator no longer gets in.
-    await admin.getByLabel('Administrator Name').fill('admin')
+    await admin.getByLabel('Administrator Name').fill(administrator)
     await admin.getByLabel('Password', { exact: true }).fill(password)
     await admin.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(admin.getByRole('alert').filter({ has: admin.locator('.more-details dd code', { hasText: /^401$/ }) })).toHaveClass(/tone-refused/)

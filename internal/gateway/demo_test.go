@@ -43,7 +43,7 @@ func TestNativeDemoCommands(t *testing.T) {
 		}
 	}
 	dir := filepath.Join(parent, "demo")
-	args := []string{"setup", "-dir", dir, "-web", web, "-gateway", gatewaytest.Binaries.Plain, "-admin", "root"}
+	args := []string{"setup", "-dir", dir, "-web", web, "-gateway", gatewaytest.Binaries.Plain}
 	output, code := gatewaytest.DemoCommand(t, args...)
 	if code != 0 || gatewaytest.EnrolmentSecret(t, output) == "" {
 		t.Fatalf("native demo setup exit %d", code)

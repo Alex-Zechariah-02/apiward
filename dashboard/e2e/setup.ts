@@ -9,7 +9,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { adminURL, applicationDist, controls, deployment, raw, siteURL, type Demo, type Receipt } from './env'
+import { administrator, adminURL, applicationDist, controls, deployment, raw, siteURL, type Demo, type Receipt } from './env'
 import { activate, dialogButton, enrol, resolve, revisions, signIn, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
 import * as json from '../../../fetch/e2e/json'
@@ -224,8 +224,8 @@ export async function open(browser: Browser) {
 // enrolled enrols the first administrator and signs in, as at a new installation.
 export async function enrolled() {
   await admin.goto(adminURL + '/')
-  await enrol(admin, 'admin', enrolmentSecret, password)
-  await signIn(admin, 'admin', password)
+  await enrol(admin, administrator, enrolmentSecret, password)
+  await signIn(admin, administrator, password)
 }
 
 // establish makes the deny-all policy version 1, then puts the Fetch

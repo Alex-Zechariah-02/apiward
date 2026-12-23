@@ -2,7 +2,7 @@
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
-import { adminURL } from './env'
+import { administrator, adminURL } from './env'
 import { activate, confirmTrial, createOverride, dialogButton, go, moreDetail, nav, record, resolve, revokeOverride, shot, signIn, stage, trial, trialStep } from './pages'
 import { gate, lookups } from './held'
 import { admin, adminContext, admitted, demo, finish, listAll, open, password, propose, ready, sales, signedInPage, status } from './setup'
@@ -17,7 +17,7 @@ test.describe.serial('dashboard', () => {
 
   test('concurrent sessions cannot overwrite each other and a lost answer is resolved by resending', async ({ browser }) => {
     let refusalText: string | null = null
-    const other = await signedInPage(browser, 'admin')
+    const other = await signedInPage(browser, administrator)
     try {
       await propose(admin, { role: 'CUSTOMER', operation: 'reports.summary' })
       const first = await activate(admin, 600)
@@ -96,7 +96,7 @@ test.describe.serial('dashboard', () => {
       if (new URL(request.url()).pathname === '/admin/provisional/confirm') confirms.push(request.method())
     }
     admin.on('request', onRequest)
-    const other = await signedInPage(browser, 'admin')
+    const other = await signedInPage(browser, administrator)
     try {
       await propose(admin, { role: 'CUSTOMER', operation: 'reports.summary' })
       // A trial under two minutes gets advice; the gateway would accept it.
@@ -159,7 +159,7 @@ test.describe.serial('dashboard', () => {
   })
 
   test('an undo confirmation stays on the trial it was opened for', async ({ browser }) => {
-    const other = await signedInPage(browser, 'admin')
+    const other = await signedInPage(browser, administrator)
     try {
       await propose(admin, { role: 'CUSTOMER', operation: 'reports.summary' })
       await activate(admin, 600)
@@ -184,7 +184,7 @@ test.describe.serial('dashboard', () => {
   })
 
   test('a status change while the keep check is reading is checked again', async ({ browser }) => {
-    const other = await signedInPage(browser, 'admin')
+    const other = await signedInPage(browser, administrator)
     let release = () => {}
     const held = new Promise<void>((done) => (release = done))
     try {
@@ -281,7 +281,7 @@ test.describe.serial('dashboard', () => {
     const tab = await adminContext.newPage()
     try {
       await tab.goto(adminURL + '/')
-      await expect(tab.getByText('Signed in as admin')).toBeAttached()
+      await expect(tab.getByText(`Signed in as ${administrator}`)).toBeAttached()
       await tab.getByRole('button', { name: 'Sign Out' }).click()
       await expect(tab.getByRole('heading', { name: 'Sign in' })).toBeVisible()
     } finally {
@@ -291,7 +291,7 @@ test.describe.serial('dashboard', () => {
       admin.getByText(new RegExp(`Version ${revision} was on trial when this page last read the gateway: unless someone keeps it, the gateway undoes it and returns to version ${confirmed} at `)),
     ).toBeVisible({ timeout: 15_000 })
     await shot(admin, '45-session-ended-during-trial')
-    await signIn(admin, 'admin', password)
+    await signIn(admin, administrator, password)
     expect((await status()).provisional).toBe(revision)
     await resolve(admin, 'rollback')
   })

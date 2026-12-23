@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { adminURL, deployment, raw, siteURL } from './env'
+import { administrator, adminURL, deployment, raw, siteURL } from './env'
 import { dialogButton, enrol, go, nav, record, shot, signIn, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
 import { admin, adminCall, adjust, finish, listAll, open, password, propose, ready, sales, status, token } from './setup'
@@ -246,8 +246,8 @@ test('a live stream reconnect discloses the gap and still receives later request
     await fresh.start()
     const page = await context.newPage()
     await page.goto(adminURL + '/')
-    await enrol(page, 'admin', secret, password)
-    await signIn(page, 'admin', password)
+    await enrol(page, administrator, secret, password)
+    await signIn(page, administrator, password)
     let connections = 0
     let retryStarted: () => void = () => {}
     const retrying = new Promise<void>((resolve) => { retryStarted = resolve })

@@ -70,7 +70,7 @@ func startFetchStack(t *testing.T) *fetchStack {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(parent, "state")
-	install, code := gatewaytest.DemoCommand(t, "setup", "-dir", dir, "-web", web, "-gateway", gatewaytest.Binaries.Plain, "-admin", "root")
+	install, code := gatewaytest.DemoCommand(t, "setup", "-dir", dir, "-web", web, "-gateway", gatewaytest.Binaries.Plain)
 	if code != 0 {
 		t.Fatal("Fetch setup failed")
 	}

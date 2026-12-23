@@ -4,7 +4,7 @@
 import { resolve } from 'node:path'
 import { createServer, type ViteDevServer } from 'vite'
 import { expect, test, type BrowserContext } from '@playwright/test'
-import { adminURL, deployment, type Demo } from './env'
+import { administrator, adminURL, deployment, type Demo } from './env'
 import { enrol, go, record, shot, signIn, stage } from './pages'
 
 test.describe.serial('Dashboard development server observation', () => {
@@ -27,7 +27,7 @@ test.describe.serial('Dashboard development server observation', () => {
     try {
       const bootstrap = await bootstrapContext.newPage()
       await bootstrap.goto(adminURL + '/')
-      await enrol(bootstrap, 'admin', secret, password)
+      await enrol(bootstrap, administrator, secret, password)
     } finally {
       await bootstrapContext.close()
     }
@@ -42,7 +42,7 @@ test.describe.serial('Dashboard development server observation', () => {
     context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
     const page = await context.newPage()
     await page.goto(developmentURL + '/')
-    await signIn(page, 'admin', password)
+    await signIn(page, administrator, password)
     const cookie = (await context.cookies(developmentURL)).find((entry) => entry.name === '__Host-gateway-admin')
     const attributes = cookie && { domain: cookie.domain, secure: cookie.secure, httpOnly: cookie.httpOnly, sameSite: cookie.sameSite, path: cookie.path }
     expect(attributes).toEqual({ domain: 'localhost', secure: true, httpOnly: true, sameSite: 'Strict', path: '/' })

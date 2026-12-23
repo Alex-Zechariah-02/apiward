@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { expect, test } from '@playwright/test'
-import { adminURL, applicationDist, gatewayIdentity, raw, siteURL } from './env'
+import { administrator, adminURL, applicationDist, gatewayIdentity, raw, siteURL } from './env'
 import { dialogButton, enrol, go, moreDetail, nav, record, resolve, revisions, shot, signIn, stage, trial, trialStep } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
 import { admin, adminCall, adminContext, demo, enrolled, enrolmentSecret, finish, fontsInUse, handedOut, open, password, status, strip, uiPolicy } from './setup'
@@ -113,7 +113,7 @@ test.describe.serial('dashboard', () => {
     // A wrong enrolment secret and a wrong password are refused, and no
     // session cookie is set.
     await admin.getByRole('button', { name: 'First Sign-In with an Enrolment Secret' }).click()
-    await admin.getByLabel('Administrator Name').fill('admin')
+    await admin.getByLabel('Administrator Name').fill(administrator)
     await admin.getByLabel('Enrolment Secret').fill('not-the-enrolment-secret')
     await admin.getByLabel('New Password', { exact: true }).fill(password)
     await admin.getByLabel('Repeat the New Password').fill(password)
@@ -131,7 +131,7 @@ test.describe.serial('dashboard', () => {
     await expect(admin.getByLabel('New Password', { exact: true })).toHaveAccessibleDescription(/This password is too long\. Use at most 256 bytes/)
     await admin.unroute('**/admin/enrol')
     await admin.getByRole('button', { name: 'Password', exact: true }).click()
-    await admin.getByLabel('Administrator Name').fill('admin')
+    await admin.getByLabel('Administrator Name').fill(administrator)
     await admin.getByLabel('Password', { exact: true }).fill('wrong password, long enough')
     await admin.getByRole('button', { name: 'Sign in', exact: true }).click()
     const refusal = admin.getByRole('alert').filter({ has: admin.locator('.more-details dd code', { hasText: /^401$/ }) })
@@ -142,8 +142,8 @@ test.describe.serial('dashboard', () => {
     await shot(admin, '02-sign-in-refused')
     expect((await adminContext.cookies(adminURL)).length).toBe(0)
 
-    await enrol(admin, 'admin', enrolmentSecret, password)
-    await signIn(admin, 'admin', password)
+    await enrol(admin, administrator, enrolmentSecret, password)
+    await signIn(admin, administrator, password)
 
     const cookies = await adminContext.cookies(adminURL)
     expect(cookies.length).toBe(1)
@@ -178,7 +178,7 @@ test.describe.serial('dashboard', () => {
     expect(new URL(admin.url()).hash).toBe('#/versions')
     await expect(admin.getByText('No policy is active yet.')).toBeVisible()
     await admin.reload()
-    await expect(admin.getByText('Signed in as admin')).toBeAttached()
+    await expect(admin.getByText(`Signed in as ${administrator}`)).toBeAttached()
     await expect(admin.getByRole('heading', { level: 1, name: 'Versions' })).toBeVisible()
     await shot(admin, '03-policy-empty')
     record('session-cookie', { cookies: cookies.map((c) => ({ name: c.name, httpOnly: c.httpOnly, secure: c.secure, sameSite: c.sameSite, path: c.path })) })

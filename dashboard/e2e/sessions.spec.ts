@@ -1,5 +1,5 @@
 import { expect, test, type Request } from '@playwright/test'
-import { adminURL, raw, ShortSessions } from './env'
+import { administrator, adminURL, raw, ShortSessions } from './env'
 import { createOverride, enrol, go, record, revokeOverride, shot, signIn } from './pages'
 import { admin, adminCall, adminContext, demo, finish, handedOut, listAll, newContext, open, password, ready, sessionCookie } from './setup'
 
@@ -65,7 +65,7 @@ test.describe.serial('dashboard', () => {
       await expect(admin.getByText("Sent; waiting for the gateway's answer…")).toBeVisible()
       await signOutHere()
       await lost.answered()
-      await signIn(admin, 'admin', password)
+      await signIn(admin, administrator, password)
       await go(admin, 'Blocking')
       await expect(unresolved).toHaveCount(0)
       // Forgetting it here did not undo it: the gateway applied the block once.
@@ -77,7 +77,7 @@ test.describe.serial('dashboard', () => {
       await block(lateSubject)
       await expect(admin.getByText("Sent; waiting for the gateway's answer…")).toBeVisible()
       await signOutHere()
-      await signIn(admin, 'admin', password)
+      await signIn(admin, administrator, password)
       await admin.route(`**/admin/blocked-accounts/${laterSubject}`, async (route) => {
         if (route.request().method() !== 'PUT') return route.continue()
         await route.fetch()
@@ -136,13 +136,13 @@ test.describe.serial('dashboard', () => {
       release()
       await delivered
       await admin.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
-      await expect(admin.getByText('Signed in as admin')).toHaveCount(0)
+      await expect(admin.getByText(`Signed in as ${administrator}`)).toHaveCount(0)
       await expect(admin.getByText('Signed out.', { exact: true })).toBeVisible()
     } finally {
       release()
       await admin.unroute('**/admin/session')
     }
-    await signIn(admin, 'admin', password)
+    await signIn(admin, administrator, password)
   })
 
   test('two changes looked up at once each show their own look-up until it ends', async () => {

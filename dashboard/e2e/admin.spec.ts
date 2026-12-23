@@ -4,7 +4,7 @@
 import { expect, test } from '@playwright/test'
 import { historyPageSize } from '../src/shared/api'
 import { list, text } from '../../../fetch/e2e/json'
-import { adminURL, raw } from './env'
+import { administrator, adminURL, raw } from './env'
 import { createOverride, enrol, go, moreDetail, nav, record, revisions, revokeOverride, shot, signIn } from './pages'
 import { admin, adminCall, adminContext, auditEvents, demo, finish, handedOut, listAll, newContext, open, password, ready, sales, sessionCookie, signedInPage, status, strip } from './setup'
 
@@ -94,7 +94,7 @@ test.describe.serial('dashboard', () => {
   })
 
   test('a wrong current password keeps the session; a password change ends every session of the administrator', async ({ browser }) => {
-    const other = await signedInPage(browser, 'admin')
+    const other = await signedInPage(browser, administrator)
     const otherCookie = await sessionCookie(other.context)
     const changed = 'a different correct horse battery staple'
 
@@ -106,7 +106,7 @@ test.describe.serial('dashboard', () => {
     // The gateway refuses the change (401) but the session goes on: the page
     // stays signed in and says what was wrong.
     await expect(admin.getByText('The current password is not correct.')).toBeVisible()
-    await expect(admin.getByText('Signed in as admin')).toBeAttached()
+    await expect(admin.getByText(`Signed in as ${administrator}`)).toBeAttached()
     await shot(admin, '29-password-refused')
     expect((await raw('GET', adminURL + '/admin/session', { Cookie: await sessionCookie() })).status).toBe(200)
 
@@ -131,18 +131,18 @@ test.describe.serial('dashboard', () => {
     await other.context.close()
 
     // The old password no longer works; the new one does. It is then set back.
-    await admin.getByLabel('Administrator Name').fill('admin')
+    await admin.getByLabel('Administrator Name').fill(administrator)
     await admin.getByLabel('Password', { exact: true }).fill(password)
     await admin.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(admin.getByRole('alert').filter({ has: admin.locator('.more-details dd code', { hasText: /^401$/ }) })).toHaveClass(/tone-refused/)
-    await signIn(admin, 'admin', changed)
+    await signIn(admin, administrator, changed)
     await admin.getByRole('navigation', { name: 'Administration' }).getByRole('link', { name: 'My Account' }).click()
     await admin.getByLabel('Current Password').fill(changed)
     await admin.getByLabel('New Password', { exact: true }).fill(password)
     await admin.getByLabel('Repeat the New Password').fill(password)
     await admin.getByRole('button', { name: 'Change Password' }).click()
     await expect(admin.getByRole('heading', { name: 'Sign in' })).toBeVisible()
-    await signIn(admin, 'admin', password)
+    await signIn(admin, administrator, password)
     // The gateway queues audit records after its answer, so the file is read until the refusal arrives.
     const kinds = () =>
       auditEvents()
@@ -156,7 +156,7 @@ test.describe.serial('dashboard', () => {
     const cookie = await sessionCookie()
     const second = await adminContext.newPage()
     await second.goto(adminURL + '/#/blocking')
-    await expect(second.getByText('Signed in as admin')).toBeAttached()
+    await expect(second.getByText(`Signed in as ${administrator}`)).toBeAttached()
     await expect(second.getByRole('heading', { level: 1, name: 'Blocking' })).toBeVisible()
     await expect(second.getByRole('button', { name: 'Block an Account' })).toBeVisible()
 
@@ -168,7 +168,7 @@ test.describe.serial('dashboard', () => {
     // The other tab rereads the status each second; the next read is
     // refused and the tab drops every privileged view by itself.
     await expect(second.getByText('Your session has ended. Sign in again.')).toBeVisible({ timeout: 5_000 })
-    await expect(second.getByText('Signed in as admin')).toHaveCount(0)
+    await expect(second.getByText(`Signed in as ${administrator}`)).toHaveCount(0)
     await expect(second.getByRole('navigation', { name: 'Administration' })).toHaveCount(0)
     await expect(second.getByRole('button', { name: 'Block an Account' })).toHaveCount(0)
     await second.close()
@@ -176,8 +176,8 @@ test.describe.serial('dashboard', () => {
     await admin.goto('about:blank')
     await admin.goBack()
     await expect(admin.getByRole('heading', { name: 'Sign in' })).toBeVisible()
-    await expect(admin.getByText('Signed in as admin')).toHaveCount(0)
-    await signIn(admin, 'admin', password)
+    await expect(admin.getByText(`Signed in as ${administrator}`)).toHaveCount(0)
+    await signIn(admin, administrator, password)
     record('sign-out', { oldCookieStatus: 401 })
   })
 
@@ -194,7 +194,7 @@ test.describe.serial('dashboard', () => {
     await expect(unreachable).toBeVisible()
     await expect(unreachable).toHaveClass(/tone-unknown/)
     await expect(moreDetail(unreachable, 'Reason')).toHaveText('the server could not be reached')
-    await expect(admin.getByText('Signed in as admin')).toBeAttached()
+    await expect(admin.getByText(`Signed in as ${administrator}`)).toBeAttached()
     await shot(admin, '30-unreachable')
     while (Date.now() < expiresAt + 1000) await admin.waitForTimeout(250)
     await demo.start()
@@ -203,7 +203,7 @@ test.describe.serial('dashboard', () => {
     await expect(admin.getByRole('heading', { name: 'Sign in' })).toBeVisible()
     await expect(admin.locator('.entry-state')).toContainText('Gateway: Ready')
     await expect(admin.locator('.entry-state code')).toHaveText('normal')
-    await signIn(admin, 'admin', password)
+    await signIn(admin, administrator, password)
     await go(admin, 'Overview')
     await expect(strip(admin)).toContainText(`Version ${confirmed}`)
     expect(await status()).toMatchObject({ state: 'normal', confirmed, overrides: [] })
@@ -270,7 +270,7 @@ test.describe.serial('dashboard', () => {
     await viewerContext.close()
 
     await admin.reload()
-    await signIn(admin, 'admin', password)
+    await signIn(admin, administrator, password)
     expect(await status()).toMatchObject({ confirmed })
     expect((await adminCall('GET', '/admin/blocked-accounts')).body.items).toEqual([])
     const denied = auditEvents()

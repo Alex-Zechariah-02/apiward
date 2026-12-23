@@ -5,7 +5,7 @@
 // countdown whose instant changes.
 
 import { expect, test, type Locator } from '@playwright/test'
-import { adminURL } from './env'
+import { administrator, adminURL } from './env'
 import { drawer, openLink, send } from './drawer'
 import { gate, lookups } from './held'
 import { advanced, enrol, go, signIn } from './pages'
@@ -25,7 +25,7 @@ const unshift = () => admin.evaluate(() => document.getElementById('shift')?.rem
 
 async function ended() {
   await expect(admin.getByText('Your session has ended. Sign in again.')).toBeVisible()
-  await signIn(admin, 'admin', password)
+  await signIn(admin, administrator, password)
 }
 
 async function menuTrigger(): Promise<Locator> {
@@ -48,7 +48,7 @@ test.describe('lifetimes', () => {
 
   test('a session replaced by signing in again in another tab signs this page out at its next refused read', async () => {
     // The browser's cookie now names a new session with another CSRF token.
-    const signin = await adminContext.request.post(adminURL + '/admin/session', { data: { name: 'admin', password }, headers: { Origin: adminURL } })
+    const signin = await adminContext.request.post(adminURL + '/admin/session', { data: { name: administrator, password }, headers: { Origin: adminURL } })
     expect(signin.status()).toBe(201)
     let refused = false
     await admin.route('**/admin/status', (route) => {
@@ -126,7 +126,7 @@ test.describe('lifetimes', () => {
     })
     await expect(admin.getByRole('heading', { name: 'Sign in' })).toBeVisible()
     await expect(admin.locator('html')).not.toHaveClass(/is-scrolling/)
-    await signIn(admin, 'admin', password)
+    await signIn(admin, administrator, password)
   })
 
   test('a later page still being read does not hold the list of another question', async () => {
@@ -206,7 +206,7 @@ test.describe('lifetimes', () => {
     const reads: number[] = []
     await admin.route('**/admin/provisional', (route) => {
       reads.push(Date.now())
-      const activation = { revision: 9, candidate: 9, rollback_target: 2, deadline: new Date(deadline).toISOString(), activated_at: new Date().toISOString(), actor: 'admin' }
+      const activation = { revision: 9, candidate: 9, rollback_target: 2, deadline: new Date(deadline).toISOString(), activated_at: new Date().toISOString(), actor: administrator }
       return route.fulfill({ json: { activation, changes: [] } })
     })
     await go(admin, 'Policy')

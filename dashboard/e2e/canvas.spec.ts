@@ -3,7 +3,7 @@
 
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { adminURL } from './env'
+import { administrator, adminURL } from './env'
 import { activate, dialogButton, go, record, resolve, shot, signIn, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
 import { api, baseline, demo, browserMessages, capture, context, currentPolicy, designer, discard, enrolment, expandAll, expectPolicyKept, node, page, password, policyViolations, requests, selected, open, ready, finish } from './designer'
@@ -184,7 +184,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
 
   test('every view passes axe, fits all widths and a keyboard permit change is staged', async () => {
     await page.reload()
-    if (await page.getByRole('heading', { name: 'Sign in', exact: true }).isVisible()) await signIn(page, 'admin', password)
+    if (await page.getByRole('heading', { name: 'Sign in', exact: true }).isVisible()) await signIn(page, administrator, password)
     await designer()
     for (const width of [1440, 768, 375]) {
       await page.setViewportSize({ width, height: 900 })

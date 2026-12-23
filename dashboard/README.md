@@ -45,7 +45,7 @@ npm run e2e
 
 | Variable | Effect |
 |---|---|
-| `E2E_BACKEND_SOURCE` | `head` (default): backend built from an isolated export of `HEAD`; `worktree`: snapshot of the current `cmd/`, `internal/`, `go.mod`, `go.sum` (refused if it changes while copying) |
+| `E2E_BACKEND_SOURCE` | `head` (default): backend built from an isolated export of `HEAD`; `worktree`: snapshot of the current files outside the folders that hold no Go input (refused if it changes while copying) |
 | `EAT_PORT_OFFSET` | Shifts every backend port, the short-session gateway and the development proxy target |
 | `E2E_DEV_PORT` | Development server port (default 5173) |
 | `E2E_APP_DIST` | Existing Dashboard build to serve instead of `dist/` |

@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import { buildApplication, fetchRoot, prepared, temporaryDir, httpOrigin, offsetPort } from '../../../fetch/e2e/backend'
 import { Demo as SharedDemo, enrolmentSecret } from '../../../fetch/e2e/demo'
 import { field, text } from '../../../fetch/e2e/json'
-export type { Receipt } from '../../../fetch/e2e/demo'
+export { administrator, type Receipt } from '../../../fetch/e2e/demo'
 export { adminURL, controls, gatewayIdentity, prepared, siteURL } from '../../../fetch/e2e/backend'
 
 export const applicationDist = resolve(process.env.E2E_APP_DIST ?? 'dist')

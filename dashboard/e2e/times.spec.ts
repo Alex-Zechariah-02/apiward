@@ -3,7 +3,7 @@
 
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { adminURL, deployment, type Demo } from './env'
+import { administrator, adminURL, deployment, type Demo } from './env'
 import { dialogButton, enrol, go, signIn, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
 
@@ -74,8 +74,8 @@ test.describe.serial('One time format and the Time Zone setting', () => {
     await demo.start()
     ;({ context, page } = await newPage(browser))
     await page.goto(adminURL + '/')
-    await enrol(page, 'admin', enrolment, password)
-    await signIn(page, 'admin', password)
+    await enrol(page, administrator, enrolment, password)
+    await signIn(page, administrator, password)
     // A first policy gives the Versions and History tables their rows.
     await stage(page, { file: demo.path('deny-all.json') })
     await page.getByRole('button', { name: 'Establish as the First Policy' }).click()
@@ -159,7 +159,7 @@ test.describe.serial('One time format and the Time Zone setting', () => {
     await go(page, 'My Account')
     await zoneSelect(page).selectOption('Australia/Darwin')
     await page.reload()
-    await expect(page.getByText('Signed in as admin')).toBeAttached()
+    await expect(page.getByText(`Signed in as ${administrator}`)).toBeAttached()
     expect(await page.evaluate(() => localStorage.getItem('gateway.timezone'))).toBe('Australia/Darwin')
     await go(page, 'My Account')
     await expect(zoneSelect(page)).toHaveValue('Australia/Darwin')
@@ -175,7 +175,7 @@ test.describe.serial('One time format and the Time Zone setting', () => {
   test('a bad stored value falls back to Automatic without an error', async () => {
     await page.evaluate(() => localStorage.setItem('gateway.timezone', 'Not/A_Zone'))
     await page.reload()
-    await expect(page.getByText('Signed in as admin')).toBeAttached()
+    await expect(page.getByText(`Signed in as ${administrator}`)).toBeAttached()
     await go(page, 'My Account')
     await expect(zoneSelect(page)).toHaveValue('auto')
     const end = sessionEnd(page)
@@ -194,7 +194,7 @@ test.describe.serial('One time format and the Time Zone setting', () => {
     })
     try {
       await blocked.page.goto(adminURL + '/')
-      await signIn(blocked.page, 'admin', password)
+      await signIn(blocked.page, administrator, password)
       await go(blocked.page, 'My Account')
       await expect(zoneSelect(blocked.page)).toHaveValue('auto')
       await zoneSelect(blocked.page).selectOption('UTC')

@@ -8,6 +8,7 @@
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
+import { administrator } from './env'
 import { advanced, go, startDraft } from './pages'
 import { admin, finish, open, ready } from './setup'
 
@@ -87,7 +88,7 @@ test.describe.serial('settled draft saves', () => {
       }
       await resendHeld
       const key = route.request().headers()['idempotency-key']
-      return route.fulfill({ status: 503, json: { transition_id: `admin:admin:${key}`, outcome: 'rejected', reason: 'STORE_ERROR' } })
+      return route.fulfill({ status: 503, json: { transition_id: `admin:${administrator}:${key}`, outcome: 'rejected', reason: 'STORE_ERROR' } })
     })
     const listed = admin.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found)$/ })
     try {
@@ -170,7 +171,7 @@ test.describe.serial('settled draft saves', () => {
       if (posts === 1) return route.abort('failed')
       if (posts > 2) return route.continue()
       const key = route.request().headers()['idempotency-key']
-      return route.fulfill({ status: 409, json: { transition_id: `admin:admin:${key}`, outcome: 'rejected', reason: 'STALE' } })
+      return route.fulfill({ status: 409, json: { transition_id: `admin:${administrator}:${key}`, outcome: 'rejected', reason: 'STALE' } })
     })
     const save = main.getByRole('button', { name: 'Save Draft and Check', exact: true })
     try {
