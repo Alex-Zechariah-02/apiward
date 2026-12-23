@@ -53,10 +53,13 @@ type Cursor struct {
 }
 
 type Result struct {
-	Items      []RequestView
-	Next       *Cursor
-	Searched   []string
-	Missing    []string
+	Items    []RequestView
+	Next     *Cursor
+	Searched []string
+	Missing  []string
+	// Unlisted reports an archive folder that could not be listed: it may
+	// hold files that Missing does not name.
+	Unlisted   bool
 	Unreadable int
 	// Read is how many bytes of the files the search read.
 	Read int64
@@ -142,10 +145,12 @@ func (q Query) matches(view RequestView) bool {
 // With an archive folder that cannot be listed, the oldest file's evicted
 // predecessor is named missing too: a tombstone exists only while older
 // files stay, and they may be in that archive.
+// unlisted reports such an archive folder at the last listing: a damaged
+// first record names no predecessor, so an empty missing proves nothing then.
 // A listing that changes while it is checked is taken again, up to
 // maxListings times: a log still moving fails the search with errRotating
 // rather than naming a present file as missing.
-func LogFiles(active, archive string) (files, missing []string, err error) {
+func LogFiles(active, archive string) (files, missing []string, unlisted bool, err error) {
 	return logFiles(active, func() (audit.Listing, error) {
 		return audit.ListFiles(active, archive)
 	})
@@ -158,20 +163,21 @@ const maxListings = 8
 // errRotating ends a search whose audit files moved at every listing.
 var errRotating = errors.New("security log files moved during every listing")
 
-func logFiles(active string, list func() (audit.Listing, error)) (files, missing []string, err error) {
+func logFiles(active string, list func() (audit.Listing, error)) (files, missing []string, unlisted bool, err error) {
 	var rotated []securitylog.File
 	for attempt := range maxListings {
 		found, err := list()
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
+		unlisted = found.Unlisted != nil
 		if attempt > 0 && slices.Equal(rotated, found.Files) {
-			return files, missing, nil
+			return files, missing, unlisted, nil
 		}
 		rotated = found.Files
 		evicted, err := audit.Tombstones(active)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 		present := map[string]bool{}
 		files = []string{active}
@@ -190,7 +196,7 @@ func logFiles(active string, list func() (audit.Listing, error)) (files, missing
 				continue
 			}
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, false, err
 			}
 			if i == 0 && head.Kind == "" {
 				recheck = true // rotation can expose an empty active file before its marker
@@ -199,17 +205,17 @@ func logFiles(active string, list func() (audit.Listing, error)) (files, missing
 				continue
 			}
 			// A tombstone exists only while older files stay in the archive.
-			if evicted[head.File] && (i < len(files)-1 || found.Unlisted == nil) {
+			if evicted[head.File] && (i < len(files)-1 || !unlisted) {
 				continue
 			}
 			recheck = true
-			if i < len(files)-1 || found.Unlisted != nil {
+			if i < len(files)-1 || unlisted {
 				missing = append(missing, head.File)
 			}
 		}
 		if !recheck {
-			return files, missing, nil
+			return files, missing, unlisted, nil
 		}
 	}
-	return nil, nil, errRotating
+	return nil, nil, false, errRotating
 }

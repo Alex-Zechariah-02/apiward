@@ -17,13 +17,13 @@ func TestSearchLogRepeatsAfterRotation(t *testing.T) {
 	active := filepath.Join(dir, "audit.log")
 	writeAuditFile(t, active, 1, 2, "")
 	moved := false
-	list := func() ([]string, []string, error) {
-		files, missing, err := LogFiles(active, "")
+	list := func() ([]string, []string, bool, error) {
+		files, missing, unlisted, err := LogFiles(active, "")
 		if err != nil || moved {
-			return files, missing, err
+			return files, missing, unlisted, err
 		}
 		moved = true
-		return files, missing, rotate(active, 1)
+		return files, missing, unlisted, rotate(active, 1)
 	}
 	result, err := searchLog(t.Context(), active, list, nil, Query{}, 100, PageScan)
 	if err != nil {
@@ -40,22 +40,22 @@ func TestSearchLogStopsWhenFilesKeepMoving(t *testing.T) {
 	active := filepath.Join(dir, "audit.log")
 	writeAuditFile(t, active, 1, 2, "")
 	calls := 0
-	list := func() ([]string, []string, error) {
-		files, missing, err := LogFiles(active, "")
+	list := func() ([]string, []string, bool, error) {
+		files, missing, unlisted, err := LogFiles(active, "")
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 		calls++
 		// rotate's marker keeps one event ID; a fresh one keeps the file moving.
 		name := fmt.Sprintf("audit.log.%d", calls)
 		if err := os.Rename(active, filepath.Join(dir, name)); err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 		marker := fmt.Sprintf(`{"event_id":"moved-%d","kind":"audit.rotated","file":"%s"}`, calls, name) + "\n"
 		if err := os.WriteFile(active, []byte(marker), 0o600); err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
-		return files, missing, nil
+		return files, missing, unlisted, nil
 	}
 	result, err := searchLog(t.Context(), active, list, nil, Query{}, 100, PageScan)
 	if !errors.Is(err, errRotating) || calls != maxListings {
@@ -79,13 +79,13 @@ func TestSearchLogSharesItsReadBudget(t *testing.T) {
 	}
 	scan := live.Size() + older.Size()*3/2
 	moved := false
-	list := func() ([]string, []string, error) {
-		files, missing, err := LogFiles(active, "")
+	list := func() ([]string, []string, bool, error) {
+		files, missing, unlisted, err := LogFiles(active, "")
 		if err != nil || moved {
-			return files, missing, err
+			return files, missing, unlisted, err
 		}
 		moved = true
-		return files, missing, rotate(active, 2)
+		return files, missing, unlisted, rotate(active, 2)
 	}
 	result, err := searchLog(t.Context(), active, list, nil, Query{}, 100, scan)
 	if err != nil {
@@ -102,9 +102,9 @@ func TestSearchLogStopsWithoutBudget(t *testing.T) {
 	t.Parallel()
 	active := filepath.Join(t.TempDir(), "audit.log")
 	writeAuditFile(t, active, 1, 2, "")
-	list := func() ([]string, []string, error) {
-		files, missing, err := LogFiles(active, "")
-		return files, missing, errors.Join(err, rotate(active, 1))
+	list := func() ([]string, []string, bool, error) {
+		files, missing, unlisted, err := LogFiles(active, "")
+		return files, missing, unlisted, errors.Join(err, rotate(active, 1))
 	}
 	if result, err := searchLog(t.Context(), active, list, nil, Query{}, 100, 1); !errors.Is(err, errRotating) {
 		t.Fatalf("no budget left: %+v, %v", result, err)
@@ -125,13 +125,13 @@ func TestSearchLogStopsWhenTheCursorStays(t *testing.T) {
 		t.Fatalf("first page: %+v, %v", first.Next, err)
 	}
 	moved := false
-	list := func() ([]string, []string, error) {
-		files, missing, err := LogFiles(active, "")
+	list := func() ([]string, []string, bool, error) {
+		files, missing, unlisted, err := LogFiles(active, "")
 		if err != nil || moved {
-			return files, missing, err
+			return files, missing, unlisted, err
 		}
 		moved = true
-		return files, missing, rotate(active, 2)
+		return files, missing, unlisted, rotate(active, 2)
 	}
 	result, err := searchLog(t.Context(), active, list, first.Next, Query{}, 100, first.Next.Offset+1)
 	if !errors.Is(err, errRotating) {
@@ -177,16 +177,16 @@ func TestSearchLogFollowsAMovedFile(t *testing.T) {
 			writeAuditFile(t, active+".1", 1, 2, "")
 			writeAuditFile(t, active, 3, 4, "")
 			calls := 0
-			list := func() ([]string, []string, error) {
+			list := func() ([]string, []string, bool, error) {
 				calls++
 				if calls > 1 {
 					if tc.silent {
-						return []string{active}, nil, nil
+						return []string{active}, nil, false, nil
 					}
 					if tc.removed {
-						return []string{active}, []string{"audit.log.1"}, nil
+						return []string{active}, []string{"audit.log.1"}, false, nil
 					}
-					return []string{active, moved}, nil, nil
+					return []string{active, moved}, nil, false, nil
 				}
 				var err error
 				if tc.removed {
@@ -195,9 +195,9 @@ func TestSearchLogFollowsAMovedFile(t *testing.T) {
 					err = os.Rename(active+".1", moved)
 				}
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, false, err
 				}
-				return []string{active, active + ".1"}, nil, nil
+				return []string{active, active + ".1"}, nil, false, nil
 			}
 			result, err := searchLog(t.Context(), active, list, tc.start, Query{}, 100, PageScan)
 			if err != nil {

@@ -76,7 +76,7 @@ func TestSecurityLogSearch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	files, missing, err := LogFiles(active, "")
+	files, missing, _, err := LogFiles(active, "")
 	if err != nil || !slices.Equal(files, []string{active, active + ".3", active + ".2"}) || !slices.Equal(missing, []string{"audit.log.4"}) {
 		t.Fatalf("files %v, missing %v (%v)", files, missing, err)
 	}
@@ -84,7 +84,7 @@ func TestSecurityLogSearch(t *testing.T) {
 	if err := os.WriteFile(active+".4.evicted", nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, missing, err := LogFiles(active, ""); err != nil || len(missing) != 0 {
+	if _, missing, _, err := LogFiles(active, ""); err != nil || len(missing) != 0 {
 		t.Fatalf("an evicted file listed as missing: %v", missing)
 	}
 
@@ -149,7 +149,7 @@ func TestSecurityLogSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeAuditFile(t, active, 20, 21, "")
-	if files, _, err = LogFiles(active, ""); err != nil {
+	if files, _, _, err = LogFiles(active, ""); err != nil {
 		t.Fatal(err)
 	}
 	rest, err := Search(t.Context(), files, first.Next, Query{}, 100, PageScan)
@@ -160,7 +160,7 @@ func TestSecurityLogSearch(t *testing.T) {
 	if err := os.Remove(active + ".4"); err != nil {
 		t.Fatal(err)
 	}
-	if files, _, err = LogFiles(active, ""); err != nil {
+	if files, _, _, err = LogFiles(active, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Search(t.Context(), files, first.Next, Query{}, 100, PageScan); !errors.Is(err, ErrCursorGone) {

@@ -51,7 +51,7 @@ func TestLogFilesRechecksRotationSnapshot(t *testing.T) {
 				prependMarker(t, active, "audit.log.2")
 			}
 			first := true
-			files, missing, err := logFiles(active, func() (audit.Listing, error) {
+			files, missing, _, err := logFiles(active, func() (audit.Listing, error) {
 				if first {
 					first = false
 					return snapshot, nil
@@ -130,7 +130,7 @@ func TestLogFilesFollowsRepeatedRotations(t *testing.T) {
 		rotations++
 		return rotated, rotate(active, rotations)
 	}
-	files, missing, err := logFiles(active, list)
+	files, missing, _, err := logFiles(active, list)
 	want := []string{active, active + ".3", active + ".2", active + ".1"}
 	if err != nil || !slices.Equal(files, want) || len(missing) != 0 {
 		t.Fatalf("repeated rotations: files %v, missing %v, error %v", files, missing, err)
@@ -150,7 +150,7 @@ func TestLogFilesStopsAtMaxListings(t *testing.T) {
 		listings++
 		return rotated, rotate(active, listings)
 	}
-	files, missing, err := logFiles(active, list)
+	files, missing, _, err := logFiles(active, list)
 	if !errors.Is(err, errRotating) || files != nil || missing != nil || listings != maxListings {
 		t.Fatalf("rotation at every listing: files %v, missing %v, error %v after %d listings", files, missing, err, listings)
 	}
@@ -166,7 +166,7 @@ func TestLogFilesIncludesEmptyRotationPredecessor(t *testing.T) {
 	if err := os.WriteFile(active, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	files, missing, err := LogFiles(active, "")
+	files, missing, _, err := LogFiles(active, "")
 	if err != nil || !slices.Equal(files, []string{active, active + ".1"}) || len(missing) != 0 {
 		t.Fatalf("empty rotation: files %v, missing %v, error %v", files, missing, err)
 	}
@@ -237,7 +237,7 @@ func TestLogFilesFindsAPackedOldestFile(t *testing.T) {
 		// The listing taken mid-move names neither copy.
 		return audit.Listing{Files: rotated.Files[1:]}, nil
 	}
-	files, missing, err := logFiles(active, list)
+	files, missing, _, err := logFiles(active, list)
 	want := []string{active, newer, oldest + securitylog.PackedSuffix}
 	if err != nil || !slices.Equal(files, want) || len(missing) != 0 {
 		t.Fatalf("packed oldest: files %v, missing %v, error %v", files, missing, err)
@@ -259,7 +259,7 @@ func TestLogFilesLeavesADamagedOldestFileToTheScan(t *testing.T) {
 	}
 	writeAuditFile(t, active, 1, 2, "")
 	prependMarker(t, active, filepath.Base(oldest))
-	files, missing, err := LogFiles(active, "")
+	files, missing, _, err := LogFiles(active, "")
 	if err != nil || !slices.Equal(files, []string{active, damaged}) || len(missing) != 0 {
 		t.Fatalf("damaged oldest: files %v, missing %v, error %v", files, missing, err)
 	}
@@ -285,10 +285,10 @@ func TestLogFilesNamesAFileOfAnUnlistedArchive(t *testing.T) {
 				predecessor = "audit.log.2"
 			}
 			prependMarker(t, active, predecessor)
-			if _, missing, err := LogFiles(active, archive); err != nil || !slices.Equal(missing, []string{"audit.log.1"}) {
+			if _, missing, _, err := LogFiles(active, archive); err != nil || !slices.Equal(missing, []string{"audit.log.1"}) {
 				t.Fatalf("unlisted archive: missing %v, error %v", missing, err)
 			}
-			if _, missing, err := LogFiles(active, ""); err != nil || len(missing) != 0 {
+			if _, missing, _, err := LogFiles(active, ""); err != nil || len(missing) != 0 {
 				t.Fatalf("listed archive: missing %v, error %v", missing, err)
 			}
 		})

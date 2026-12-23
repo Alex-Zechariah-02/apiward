@@ -20,7 +20,7 @@ import (
 // starts again. Every round shares the one scan budget. Files still moving
 // after maxListings tries end the search with errRotating.
 func SearchLog(ctx context.Context, active, archive string, start *Cursor, query Query, limit int, scan int64) (Result, error) {
-	return searchLog(ctx, active, func() (files, missing []string, err error) {
+	return searchLog(ctx, active, func() (files, missing []string, unlisted bool, err error) {
 		return LogFiles(active, archive)
 	}, start, query, limit, scan)
 }
@@ -36,7 +36,7 @@ func plainName(path string) string {
 // that vanished and that the last listing does not hold is missing. An absent
 // active file starts no new round and is missing too. A repeated round whose
 // cursor did not move ends the search with errRotating.
-func searchLog(ctx context.Context, active string, list func() (files, missing []string, err error), start *Cursor, query Query, limit int, scan int64) (Result, error) {
+func searchLog(ctx context.Context, active string, list func() (files, missing []string, unlisted bool, err error), start *Cursor, query Query, limit int, scan int64) (Result, error) {
 	// An active file not yet created compares as the empty ID.
 	id := func() (string, error) {
 		head, err := firstRecord(active)
@@ -51,7 +51,7 @@ func searchLog(ctx context.Context, active string, list func() (files, missing [
 		if err != nil {
 			return Result{}, err
 		}
-		files, missing, err := list()
+		files, missing, unlisted, err := list()
 		if err != nil {
 			return Result{}, err
 		}
@@ -81,6 +81,7 @@ func searchLog(ctx context.Context, active string, list func() (files, missing [
 			}
 		}
 		result.Missing = append(missing, result.Missing...)
+		result.Unlisted = unlisted
 		return result, err
 	}
 	return Result{}, errRotating

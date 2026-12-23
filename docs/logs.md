@@ -109,7 +109,8 @@ What the gateway records, when a record is waited for, and how to read the log. 
 - `GET /admin/security-log` (permission `read_history`) searches the request records of the active, rotated and archived files, newest first, by request ID, account, operation, decision and time, 50 rows a page unless `limit` (1 to 100) says otherwise; a repeated or empty filter, `limit` or `after` is refused.
 - `format=csv` or `format=json` exports up to 10,000 rows within 256 MiB of reading, so an export refuses `limit`; the CSV escapes values a spreadsheet would run as formulas.
 - Searches and exports read the files one at a time and stop when the client leaves.
-- An answer is `complete` when no page follows and `files_missing` is empty; while the archive folder cannot be listed, `files_missing` names the newest file that the search could not reach, also when that file was evicted.
+- An answer is `complete` when no page follows, `files_missing` is empty and the gateway could list the archive folder.
+- While the archive folder cannot be listed, `files_missing` names the newest file that the search could not reach, also when that file was evicted; it stays empty when no readable record names one.
 - `GET /admin/alerts` reads the active file's last 1 MiB for its write rate; `GET /admin/advice` reads tracked permission use from the database instead of scanning log files.
 - The Dashboard's Security Log page uses these endpoints; its live views read the gateway's memory, not the files.
 - `gateway_audit_bytes` and `gateway_audit_budget_bytes` on the metrics listener show how full the log is.

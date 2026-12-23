@@ -4,13 +4,17 @@ package admin
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 )
 
@@ -210,5 +214,60 @@ func TestSecurityLogUnknownExports(t *testing.T) {
 	refusedReply := listed(s.handleSecurityLog, "/admin/security-log?decision=refused")
 	if refusedReply.Code != http.StatusOK || strings.Contains(refusedReply.Body.String(), ref) {
 		t.Fatalf("refused filter included unknown row: %d %s", refusedReply.Code, refusedReply.Body)
+	}
+}
+
+// A damaged first record names no earlier file, so only the listing shows
+// that the archive folder was not read.
+func TestSecurityLogUnlistedArchiveIsIncomplete(t *testing.T) {
+	t.Parallel()
+	for name, readable := range map[string]bool{"listed": true, "unlisted": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			active, archive := filepath.Join(dir, "audit.log"), filepath.Join(dir, "archive")
+			log := audit.OpenAudit(active, audit.Settings{Storage: audit.Storage{Archive: archive}})
+			if err := errors.Join(log.OpenErr(), log.Close(t.Context())); err != nil {
+				t.Fatal(err)
+			}
+			if !readable {
+				if err := errors.Join(os.Remove(archive), os.WriteFile(archive, nil, 0o600)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for path, content := range map[string]string{
+				active:        `{"event_id":"rotation","kind":"audit.rotated","file":"audit.log.1"}` + "\n",
+				active + ".1": "damaged\n",
+			} {
+				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s := testServer(openController(t))
+			s.audit = log
+			for _, format := range []string{"", "json", "csv"} {
+				reply := listed(s.handleSecurityLog, "/admin/security-log?format="+format)
+				if reply.Code != http.StatusOK {
+					t.Fatalf("format %q: status %d: %s", format, reply.Code, reply.Body)
+				}
+				if format == "csv" {
+					header := reply.Header()
+					if got := header.Get("X-Security-Log-Complete"); got != strconv.FormatBool(readable) || header.Get("X-Security-Log-Files-Missing") != "" {
+						t.Errorf("csv coverage = %v; want complete %t and no missing file", header, readable)
+					}
+					continue
+				}
+				var body struct {
+					Complete bool     `json:"complete"`
+					Missing  []string `json:"files_missing"`
+				}
+				if err := json.Unmarshal(reply.Body.Bytes(), &body); err != nil {
+					t.Fatal(err)
+				}
+				if body.Complete != readable || len(body.Missing) != 0 {
+					t.Errorf("format %q: coverage = %+v; want complete %t and no missing file", format, body, readable)
+				}
+			}
+		})
 	}
 }
