@@ -18,7 +18,7 @@ concurrency:
 
 env:
   # The Fetch commit these tests are known to pass with; move it on purpose.
-  FETCH_REF: ba01fca3c779eb0fdf891521fd30f69e4b19a935
+  FETCH_REF: 3ebf4843717c36463d775c20695dec39f7ceae3d
   GOIMPORTS_PKG: golang.org/x/tools/cmd/goimports@v0.54.0
   GOVULNCHECK_PKG: golang.org/x/vuln/cmd/govulncheck@v1.9.0
   STATICCHECK_PKG: honnef.co/go/tools/cmd/staticcheck@v0.8.2
