@@ -6,9 +6,9 @@
 // gateway's security events.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { adminURL, applicationDist, deployment, raw, siteURL, type Demo, type Receipt } from './env'
+import { adminURL, applicationDist, controls, deployment, raw, siteURL, type Demo, type Receipt } from './env'
 import { activate, dialogButton, enrol, resolve, revisions, signIn, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
 import * as json from '../../../fetch/e2e/json'
@@ -252,8 +252,13 @@ export async function ready() {
 // deployment first, so every queued audit record is in the files it scans.
 export async function expectNoSecrets() {
   await demo.stop()
-  const privateKey = demo.file('issuer-key.pem').split('\n')[1]
-  const secrets = [password, ...handedOut, demo.file('service.secret').trim(), privateKey]
+  const walk = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? walk(join(dir, name)) : [join(dir, name)]))
+  const written = walk(demo.dir)
+  // The files that hold a secret by design: the first line of data of each is searched for everywhere else.
+  const holder = /(-key\.pem|\.key|service\.secret)$/
+  const held = written.filter((file) => holder.test(file)).flatMap((file) => readFileSync(file, 'utf8').trim().split('\n').slice(0, 2).slice(-1))
+  const secrets = [password, ...handedOut, ...held]
   const leaks: string[] = []
   const check = (where: string, text: string) => {
     for (const secret of secrets) if (text.includes(secret)) leaks.push(where)
@@ -264,13 +269,12 @@ export async function expectNoSecrets() {
   for (const url of adminRequests) check(`request ${url}`, url)
   check('console', consoleLines.join('\n'))
 
-  const walk = (dir: string): string[] =>
-    readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? walk(join(dir, name)) : [join(dir, name)]))
   const built = [...walk(applicationDist), ...walk(join(demo.web, 'admin'))]
-  for (const file of built) check(file, readFileSync(file, 'utf8'))
-  // Every file the deployment writes: the audit log, each program's log and the gateway's configuration.
-  for (const name of ['audit.log', 'gateway.log', 'orders.log', 'inventory.log', 'reports.log', 'support.log', 'accounts.log', 'gateway.json'])
-    check(name, demo.file(name))
+  const scanned = written.filter((file) => !holder.test(file))
+  for (const file of [...built, ...scanned]) check(file, readFileSync(file, 'utf8'))
+  // A log that a program no longer writes under its name would leave that program's output unread.
+  const logs = ['audit', 'gateway', ...Object.keys(controls)].map((name) => `${name}.log`)
+  expect(scanned.map((file) => basename(file))).toEqual(expect.arrayContaining(['gateway.json', ...logs]))
   if (process.env.E2E_EVIDENCE) check('evidence file', readFileSync(process.env.E2E_EVIDENCE, 'utf8'))
 
   expect(leaks).toEqual([])

@@ -56,9 +56,9 @@ func TestFetchAcceptsEachAssertionSize(t *testing.T) {
 	if low >= 4096 {
 		t.Fatalf("Orders answered n=%d; the gateway refused no size", low)
 	}
-	count := s.receiptCount(1)
+	count := s.receiptCount("orders")
 	response, _ := s.call("GET", "/orders/detail/"+strings.Repeat("x", low+1), "", token, http.StatusBadRequest)
-	if response.Header.Get("X-Service") != "" || s.receiptCount(1) != count {
+	if response.Header.Get("X-Service") != "" || s.receiptCount("orders") != count {
 		t.Fatalf("n=%d reached Orders", low+1)
 	}
 	ref := response.Header.Get("X-Request-Id")

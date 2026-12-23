@@ -38,6 +38,7 @@ type (
 
 type fetchStack struct {
 	t        *testing.T
+	topology gatewaytest.DemoTopology
 	e        *gatewaytest.Env
 	dir      string
 	secret   []byte // the services' control secret
@@ -73,10 +74,10 @@ func startFetchStack(t *testing.T) *fetchStack {
 	if code != 0 {
 		t.Fatal("Fetch setup failed")
 	}
-	s := &fetchStack{t: t, dir: dir, password: testPassword()}
+	s := &fetchStack{t: t, topology: gatewaytest.ReadTopology(t), dir: dir, password: testPassword()}
 	var output *gatewaytest.LogBuffer
 	_, s.input, s.exited, output = gatewaytest.StartDemo(t, dir, web)
-	e := &gatewaytest.Env{T: t, Dir: dir, Database: filepath.Join(dir, "state.db"), AuditLog: filepath.Join(dir, "audit.log"), DataAddr: gatewaytest.DemoTestAddress(t, "127.0.0.2:9480"), Admin: gatewaytest.DemoTestAddress(t, "127.0.0.1:9440"), Output: output}
+	e := &gatewaytest.Env{T: t, Dir: dir, Database: filepath.Join(dir, s.topology.Database), AuditLog: filepath.Join(dir, s.topology.Audit), DataAddr: s.topology.Data, Admin: s.topology.Admin, Output: output}
 	s.e = e
 	if code, body := enrol(e, "root", gatewaytest.EnrolmentSecret(t, install), s.password); code != http.StatusCreated {
 		t.Fatalf("enrol: %d %s", code, body)
@@ -134,7 +135,7 @@ func (s *fetchStack) call(method, path, body, token string, want int) (gatewayte
 // login signs a demo account in through Fetch Accounts and returns its token.
 func (s *fetchStack) login(email string) string {
 	s.t.Helper()
-	_, body := s.call("POST", "/accounts/login", string(gatewaytest.MustJSON(map[string]string{"email": email, "password": "FetchDemo2026!"})), "", http.StatusOK)
+	_, body := s.call("POST", "/accounts/login", string(gatewaytest.MustJSON(map[string]string{"email": email, "password": s.topology.Password})), "", http.StatusOK)
 	var reply struct {
 		Token string `json:"token"`
 	}
@@ -144,10 +145,15 @@ func (s *fetchStack) login(email string) string {
 	return reply.Token
 }
 
-// control reads path from the control listener of the service at index.
-func (s *fetchStack) control(index int, path string) []byte {
+// control reads path from the named service's control listener; the answer
+// must name that service in its X-Service header.
+func (s *fetchStack) control(name, path string) []byte {
 	s.t.Helper()
-	request, err := http.NewRequest(http.MethodGet, "http://"+gatewaytest.DemoTestAddress(s.t, fmt.Sprintf("127.0.0.1:%d", 9601+index))+path, nil)
+	service, ok := s.topology.Service(name)
+	if !ok {
+		s.t.Fatalf("the topology lists no service %q", name)
+	}
+	request, err := http.NewRequest(http.MethodGet, "http://"+service.Control+path, nil)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -160,6 +166,9 @@ func (s *fetchStack) control(index int, path string) []byte {
 	data, err := io.ReadAll(response.Body)
 	if err != nil || response.StatusCode != http.StatusOK {
 		s.t.Fatal("service control failed")
+	}
+	if response.Header.Get("X-Service") != name {
+		s.t.Fatalf("control of %s answered X-Service %q", name, response.Header.Get("X-Service"))
 	}
 	return data
 }
@@ -181,9 +190,9 @@ func (s *fetchStack) website() {
 	s.call("HEAD", "/", "", "", http.StatusMethodNotAllowed)
 }
 
-func (s *fetchStack) receiptCount(index int) int {
+func (s *fetchStack) receiptCount(name string) int {
 	s.t.Helper()
-	count, err := countReceipts(s.control(index, "/receipts"))
+	count, err := countReceipts(s.control(name, "/receipts"))
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -204,12 +213,12 @@ func countReceipts(data []byte) (int, error) {
 }
 
 // refused proves a gateway refusal by the service's own receipts: the
-// service at index recorded nothing and the answer carries no X-Service.
-func (s *fetchStack) refused(index int, method, path, body, token string, want int) {
+// named service recorded nothing and the answer carries no X-Service.
+func (s *fetchStack) refused(name, method, path, body, token string, want int) {
 	s.t.Helper()
-	count := s.receiptCount(index)
+	count := s.receiptCount(name)
 	response, _ := s.call(method, path, body, token, want)
-	if s.receiptCount(index) != count || response.Header.Get("X-Service") != "" {
+	if s.receiptCount(name) != count || response.Header.Get("X-Service") != "" {
 		s.t.Fatalf("%s %s reached the service", method, path)
 	}
 }
@@ -241,14 +250,10 @@ func (s *fetchStack) stop(secrets ...string) {
 		s.t.Fatal("stack did not stop")
 	}
 	// The stack's gateway has stopped and written every record: scan now.
-	assertAbsent(s.t, s.e, append(secrets, "FetchDemo2026!", s.password)...)
-	for _, base := range []int{9440, 9450, 9480, 9501, 9502, 9503, 9504, 9505, 9601, 9602, 9603, 9604, 9605} {
-		host := "127.0.0.1"
-		if base == 9480 {
-			host = "127.0.0.2"
-		}
-		if gatewaytest.Dialable(gatewaytest.DemoTestAddress(s.t, fmt.Sprintf("%s:%d", host, base))) {
-			s.t.Fatalf("stack leaked port %d", base)
+	assertAbsent(s.t, s.e, append(secrets, s.topology.Password, s.password)...)
+	for _, address := range s.topology.Addresses() {
+		if gatewaytest.Dialable(address) {
+			s.t.Fatalf("stack leaked listener %s", address)
 		}
 	}
 }

@@ -1,6 +1,15 @@
+// The loopback port offset's tests: fixed address cases plus the values
+// Fetch's reader shares through a table, run against the gateway's Offset.
+
 package demoports
 
-import "testing"
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 // A missed or doubled offset would bind another process's listener or misroute
 // the demonstration to that process's services.
@@ -27,6 +36,44 @@ func TestOffsetAddresses(t *testing.T) {
 		t.Setenv("EAT_PORT_OFFSET", offset)
 		if got, err := Offset("127.0.0.1:9440"); err != nil || got != "127.0.0.1:9440" {
 			t.Errorf("zero offset: %q %v", got, err)
+		}
+	}
+}
+
+// The values Fetch's reader accepts and refuses must behave alike here:
+// EAT_PORT_OFFSET applies once to the loopback demo port's base.
+func TestOffsetCases(t *testing.T) {
+	// Serial: EAT_PORT_OFFSET is process-wide environment.
+	table := filepath.Join("..", "..", "..", "fetch", "internal", "ports", "testdata", "offsets.json")
+	source, err := os.Open(table)
+	if err != nil {
+		t.Fatalf("the shared offset table needs the Fetch repository beside this one: %v", err)
+	}
+	var offsets struct {
+		Base     int            `json:"base"`
+		Accepted map[string]int `json:"accepted"`
+		Refused  []string       `json:"refused"`
+	}
+	decoder := json.NewDecoder(source)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&offsets); err != nil {
+		t.Fatalf("decoding %s: %v", table, err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatal(err)
+	}
+	address := fmt.Sprintf("127.0.0.1:%d", offsets.Base)
+	for value, number := range offsets.Accepted {
+		t.Setenv("EAT_PORT_OFFSET", value)
+		want := fmt.Sprintf("127.0.0.1:%d", offsets.Base+number)
+		if got, err := Offset(address); err != nil || got != want {
+			t.Errorf("offset %q: %q, %v; want %q", value, got, err, want)
+		}
+	}
+	for _, value := range offsets.Refused {
+		t.Setenv("EAT_PORT_OFFSET", value)
+		if got, err := Offset(address); err == nil {
+			t.Errorf("refused offset %q accepted: %q", value, got)
 		}
 	}
 }

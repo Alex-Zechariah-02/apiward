@@ -30,13 +30,13 @@ func TestFetchStackScenarios(t *testing.T) {
 	parent := filepath.Dir(dir) // holds the stack's state and web directories
 	call, login, control, receiptCount, refused, loadPolicy := s.call, s.login, s.control, s.receiptCount, s.refused, s.loadPolicy
 	customer, merchant, rider, support, ops := login("customer1@fetch.test"), login("merchant1@fetch.test"), login("rider1@fetch.test"), login("support1@fetch.test"), login("admin1@fetch.test")
-	seedHashes := make([]string, 5)
-	for i := range seedHashes {
+	seedHashes := map[string]string{}
+	for _, service := range s.topology.Services {
 		var state stackState
-		if json.Unmarshal(control(i, "/state"), &state) != nil {
+		if json.Unmarshal(control(service.Name, "/state"), &state) != nil {
 			t.Fatal("invalid state")
 		}
-		seedHashes[i] = state.SHA256
+		seedHashes[service.Name] = state.SHA256
 	}
 	cli := func(credential bool, args ...string) string {
 		t.Helper()
@@ -83,13 +83,13 @@ func TestFetchStackScenarios(t *testing.T) {
 	}
 
 	t.Log("gateway refusals never reach services")
-	before := receiptCount(0)
+	before := receiptCount("inventory")
 	refusal, _ := call("PATCH", "/inventory/items/ITM-001", `{"price_sen":1400}`, support, http.StatusForbidden)
 	ref := refusal.Header.Get("X-Request-Id")
-	if receiptCount(0) != before || refusal.Header.Get("X-Service") != "" {
+	if receiptCount("inventory") != before || refusal.Header.Get("X-Service") != "" {
 		t.Fatal("support edit reached Inventory")
 	}
-	before = receiptCount(1)
+	before = receiptCount("orders")
 	validationCustomer := login("customer3@fetch.test")
 	for _, invalid := range []string{
 		`{"merchant":"MER-001","items":[]}`,
@@ -101,20 +101,20 @@ func TestFetchStackScenarios(t *testing.T) {
 		call("POST", "/orders", invalid, validationCustomer, http.StatusBadRequest)
 	}
 	call("POST", "/orders", strings.Repeat(" ", 4096)+checkout, validationCustomer, http.StatusRequestEntityTooLarge)
-	if receiptCount(1) != before {
+	if receiptCount("orders") != before {
 		t.Fatal("invalid checkout reached Orders")
 	}
-	refused(1, "GET", "/internal/orders", "", ops, http.StatusNotFound)
+	refused("orders", "GET", "/internal/orders", "", ops, http.StatusNotFound)
 
 	t.Log("customer stock permission is controlled by a temporary gateway grant")
-	before = receiptCount(0)
+	before = receiptCount("inventory")
 	call("GET", "/inventory/stock/ITM-501", "", customer, http.StatusForbidden)
-	if receiptCount(0) != before {
+	if receiptCount("inventory") != before {
 		t.Fatal("unpermitted stock read reached Inventory")
 	}
 	e.MustOverride(root, permitOverride(store.OverrideException, "CUSTOMER", "inventory.stock.read", 1), gatewaytest.RevisionTag(revision), "fetch-stack-stock-grant")
 	call("GET", "/inventory/stock/ITM-501", "", customer, http.StatusOK)
-	if receiptCount(0) != before+1 {
+	if receiptCount("inventory") != before+1 {
 		t.Fatal("temporary stock grant did not reach Inventory exactly once")
 	}
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "temporary stock grant expiry", func() bool {
@@ -124,11 +124,11 @@ func TestFetchStackScenarios(t *testing.T) {
 
 	t.Log("platform reports follow gateway grants; baseline and expiry still refuse")
 	reportOperations := []struct{ id, path string }{{"reports.summary", "/reports/summary"}, {"reports.sales", "/reports/sales"}, {"reports.top-items", "/reports/top-items"}}
-	before = receiptCount(2)
+	before = receiptCount("reports")
 	for _, operation := range reportOperations {
 		call("GET", operation.path, "", customer, http.StatusForbidden)
 	}
-	if receiptCount(2) != before {
+	if receiptCount("reports") != before {
 		t.Fatal("unpermitted report reached Reports")
 	}
 	for i, operation := range reportOperations {
@@ -137,7 +137,7 @@ func TestFetchStackScenarios(t *testing.T) {
 	for _, operation := range reportOperations {
 		call("GET", operation.path, "", customer, http.StatusOK)
 	}
-	if receiptCount(2) != before+3 {
+	if receiptCount("reports") != before+3 {
 		t.Fatal("gateway report grants did not forward each request exactly once")
 	}
 	gatewaytest.WaitFor(t, time.Now().Add(8*time.Second), "report grant expiry", func() bool {
@@ -147,13 +147,13 @@ func TestFetchStackScenarios(t *testing.T) {
 	for _, operation := range reportOperations {
 		call("GET", operation.path, "", customer, http.StatusForbidden)
 	}
-	if receiptCount(2) != before+3 {
+	if receiptCount("reports") != before+3 {
 		t.Fatal("expired report grant reached Reports")
 	}
 
 	t.Log("real source-bound flood commands")
 	floodCustomer := login("customer2@fetch.test")
-	ordersBeforeFlood := receiptCount(1)
+	ordersBeforeFlood := receiptCount("orders")
 	for _, scenario := range []struct{ name, source, count string }{{"flood-orders", "127.0.0.51", "12"}, {"flood-search", "127.0.0.50", "65"}, {"flood-login", "127.0.0.52", "12"}} {
 		result := cli(false, "attack", "-dir", dir, "-scenario", scenario.name, "-from", scenario.source, "-count", scenario.count)
 		if !strings.Contains(result, "429:") || !strings.Contains(result, "from="+scenario.source) {
@@ -163,7 +163,7 @@ func TestFetchStackScenarios(t *testing.T) {
 	var floodReceipts struct {
 		Receipts []stackReceipt `json:"receipts"`
 	}
-	if err := json.Unmarshal(control(1, "/receipts"), &floodReceipts); err != nil {
+	if err := json.Unmarshal(control("orders", "/receipts"), &floodReceipts); err != nil {
 		t.Fatal(err)
 	}
 	flooded := floodReceipts.Receipts[ordersBeforeFlood:]
@@ -175,30 +175,30 @@ func TestFetchStackScenarios(t *testing.T) {
 			t.Fatalf("order flood receipt: subject=%s status=%d", receipt.Subject, receipt.Status)
 		}
 	}
-	refused(1, "POST", "/orders", checkout, floodCustomer, http.StatusTooManyRequests)
+	refused("orders", "POST", "/orders", checkout, floodCustomer, http.StatusTooManyRequests)
 	call("POST", "/orders", checkout, customer, http.StatusCreated)
-	if receiptCount(1) != ordersBeforeFlood+11 {
+	if receiptCount("orders") != ordersBeforeFlood+11 {
 		t.Fatal("separate customer checkout did not reach Orders exactly once")
 	}
 
 	t.Log("containment applies, then expires")
 	e.MustOverride(root, gatewaytest.OperationContainment("orders.create", 1), gatewaytest.RevisionTag(revision), "fetch-stack-contain")
-	refused(1, "POST", "/orders", checkout, customer, http.StatusForbidden)
-	refused(1, "POST", "/orders", checkout, floodCustomer, http.StatusForbidden)
+	refused("orders", "POST", "/orders", checkout, customer, http.StatusForbidden)
+	refused("orders", "POST", "/orders", checkout, floodCustomer, http.StatusForbidden)
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "containment expiry", func() bool {
 		code, _ := e.Get("/orders/wallet", "Authorization", "Bearer "+customer)
 		view := activeOverrides(e, root)
 		return code == http.StatusOK && view.Generation != "" && len(view.GenerationOverrides) == 0
 	})
 	// The old exhausted quota carries over; expiry removes only containment.
-	refused(1, "POST", "/orders", checkout, floodCustomer, http.StatusTooManyRequests)
+	refused("orders", "POST", "/orders", checkout, floodCustomer, http.StatusTooManyRequests)
 
 	t.Log("add a Support operation through complete policy activation")
 	without := loadPolicy("baseline.json")
 	without.Operations = slices.DeleteFunc(without.Operations, func(op policy.Operation) bool { return op.ID == "support.queue" })
 	without.Permits = slices.DeleteFunc(without.Permits, func(p policy.Permit) bool { return p.Operation == "support.queue" })
 	revision = confirmPolicy(e, root, without, revision, "fetch-stack-without-queue").Revision
-	refused(3, "GET", "/support/queue", "", support, http.StatusNotFound)
+	refused("support", "GET", "/support/queue", "", support, http.StatusNotFound)
 	revision = confirmPolicy(e, root, baseline, revision, "fetch-stack-add-queue").Revision
 	call("GET", "/support/queue", "", support, http.StatusOK)
 
@@ -217,7 +217,7 @@ func TestFetchStackScenarios(t *testing.T) {
 	if code, _, body = e.Activate(root, staged.Candidate, 1, gatewaytest.RevisionTag(revision), "fetch-stack-bad-activate"); code != http.StatusOK {
 		t.Fatalf("bad activation: %d %s", code, body)
 	}
-	refused(1, "GET", "/orders/jobs", "", rider, http.StatusForbidden)
+	refused("orders", "GET", "/orders/jobs", "", rider, http.StatusForbidden)
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "automatic rollback", func() bool {
 		code, _ := e.Get("/orders/jobs", "Authorization", "Bearer "+rider)
 		return code == http.StatusOK
@@ -235,9 +235,9 @@ func TestFetchStackScenarios(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("block: %d %s", code, body)
 	}
-	before = receiptCount(4)
+	before = receiptCount("accounts")
 	call("GET", "/accounts/me", "", customer, http.StatusForbidden)
-	if receiptCount(4) != before {
+	if receiptCount("accounts") != before {
 		t.Fatal("blocked account reached Accounts")
 	}
 	code, body, _ = e.As(root, "DELETE", "/admin/blocked-accounts/cust-001", "", "Idempotency-Key", "fetch-stack-unblock")
@@ -273,13 +273,13 @@ func TestFetchStackScenarios(t *testing.T) {
 	call("GET", "/accounts/me", "", customer, http.StatusUnauthorized)
 	call("GET", "/accounts/me", "", newToken.Token, http.StatusOK)
 	cli(false, "reset", "-dir", dir)
-	for i, want := range seedHashes {
+	for _, service := range s.topology.Services {
 		var state stackState
-		if json.Unmarshal(control(i, "/state"), &state) != nil || state.SHA256 != want {
-			t.Fatalf("service %d seed hash changed after reset", i)
+		if json.Unmarshal(control(service.Name, "/state"), &state) != nil || state.SHA256 != seedHashes[service.Name] {
+			t.Fatalf("service %s seed hash changed after reset", service.Name)
 		}
-		if receiptCount(i) != 0 {
-			t.Fatalf("service %d reset retained receipts", i)
+		if receiptCount(service.Name) != 0 {
+			t.Fatalf("service %s reset retained receipts", service.Name)
 		}
 	}
 	s.stop(customer, merchant, rider, support, ops, newToken.Token)

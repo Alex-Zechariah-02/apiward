@@ -30,6 +30,7 @@ func TestNativeDemoCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("EAT_PORT_OFFSET", strconv.Itoa(offset+demoPortShift))
+	topology := gatewaytest.ReadTopology(t)
 	parent := t.TempDir()
 	web := filepath.Join(parent, "web")
 	for _, page := range []string{"admin", "demo"} {
@@ -109,7 +110,7 @@ func TestNativeDemoCommands(t *testing.T) {
 			t.Fatal("demo token failed")
 		}
 		token, _, _ := strings.Cut(tokenOutput, "\n")
-		e := &gatewaytest.Env{T: t, DataAddr: gatewaytest.DemoTestAddress(t, "127.0.0.2:9480"), Admin: gatewaytest.DemoTestAddress(t, "127.0.0.1:9440")}
+		e := &gatewaytest.Env{T: t, DataAddr: topology.Data, Admin: topology.Admin}
 		if code, _ := e.Get("/orders", "Authorization", "Bearer "+token); code != http.StatusServiceUnavailable {
 			t.Fatalf("bootstrap data plane returned %d", code)
 		}
@@ -189,14 +190,14 @@ func TestNativeDemoCommands(t *testing.T) {
 			t.Fatalf("partial startup leaked fixture listener %s", addr)
 		}
 	}
-	before := gatewaytest.FileSHA256(t, filepath.Join(dir, "state.db"))
+	before := gatewaytest.FileSHA256(t, filepath.Join(dir, topology.Database))
 	if err := os.WriteFile(filepath.Join(dir, "caddy.json"), []byte(`{"apps":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, code := gatewaytest.DemoCommand(t, "reset", "-dir", dir); code != 1 {
 		t.Fatal("stale Caddy demo was accepted")
 	}
-	if gatewaytest.FileSHA256(t, filepath.Join(dir, "state.db")) != before {
+	if gatewaytest.FileSHA256(t, filepath.Join(dir, topology.Database)) != before {
 		t.Fatal("rejected demo operation changed SQLite state")
 	}
 }
