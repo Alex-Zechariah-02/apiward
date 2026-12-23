@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 )
 
 // TrafficGroup counts the requests of one API or one endpoint and keeps
@@ -41,6 +42,18 @@ func (e *Entry) Refuser() string {
 		}
 	}
 	return ""
+}
+
+// Answered is the code the caller received. A module that failed ends the
+// request with gateway_unavailable, and the entry keeps the cause as its
+// code.
+func (e *Entry) Answered() string {
+	for _, result := range e.modules {
+		if result == audit.StageFail {
+			return compile.CodeUnavailable.String()
+		}
+	}
+	return e.Code
 }
 
 // Percentiles returns the median and the 95th percentile of durations, which

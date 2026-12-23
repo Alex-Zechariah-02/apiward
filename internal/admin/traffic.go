@@ -51,6 +51,8 @@ type refusedBy struct {
 	Refused    int    `json:"refused"`
 	LatestCode string `json:"latest_code"`
 	Module     string `json:"module,omitempty"`
+	// at is the time of the refusal that LatestCode names.
+	at time.Time
 }
 
 type totals struct {
@@ -101,8 +103,9 @@ func (s *Server) traffic(window int) summary {
 	seconds := map[int64]second{}
 	intervals := map[int64]interval{}
 	current, previous := totals{}, totals{}
-	// The ring is newest first, so the latest refusal code of each account or
-	// address is the first one seen. The walk ends soon after previousStart.
+	// The ring is newest first, but a request can enter it after a later one,
+	// so the latest refusal of each account or address is found by its time.
+	// The walk ends soon after previousStart.
 	s.observations.Walk(previousStart, func(event *monitor.Entry) bool {
 		if event.Time.Before(previousStart) || event.Time.After(now) {
 			return true
@@ -151,8 +154,8 @@ func (s *Server) traffic(window int) summary {
 		current.Refused++
 		sec.Refused++
 		seconds[at] = sec
-		if event.Code != "" {
-			reasons[reason{Code: event.Code, Module: event.Refuser()}]++
+		if code := event.Answered(); code != "" {
+			reasons[reason{Code: code, Module: event.Refuser()}]++
 		}
 		kind, id := "address", event.ClientAddress
 		if event.Subject != "" {
@@ -160,9 +163,15 @@ func (s *Server) traffic(window int) summary {
 		}
 		key := kind + " " + id
 		if refusers[key] == nil {
-			refusers[key] = &refusedBy{Kind: kind, ID: id, LatestCode: event.Code, Module: event.Refuser()}
+			refusers[key] = &refusedBy{Kind: kind, ID: id}
 		}
-		refusers[key].Refused++
+		entry := refusers[key]
+		if event.Time.After(entry.at) {
+			entry.at = event.Time
+			entry.LatestCode = event.Answered()
+			entry.Module = event.Refuser()
+		}
+		entry.Refused++
 		return true
 	})
 	byAPI := []monitor.TrafficGroup{}
