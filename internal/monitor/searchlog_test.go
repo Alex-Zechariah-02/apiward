@@ -96,6 +96,21 @@ func TestSearchLogSharesItsReadBudget(t *testing.T) {
 	}
 }
 
+// A round that spent the whole budget and is discarded ends the search with an
+// error, never with an empty page and the cursor it started from.
+func TestSearchLogStopsWithoutBudget(t *testing.T) {
+	t.Parallel()
+	active := filepath.Join(t.TempDir(), "audit.log")
+	writeAuditFile(t, active, 1, 2, "")
+	list := func() ([]string, []string, error) {
+		files, missing, err := LogFiles(active, "")
+		return files, missing, errors.Join(err, rotate(active, 1))
+	}
+	if result, err := searchLog(t.Context(), active, list, nil, Query{}, 100, 1); !errors.Is(err, errRotating) {
+		t.Fatalf("no budget left: %+v, %v", result, err)
+	}
+}
+
 // A log without an active file, as while its disk is full, still answers from
 // the rotated files and names the active one as missing.
 func TestSearchLogAnswersWithoutActiveFile(t *testing.T) {
@@ -117,12 +132,14 @@ func TestSearchLogFollowsAMovedFile(t *testing.T) {
 		name    string
 		start   *Cursor
 		removed bool
+		silent  bool // no later listing names the removed file
 		want    []string
 		missing []string
 	}{
 		{name: "page", want: []string{"4", "3", "2", "1"}},
 		{name: "cursor", start: &Cursor{File: "audit.log.1", First: "e-1", Offset: -1}, want: []string{"2", "1"}},
 		{name: "removed", removed: true, want: []string{"4", "3"}, missing: []string{"audit.log.1"}},
+		{name: "lost", removed: true, silent: true, want: []string{"4", "3"}, missing: []string{"audit.log.1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -135,6 +152,9 @@ func TestSearchLogFollowsAMovedFile(t *testing.T) {
 			list := func() ([]string, []string, error) {
 				calls++
 				if calls > 1 {
+					if tc.silent {
+						return []string{active}, nil, nil
+					}
 					if tc.removed {
 						return []string{active}, []string{"audit.log.1"}, nil
 					}
