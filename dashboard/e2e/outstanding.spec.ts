@@ -231,6 +231,26 @@ test.describe.serial('Saves with lost answers across editors', () => {
     }
   })
 
+  test('a draft change withdrawn on the Changes page is not saved while reads of it fail', async () => {
+    const document = structuredClone(baseline)
+    vary(document)
+    const id = await stage(page, { text: JSON.stringify(document, null, 2) })
+    await page.getByRole('button', { name: 'Withdraw', exact: true }).click()
+    await dialogButton(page, 'Withdraw Change').click()
+    await expect(page.getByText(`Withdrawn: change ${id} can no longer be put on trial.`)).toBeVisible()
+    const read = `**/admin/candidates/${id}`
+    await page.route(read, (route) => route.abort('connectionreset'))
+    try {
+      await designer()
+      await applyJson(document)
+      await expect(page.getByText(/^\d+ unsaved changes?$/)).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeEnabled()
+    } finally {
+      await page.unroute(read)
+    }
+    await discard()
+  })
+
   test('a saved draft whose trial was undone can be saved again', async () => {
     const document = structuredClone(baseline)
     vary(document)

@@ -76,6 +76,8 @@ export interface OutcomeRegister {
   // withdraw records a draft change read as withdrawn, gone or used, until sign-out: results no longer returns the result
   // that stored it, so no editor counts it as saved again.
   withdraw(candidate: number): void
+  // gone says a draft change was recorded so, or that the gateway confirmed its withdrawal sent from this page.
+  gone(candidate: number): boolean
 }
 
 export const Outcomes = createContext<OutcomeRegister | null>(null)

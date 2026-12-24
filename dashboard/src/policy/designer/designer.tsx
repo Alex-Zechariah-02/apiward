@@ -160,7 +160,9 @@ export function Designer({
     (signal) => (savedId !== undefined ? readStanding(admin, savedId, signal) : Promise.resolve({ kind: 'aborted' })),
     [savedId],
   )
+  // A withdrawal that the register knows counts at once, also when the read of the change fails.
   const savedGone =
+    (savedId !== undefined && outcomes?.gone(savedId) === true) ||
     (standing.reply?.kind === 'ok' && !standing.reply.body) || (standing.reply?.kind === 'refused' && standing.reply.status === 404)
   // A change that no longer stands, once read, ends the saved state for good, so a later failed read cannot bring it back.
   // The register keeps it until sign-out, so no later draft learns that change again.

@@ -1,6 +1,6 @@
 // The outcome register's state: the changes listed until their outcome is
 // known, each result found, the request of each listed change and of each answered
-// draft save, and each draft change read as withdrawn kept until sign-out, and the words for a gateway answer.
+// draft save, and each draft change withdrawn or read as gone kept until sign-out, and the words for a gateway answer.
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { committedAnyway, describe, type MutationRequest, type Reply } from '../shared/api'
@@ -41,6 +41,18 @@ export function settlement(reply: Extract<Reply<unknown>, { kind: 'ok' | 'refuse
   }
   const words = refusedMessage(code)
   return { tone: 'refused', text: `Not applied: the gateway refused it. ${words.title}. ${words.action} (${code})` }
+}
+
+// withdrawal is the draft change that request withdraws, or undefined for another request.
+function withdrawal(request: MutationRequest): number | undefined {
+  const id = request.method === 'DELETE' ? /^\/admin\/candidates\/(\d+)$/.exec(request.path)?.[1] : undefined
+  return id === undefined ? undefined : Number(id)
+}
+
+// ended adds the draft change that request withdrew, once result says that it did.
+function ended(withdrawn: ReadonlySet<number>, request: MutationRequest, result: Settled): ReadonlySet<number> {
+  const id = withdrawal(request)
+  return id === undefined || result.tone === 'refused' ? withdrawn : new Set(withdrawn).add(id)
 }
 
 // answered is the gateway's answer that left a change's outcome unknown, when one arrived.
@@ -96,7 +108,8 @@ export function useOutcomeRegister(admin: string | null): OutcomeRegister & { cl
         const sentAt = state.items.find((item) => item.id === id)?.sentAt ?? new Date()
         const items = [...state.items.filter((item) => item.id !== id), { id, admin, label: describe(request), request, sentAt, phase }]
         const requests = phase.kind === 'sending' ? state.requests : new Map(state.requests).set(id, request)
-        return { ...state, items, known: phase.kind === 'settled' ? learn(state.known, id, phase.result) : state.known, requests }
+        if (phase.kind !== 'settled') return { ...state, items, requests }
+        return { items, known: learn(state.known, id, phase.result), requests, withdrawn: ended(state.withdrawn, request, phase.result) }
       })
     },
     [admin],
@@ -128,7 +141,8 @@ export function useOutcomeRegister(admin: string | null): OutcomeRegister & { cl
       const items = state.items.map((item) =>
         item.id === id ? { ...item, phase: { kind: 'settled' as const, result, answered: false, code: answered(item.phase) } } : item,
       )
-      return { ...state, items, known: learn(state.known, id, result) }
+      const request = state.items.find((item) => item.id === id)?.request
+      return { ...state, items, known: learn(state.known, id, result), withdrawn: request ? ended(state.withdrawn, request, result) : state.withdrawn }
     })
   }, [])
   const forget = useCallback((id: string) => setLedger((state) => ({ ...state, items: state.items.filter((item) => item.id !== id) })), [])
@@ -146,7 +160,7 @@ export function useOutcomeRegister(admin: string | null): OutcomeRegister & { cl
         if (reply.kind !== 'ok' && reply.kind !== 'refused') return { ...state, items }
         const result = settlement(reply)
         const requests = result.candidate === undefined ? state.requests : new Map(state.requests).set(id, request)
-        return { ...state, items, known: learn(state.known, id, result), requests }
+        return { items, known: learn(state.known, id, result), requests, withdrawn: ended(state.withdrawn, request, result) }
       })
     },
     [admin],
@@ -170,12 +184,13 @@ export function useOutcomeRegister(admin: string | null): OutcomeRegister & { cl
   const withdraw = useCallback((candidate: number) => {
     setLedger((state) => (state.withdrawn.has(candidate) ? state : { ...state, withdrawn: new Set(state.withdrawn).add(candidate) }))
   }, [])
+  const gone = useCallback((candidate: number) => ledger.withdrawn.has(candidate), [ledger.withdrawn])
   const clear = useCallback(() => {
     lifetime.current++
     setLedger(blank)
   }, [])
   return useMemo(
-    () => ({ items: ledger.items, lifetime: current, track, add, settle, find, check, resolve, forget, result, results, withdraw, clear }),
-    [ledger.items, current, track, add, settle, find, check, resolve, forget, result, results, withdraw, clear],
+    () => ({ items: ledger.items, lifetime: current, track, add, settle, find, check, resolve, forget, result, results, withdraw, gone, clear }),
+    [ledger.items, current, track, add, settle, find, check, resolve, forget, result, results, withdraw, gone, clear],
   )
 }
