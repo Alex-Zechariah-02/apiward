@@ -28,7 +28,7 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 			}
 			target := filepath.Join(archive, name)
 			if mode == "packed" {
-				if _, err := pack(source, archive, unboundedArchive); err != nil {
+				if _, err := pack(t.Context(), source, archive, unboundedArchive); err != nil {
 					t.Fatal(err)
 				}
 				target += securitylog.PackedSuffix
@@ -54,7 +54,7 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r := &archiver{log: &AuditLog{}, dir: archive, plain: mode == "plain"}
+			r := &archiver{log: &AuditLog{}, dir: archive, plain: mode == "plain", ctx: t.Context()}
 			if _, err := r.store(securitylog.File{Name: name, Dir: live, Bytes: info.Size()}, r.dir); !errors.Is(err, errNameTaken) {
 				t.Fatalf("storing over a different archived file: %v, want %v", err, errNameTaken)
 			}

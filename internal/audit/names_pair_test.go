@@ -25,7 +25,7 @@ func TestListingShowsBothFilesOfOneName(t *testing.T) {
 			at := time.Now().UTC()
 			plain := securitylog.RotatedName(filepath.Join(archive, "audit.log"), at)
 			seedEvents(t, plain, Event{Kind: RequestForwarded, RequestID: "a", Time: at})
-			if _, err := pack(plain, archive, unboundedArchive); err != nil {
+			if _, err := pack(t.Context(), plain, archive, unboundedArchive); err != nil {
 				t.Fatal(err)
 			}
 			seedEvents(t, plain, Event{Kind: RequestForwarded, RequestID: tc.second, Time: at})
@@ -48,7 +48,7 @@ func TestArchiveRefusesTheOtherFormOfAName(t *testing.T) {
 			held := securitylog.RotatedName(filepath.Join(archive, "audit.log"), at)
 			seedEvents(t, held, Event{Kind: RequestForwarded, RequestID: "a", Time: at})
 			if plain {
-				if _, err := pack(held, archive, unboundedArchive); err != nil {
+				if _, err := pack(t.Context(), held, archive, unboundedArchive); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.Remove(held); err != nil {
@@ -57,7 +57,7 @@ func TestArchiveRefusesTheOtherFormOfAName(t *testing.T) {
 			}
 			rotated := securitylog.RotatedName(filepath.Join(live, "audit.log"), at)
 			seedEvents(t, rotated, Event{Kind: RequestForwarded, RequestID: "b", Time: at})
-			r := &archiver{log: &AuditLog{}, dir: archive, plain: plain}
+			r := &archiver{log: &AuditLog{}, dir: archive, plain: plain, ctx: t.Context()}
 			if _, err := r.store(securitylog.File{Name: filepath.Base(rotated), Dir: live}, archive); !errors.Is(err, errNameTaken) {
 				t.Fatalf("storing beside a different file of that name: %v, want %v", err, errNameTaken)
 			}

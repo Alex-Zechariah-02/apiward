@@ -13,6 +13,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -28,9 +29,22 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
+// stoppable reads from its reader until ctx ends.
+type stoppable struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (s stoppable) Read(p []byte) (int, error) {
+	if err := s.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return s.Reader.Read(p)
+}
+
 // describe reads a rotated file once: its size, SHA-256 and the times of its
 // first and last records, as an event of kind.
-func describe(name, kind string) (e Event, err error) {
+func describe(ctx context.Context, name, kind string) (e Event, err error) {
 	file, err := OpenShared(name)
 	if err != nil {
 		return Event{}, err
@@ -41,7 +55,7 @@ func describe(name, kind string) (e Event, err error) {
 		return Event{}, err
 	}
 	sum := sha256.New()
-	reader := bufio.NewReaderSize(io.TeeReader(io.NewSectionReader(file, 0, end), sum), MaxRecordBytes)
+	reader := bufio.NewReaderSize(io.TeeReader(stoppable{ctx, io.NewSectionReader(file, 0, end)}, sum), MaxRecordBytes)
 	e = Event{Kind: kind, File: filepath.Base(name)}
 	for {
 		line, err := reader.ReadSlice('\n')
@@ -80,20 +94,20 @@ func recordTime(line []byte) (time.Time, bool) {
 	return at, err == nil
 }
 
-func pack(src, dir string, room int64) (Event, error) {
-	e, err := describe(src, KindArchived)
+func pack(ctx context.Context, src, dir string, room int64) (Event, error) {
+	e, err := describe(ctx, src, KindArchived)
 	if err != nil {
 		return Event{}, err
 	}
 	target := filepath.Join(dir, filepath.Base(src)+securitylog.PackedSuffix)
-	if err := published(src, target, e.Digest); err != nil {
+	if err := published(ctx, src, target, e.Digest); err != nil {
 		return Event{}, err
 	}
 	temporary := target + ".tmp"
 	if err := os.Remove(temporary); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return Event{}, err
 	}
-	stored, err := writePacked(src, temporary, e)
+	stored, err := writePacked(ctx, src, temporary, e)
 	if err != nil {
 		return Event{}, errors.Join(err, os.Remove(temporary))
 	}
@@ -113,7 +127,7 @@ func pack(src, dir string, room int64) (Event, error) {
 
 // writePacked writes src compressed to temporary, with e's description in
 // the header, syncs it and returns its size.
-func writePacked(src, temporary string, e Event) (stored int64, err error) {
+func writePacked(ctx context.Context, src, temporary string, e Event) (stored int64, err error) {
 	in, err := OpenShared(src)
 	if err != nil {
 		return 0, err
@@ -129,7 +143,7 @@ func writePacked(src, temporary string, e Event) (stored int64, err error) {
 	if err != nil {
 		return 0, err
 	}
-	stored, err = writeBlocks(out, io.NewSectionReader(in, 0, end), gzip.Header{Name: filepath.Base(src), Comment: securitylog.Header{First: e.First, Last: e.Last, Digest: e.Digest, Bytes: e.Bytes}.Comment(), ModTime: e.Last})
+	stored, err = writeBlocks(out, stoppable{ctx, io.NewSectionReader(in, 0, end)}, gzip.Header{Name: filepath.Base(src), Comment: securitylog.Header{First: e.First, Last: e.Last, Digest: e.Digest, Bytes: e.Bytes}.Comment(), ModTime: e.Last})
 	if err == nil {
 		err = out.Sync()
 	}

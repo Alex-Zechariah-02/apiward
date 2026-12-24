@@ -44,13 +44,17 @@ func TestCursorNamesRemainingFile(t *testing.T) {
 		next    string // the file the cursor names, "" for no cursor
 		missing []string
 		rest    []string // what the search from the cursor finds
+		newest  string   // the newest evicted file
 	}{
 		"nothing went":   {limit: 1, scan: PageScan, act: remove(), next: "audit.log", rest: []string{"5", "4", "3", "2", "1"}},
 		"next file went": {limit: 100, scan: 1, act: remove(".2"), next: "audit.log.1", missing: []string{"audit.log.2"}, rest: []string{"2", "1"}},
-		// Nothing names the file before the oldest one left.
-		"every older one":      {limit: 100, scan: 1, act: remove(".2", ".1")},
+		// The search listed them, and no eviction accounts for them.
+		"every older one":      {limit: 100, scan: 1, act: remove(".2", ".1"), missing: []string{"audit.log.2", "audit.log.1"}},
+		"every older evicted":  {limit: 100, scan: 1, act: remove(".2", ".1"), newest: "audit.log.2"},
 		"file read in went":    {limit: 3, scan: PageScan, act: remove(".2"), next: "audit.log.1", missing: []string{"audit.log.2"}, rest: []string{"2", "1"}},
-		"only newer left":      {limit: 5, scan: PageScan, act: remove(".1")},
+		"newer than evicted":   {limit: 100, scan: 1, act: remove(".2", ".1"), newest: "audit.log.1", missing: []string{"audit.log.2"}},
+		"only newer left":      {limit: 5, scan: PageScan, act: remove(".1"), missing: []string{"audit.log.1"}},
+		"oldest evicted":       {limit: 5, scan: PageScan, act: remove(".1"), newest: "audit.log.1"},
 		"next file evicted":    {limit: 100, scan: 1, act: evict(".2"), next: "audit.log.1", rest: []string{"2", "1"}},
 		"file read in evicted": {limit: 3, scan: PageScan, act: evict(".2"), next: "audit.log.1", rest: []string{"2", "1"}},
 		"rotated meanwhile": {limit: 1, scan: PageScan, act: func(t *testing.T, active string) {
@@ -91,6 +95,7 @@ func TestCursorNamesRemainingFile(t *testing.T) {
 				t.Fatalf("next %v (%v), want a stopped search", result.Next, err)
 			}
 			tc.act(t, active)
+			w.evicted(tc.newest)
 			if err := w.renew(&result); err != nil {
 				t.Fatal(err)
 			}

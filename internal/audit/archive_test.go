@@ -202,7 +202,7 @@ func TestArchiveFinishesAfterCrash(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "renamed":
-				if _, err := pack(original, archive, unboundedArchive); err != nil {
+				if _, err := pack(t.Context(), original, archive, unboundedArchive); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -78,6 +78,9 @@ type archiver struct {
 	released      atomic.Pointer[time.Time]
 	evictReleased atomic.Pointer[time.Time]
 	pause         time.Duration
+	// id is the identity of the archive folder in this run, nil until the log
+	// has one (identity.go); only the archiver stores it.
+	id atomic.Pointer[string]
 }
 
 func newArchiver(log *AuditLog, s Storage) *archiver {
@@ -107,7 +110,7 @@ func (r *archiver) run() {
 	defer close(r.done)
 	tick := time.NewTicker(archiveCheck)
 	defer tick.Stop()
-	for {
+	for r.ctx.Err() == nil {
 		r.pass()
 		select {
 		case <-r.stop:
@@ -118,11 +121,12 @@ func (r *archiver) run() {
 	}
 }
 
-// halt stops the archiver and waits, until ctx ends, for its pass to end.
-// A file half done stays as it was and is done at the next start.
-func (r *archiver) halt(ctx context.Context) {
+// halt stops the archiver and waits, until ctx ends, for its pass to end. The
+// pass ends at its next safe point: a copy or a reserve half written is
+// removed, and a recorded file is still deleted.
+func (r *archiver) halt(ctx context.Context) (ended bool) {
 	if r == nil {
-		return
+		return true
 	}
 	r.halted.Do(func() {
 		r.cancel()
@@ -130,7 +134,9 @@ func (r *archiver) halt(ctx context.Context) {
 	})
 	select {
 	case <-r.done:
+		return true
 	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -139,11 +145,11 @@ func (r *archiver) pass() {
 	r.note(r.probe())
 	// A failed listing skips only the archiving: eviction lists again, and
 	// the reserve and the disks need no list.
-	files, err := RotatedFiles(r.log.path, r.dir)
+	found, err := r.files(ListFiles)
 	if err != nil {
 		slog.Error("listing security log files; archived at the next pass", "error", err)
 	}
-	for _, f := range files {
+	for _, f := range found.Files {
 		if r.ctx.Err() != nil {
 			return
 		}
@@ -151,6 +157,9 @@ func (r *archiver) pass() {
 			continue
 		}
 		if err := r.archive(f); err != nil {
+			if r.ctx.Err() != nil {
+				return
+			}
 			slog.Error("archiving a security log file; retried at the next pass", "file", f.Name, "error", err)
 			break
 		}
@@ -159,7 +168,9 @@ func (r *archiver) pass() {
 	if r.log.evict {
 		r.trim()
 	}
-	r.measure()
+	if r.ctx.Err() == nil {
+		r.measure()
+	}
 }
 
 // archive keeps the original until its new copy has been recorded.
@@ -168,6 +179,10 @@ func (r *archiver) archive(f securitylog.File) error {
 	var err error
 	where := placeLive
 	if r.usable.Load() {
+		if err := r.check(); err != nil {
+			r.note(err)
+			return err
+		}
 		dir, err := resolveFolder(r.dir)
 		if err != nil {
 			r.note(err)
@@ -180,7 +195,13 @@ func (r *archiver) archive(f securitylog.File) error {
 		}
 		if !same {
 			e, err = r.store(f, dir)
+			if err == nil {
+				// The disk can go during the copy, which is then not in the archive.
+				err = r.check()
+			}
 			switch {
+			case r.ctx.Err() != nil && err != nil:
+				return err
 			case err == nil:
 				where = placeArchive
 			case errors.Is(err, errNameTaken):
@@ -195,7 +216,7 @@ func (r *archiver) archive(f securitylog.File) error {
 		if f.Packed || r.plain {
 			return nil
 		}
-		e, err = pack(f.Path(), r.live, unboundedArchive)
+		e, err = pack(r.ctx, f.Path(), r.live, unboundedArchive)
 		if err != nil {
 			return err
 		}
@@ -239,12 +260,11 @@ func (r *archiver) room(occupied int64) int64 {
 	return max(0, r.budget-r.stored.Load()) + occupied
 }
 
-// probe checks the archive folder can be listed and takes a synced write,
-// creating it first: files that cannot be listed escape the archive budget
+// probe checks that the archive folder is the log's own (claim), can be listed
+// and takes a synced write: files that cannot be listed escape the archive budget
 // and eviction.
 func (r *archiver) probe() error {
-	// 0700 keeps the archive folder the gateway's own.
-	if err := os.MkdirAll(r.dir, 0o700); err != nil {
+	if err := r.claim(); err != nil {
 		return err
 	}
 	if err := r.measureArchive(); err != nil {

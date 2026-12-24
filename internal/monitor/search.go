@@ -60,8 +60,9 @@ type Result struct {
 	Missing  []string
 	// Gap reports files that earlier pages of this search found missing.
 	Gap bool
-	// Unlisted reports an archive folder that could not be listed: it may
-	// hold files that Missing does not name.
+	// Unlisted reports an archive folder that could not be listed, or that is
+	// not the one the log uses: the archive may hold files that Missing does
+	// not name.
 	Unlisted   bool
 	Unreadable int
 	// Stale is why the files could not be read again after the scan: Next may

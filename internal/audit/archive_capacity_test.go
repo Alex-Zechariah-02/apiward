@@ -73,11 +73,7 @@ func TestRefuseArchiveKeepsOversizedCompressedFileLive(t *testing.T) {
 func TestArchiveReportsPackedFilesWaitingInLiveFolder(t *testing.T) {
 	t.Parallel()
 	path, r := archivePass(t, Storage{})
-	// A file where the folder the archiver made at its start was.
-	if err := os.Remove(r.dir); err != nil {
-		t.Fatal(err)
-	}
-	saveRotated(t, r.dir, nil)
+	restore := hideArchive(t, r.dir, false)
 	for _, n := range []string{".1", ".2", ".3"} {
 		saveRotated(t, path+n, []byte("{\"kind\":\"request.admitted\"}\n"))
 	}
@@ -96,9 +92,7 @@ func TestArchiveReportsPackedFilesWaitingInLiveFolder(t *testing.T) {
 	if state.Waiting != 3 {
 		t.Errorf("archive reports %d files waiting, want three", state.Waiting)
 	}
-	if err := os.Remove(r.dir); err != nil {
-		t.Fatal(err)
-	}
+	restore()
 	r.pass()
 	state, _ = log.Archive()
 	if state.Waiting != 0 || len(stored(t, path, r.dir, r.dir)) != 3 {
@@ -112,13 +106,10 @@ func TestArchiveReportsPackedFilesWaitingInLiveFolder(t *testing.T) {
 func TestInterruptedLivePackingFinishes(t *testing.T) {
 	t.Parallel()
 	path, r := archivePass(t, Storage{})
-	if err := os.Remove(r.dir); err != nil {
-		t.Fatal(err)
-	}
-	saveRotated(t, r.dir, nil)
+	hideArchive(t, r.dir, false)
 	plain := path + ".1"
 	saveRotated(t, plain, []byte("{\"kind\":\"request.admitted\"}\n"))
-	if _, err := pack(plain, r.live, unboundedArchive); err != nil {
+	if _, err := pack(t.Context(), plain, r.live, unboundedArchive); err != nil {
 		t.Fatal(err)
 	}
 	r.pass()

@@ -3,6 +3,7 @@
 package audit
 
 import (
+	"context"
 	"errors"
 	"io"
 	"io/fs"
@@ -34,9 +35,9 @@ func (r *archiver) store(f securitylog.File, dir string) (Event, error) {
 	var e Event
 	switch {
 	case compress && room > 0:
-		e, err = pack(f.Path(), dir, room)
+		e, err = pack(r.ctx, f.Path(), dir, room)
 	case !compress && f.Bytes <= room:
-		e, err = place(f, dir)
+		e, err = place(r.ctx, f, dir)
 	default:
 		return Event{}, errArchiveFull
 	}
@@ -51,21 +52,21 @@ func (r *archiver) store(f securitylog.File, dir string) (Event, error) {
 // at target: neither target nor its other form, plain or packed, holds a
 // different file, as the two forms are one file to every reader. src itself may
 // be the other form, when it is packed in place.
-func published(src, target, digest string) error {
+func published(ctx context.Context, src, target, digest string) error {
 	other, packed := strings.CutSuffix(target, securitylog.PackedSuffix)
 	if !packed {
 		other += securitylog.PackedSuffix
 	}
 	if other != src {
-		if err := vacant(other, digest); err != nil {
+		if err := vacant(ctx, other, digest); err != nil {
 			return err
 		}
 	}
-	return vacant(target, digest)
+	return vacant(ctx, target, digest)
 }
 
 // vacant reports whether a copy of the original with SHA-256 digest may be published at target: the name is free, or it holds a copy of the same original.
-func vacant(target, digest string) error {
+func vacant(ctx context.Context, target, digest string) error {
 	info, err := os.Lstat(target)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -76,7 +77,10 @@ func vacant(target, digest string) error {
 		// A directory or other special file holds the name: the copy cannot be published there, so the rotation stays in the log folder.
 		return errNameTaken
 	}
-	held, err := describeStored(securitylog.File{Name: filepath.Base(target), Dir: filepath.Dir(target), Packed: strings.HasSuffix(target, securitylog.PackedSuffix)})
+	held, err := describeStored(ctx, securitylog.File{Name: filepath.Base(target), Dir: filepath.Dir(target), Packed: strings.HasSuffix(target, securitylog.PackedSuffix)})
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if err != nil {
 		return errors.Join(errNameTaken, err)
 	}
@@ -102,17 +106,17 @@ func archiveSize(path string) (int64, error) {
 
 // place copies f into dir under the same name (temporary name, sync,
 // rename, folder sync) and returns its description.
-func place(f securitylog.File, dir string) (Event, error) {
-	e, err := describeStored(f)
+func place(ctx context.Context, f securitylog.File, dir string) (Event, error) {
+	e, err := describeStored(ctx, f)
 	if err != nil {
 		return Event{}, err
 	}
 	target := filepath.Join(dir, f.Name)
-	if err := published(f.Path(), target, e.Digest); err != nil {
+	if err := published(ctx, f.Path(), target, e.Digest); err != nil {
 		return Event{}, err
 	}
 	temporary := target + ".tmp"
-	if err := copyFile(f.Path(), temporary); err != nil {
+	if err := copyFile(ctx, f.Path(), temporary); err != nil {
 		return Event{}, errors.Join(err, os.Remove(temporary))
 	}
 	if err := securitylog.Rename(temporary, target); err != nil {
@@ -122,7 +126,7 @@ func place(f securitylog.File, dir string) (Event, error) {
 	return e, securitylog.SyncDir(dir)
 }
 
-func copyFile(src, dst string) (err error) {
+func copyFile(ctx context.Context, src, dst string) (err error) {
 	in, err := OpenShared(src)
 	if err != nil {
 		return err
@@ -134,7 +138,7 @@ func copyFile(src, dst string) (err error) {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(out, in)
+	_, err = io.Copy(out, stoppable{ctx, in})
 	if err == nil {
 		err = out.Sync()
 	}

@@ -1,6 +1,6 @@
-// Evictions and lookups while the archive folder may be away. A folder that
-// cannot be listed and the empty mount point of an unmounted archive look
-// alike: no archived file is listed, which proves nothing about older files.
+// Evictions and lookups while the archive folder may be away. None of its files
+// is then listed, as in an empty one that the log adopted while its disk was
+// disconnected, which proves nothing about older files.
 
 package audit
 

@@ -34,12 +34,12 @@ const (
 
 // trim evicts until every bound holds or nothing is left to evict.
 func (r *archiver) trim() {
-	files, err := RotatedFiles(r.log.path, r.dir)
+	found, err := r.files(ListFiles)
 	if err != nil {
 		slog.Error("listing security log files for eviction", "error", err)
 		return
 	}
-	evict := r.evict
+	files, evict := found.Files, r.evict
 	if r.hidden(files) {
 		evict = r.evictHidden
 	}
@@ -74,6 +74,9 @@ func reportEviction(f securitylog.File, err error) {
 	if errors.Is(err, errSettled) {
 		slog.Info("the security log recovered; no file is evicted for its last failure", "file", f.Name)
 		return
+	}
+	if errors.Is(err, context.Canceled) {
+		return // a stop ended the pass
 	}
 	slog.Error("evicting a security log file; retried at the next pass", "file", f.Name, "error", err)
 }
@@ -144,11 +147,17 @@ func (r *archiver) underPressure(files []securitylog.File, seen uint64) security
 // gone, also when the folder sync then fails.
 func (r *archiver) evict(picked securitylog.Eviction) error {
 	f := picked.File
-	e, err := describeStored(f)
+	e, err := describeStored(r.ctx, f)
+	if r.ctx.Err() != nil {
+		return r.ctx.Err()
+	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
 	}
-	digest, err := fileDigest(f.Path())
+	digest, err := fileDigest(r.ctx, f.Path())
+	if r.ctx.Err() != nil {
+		return r.ctx.Err()
+	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
 	}
@@ -170,7 +179,7 @@ func (r *archiver) evict(picked securitylog.Eviction) error {
 			return err
 		}
 	}
-	if err := r.remove(f); err != nil {
+	if err := r.discard(f); err != nil {
 		return err
 	}
 	r.spaceSeen = picked.Seen
@@ -186,6 +195,21 @@ func (r *archiver) evict(picked securitylog.Eviction) error {
 	return securitylog.SyncDir(f.Dir)
 }
 
+// discard deletes an evicted file as remove does and notes its name for the
+// readers that listed it.
+func (r *archiver) discard(f securitylog.File) error {
+	r.log.removal.Lock()
+	defer r.log.removal.Unlock()
+	if err := os.Remove(f.Path()); err != nil {
+		return err
+	}
+	last, known := securitylog.Parse(r.log.newest, r.log.path)
+	if !known || securitylog.LowFirst.Compare(f, last) > 0 {
+		r.log.newest = f.Plain()
+	}
+	return nil
+}
+
 // recordEviction writes an audit.evicted record through commitEviction so it
 // can use the eviction reserve while the log refuses other writes for noSpace.
 func (r *archiver) recordEviction(e Event, answers uint64) error {
@@ -196,9 +220,9 @@ func (r *archiver) recordEviction(e Event, answers uint64) error {
 
 // describeStored describes a file: from its gzip header when compressed,
 // else by reading it.
-func describeStored(f securitylog.File) (Event, error) {
+func describeStored(ctx context.Context, f securitylog.File) (Event, error) {
 	if !f.Packed {
-		return describe(f.Path(), "")
+		return describe(ctx, f.Path(), "")
 	}
 	p, err := ReadPacked(f.Path())
 	if err != nil {
@@ -208,14 +232,14 @@ func describeStored(f securitylog.File) (Event, error) {
 }
 
 // fileDigest is the SHA-256 of the file as stored.
-func fileDigest(path string) (digest string, err error) {
+func fileDigest(ctx context.Context, path string) (digest string, err error) {
 	file, err := OpenShared(path)
 	if err != nil {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	sum := sha256.New()
-	if _, err := io.Copy(sum, file); err != nil {
+	if _, err := io.Copy(sum, stoppable{ctx, file}); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(sum.Sum(nil)), nil

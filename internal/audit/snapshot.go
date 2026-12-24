@@ -23,6 +23,9 @@ type Snapshot struct {
 	Active  LogReader
 	Synced  int64
 	Evicted map[string]bool
+	// Newest is the newest file that the log has evicted since its start, ""
+	// for none.
+	Newest string
 }
 
 // Snapshot calls read with the files of one moment. The archiver removes none
@@ -53,7 +56,7 @@ func (a *AuditLog) Snapshot(read func(Snapshot) error) error {
 // list completes the snapshot of the moment active was opened, when last was
 // the time in the newest rotated name.
 func (a *AuditLog) list(active *os.File, last time.Time) (Snapshot, error) {
-	found, err := a.lister(a.path, a.ArchivePath())
+	found, err := a.rotations()
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -61,7 +64,7 @@ func (a *AuditLog) list(active *os.File, last time.Time) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	s := Snapshot{Listing: found, Path: a.path, Evicted: evicted}
+	s := Snapshot{Listing: found, Path: a.path, Evicted: evicted, Newest: a.newest}
 	if active == nil {
 		return s, nil
 	}
@@ -72,12 +75,20 @@ func (a *AuditLog) list(active *os.File, last time.Time) (Snapshot, error) {
 	if rotated {
 		// The first listing can hold the archived copy of active without the
 		// file itself; a removal waits, so this one holds the file.
-		if s.Listing, err = a.lister(a.path, a.ArchivePath()); err != nil {
+		if s.Listing, err = a.rotations(); err != nil {
 			return s, err
 		}
 		s.Files, err = olderFiles(s.Files, active)
 	}
 	return s, err
+}
+
+// rotations lists the rotated files of this moment.
+func (a *AuditLog) rotations() (Listing, error) {
+	if a.archive == nil {
+		return a.lister(a.path, "")
+	}
+	return a.archive.files(a.lister)
 }
 
 // olderFiles returns the files, listed oldest first, that rotated before

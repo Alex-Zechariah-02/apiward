@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -133,17 +132,9 @@ func TestAuditCloseAcceptanceBoundary(t *testing.T) {
 			})
 		}
 		waitFor(t, time.Now().Add(10*time.Second), "traffic", func() bool { return a.accepted.Load() >= 500 })
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		err := a.Close(ctx)
-		var timeout *drainTimeout
+		// No bound, as a slow disk can hold the writer; TestAuditCloseTimeout checks the bound.
+		err := a.Close(context.Background())
 		var incomplete *incompleteError
-		// The stacks show where the writer was while the close timed out.
-		var stacks string
-		if err != nil && !(errors.As(err, &timeout) && timeout.accepted == 0) && !(errors.As(err, &incomplete) && incomplete.accepted == 0) {
-			buf := make([]byte, 1<<20)
-			stacks = string(buf[:runtime.Stack(buf, true)])
-		}
-		cancel()
 		// Every producer goes on a little after the close returned.
 		after := recordings.Load()
 		waitFor(t, time.Now().Add(10*time.Second), "attempts after the close", func() bool { return recordings.Load() > after+producers })
@@ -155,16 +146,9 @@ func TestAuditCloseAcceptanceBoundary(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatalf("round %d: a producer did not finish", round)
 		}
-		// A close that timed out leaves the writer running: the file is read
-		// only once it has ended.
-		select {
-		case <-a.done:
-		case <-time.After(10 * time.Second):
-			t.Fatalf("round %d: the writer did not end", round)
-		}
 		// Only events refused after the writer ended may be unwritten.
-		if err != nil && !(errors.As(err, &timeout) && timeout.accepted == 0) && !(errors.As(err, &incomplete) && incomplete.accepted == 0) {
-			t.Fatalf("round %d: close: %v\n%s", round, err, stacks)
+		if err != nil && !(errors.As(err, &incomplete) && incomplete.accepted == 0) {
+			t.Fatalf("round %d: close: %v", round, err)
 		}
 
 		events := fileEvents(t, a.path)

@@ -4,10 +4,23 @@ package monitor
 
 import (
 	"encoding/json"
+	"math"
 	"runtime"
 	"strings"
 	"testing"
 )
+
+// A rotated name of the longest length pages like a short one.
+func TestCursorHoldsLongNames(t *testing.T) {
+	t.Parallel()
+	const longest = 255
+	for _, letter := range []string{"a", `"`} {
+		name := strings.Repeat(letter, longest)
+		if DecodeCursor(EncodeCursor(Cursor{File: name, First: strings.Repeat("x", maxFirst), Offset: math.MaxInt64, Prior: name, Archived: true, Gap: true})) == nil {
+			t.Errorf("a cursor with two names of %d times %s is refused", longest, letter)
+		}
+	}
+}
 
 func TestDecodeCursorBounds(t *testing.T) {
 	// Serial: it samples process-wide allocation counters.

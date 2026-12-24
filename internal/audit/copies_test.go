@@ -30,7 +30,7 @@ func TestDifferentArchivedCopyStaysListed(t *testing.T) {
 		if err := os.WriteFile(src, []byte(packedContent), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pack(src, archive, unboundedArchive); err != nil {
+		if _, err := pack(t.Context(), src, archive, unboundedArchive); err != nil {
 			t.Fatal(err)
 		}
 		files, err := RotatedFiles(path, archive)

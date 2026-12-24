@@ -15,6 +15,7 @@ func TestSnapshotListingStraddlesArchive(t *testing.T) {
 	a, path, archive := archiving(t, Settings{MaxBytes: 4 << 10, MaxFiles: 64, Append: true})
 	closeLog(t, a)
 	a.archive.halt(t.Context())
+	a.archive.ctx = t.Context()
 	live := filepath.Dir(path)
 	moved := make(chan error, 1)
 	first := true

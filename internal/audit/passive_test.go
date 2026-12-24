@@ -29,4 +29,7 @@ func TestPassiveLogMovesNoFile(t *testing.T) {
 	if _, err := os.Stat(archive); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("archive folder created or unreadable: %v", err)
 	}
+	if fileExists(ArchiveFile(path)) {
+		t.Error("a passive log named its archive")
+	}
 }

@@ -66,6 +66,17 @@ func folderWalk(active, archive string) *walk {
 	}}
 }
 
+// evicted makes name the newest file that the log of w has evicted.
+func (w *walk) evicted(name string) {
+	list := w.snapshot
+	w.snapshot = func(read func(audit.Snapshot) error) error {
+		return list(func(s audit.Snapshot) error {
+			s.Newest = name
+			return read(s)
+		})
+	}
+}
+
 // ledger counts what a walk opens and reads through it.
 type ledger struct {
 	opened     []string

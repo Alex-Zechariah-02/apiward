@@ -17,8 +17,8 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 )
 
-// The files move while the scan is in the active file. One that was evicted
-// is passed over as if the eviction came first.
+// The files move while the scan is in the active file. One that was evicted is
+// passed over as if the eviction came first; one that only went is missing.
 func TestHeldFilesOutliveTheirMoves(t *testing.T) {
 	t.Parallel()
 	archived := func(t *testing.T, active string) error {
@@ -30,6 +30,9 @@ func TestHeldFilesOutliveTheirMoves(t *testing.T) {
 		start *Cursor
 		move  func(t *testing.T, active string) error
 		want  []string
+		// newest is the newest evicted file, and missing the files named so.
+		newest  string
+		missing []string
 	}{
 		{name: "rotated", want: []string{"4", "3", "2", "1"}, move: func(_ *testing.T, active string) error { return rotate(active, 2) }},
 		{name: "packed", want: []string{"4", "3", "2", "1"}, move: func(t *testing.T, active string) error {
@@ -38,7 +41,8 @@ func TestHeldFilesOutliveTheirMoves(t *testing.T) {
 		}},
 		{name: "archived", want: []string{"4", "3", "2", "1"}, move: archived},
 		{name: "archived under a cursor", start: &Cursor{File: "audit.log.1", Offset: -1}, want: []string{"2", "1"}, move: archived},
-		{name: "evicted", want: []string{"4", "3"}, move: func(_ *testing.T, active string) error { return os.Remove(active + ".1") }},
+		{name: "evicted", want: []string{"4", "3"}, newest: "audit.log.1", move: func(_ *testing.T, active string) error { return os.Remove(active + ".1") }},
+		{name: "removed", want: []string{"4", "3"}, missing: []string{"audit.log.1"}, move: func(_ *testing.T, active string) error { return os.Remove(active + ".1") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -51,6 +55,7 @@ func TestHeldFilesOutliveTheirMoves(t *testing.T) {
 			writeAuditFile(t, active, 3, 4, "")
 			prependMarker(t, active, "audit.log.1")
 			w := folderWalk(active, archive)
+			w.evicted(tc.newest)
 			list, listings := w.snapshot, 0
 			w.snapshot = func(read func(audit.Snapshot) error) error {
 				err := list(read)
@@ -63,8 +68,8 @@ func TestHeldFilesOutliveTheirMoves(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if refs := refsOf(result.Items); !slices.Equal(refs, tc.want) || len(result.Missing) != 0 || result.Next != nil {
-				t.Fatalf("requests %v, missing %v, next %v; want %v", refs, result.Missing, result.Next, tc.want)
+			if refs := refsOf(result.Items); !slices.Equal(refs, tc.want) || !slices.Equal(result.Missing, tc.missing) || result.Next != nil {
+				t.Fatalf("requests %v, missing %v, next %v; want %v and %v", refs, result.Missing, result.Next, tc.want, tc.missing)
 			}
 		})
 	}

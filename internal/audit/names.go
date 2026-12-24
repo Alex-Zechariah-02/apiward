@@ -9,6 +9,7 @@ package audit
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -122,11 +123,11 @@ func ListFiles(active, archive string) (Listing, error) {
 // sameContent reports whether two files of one plain name hold the same
 // content: describeStored gives each the digest of its original.
 func sameContent(kept, f securitylog.File) (bool, error) {
-	a, err := describeStored(kept)
+	a, err := describeStored(context.Background(), kept)
 	if err != nil {
 		return false, err
 	}
-	b, err := describeStored(f)
+	b, err := describeStored(context.Background(), f)
 	if err != nil {
 		return false, err
 	}
@@ -136,10 +137,16 @@ func sameContent(kept, f securitylog.File) (bool, error) {
 // startFiles lists the rotated files at a start and the history the start
 // reconciliation reads. An archive folder that is there and cannot be listed
 // leaves no history: an archived file may hold the outcome of an admission in
-// a live one, while the active file follows every rotated file. A folder that
-// does not exist does not, as at the first start, which makes it.
+// a live one, while the active file follows every rotated file. So does one that
+// is not the log's own. A folder that does not exist does not when the log
+// names no archive yet, as at the first start, which makes it.
 func startFiles(active, archive string) (files, history []securitylog.File, err error) {
-	found, err := ListFiles(active, archive)
+	var found Listing
+	if archive == "" {
+		found, err = ListFiles(active, "")
+	} else {
+		found, err = listOwn(active, archive, ListFiles, func() error { return checkLinked(active, archive) })
+	}
 	if err != nil {
 		return nil, nil, err
 	}

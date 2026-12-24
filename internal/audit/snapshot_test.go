@@ -87,6 +87,7 @@ func TestSnapshotKeepsItsFiles(t *testing.T) {
 	a, path, archive := archiving(t, Settings{MaxBytes: 4 << 10, MaxFiles: 64, Append: true})
 	closeLog(t, a)
 	a.archive.halt(t.Context()) // archive belongs to one goroutine
+	a.archive.ctx = t.Context()
 	if err := commitRotation(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}

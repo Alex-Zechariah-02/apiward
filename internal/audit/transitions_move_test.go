@@ -39,6 +39,7 @@ func TestTransitionFoundInAMovedFile(t *testing.T) {
 		t.Fatal("a commit was refused")
 	}
 	a.archive.halt(t.Context())
+	a.archive.ctx = t.Context()
 	now := time.Now()
 	older, newer := securitylog.RotatedName(path, now.Add(-2*time.Second)), securitylog.RotatedName(path, now.Add(-time.Second))
 	for name, line := range map[string]string{
@@ -81,6 +82,7 @@ func TestRotationDuringLookup(t *testing.T) {
 	a, _, _ := archiving(t, Settings{MaxBytes: 4 << 10, MaxFiles: 64, Append: true})
 	closeLog(t, a)
 	a.archive.halt(t.Context())
+	a.archive.ctx = t.Context()
 	if err := a.Commit(t.Context(), Event{Kind: TransitionIntent, Transition: "active"}); err != nil {
 		t.Fatal(err)
 	}

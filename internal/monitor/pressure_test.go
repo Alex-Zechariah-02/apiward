@@ -7,6 +7,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -59,6 +61,9 @@ func TestPressureEvictionStopsSearch(t *testing.T) {
 			_, err := os.Lstat(oldest)
 			return os.IsNotExist(err)
 		})
+		if n := held(t, oldest); n != 0 {
+			t.Errorf("the search keeps %d descriptors, and so the space, of the evicted file", n)
+		}
 	}
 	result, err := SearchLog(ctx, log, nil, Query{}, 100, PageScan)
 	if err != nil {
@@ -67,6 +72,27 @@ func TestPressureEvictionStopsSearch(t *testing.T) {
 	if len(result.Items) != 0 || result.Next != nil || len(result.Missing) != 0 {
 		t.Fatalf("requests %v, next %+v, missing %v; want none, no cursor and no missing file", refsOf(result.Items), result.Next, result.Missing)
 	}
+}
+
+// held counts this process's descriptors of path, on Linux.
+func held(t *testing.T, path string) int {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		return 0 // an open file here cannot be deleted
+	}
+	const folder = "/proc/self/fd"
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		t.Error(err)
+	}
+	n := 0
+	for _, entry := range entries {
+		target, err := os.Readlink(filepath.Join(folder, entry.Name()))
+		if err == nil && strings.HasPrefix(target, path) {
+			n++
+		}
+	}
+	return n
 }
 
 // eventually repeats try, once each tick, until it holds.

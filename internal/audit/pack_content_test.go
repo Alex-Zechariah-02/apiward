@@ -25,7 +25,7 @@ func TestPackEndsAtContent(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e, err := pack(path, dir, unboundedArchive)
+	e, err := pack(t.Context(), path, dir, unboundedArchive)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestDescribeEndsAtContent(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e, err := describe(path, KindArchived)
+	e, err := describe(t.Context(), path, KindArchived)
 	if err != nil {
 		t.Fatal(err)
 	}

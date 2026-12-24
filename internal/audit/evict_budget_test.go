@@ -53,7 +53,7 @@ func TestUnderPressureEvictsOnSpaceFails(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	log := &AuditLog{}
-	r := &archiver{live: dir, log: log}
+	r := &archiver{live: dir, log: log, ctx: t.Context()}
 	files := []securitylog.File{{Name: "audit-2026-01-01T00-00-00.000.log", Dir: dir, Bytes: 1}}
 
 	// Healthy log with no space failures never triggers space-failure eviction.

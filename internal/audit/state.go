@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -137,7 +138,10 @@ func (r *archiver) keepReserve() {
 		if err != nil || (d.Total > 0 && (d.Below(r.minFree, 2*r.reserve) || d.Free-item.size < int64(r.minFree*float64(d.Total)))) {
 			continue
 		}
-		if err := securitylog.MakeReserve(item.path, item.size); err != nil {
+		if err := filecheck.Reserve(r.ctx, item.path, item.size); err != nil {
+			if r.ctx.Err() != nil {
+				return
+			}
 			slog.Error("making the audit reserve; retried at the next pass", "path", item.path, "error", err)
 			continue
 		}

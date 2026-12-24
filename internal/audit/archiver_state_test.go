@@ -69,7 +69,7 @@ func TestReleasedReserveFloorAppliesInSamePass(t *testing.T) {
 	if err := os.WriteFile(source, line, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	packed, err := pack(source, dir, unboundedArchive)
+	packed, err := pack(t.Context(), source, dir, unboundedArchive)
 	if err != nil {
 		t.Fatal(err)
 	}

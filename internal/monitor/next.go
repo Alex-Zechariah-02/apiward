@@ -26,7 +26,8 @@ func (r *Result) miss(name string) {
 	}
 }
 
-// away reports whether the archive folder may hold files that s lacks.
+// away reports whether the archive folder may hold files that s lacks: it
+// cannot be listed, or it is not the one that the log uses.
 func away(s audit.Snapshot) bool { return s.Unlisted != nil }
 
 // gap names the file rotated before files[at] missing: head is that file's
@@ -46,10 +47,16 @@ func (r *Result) gap(s audit.Snapshot, files []securitylog.File, at int, head he
 }
 
 // lose names f missing, which was listed before s and could not be opened,
-// under the rule of gap. One that s still lists is missing too.
+// unless the log evicted it: a tombstone says so, or f is no newer than the
+// newest file evicted and every file older than f has gone too. One that s
+// still lists is missing.
 func (r *Result) lose(s audit.Snapshot, f securitylog.File) {
-	kept := slices.ContainsFunc(s.Files, func(other securitylog.File) bool { return securitylog.LowFirst.Compare(other, f) <= 0 })
-	if away(s) || kept && !s.Evicted[f.Plain()] {
+	kept := slices.ContainsFunc(s.Files, func(other securitylog.File) bool {
+		return other.Path() == f.Path() || securitylog.LowFirst.Compare(other, f) < 0
+	})
+	newest, known := securitylog.Parse(s.Newest, s.Path)
+	evicted := s.Evicted[f.Plain()] || known && !kept && securitylog.LowFirst.Compare(f, newest) <= 0
+	if away(s) || !evicted {
 		r.miss(f.Plain())
 	}
 }

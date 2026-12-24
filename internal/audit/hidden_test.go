@@ -21,6 +21,7 @@ func TestStuckTombstoneKeepsTheEviction(t *testing.T) {
 	})
 	commitUntil(t, a, func() bool { return len(stored(t, path, archive, archive)) >= 1 })
 	a.archive.halt(t.Context())
+	a.archive.ctx = t.Context()
 	live := filepath.Dir(path)
 	commitUntil(t, a, func() bool { return len(stored(t, path, "", live)) >= 1 })
 	oldest := stored(t, path, "", live)[0]

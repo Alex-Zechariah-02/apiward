@@ -40,7 +40,7 @@ func unreadableEviction(t *testing.T, counted bool) {
 		t.Fatal(err)
 	}
 	gz := filepath.Join(archive, packed.Name+securitylog.PackedSuffix)
-	if _, err := pack(src, archive, 1<<30); err != nil {
+	if _, err := pack(t.Context(), src, archive, 1<<30); err != nil {
 		t.Fatal(err)
 	}
 	budget := int64(1)

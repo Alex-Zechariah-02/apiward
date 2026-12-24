@@ -82,7 +82,7 @@ func TestLiveBoundCountsActiveFile(t *testing.T) {
 	// The rotated files alone fill the bound of two files exactly.
 	size := a.snapshot().active
 	a.maxBytes, a.maxFiles = size, 2
-	r := &archiver{live: dir, log: a}
+	r := &archiver{live: dir, log: a, ctx: t.Context()}
 	files := []securitylog.File{{Name: "a", Dir: dir, Bytes: size}, {Name: "b", Dir: dir, Bytes: size}}
 	if got := r.overLive(files, 0, 0); got != securitylog.Take(0, 0) {
 		t.Fatalf("three files of %d bytes, one active, under a bound of two: picked %+v, want %+v", size, got, securitylog.Take(0, 0))
@@ -93,7 +93,7 @@ func TestLiveBoundCountsActiveFile(t *testing.T) {
 // a fully held reserve sets no such floor.
 func TestPressureFloorWhileReserveReleased(t *testing.T) {
 	dir := t.TempDir()
-	r := &archiver{live: dir, dir: t.TempDir(), log: &AuditLog{}}
+	r := &archiver{live: dir, dir: t.TempDir(), log: &AuditLog{}, ctx: t.Context()}
 	files := []securitylog.File{{Name: "a", Dir: dir, Bytes: 1}}
 	holdHugeReserve(r)
 	if got := r.underPressure(files, 0); got != (securitylog.Choice{}) {

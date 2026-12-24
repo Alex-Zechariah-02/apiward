@@ -138,21 +138,26 @@ func (w *walk) leave() error {
 }
 
 // acquire opens f, or the file that the archiver has moved it to since it was
-// listed: that one is opened inside the snapshot, before it can go too. When
-// the log has neither, the error is fs.ErrNotExist.
+// listed: that one is opened inside the snapshot, before it can go too. Windows
+// refuses to open a file that is just being deleted, so a refused file is
+// opened again there, where no deletion runs. When the log has neither, the
+// error is fs.ErrNotExist.
 func (w *walk) acquire(f securitylog.File, result *Result) (audit.LogReader, error) {
 	file, err := w.open(f.Path())
-	if !errors.Is(err, fs.ErrNotExist) {
+	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrPermission) {
 		return file, err
 	}
 	listing := w.again(result, func(s audit.Snapshot) error {
+		err = fs.ErrNotExist
 		for _, moved := range s.Files {
-			if moved.Plain() == f.Plain() && !slices.ContainsFunc(w.files, func(r securitylog.File) bool { return r.Path() == moved.Path() }) {
+			if moved.Path() == f.Path() || moved.Plain() == f.Plain() && !slices.ContainsFunc(w.files, func(r securitylog.File) bool { return r.Path() == moved.Path() }) {
 				file, err = w.open(moved.Path())
-				return nil
+				break
 			}
 		}
-		result.lose(s, f)
+		if errors.Is(err, fs.ErrNotExist) {
+			result.lose(s, f)
+		}
 		return nil
 	})
 	if listing != nil {

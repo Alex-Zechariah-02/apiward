@@ -107,7 +107,7 @@ func TestArchiveReturnsWithReusedName(t *testing.T) {
 	name := filepath.Base(securitylog.RotatedName(path, at))
 	source := filepath.Join(t.TempDir(), name)
 	seedEvents(t, source, Event{Kind: RequestAdmitted, RequestID: "archived", Time: at})
-	if _, err := pack(source, real, unboundedArchive); err != nil {
+	if _, err := pack(t.Context(), source, real, unboundedArchive); err != nil {
 		t.Fatal(err)
 	}
 	kept, err := os.ReadFile(filepath.Join(real, name+securitylog.PackedSuffix))
@@ -184,6 +184,7 @@ func TestEvictionCountsUnsyncedFile(t *testing.T) {
 	})
 	commitUntil(t, a, func() bool { return len(stored(t, path, archive, archive)) >= 1 })
 	a.archive.halt(t.Context())
+	a.archive.ctx = t.Context()
 	oldest := stored(t, path, archive, archive)[0]
 	if err := os.Chmod(archive, 0o300); err != nil {
 		t.Fatal(err)

@@ -89,7 +89,7 @@ func TestConformancePackHeader(t *testing.T) {
 		if err := os.Mkdir(archive, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pack(src, archive, 1<<30); err != nil {
+		if _, err := pack(t.Context(), src, archive, 1<<30); err != nil {
 			t.Fatal(err)
 		}
 		gz, err := os.Open(filepath.Join(archive, packed.Name+securitylog.PackedSuffix))

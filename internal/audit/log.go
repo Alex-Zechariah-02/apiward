@@ -41,9 +41,9 @@ type AuditLog struct {
 	maxBytes int64
 	maxFiles int
 	opener   func(string, int, os.FileMode) (*os.File, error)
-	lister   func(active, archive string) (Listing, error) // lists a Snapshot's files; never changes
-	file     *os.File                                      // used only by the writer, which closes it as it ends
-	size     int64                                         // logical size of the active file; used only by the writer
+	lister   lister   // lists a Snapshot's files; never changes
+	file     *os.File // used only by the writer, which closes it as it ends
+	size     int64    // logical size of the active file; used only by the writer
 	// prefill zero-fills the active file ahead of the writer up to filled,
 	// its physical size (see fill.go); used only by the writer.
 	prefill bool
@@ -137,6 +137,8 @@ type AuditLog struct {
 	// removal is held to remove a rotated file, and by a Snapshot while its
 	// files must stay.
 	removal sync.Mutex
+	// newest is the newest file evicted since the start; held under removal.
+	newest string
 	// turn is held while the active file is renamed and replaced, and by a
 	// Snapshot while it opens that file.
 	turn    sync.Mutex

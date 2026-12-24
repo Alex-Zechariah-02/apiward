@@ -20,7 +20,8 @@ import (
 func TestSecurityLogUnlistedArchiveIsIncomplete(t *testing.T) {
 	t.Parallel()
 	replace := func(archive string) error { return os.WriteFile(archive, nil, 0o600) }
-	for name, spoil := range map[string]func(archive string) error{"listed": nil, "unlisted": replace, "missing": func(string) error { return nil }} {
+	for name, spoil := range map[string]func(archive string) error{"listed": nil, "unlisted": replace, "missing": func(string) error { return nil },
+		"empty mount point": func(archive string) error { return os.Mkdir(archive, 0o700) }} {
 		readable := spoil == nil
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -31,7 +32,7 @@ func TestSecurityLogUnlistedArchiveIsIncomplete(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !readable {
-				if err := errors.Join(os.Remove(archive), spoil(archive)); err != nil {
+				if err := errors.Join(os.RemoveAll(archive), spoil(archive)); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -11,6 +11,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // An outcome recorded in an archived file but not yet settled is not recorded
@@ -81,6 +82,28 @@ func TestRestartWhileArchiveIsAway(t *testing.T) {
 			assertAudited(t, away, unrecorded.ID, store.OutcomeRejected)
 			stopController(t, away)
 
+			// Files that rotate now stay in the log folder, so a later start knows as little.
+			busy := audit.OpenAudit(cfg.AuditLog, audit.Settings{MaxBytes: 4 << 10, MaxFiles: 64, Append: true, Storage: cfg.AuditStorage})
+			for packed := 0; packed == 0; {
+				if err := busy.Commit(t.Context(), audit.Event{Kind: audit.RequestAdmitted}); err != nil {
+					t.Fatal(err)
+				}
+				files, err := filepath.Glob(filepath.Join(filepath.Dir(cfg.AuditLog), "*"+securitylog.PackedSuffix))
+				if err != nil {
+					t.Fatal(err)
+				}
+				packed = len(files)
+			}
+			if err := busy.Close(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			second := e.own(cfg)
+			if record, found, err := second.store.Transition(t.Context(), archived.ID); err != nil || !found || record.Audited {
+				t.Errorf("the archived outcome at the second start: %+v, found %t, %v; want it pending", record, found, err)
+			}
+			stopController(t, second)
+
+			// This also proves that the empty mount point took no file.
 			if err := os.Remove(archive); err != nil {
 				t.Fatal(err)
 			}

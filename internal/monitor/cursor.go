@@ -21,13 +21,15 @@ func EncodeCursor(c Cursor) string {
 }
 
 const (
-	maxCursor = 512
+	// maxCursor holds two file names of the longest length that common file
+	// systems allow, 255 bytes, also with each byte escaped as JSON does a
+	// quote, beside a record ID of maxFirst bytes and the numbers.
+	maxCursor = 2 << 10
 	maxFirst  = 128
 )
 
 func DecodeCursor(text string) *Cursor {
-	// A cursor (file name, record ID, offset) is under 200 bytes; a larger
-	// one is refused before it is decoded.
+	// A larger cursor is refused before it is decoded.
 	if len(text) > base64.RawURLEncoding.EncodedLen(maxCursor) {
 		return nil
 	}

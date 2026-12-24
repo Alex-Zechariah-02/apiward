@@ -54,10 +54,15 @@ func (e *incompleteError) Unwrap() error { return ErrIncomplete }
 
 type drainTimeout struct {
 	accepted, refused uint64
+	archiving         bool // the archiver's pass had not ended
 }
 
 func (e *drainTimeout) Error() string {
-	return fmt.Sprintf("audit log not drained within the stop bound: %d accepted events and the count of %d refused events not confirmed written", e.accepted, e.refused)
+	text := fmt.Sprintf("audit log not drained within the stop bound: %d accepted events and the count of %d refused events not confirmed written", e.accepted, e.refused)
+	if e.archiving {
+		text += "; the archiver was still working on a file"
+	}
+	return text
 }
 
 // Commit records an event and waits for durable acknowledgement. A failed or
@@ -212,7 +217,7 @@ var errStartFailed = errors.New("audit log failed to start")
 // reports the state it then finds.
 func (a *AuditLog) Close(ctx context.Context) error {
 	// The archiver's records need the queue, so it stops first.
-	a.archive.halt(ctx)
+	halted := a.archive.halt(ctx)
 	a.mu.Lock()
 	if !a.closing {
 		a.closing = true
@@ -226,7 +231,7 @@ func (a *AuditLog) Close(ctx context.Context) error {
 		case <-a.done:
 		default:
 			events, lost := a.Unconfirmed()
-			return &drainTimeout{accepted: events, refused: lost}
+			return &drainTimeout{accepted: events, refused: lost, archiving: !halted}
 		}
 	}
 	if a.openErr != nil {
