@@ -71,10 +71,6 @@
   fill: transparent;
 }
 
-.chart-hover {
-  fill: var(--hover);
-}
-
 .chart-allowed {
   fill: var(--chart-allowed);
 }

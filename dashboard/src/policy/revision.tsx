@@ -142,7 +142,7 @@ export function PolicyTables({ policy: p, part }: { policy: Policy; part: 'endpo
           <p className="section-lede">
             Methods and paths the gateway accepts. All other requests are refused.
           </p>
-          <TableScroll label="Endpoints">
+          <TableScroll label="Endpoint List">
             <table>
               <thead>
                 <tr>
@@ -202,7 +202,7 @@ export function PolicyTables({ policy: p, part }: { policy: Policy; part: 'endpo
           Service Addresses
         </h2>
         <p className="section-lede">Each API forwards only to its service address.</p>
-        <TableScroll label="Service Addresses">
+        <TableScroll label="Service Address List">
           <table>
             <thead>
               <tr>
@@ -245,7 +245,7 @@ export function PermitMatrix({ policy: p }: { policy: Policy }) {
       <p className="section-lede">
         An account may call an endpoint only if a role in its sign-in token has permission. Roles not defined here are ignored.
       </p>
-      <TableScroll label="Role Permissions">
+      <TableScroll label="Role Permissions Table">
         <table className="matrix">
           <thead>
             <tr>

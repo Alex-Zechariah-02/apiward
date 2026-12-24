@@ -125,7 +125,7 @@ export function Candidates({ admin, can, handoff }: ViewProps & { handoff?: Hand
           ) : null}
           {list.items.length > 0 && shown.length === 0 ? <p className="hint card-empty">No loaded draft change matches the filter.</p> : null}
           {shown.length > 0 ? (
-            <TableScroll label="Draft Changes">
+            <TableScroll label="Draft Change List">
               <table>
                 <thead>
                   <tr>

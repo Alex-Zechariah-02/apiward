@@ -63,8 +63,6 @@
   --neutral-line: oklch(86% 0.006 262);
 
   /* State colours for controls, marks and charts, so both themes work. */
-  --primary-hover: oklch(32% 0.012 262);
-  --primary-active: oklch(12% 0.01 262);
   --on-refused: oklch(100% 0 0);
   --refused-strong: oklch(44% 0.18 26);
   --row-hover: oklch(97.9% 0.003 250);
@@ -155,8 +153,6 @@
     --neutral: oklch(72% 0.01 262);
     --neutral-tint: oklch(25% 0.007 262);
     --neutral-line: oklch(36% 0.01 262);
-    --primary-hover: oklch(85% 0.006 262);
-    --primary-active: oklch(99% 0 0);
     --on-refused: oklch(16% 0.01 262);
     --refused-strong: oklch(77% 0.15 25);
     --row-hover: oklch(23% 0.007 262);
@@ -164,7 +160,6 @@
     --chart-allowed: oklch(66% 0.11 268);
     --chart-refused: oklch(68% 0.18 25);
     --chart-latency: oklch(72% 0.1 195);
-  --chart-latency: oklch(72% 0.1 195);
     --step-cleared: oklch(66% 0.12 152);
     --card-shadow: 0 0 0 1px oklch(100% 0 0 / 0.07);
     --shadow-overlay: 0 0 0 1px oklch(100% 0 0 / 0.1), 0 18px 48px oklch(0% 0 0 / 0.55);
@@ -218,8 +213,6 @@
   --neutral: oklch(72% 0.01 262);
   --neutral-tint: oklch(25% 0.007 262);
   --neutral-line: oklch(36% 0.01 262);
-  --primary-hover: oklch(85% 0.006 262);
-  --primary-active: oklch(99% 0 0);
   --on-refused: oklch(16% 0.01 262);
   --refused-strong: oklch(77% 0.15 25);
   --row-hover: oklch(23% 0.007 262);

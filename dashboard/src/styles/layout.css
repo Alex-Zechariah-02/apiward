@@ -23,6 +23,8 @@
 .sidebar-head {
   display: flex;
   align-items: center;
+  /* Larger text must still fit a narrow screen. */
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
   padding: 0 10px 20px;
@@ -93,14 +95,13 @@
 }
 
 .nav-group a[aria-current='page'] {
-  background: var(--paper);
-  box-shadow: var(--card-shadow);
-  color: var(--ink);
-  font-weight: 500;
+  background: var(--accent-tint);
+  color: var(--accent-active);
+  font-weight: 600;
 }
 
 .nav-group a[aria-current='page'] .icon {
-  color: var(--ink);
+  color: var(--accent);
 }
 
 .nav-flag {
@@ -237,28 +238,11 @@
   gap: 8px;
 }
 
-.nav-group a[aria-current='page'] {
-  background: var(--accent-tint);
-  box-shadow: none;
-  color: var(--accent-active);
-  font-weight: 600;
-}
-
-.nav-group a[aria-current='page'] .icon {
-  color: var(--accent);
-}
-
 /* Nearly opaque, so text scrolled under the header never shows through. */
 .page-head {
   background: color-mix(in oklch, var(--ground) 95%, transparent);
   backdrop-filter: saturate(1.4) blur(16px);
   -webkit-backdrop-filter: saturate(1.4) blur(16px);
-}
-
-/* Larger text must still fit a narrow screen: header rows wrap. */
-.sidebar-head {
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 /* Page header: the title with one line saying what the page is for. */

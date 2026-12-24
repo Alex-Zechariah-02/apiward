@@ -52,7 +52,7 @@ function Permits(props: FormProps) {
   const apis = [...new Set(operations.map((operation) => operation.api))]
   const short = (operation: Operation) => (operation.id.startsWith(`${operation.api}.`) ? operation.id.slice(operation.api.length + 1) : operation.id)
   return (
-    <TableScroll label="Permissions Matrix">
+    <TableScroll label="Permissions Matrix Table">
       <table className="matrix-table">
         <thead>
           <tr>

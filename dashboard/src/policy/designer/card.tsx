@@ -137,6 +137,6 @@ function BusEdge({ sourceX, sourceY, targetX, targetY, markerEnd, interactionWid
       `L ${targetX},${targetY}`,
     ].join(' ')
   }
-  return <BaseEdge path={path} markerEnd={markerEnd} interactionWidth={interactionWidth} />
+  return <BaseEdge data-testid="connection" path={path} markerEnd={markerEnd} interactionWidth={interactionWidth} />
 }
 export const edgeTypes = { bus: BusEdge }

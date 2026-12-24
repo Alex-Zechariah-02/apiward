@@ -1,9 +1,5 @@
 /* Lists: the list count, role and permission lists, show more, and the list toolbar. */
 
-.list-count {
-  margin: 0 0 10px;
-}
-
 .role-list {
   display: grid;
   gap: 6px;

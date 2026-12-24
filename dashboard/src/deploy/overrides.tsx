@@ -238,7 +238,7 @@ function OverrideHistory({ admin, reads }: { admin: ViewProps['admin']; reads: n
       <h2 id="past-rules-title">Past Rules</h2>
       {history.reply && history.reply.kind !== 'ok' ? <Problem reply={history.reply} /> : null}
       {history.items.length > 0 ? (
-        <TableScroll label="Past Rules">
+        <TableScroll label="Past Rule List">
           <table>
             <thead>
               <tr>

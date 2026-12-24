@@ -88,7 +88,7 @@ export function TeamView({ admin, can }: ViewProps) {
         <div className="card-body">
           <ReplyView reply={admins.reply}>
             {(a) => (
-              <TableScroll label="Administrators">
+              <TableScroll label="Administrator List">
                 <table>
                   <thead>
                     <tr>

@@ -136,7 +136,6 @@
   padding: 16px;
   background: var(--paper);
   border-radius: var(--radius-lg);
-  box-shadow: var(--card-shadow);
 }
 .designer-side-panel > * + * {
   margin-block-start: 24px;
@@ -213,9 +212,6 @@
 .designer-issues h2 {
   font: 600 var(--text-lg)/1.5 var(--font-display);
 }
-.designer-issues ul {
-  padding-inline-start: 16px;
-}
 .designer-issues li {
   margin-block: 8px;
   overflow-wrap: anywhere;
@@ -227,10 +223,6 @@
 .designer-canvas:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
-}
-.designer-canvas .react-flow__edge-path {
-  stroke: var(--ink-3);
-  stroke-width: 1.5px;
 }
 .designer-canvas .react-flow__edge.selected .react-flow__edge-path {
   stroke: var(--focus);

@@ -11,10 +11,6 @@
   pointer-events: none;
 }
 
-.notices:not(:empty) {
-  margin-bottom: 0;
-}
-
 .notice-bar {
   position: relative;
   overflow: hidden;

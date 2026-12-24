@@ -39,20 +39,9 @@
   transform: scale(0.98);
 }
 
-.btn-primary {
-  background: var(--ink);
-  box-shadow: none;
-  color: var(--paper);
-}
-
+.btn-primary,
 .btn-primary:hover {
-  background: var(--primary-hover);
   box-shadow: none;
-  color: var(--paper);
-}
-
-.btn-primary:active {
-  background: var(--primary-active);
 }
 
 .btn-danger {

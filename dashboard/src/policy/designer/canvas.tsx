@@ -10,7 +10,7 @@ import {
 } from '@xyflow/react'
 import { CornersIn, CornersOut } from '@phosphor-icons/react'
 import '@xyflow/react/dist/base.css'
-import { deleteReason, splitKey, type BoxKind } from './model'
+import { arrowStep, deleteReason, splitKey, type BoxKind } from './model'
 import { type CardNode, edgeTypes, nodeTypes, heightsOf, keepMeasured } from './card'
 import { buildGraph, type CanvasProps } from './graph'
 import { useZone } from '../../shared/zone'
@@ -123,6 +123,7 @@ function CanvasGraph(props: CanvasProps) {
             if (!refit.current) return
             refit.current = false
             fitTo(flow, area.current)
+            panelFocus.again()
           })
         })
       }
@@ -144,12 +145,12 @@ function CanvasGraph(props: CanvasProps) {
     if (placed.current) fitView()
   }, [height])
   const traceOperation = props.trace?.operation
-  const cancelFocus = usePanelFocus(flow, area, props.panelOpen, props.selection ?? (traceOperation ? `operation:${traceOperation}` : null))
+  const panelFocus = usePanelFocus(flow, area, props.panelOpen, props.selection ?? (traceOperation ? `operation:${traceOperation}` : null))
 
   // cancelMoves drops a selection still waiting to be brought into view and a
   // group still settling, so the fit the person asked for wins over both.
   function cancelMoves() {
-    cancelFocus()
+    panelFocus.cancel()
     cancelAnimationFrame(settle.current ?? 0)
     refit.current = false
   }
@@ -173,8 +174,8 @@ function CanvasGraph(props: CanvasProps) {
           if (event.target === event.currentTarget && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
             event.preventDefault()
             const viewport = flow.getViewport()
-            const x = event.key === 'ArrowLeft' ? 32 : event.key === 'ArrowRight' ? -32 : 0
-            const y = event.key === 'ArrowUp' ? 32 : event.key === 'ArrowDown' ? -32 : 0
+            const x = event.key === 'ArrowLeft' ? arrowStep : event.key === 'ArrowRight' ? -arrowStep : 0
+            const y = event.key === 'ArrowUp' ? arrowStep : event.key === 'ArrowDown' ? -arrowStep : 0
             void flow.setViewport({ ...viewport, x: viewport.x + x, y: viewport.y + y })
             return
           }

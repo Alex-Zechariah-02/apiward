@@ -85,10 +85,13 @@ export function useCanvasHeight(area: RefObject<HTMLDivElement | null>, expanded
 // usePanelFocus brings the selected row into view beside the open side panel
 // once the panel's opening animations end, so it is measured against the
 // panel's final place, and puts the view back when the panel closes. It
-// returns cancel, which drops a move still waiting.
-export function usePanelFocus(flow: ReactFlowInstance, area: RefObject<HTMLDivElement | null>, open: boolean, key: string | null): () => void {
+// returns cancel, which drops a move still waiting, and again, which repeats
+// after a new fit the move of a row selected since the last cancel.
+export function usePanelFocus(flow: ReactFlowInstance, area: RefObject<HTMLDivElement | null>, open: boolean, key: string | null): { cancel: () => void; again: () => void } {
   const before = useRef<Viewport | null>(null)
   const pending = useRef<object>(undefined)
+  const wanted = useRef(false)
+  const [round, setRound] = useState(0)
   const restore = useEffectEvent(() => {
     if (before.current) void flow.setViewport(before.current)
     before.current = null
@@ -119,6 +122,7 @@ export function usePanelFocus(flow: ReactFlowInstance, area: RefObject<HTMLDivEl
     void flow.setViewport({ ...viewport, x: viewport.x + Math.max(shift, Math.min(0, limit)) })
   })
   useEffect(() => {
+    wanted.current = open && key !== null
     if (!open) {
       restore()
       return
@@ -138,8 +142,16 @@ export function usePanelFocus(flow: ReactFlowInstance, area: RefObject<HTMLDivEl
       cancelAnimationFrame(frame)
       if (pending.current === token) pending.current = undefined
     }
-  }, [open, key, area])
-  return () => {
+  }, [open, key, area, round])
+  function cancel() {
     pending.current = undefined
+    wanted.current = false
   }
+  function again() {
+    if (!wanted.current) return
+    // Closing the panel then returns to the new fit, not to the view before it.
+    before.current = null
+    setRound((count) => count + 1)
+  }
+  return { cancel, again }
 }

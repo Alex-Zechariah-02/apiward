@@ -43,7 +43,7 @@ export function ServiceProfiles(props: { profiles: Resource<{ items: ServiceProf
                 No profiles. Services at https addresses are verified against public certificate authorities, and the gateway presents no client certificate.
               </p>
             ) : (
-              <TableScroll label="Service TLS Profiles">
+              <TableScroll label="Service TLS Profile List">
                 <table>
                   <thead>
                     <tr>

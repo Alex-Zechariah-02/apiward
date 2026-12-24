@@ -31,7 +31,6 @@
 }
 .designer-form-group-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -136,10 +135,6 @@
 .designer-side-panel .code-input {
   min-height: 160px;
 }
-.matrix-table th code {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 .matrix-table .matrix-cell {
   display: flex;
   align-items: center;
@@ -201,10 +196,6 @@
   --lane: var(--kind-upstream-tint);
   --lane-ink: var(--kind-upstream);
 }
-.designer-canvas .react-flow__edge-path {
-  transition: opacity var(--dur-base) var(--ease-out), stroke-width var(--dur-base) var(--ease-out);
-}
-
 .designer-draft-state {
   padding: 2px 10px;
   border-radius: 999px;

@@ -27,6 +27,8 @@ export interface Issue {
   message: string
   box?: BoxKey
 }
+// arrowStep is how far one arrow key moves the canvas view, in pixels.
+export const arrowStep = 32
 export const sections = { role: 'roles', operation: 'operations', api: 'apis', upstream: 'upstreams' } as const
 // boxKinds lists the kinds in the canvas's column order, left to right.
 export const boxKinds: BoxKind[] = ['role', 'operation', 'api', 'upstream']

@@ -40,16 +40,12 @@
 .segmented button[aria-selected='true'] {
   background: var(--paper);
   box-shadow: var(--card-shadow);
-  color: var(--ink);
-}
-
-.segmented button[aria-pressed='true'],
-.segmented button[aria-selected='true'] {
   color: var(--accent-active);
 }
 
 /* Disclosure: a chevron that turns down when open. */
 details > summary::before {
+  content: '';
   width: 6px;
   height: 6px;
   margin: 0 2px;

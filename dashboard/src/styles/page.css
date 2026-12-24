@@ -28,15 +28,12 @@
   margin-bottom: 16px;
   padding: 12px var(--gutter);
   border-bottom: 1px solid var(--rule);
-  background: var(--ground);
 }
 
 /* The description wraps before the actions and search leave the title's row. */
 .page-title {
   display: flex;
   flex: 1 1 14rem;
-  align-items: center;
-  gap: 4px;
   min-width: 0;
 }
 

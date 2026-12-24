@@ -66,7 +66,7 @@ export function ActivationHistory({ admin, reads }: { admin: Admin; reads: unkno
       {history.reply && history.reply.kind !== 'ok' ? <Problem reply={history.reply} /> : null}
       {history.reply?.kind === 'ok' && history.items.length === 0 ? <Empty title="No change has been put on trial yet." /> : null}
       {history.items.length > 0 ? (
-        <TableScroll label="Past Trials">
+        <TableScroll label="Past Trial List">
           <table>
             <thead>
               <tr>
