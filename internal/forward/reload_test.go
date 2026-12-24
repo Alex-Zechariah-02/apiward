@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -115,5 +116,67 @@ func TestDialKeepsAddressPolicyAcrossReload(t *testing.T) {
 				t.Fatalf("dial spanning the address-policy reload: got %v, want destination refusal", err)
 			}
 		})
+	}
+}
+
+// sameProfile must know of every field a connection depends on: each field
+// of Network and profile is classified as compared or harmless, so a new
+// field left out of the comparison fails here.
+func TestProfileFieldsAreClassified(t *testing.T) {
+	t.Parallel()
+	classified := map[string]string{
+		"Network.public":      "compared",
+		"Network.profiles":    "compared",
+		"Network.sessions":    "harmless",
+		"profile.roots":       "compared",
+		"profile.certificate": "compared",
+		"profile.info":        "harmless",
+	}
+	for _, typ := range []reflect.Type{reflect.TypeFor[Network](), reflect.TypeFor[profile]()} {
+		for field := range typ.Fields() {
+			name := typ.Name() + "." + field.Name
+			if _, ok := classified[name]; !ok {
+				t.Errorf("%s is not classified as compared or harmless", name)
+			}
+			delete(classified, name)
+		}
+	}
+	for name := range classified {
+		t.Errorf("%s is classified but is not a field", name)
+	}
+}
+
+// A connection survives a reload only when the new network would have made
+// it: the same public flag, CA pin and client certificate.
+func TestSameProfile(t *testing.T) {
+	t.Parallel()
+	dir, ca := t.TempDir(), newIssuer(t)
+	caFile := ca.file(t, dir)
+	certFile, keyFile, _ := ca.leaf(t, dir, "client", true, nil)
+	otherCert, otherKey, _ := ca.leaf(t, dir, "other", true, nil)
+	otherCA := newIssuer(t).file(t, t.TempDir())
+	load := func(public bool, s ProfileSettings) *Network {
+		t.Helper()
+		n, err := LoadNetwork(public, []ProfileSettings{s}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	pinned := ProfileSettings{ID: "pin", CAFile: caFile, ClientCertificateFile: certFile, ClientKeyFile: keyFile}
+	n := load(false, pinned)
+	for _, tc := range []struct {
+		name  string
+		other *Network
+		want  bool
+	}{
+		{"an equal profile", load(false, pinned), true},
+		{"another root pool", load(false, ProfileSettings{ID: "pin", CAFile: otherCA, ClientCertificateFile: certFile, ClientKeyFile: keyFile}), false},
+		{"another client certificate", load(false, ProfileSettings{ID: "pin", CAFile: caFile, ClientCertificateFile: otherCert, ClientKeyFile: otherKey}), false},
+		{"another value of public", load(true, pinned), false},
+	} {
+		if got := n.sameProfile(tc.other, "pin"); got != tc.want {
+			t.Errorf("%s: sameProfile() = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

@@ -46,14 +46,8 @@ func TestProbeDialsWithIdleConnectionAvailable(t *testing.T) {
 	if reason := send(); reason != "upstream_ejected" {
 		t.Fatalf("after the failed probe: %q, want upstream_ejected", reason)
 	}
-	proxy.ejector.mu.Lock()
-	state := proxy.ejector.states[address]
-	if state == nil {
-		proxy.ejector.mu.Unlock()
-		t.Fatal("the failed probe left no ejection state")
-	}
-	state.until = time.Now().Add(-time.Second)
-	proxy.ejector.mu.Unlock()
+	// The failed probe doubled the ejection, so the clock moves past it.
+	proxy.clock = shifted{proxy.clock, 2 * ejectFirst}
 	if reason := send(); reason != "" {
 		t.Fatalf("probe after the listener recovers: %q: %v", reason, failure)
 	}

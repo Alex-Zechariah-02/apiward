@@ -65,13 +65,14 @@ type upstreamProxy struct {
 }
 
 // copySize is the buffer the reverse proxy copies a response body through:
-// the size it allocates for every response when it has no pool.
+// 32 KiB holds two full TLS records of 16 KiB in one read (RFC 8446
+// section 5.1).
 const copySize = 32 << 10
 
 // copyBuffers lends the reverse proxy its copy buffers, so a response no
-// longer allocates and clears 32 KiB. The proxy writes only the bytes each
-// read returned, so nothing of an earlier response is ever sent; idle
-// buffers are released by the garbage collector.
+// longer allocates and clears one per copy. The proxy writes only the
+// bytes each read returned, so nothing of an earlier response is ever
+// sent; idle buffers are released by the garbage collector.
 type copyBuffers struct{ pool sync.Pool }
 
 func (c *copyBuffers) Get() []byte {
