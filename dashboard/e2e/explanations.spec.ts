@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { committedMessage, explain, message } from '../src/shared/messages'
 import { uncheckedWords } from '../src/shared/checks'
 import { errorCodes, refusalReasons, unchecked } from '../src/shared/contract'
+import { keyText } from '../src/shared/rate'
 
 // Every error code and refusal reason the Admin API can send comes from the
 // generated contract, which TestDashboardContract keeps equal to the gateway's
@@ -34,4 +35,10 @@ test('every code the Admin API can send has its own plain title and next step, a
 test('every check an Access Checker answer can list as not made has its own words', () => {
   expect(unchecked).toEqual(expect.arrayContaining(['address', 'token', 'rate', 'body']))
   expect([...new Set(unchecked)].filter((name) => !uncheckedWords[name])).toEqual([])
+})
+
+test('a rate key without words of its own shows as the policy writes it, never as an account', () => {
+  expect(keyText('subject')).toBe('account')
+  expect(keyText('api_token')).toBe('api_token')
+  expect(keyText('constructor')).toBe('constructor')
 })

@@ -11,7 +11,8 @@ import { expect, test } from '@playwright/test'
 import type { Policy } from '../src/shared/api'
 import { activate, advanced, go } from './pages'
 import { admin, adminCall, finish, open, ready } from './setup'
-import { endTrial, keepChange, saveChange, startTrial } from './elsewhere'
+import { endTrial, keepChange, saveChange, saveInexact, startTrial, tryOut } from './elsewhere'
+import { gate } from './held'
 
 test.describe.serial('changes made elsewhere', () => {
   test.beforeAll(async ({ browser }) => {
@@ -94,31 +95,18 @@ test.describe.serial('changes made elsewhere', () => {
 
   test('Temporary Rules leaves the trial view after a trial started and undone between two status reads', async () => {
     await go(admin, 'Overview')
-    let release = () => {}
-    const held = new Promise<void>((done) => {
-      release = done
-    })
+    const held = gate()
     await admin.route('**/admin/status', async (route) => {
-      await held
-      await route.continue().catch(() => undefined)
+      await held.wait
+      await route.continue()
     })
-    const policy = await adminCall('GET', '/admin/policy')
-    const document = policy.body.document as Policy
-    document.permits = document.permits.filter((permit) => permit !== document.permits[0])
-    const saved = await adminCall('POST', '/admin/candidates', { policy: document }, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
-    const candidate = (saved.body as { candidate: { id: number; checksum: string } }).candidate
-    const body = { candidate: candidate.id, checksum: candidate.checksum, confirm_within_seconds: 600 }
-    const started = await adminCall('POST', '/admin/provisional', body, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
-    expect(started.status).toBeLessThan(300)
+    await startTrial()
     await admin.getByRole('navigation', { name: 'Administration' }).getByRole('link', { name: /^Temporary Rules/ }).click()
     const main = admin.getByRole('main')
     await expect(main.getByText(/^On version \d+ \(on trial\)$/)).toBeVisible()
-    const trial = await adminCall('GET', '/admin/provisional')
-    const revision = (trial.body as { activation: { revision: number } }).activation.revision
-    const undone = await adminCall('POST', '/admin/provisional/rollback', { revision }, { 'If-Match': trial.etag, 'Idempotency-Key': crypto.randomUUID() })
-    expect(undone.status).toBeLessThan(300)
-    release()
-    await admin.unroute('**/admin/status')
+    await endTrial('rollback')
+    held.open()
+    await admin.unrouteAll({ behavior: 'wait' })
     await expect(main.getByText(/^On version \d+ \(on trial\)$/)).toHaveCount(0, { timeout: 10_000 })
   })
 
@@ -201,20 +189,17 @@ test.describe.serial('changes made elsewhere', () => {
     const main = admin.getByRole('main')
     await main.getByLabel('Role', { exact: true }).selectOption('OPERATIONS')
     await main.getByLabel('Endpoint', { exact: true }).selectOption('reports.summary')
-    let release = () => {}
-    const held = new Promise<void>((done) => {
-      release = done
-    })
+    const held = gate()
     await admin.route('**/admin/status', async (route) => {
-      await held
-      await route.continue().catch(() => undefined)
+      await held.wait
+      await route.continue()
     })
     await startTrial()
     await main.getByRole('button', { name: 'Check Access' }).click()
     await expect(main.getByText('The policy in force changed since this page read it.', { exact: false })).toBeVisible()
     await expect(main.getByRole('region', { name: /^(Allowed|Refused)/ })).toHaveCount(0)
-    release()
-    await admin.unroute('**/admin/status')
+    held.open()
+    await admin.unrouteAll({ behavior: 'wait' })
     await endTrial('rollback')
   })
 
@@ -227,21 +212,7 @@ test.describe.serial('changes made elsewhere', () => {
   })
 
   test('a version holding a number the browser rounds is read-only in the Designer and cannot start a document', async () => {
-    const policy = await adminCall('GET', '/admin/policy')
-    const document = policy.body.document as Policy
-    const operation = document.operations.find((item) => item.body !== undefined)
-    if (!operation?.body) throw new Error('the policy has no endpoint with a request body')
-    const schema = operation.body.schema as { properties?: Record<string, unknown> }
-    operation.body.schema = { ...schema, properties: { ...schema.properties, probe: { type: 'number', minimum: 0, maximum: 0.4375 } } }
-    // JSON.stringify cannot write the long bound, so it replaces a placeholder in the text.
-    const text = JSON.stringify({ policy: document }).replace('"maximum":0.4375', '"maximum":0.99999999999999999')
-    const headers = { 'Content-Type': 'application/json', 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() }
-    const saved = await adminCall('POST', '/admin/candidates', text, headers)
-    expect(saved.status).toBe(201)
-    const candidate = (saved.body as { candidate: { id: number; checksum: string } }).candidate
-    const body = { candidate: candidate.id, checksum: candidate.checksum, confirm_within_seconds: 600 }
-    const started = await adminCall('POST', '/admin/provisional', body, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
-    expect(started.status).toBeLessThan(300)
+    await tryOut(await saveInexact())
     // On trial, the version's rounded copy is neither copied nor downloaded from the Designer.
     await go(admin, 'Policy')
     const main = admin.getByRole('main')

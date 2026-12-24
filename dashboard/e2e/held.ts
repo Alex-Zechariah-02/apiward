@@ -1,25 +1,36 @@
 // Requests held before they reach the gateway, so only the page can end them:
-// held marks the page when the page itself aborts one, and aborted waits for
-// that mark. gate and lookups hold a test's own requests until it releases them.
+// held waits for the page itself to abort one. gate and lookups hold a test's
+// own requests until it releases them. lose stores a save and loses its answer.
 
 import { expect, type Page } from '@playwright/test'
 
-// held keeps every request matching pattern from reaching the gateway, marks
-// the page when the page aborts one, then has the page send one.
-export async function held(page: Page, pattern: RegExp, send: () => Promise<void>) {
+// held keeps every request matching pattern from reaching the gateway and has
+// the page send one. The function it returns waits until the page aborts one,
+// then gives the page its own fetch back.
+export async function held(page: Page, pattern: RegExp, send: () => Promise<void>): Promise<() => Promise<void>> {
   await page.route(pattern, () => new Promise<void>(() => {}))
-  await page.evaluate((source) => {
+  const restore = await page.evaluateHandle((source) => {
     const match = new RegExp(source)
     const fetch = window.fetch
-    document.documentElement.removeAttribute('data-aborted')
     window.fetch = (input, init) => {
       if (match.test(String(input))) init?.signal?.addEventListener('abort', () => document.documentElement.setAttribute('data-aborted', String(input)))
       return fetch(input, init)
+    }
+    return () => {
+      window.fetch = fetch
+      document.documentElement.removeAttribute('data-aborted')
     }
   }, pattern.source)
   const sent = page.waitForEvent('request', (request) => pattern.test(request.url()))
   await send()
   await sent
+  return async () => {
+    try {
+      await expect(page.locator('html')).toHaveAttribute('data-aborted', /.+/, { timeout: 10_000 })
+    } finally {
+      await restore.evaluate((run) => run())
+    }
+  }
 }
 
 export function gate(): { wait: Promise<void>; open: () => void } {
@@ -39,4 +50,21 @@ export async function lookups(page: Page): Promise<() => void> {
   return history.open
 }
 
-export const aborted = (page: Page) => expect(page.locator('html')).toHaveAttribute('data-aborted', /.+/, { timeout: 10_000 })
+// lose stores the first draft save and loses its answer; later saves are answered. History cannot be read, so the
+// lost answer stays unknown. keys collects each save's request key.
+export async function lose(page: Page, keys: string[] = []) {
+  await page.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
+  await page.route('**/admin/candidates', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    keys.push(route.request().headers()['idempotency-key'] ?? '')
+    if (keys.length > 1) return route.continue()
+    await route.fetch()
+    return route.abort('failed')
+  })
+}
+
+// restore ends lose.
+export async function restore(page: Page) {
+  await page.unroute('**/admin/candidates')
+  await page.unroute('**/admin/history/admin*')
+}

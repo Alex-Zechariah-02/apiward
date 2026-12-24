@@ -7,7 +7,7 @@
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
-import { aborted, held } from './held'
+import { held } from './held'
 import { activate, dialogButton, go, trial } from './pages'
 import { admin, finish, open, propose, ready } from './setup'
 
@@ -19,6 +19,8 @@ test.describe.serial('questions', () => {
 
   test.afterEach(async () => {
     await admin.unrouteAll({ behavior: 'ignoreErrors' })
+    // Each test leaves the page with the browser's own fetch, so no later one sees its wrapper.
+    expect(await admin.evaluate(() => window.fetch.toString())).toContain('[native code]')
   })
 
   test.afterAll(finish)
@@ -27,9 +29,9 @@ test.describe.serial('questions', () => {
     await go(admin, 'Access Checker')
     await admin.getByLabel('Role', { exact: true }).selectOption('CUSTOMER')
     await admin.getByLabel('Endpoint', { exact: true }).selectOption('reports.summary')
-    await held(admin, /\/admin\/access-check$/, () => admin.getByRole('button', { name: 'Check Access' }).click())
+    const aborted = await held(admin, /\/admin\/access-check$/, () => admin.getByRole('button', { name: 'Check Access' }).click())
     await admin.getByLabel('Role', { exact: true }).selectOption('OPERATIONS')
-    await aborted(admin)
+    await aborted()
   })
 
   test('the Access Checker checks the path typed for a prefix endpoint, and names the endpoint another path reaches', async () => {
@@ -56,12 +58,12 @@ test.describe.serial('questions', () => {
     await wizard.getByRole('button', { name: 'Next', exact: true }).click()
     await wizard.getByLabel('Lifetime (Seconds)').fill('120')
     await wizard.getByRole('button', { name: 'Next', exact: true }).click()
-    await held(admin, /\/admin\/overrides\/validate$/, () => wizard.getByRole('button', { name: 'Check with the Gateway' }).click())
+    const aborted = await held(admin, /\/admin\/overrides\/validate$/, () => wizard.getByRole('button', { name: 'Check with the Gateway' }).click())
     // The open dialog makes the sidebar inert, so the page is left by its address.
     await admin.evaluate(() => {
       location.hash = '#/overview'
     })
-    await aborted(admin)
+    await aborted()
     await expect(wizard).toHaveCount(0)
   })
 
@@ -70,16 +72,16 @@ test.describe.serial('questions', () => {
     const main = admin.getByRole('main')
     await main.getByRole('button', { name: 'Next: Preview Impact', exact: true }).click()
     const impact = main.getByRole('region', { name: 'Impact on Recent Traffic' })
-    await held(admin, /\/admin\/candidates\/\d+\/impact$/, () => impact.getByRole('button', { name: 'Preview Impact' }).click())
+    const aborted = await held(admin, /\/admin\/candidates\/\d+\/impact$/, () => impact.getByRole('button', { name: 'Preview Impact' }).click())
     await go(admin, 'Overview')
-    await aborted(admin)
+    await aborted()
   })
 
   test("cancelling the keep dialog aborts its check's reads", async () => {
     await propose(admin, { role: 'CUSTOMER', operation: 'reports.summary' })
     await activate(admin, 600)
-    await held(admin, /\/admin\/provisional$/, () => trial(admin).getByRole('button', { name: 'Keep Change', exact: true }).click())
+    const aborted = await held(admin, /\/admin\/provisional$/, () => trial(admin).getByRole('button', { name: 'Keep Change', exact: true }).click())
     await dialogButton(admin, 'Cancel').click()
-    await aborted(admin)
+    await aborted()
   })
 })

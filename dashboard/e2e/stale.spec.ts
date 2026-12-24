@@ -11,20 +11,18 @@
 import { expect, test, type Page } from '@playwright/test'
 import { activate, advanced, go } from './pages'
 import { admin, adminCall, finish, open, ready } from './setup'
-import { endTrial, keepChange, saveChange, saveInexact } from './elsewhere'
+import { endTrial, keepChange, saveChange, saveInexact, tryOut } from './elsewhere'
+import { gate } from './held'
 
 async function holdStatus(page: Page): Promise<() => Promise<void>> {
-  let release = () => {}
-  const held = new Promise<void>((done) => {
-    release = done
-  })
+  const held = gate()
   await page.route('**/admin/status', async (route) => {
-    await held
-    await route.continue().catch(() => undefined)
+    await held.wait
+    await route.continue()
   })
   return async () => {
-    release()
-    await page.unroute('**/admin/status')
+    held.open()
+    await page.unrouteAll({ behavior: 'wait' })
   }
 }
 
@@ -136,10 +134,7 @@ test.describe.serial('pages after changes made elsewhere', () => {
   })
 
   test('Versions starts no change from a version holding a number the browser rounds', async () => {
-    const { candidate, etag } = await saveInexact()
-    const body = { candidate: candidate.id, checksum: candidate.checksum, confirm_within_seconds: 600 }
-    const started = await adminCall('POST', '/admin/provisional', body, { 'If-Match': etag, 'Idempotency-Key': crypto.randomUUID() })
-    expect(started.status).toBeLessThan(300)
+    await tryOut(await saveInexact())
     await endTrial('confirm')
     await go(admin, 'Versions')
     await expect(admin.getByRole('main').getByRole('button', { name: 'Start a Change from This', exact: true })).toBeDisabled()

@@ -1,9 +1,9 @@
-// Designer drafts saved, put on trial and checked by the gateway.
-// Each file starts its own gateway; designer.ts holds the shared steps.
+// Designer drafts saved, put on trial and checked by the gateway. Each file starts its own gateway; designer.ts holds the shared steps.
 
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { type Policy } from '../src/shared/api'
+import { signIn as template } from '../src/policy/designer/edits'
 import { administrator, adminURL, raw, siteURL } from './env'
 import { activate, createOverride, dialogButton, enrol, go, record, resolve, revokeOverride, signIn, stage } from './pages'
 import { api, applyJson, baseline, demo, candidates, capture, currentPolicy, designer, expandAll, node, page, password, requests, restoreBaseline, selected, stagedDraft, open, ready, finish } from './designer'
@@ -132,8 +132,10 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await expect(trace.locator('li').filter({ hasText: 'Blocked List' })).toContainText('403 account_blocked')
     await expect(trace.locator('li').last()).toContainText('Not Reached')
     await capture('designer-trace-refused')
+    const orders = baseline.upstreams.find((upstream) => upstream.id === 'orders-svc')?.dial
+    if (!orders) throw new Error('expected the orders service address in the baseline')
     await page.getByLabel('Who', { exact: true }).selectOption('role:SUPPORT')
-    await expect(trace.locator('li').last()).toContainText(`127.0.0.1:${9502 + Number(process.env.EAT_PORT_OFFSET ?? 0)}`)
+    await expect(trace.locator('li').last()).toContainText(orders)
     await capture('designer-trace-permitted')
     await page.getByLabel('What', { exact: true }).selectOption('inventory.categories')
     await page.getByLabel('Who', { exact: true }).selectOption('none')
@@ -163,6 +165,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     // A template that cannot apply says why and leaves the draft as it is.
     await page.getByText('Templates', { exact: true }).click()
     await page.getByLabel('Endpoint', { exact: true }).selectOption('orders.create')
+    await expect(page.getByLabel('Requests per Window', { exact: true })).toHaveValue(String(template.count))
     await page.getByLabel('Requests per Window', { exact: true }).fill('100000')
     await page.getByRole('button', { name: 'Apply: tighten the limit', exact: true }).click()
     await expect(page.getByText(/already allows \d+ per window; enter a lower number\.$/)).toBeVisible()

@@ -1,12 +1,11 @@
-// The Policy Designer canvas: first-policy guidance, groups, accessibility and the content policy.
-// Each file starts its own gateway; designer.ts holds the shared steps.
+// The Policy Designer canvas: first-policy guidance, groups, accessibility and the content policy. Each file starts its own gateway; designer.ts holds the shared steps.
 
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import { administrator, adminURL } from './env'
-import { activate, dialogButton, go, record, resolve, shot, signIn, stage } from './pages'
+import { activate, dialogButton, go, record, resolve, shot, signIn, stage, widths } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
-import { api, baseline, demo, browserMessages, capture, context, currentPolicy, designer, discard, enrolment, expandAll, expectPolicyKept, node, page, password, policyViolations, requests, selected, open, ready, finish } from './designer'
+import { api, baseline, demo, browserMessages, capture, context, currentPolicy, designer, discard, enrolment, expandAll, expectPolicyKept, node, page, password, policyViolations, requests, selected, open, ready, finish, zoom } from './designer'
 
 test.describe.serial('Policy Designer before the first policy', () => {
   test.beforeAll(async ({ browser }) => {
@@ -38,8 +37,7 @@ test.describe.serial('Policy Designer before the first policy', () => {
       const box = (await page.locator(selector).boundingBox())!
       return box.x >= canvas.x && box.x + box.width <= canvas.x + canvas.width && box.y >= canvas.y && box.y + box.height <= canvas.y + canvas.height
     }
-    const zoom = await page.locator('.react-flow__viewport').evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).a)
-    expect(zoom).toBeGreaterThanOrEqual(0.85)
+    expect(await zoom()).toBeGreaterThanOrEqual(0.85)
     for (const id of await page.locator('.react-flow__node').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-id')!)))
       expect(await inView(`.react-flow__node[data-id="${id}"]`), `${id} in the opening view`).toBe(true)
     for (const api of baseline.apis)
@@ -73,9 +71,7 @@ test.describe.serial('Policy Designer before the first policy', () => {
       expect(checkLabels[2]).toBe(`Sign-In ${operation.auth === 'none' ? 'public' : 'required'}`)
       // Selecting an endpoint brings it into view at a readable size; closing
       // the form returns the canvas to the view it had before.
-      await expect
-        .poll(() => page.locator('.react-flow__viewport').evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).a))
-        .toBeGreaterThanOrEqual(0.85)
+      await expect.poll(zoom).toBeGreaterThanOrEqual(0.85)
       await selected().getByRole('button', { name: 'Close', exact: true }).click()
       await expect(selected()).toHaveCount(0)
     }
@@ -135,22 +131,20 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     // Opening a group grows only its card: the view and the other columns
     // stay where they are.
     const orders = page.getByRole('button', { name: /^Orders API Endpoints \d/ })
-    const view = () => page.locator('.react-flow__viewport').evaluate((element) => getComputedStyle(element).transform)
     const card = page.locator('.designer-node-api').first()
-    const before = { view: await view(), card: await card.boundingBox() }
+    const before = await card.boundingBox()
     await orders.click()
     await expect(orders).toHaveAttribute('aria-expanded', 'true')
     await expect(page.locator('.designer-row[data-box^="operation:orders."]').first()).toBeVisible()
-    // Once the view and the card have stood still for 20 frames, neither has moved.
+    // Once the card has stood still for 20 frames, neither it nor the view has moved.
     await page.evaluate(
       () =>
         new Promise<void>((settled) => {
           let last = ''
           let still = 0
           const sample = () => {
-            const viewport = document.querySelector('.react-flow__viewport')
             const box = document.querySelector('.designer-node-api')?.getBoundingClientRect()
-            const now = `${viewport ? getComputedStyle(viewport).transform : ''} ${box?.x} ${box?.y}`
+            const now = `${box?.x} ${box?.y} ${box?.width}`
             still = now === last ? still + 1 : 0
             last = now
             if (still >= 20) settled()
@@ -159,7 +153,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
           requestAnimationFrame(sample)
         }),
     )
-    expect({ view: await view(), card: await card.boundingBox() }).toEqual(before)
+    expect(await card.boundingBox()).toEqual(before)
     await capture('designer-group-open')
     await orders.click()
     await expect(orders).toHaveAttribute('aria-expanded', 'false')
@@ -186,7 +180,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await page.reload()
     if (await page.getByRole('heading', { name: 'Sign in', exact: true }).isVisible()) await signIn(page, administrator, password)
     await designer()
-    for (const width of [1440, 768, 375]) {
+    for (const width of widths) {
       await page.setViewportSize({ width, height: 900 })
       const fit = page.getByRole('button', { name: 'Fit', exact: true })
       await page.keyboard.press('Tab')
@@ -202,7 +196,6 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     // Scan the canvas with its side form showing a selected box.
     await node('role:CUSTOMER').click()
     await expect(page.getByRole('heading', { name: 'Role CUSTOMER', level: 2 })).toBeVisible()
-    const widths = [1440, 768, 375]
     let axeScans = 0
     let axeViolations = 0
     for (const view of ['Canvas', 'Form', 'JSON']) {

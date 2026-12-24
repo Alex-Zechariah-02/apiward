@@ -1,12 +1,10 @@
 import { expect, test } from '@playwright/test'
-import { api, applyJson, baseline, discard, finish, open, page, ready, stagedDraft } from './designer'
+import { api, applyJson, baseline, discard, finish, flow, next, open, page, ready, stagedDraft } from './designer'
 import { dialogButton, go, moreDetail, shot } from './pages'
 
 // Service addresses on other hosts: a URL shows its TLS settings, the gateway
 // compiles a private https address and refuses a cloud metadata address, and
 // the Team page lists the gateway's TLS profiles.
-
-const flow = () => page.getByRole('dialog', { name: 'Connect an API' })
 
 test.describe.serial('Service addresses on other hosts', () => {
   test.beforeAll(async ({ browser }) => {
@@ -29,7 +27,7 @@ test.describe.serial('Service addresses on other hosts', () => {
     await expect(flow().getByLabel('TLS Profile', { exact: true })).toHaveCount(0)
     await expect(flow().getByText('"dial": "127.0.0.1:9700"')).toBeVisible()
     await address.fill('orders.internal')
-    await flow().getByRole('button', { name: 'Next', exact: true }).click()
+    await next().click()
     await expect(flow().getByText('Enter host:port, such as 127.0.0.1:9600, or a URL such as https://orders.internal:8443.')).toBeVisible()
     await flow().getByRole('button', { name: 'Close', exact: true }).click()
     await dialogButton(page, 'Discard Input').click()

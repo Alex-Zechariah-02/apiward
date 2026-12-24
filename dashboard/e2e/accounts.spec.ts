@@ -4,7 +4,7 @@
 import { expect, test } from '@playwright/test'
 import { administrator, adminURL, raw, siteURL } from './env'
 import { activate, dialogButton, go, record, resolve, shot, signIn, stage } from './pages'
-import { lookups } from './held'
+import { gate, lookups } from './held'
 import { admin, adminCall, adminContext, adjust, demo, enrolled, establish, finish, listAll, open, password, propose, signedInPage, status } from './setup'
 
 test.describe.serial('dashboard', () => {
@@ -257,11 +257,10 @@ test.describe.serial('dashboard', () => {
     await views.getByRole('button', { name: 'Addresses' }).click()
     await expect(admin.getByRole('heading', { name: 'Blocked Addresses' })).toBeVisible()
     await expect(dialog).toHaveCount(0)
-    let answer = () => {}
-    const held = new Promise<void>((resolve) => (answer = resolve))
+    const held = gate()
     const blocks = (url: URL) => url.pathname.startsWith('/admin/blocked-addresses/')
     await admin.route(blocks, async (route) => {
-      if (route.request().method() === 'PUT') await held
+      if (route.request().method() === 'PUT') await held.wait
       await route.continue()
     })
     try {
@@ -270,13 +269,13 @@ test.describe.serial('dashboard', () => {
       await dialog.getByLabel('Reason').fill('Refused after leaving')
       await dialog.getByRole('button', { name: 'Block Now' }).click()
       await views.getByRole('button', { name: 'Accounts' }).click()
-      answer()
+      held.open()
       const missed = admin.getByRole('region', { name: 'A change was refused after you left its page' })
       await expect(missed).toContainText('Not applied: the gateway refused it.')
       await missed.getByRole('button', { name: /^Dismiss/ }).click()
       await expect(missed).toHaveCount(0)
     } finally {
-      answer()
+      held.open()
       await admin.unroute(blocks)
     }
     expect((await adjust('ops-01', -2)).status).toBe(200)

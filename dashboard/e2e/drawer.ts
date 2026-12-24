@@ -19,9 +19,6 @@ export interface RequestRecord {
   temporary_rules: number[]
 }
 
-// full is a time in the full form: 24-hour, day first, with its zone.
-export const full = /^\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}, \d{2}:\d{2}:\d{2} UTC[+-]\d{2}:\d{2}$/
-
 // send makes one data-plane request, signed in as subject when given, and
 // returns the gateway's own record of it.
 export async function send(path: string, subject?: string): Promise<RequestRecord> {

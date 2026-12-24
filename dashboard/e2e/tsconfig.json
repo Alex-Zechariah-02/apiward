@@ -4,6 +4,7 @@
     "lib": ["ES2022", "ESNext.Disposable", "DOM"],
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "jsx": "react-jsx",
     "strict": true,
     "noUnusedLocals": true,
     "isolatedModules": true,

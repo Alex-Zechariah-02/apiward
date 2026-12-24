@@ -5,7 +5,8 @@ import { expect, test } from '@playwright/test'
 import { type Policy } from '../src/shared/api'
 import { adminURL } from './env'
 import { dialogButton, moreDetail, record, shot } from './pages'
-import { api, applyJson, baseline, candidates, capture, currentPolicy, designer, discard, expandAll, formItem, node, page, selected, stagedDraft, open, ready, finish } from './designer'
+import { api, applyJson, baseline, candidates, capture, currentPolicy, designer, discard, expandAll, formItem, node, page, selected, stagedDraft, open, ready, finish, zoom } from './designer'
+import { gate } from './held'
 
 test.describe.serial('Policy Designer on the native Gateway', () => {
   test.beforeAll(async ({ browser }) => {
@@ -160,8 +161,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     const before = (await candidates()).length
     const posts: { key: string; body: string | null }[] = []
     let drop = true
-    let releaseAnswer: () => void = () => {}
-    const heldAnswer = new Promise<void>((resolve) => (releaseAnswer = resolve))
+    const answer = gate()
     await page.route('**/admin/history/admin*', (route) => route.abort('connectionreset')) // History unread: the outcome stays unknown.
     await page.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
@@ -169,7 +169,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
       if (drop) {
         drop = false
         await route.fetch()
-        await heldAnswer
+        await answer.wait
         await route.abort('connectionreset')
       } else await route.continue()
     })
@@ -178,7 +178,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
       await dialogButton(page, 'Save Draft Change').click()
       await expect(page.getByText("Sent; waiting for the gateway's answer…")).toBeVisible()
       await capture('designer-staging-pending')
-      releaseAnswer()
+      answer.open()
       await expect(page.getByText('No answer from the gateway: the draft may or may not have been saved.')).toBeVisible()
       for (let reread = 0; reread < 2; reread++) await page.waitForResponse((r) => new URL(r.url()).pathname === '/admin/status')
       expect(posts).toHaveLength(1)
@@ -192,7 +192,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
       expect(posts[1]).toEqual(posts[0])
       expect((await candidates()).length).toBe(before + 1)
     } finally {
-      releaseAnswer()
+      answer.open()
       await page.unroute('**/admin/candidates')
       await page.unroute('**/admin/history/admin*')
     }
@@ -248,7 +248,6 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
       await page.reload()
       await designer()
       await expect(page.locator('.shell')).not.toHaveClass(/is-rail/)
-      const zoom = () => page.locator('.react-flow__viewport').evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).a)
       await expect.poll(zoom).toBeGreaterThanOrEqual(0.85)
       const canvas = await page.locator('.designer-canvas').boundingBox()
       if (!canvas) throw new Error('expected designer canvas bounding box')
@@ -269,18 +268,17 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await designer()
     const canvas = page.getByRole('region', { name: 'Policy canvas', exact: true })
     await canvas.focus()
-    const x = () => page.locator('.react-flow__viewport').evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).e)
-    const before = await x()
+    const before = await canvas.locator('.designer-node-api').first().evaluate((card) => card.getBoundingClientRect().x)
     type Sampler = { seen: number[]; done: boolean }
     try {
       await canvas.evaluate((element) => {
         const sampler: Sampler = { seen: [], done: false }
         Reflect.set(window, 'sampler', sampler)
-        const view = element.querySelector('.react-flow__viewport')
-        if (!view) throw new Error('missing react-flow viewport')
+        const card = element.querySelector('.designer-node-api')
+        if (!card) throw new Error('missing API card')
         const start = performance.now()
         const frame = () => {
-          sampler.seen.push(new DOMMatrix(getComputedStyle(view).transform).e)
+          sampler.seen.push(card.getBoundingClientRect().x)
           if (performance.now() - start < 400) requestAnimationFrame(frame)
           else sampler.done = true
         }

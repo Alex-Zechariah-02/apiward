@@ -6,9 +6,10 @@ import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } f
 import { request as httpRequest } from 'node:http'
 import { join, resolve } from 'node:path'
 // The shared helpers come from the Fetch repository checked out beside this one.
-import { buildApplication, fetchRoot, prepared, temporaryDir, httpOrigin, offsetPort } from '../../../fetch/e2e/backend'
+import { buildApplication, fetchRoot, prepared, temporaryDir, offsetPort } from '../../../fetch/e2e/backend'
 import { Demo as SharedDemo, enrolmentSecret } from '../../../fetch/e2e/demo'
 import { field, text } from '../../../fetch/e2e/json'
+import topology from '../../../fetch/e2e/topology.json' with { type: 'json' }
 export { administrator, type Receipt } from '../../../fetch/e2e/demo'
 export { adminURL, controls, gatewayIdentity, prepared, siteURL } from '../../../fetch/e2e/backend'
 
@@ -71,6 +72,12 @@ export class Demo extends SharedDemo {
   }
 }
 
+// beside is the address one port above one of the demonstration's own, where the second gateway listens.
+function beside(address: string): string {
+  const { hostname, port } = new URL(`http://${address}`)
+  return `${hostname}:${offsetPort(Number(port) + 1)}`
+}
+
 // ShortSessions is a second, separately configured native deployment whose
 // administrator sessions end after a few seconds: idle after idleSeconds and
 // at the latest after lifetimeSeconds. The demonstration's configuration
@@ -78,7 +85,7 @@ export class Demo extends SharedDemo {
 // cannot wait for. It reuses the demonstration's token key, serves this
 // repository's build and listens on its own addresses.
 export class ShortSessions {
-  static readonly url = httpOrigin('127.0.0.1', 9441)
+  static readonly url = `http://${beside(topology.admin)}`
   readonly dir = temporaryDir('dashboard-e2e-sessions-')
   private child: ChildProcess | null = null
 
@@ -103,16 +110,15 @@ export class ShortSessions {
       gateway: {
         database: join(this.dir, 'state.db'),
         audit_log: join(this.dir, 'audit.log'),
-        admin_listen: `127.0.0.1:${offsetPort(9441)}`,
-        // Beside the demonstration's own metrics listener (9450).
-        metrics_listen: `127.0.0.1:${offsetPort(9451)}`,
+        admin_listen: beside(topology.admin),
+        metrics_listen: beside(topology.metrics),
         admin_ui: text(demoConfig, 'gateway', 'admin_ui'),
         admin_idle_timeout: `${this.idleSeconds}s`,
         admin_session_lifetime: `${this.lifetimeSeconds}s`,
         jwt: field(demoConfig, 'gateway', 'jwt'),
       },
       data: {
-        listen: `127.0.0.2:${offsetPort(9481)}`,
+        listen: beside(topology.data),
         // Ordinary request limits: these tests exercise administrator sessions, not request handling.
         max_body_bytes: 16384,
         read_header_timeout: '5s',

@@ -3,8 +3,9 @@
 
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import type { Candidate, Policy, Revision } from '../src/shared/api'
+import { ask } from './client'
 import { administrator, adminURL, deployment, type Demo } from './env'
-import { activate, dialogButton, enrol, go, resolve, shot, signIn, stage } from './pages'
+import { activate, dialogButton, enrol, go, resolve, shot, signIn, stage, widths } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
 import { establish } from './setup'
 
@@ -21,25 +22,19 @@ export let requests: string[] = []
 // pagePolicy is the content policy the Dashboard page was served with.
 let pagePolicy = ''
 
-// api calls the Admin API with the session's cookie; a change also carries its
-// CSRF token, and a failed session read fails the step rather than send none.
+// api calls the Admin API with a session, the shared page's by default.
 export async function api(method: string, path: string, data?: unknown, headers: Record<string, string> = {}, session = context) {
-  let guard: Record<string, string> = {}
-  if (method !== 'GET') {
-    const sessionAnswer = await session.request.get(adminURL + '/admin/session')
-    if (!sessionAnswer.ok()) throw new Error(`session read failed with ${sessionAnswer.status()}`)
-    guard = { Origin: adminURL, 'X-CSRF-Token': String((await sessionAnswer.json()).csrf_token) }
-  }
-  const reply = await session.request.fetch(adminURL + path, { method, headers: { ...guard, ...headers }, data })
-  const text = await reply.text()
-  return { status: reply.status(), etag: reply.headers()['etag'], body: text ? JSON.parse(text) : undefined }
+  return ask(session, method, path, data, headers)
 }
 
-// setSummaryRate gives a document a rate count on reports.summary, so each test saves a document of its own.
-export function setSummaryRate(document: Policy, count: number) {
+// variants counts the documents vary has made. It starts above every rate the baseline holds.
+let variants = 100
+
+// vary gives a document a rate on reports.summary that no other document of this file has.
+export function vary(document: Policy) {
   const op = document.operations.find((operation) => operation.id === 'reports.summary')
   if (!op?.rate) throw new Error('expected reports.summary rate rule in baseline')
-  op.rate.count = count
+  op.rate.count = ++variants
 }
 
 export async function currentPolicy(): Promise<Revision & { document: Policy }> {
@@ -57,8 +52,8 @@ export async function candidates(session = context): Promise<Candidate[]> {
 
 export async function capture(name: string, target = page) {
   const original = target.viewportSize()!
-  // A desktop, a tablet and a phone width: the page must not scroll sideways at any of them.
-  for (const width of [1440, 768, 375]) {
+  // The page must not scroll sideways at any width.
+  for (const width of widths) {
     await target.setViewportSize({ width, height: 900 })
     await shot(target, `${name}-${width}`)
     expect(await target.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} width ${width}`).toBe(true)
@@ -128,6 +123,24 @@ export function node(id: string, target = page) {
 
 export async function expandAll(target = page) {
   await target.getByRole('button', { name: 'Expand All', exact: true }).click()
+}
+
+// flow is the Connect an API drawer, and next its button to the next step.
+export function flow(target = page) {
+  return target.getByRole('dialog', { name: 'Connect an API' })
+}
+
+export function next() {
+  return flow().getByRole('button', { name: 'Next', exact: true })
+}
+
+// zoom is how large the canvas draws its cards: 1 is their full size.
+export async function zoom(): Promise<number> {
+  const drawn = await page
+    .locator('.designer-node-api')
+    .first()
+    .evaluate((card) => card.getBoundingClientRect().width / parseFloat(getComputedStyle(card).width))
+  return Math.round(drawn * 1000) / 1000
 }
 
 export function selected(target = page) {

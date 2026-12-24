@@ -12,6 +12,7 @@ import { administrator, adminURL } from './env'
 import { advanced, dialogButton, enrol, go, signIn, startDraft } from './pages'
 import { admin, adminCall, demo, finish, handedOut, listAll, newContext, open, password, ready } from './setup'
 import { inexactPolicy, keepChange } from './elsewhere'
+import { gate } from './held'
 
 // block blocks subject through the Admin API, as another administrator would.
 async function block(subject: string, reason: string) {
@@ -97,13 +98,11 @@ test.describe.serial('resends and refusals', () => {
     await startDraft(admin, 2)
     const main = admin.getByRole('main')
     const unresolved = admin.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found)$/ })
-    let releaseHistory = () => {}
-    const historyHeld = new Promise<void>((resolve) => (releaseHistory = resolve))
-    let releaseResend = () => {}
-    const resendHeld = new Promise<void>((resolve) => (releaseResend = resolve))
+    const history = gate()
+    const resend = gate()
     // History answers only once the resend is on its way.
     await admin.route('**/admin/history/admin*', async (route) => {
-      await historyHeld
+      await history.wait
       await route.continue()
     })
     let posts = 0
@@ -115,7 +114,7 @@ test.describe.serial('resends and refusals', () => {
         await route.fetch()
         return route.abort('failed')
       }
-      await resendHeld
+      await resend.wait
       const key = route.request().headers()['idempotency-key']
       return route.fulfill({ status: 503, json: { transition_id: `admin:${administrator}:${key}`, outcome: 'rejected', reason: 'STORE_ERROR' } })
     })
@@ -127,18 +126,18 @@ test.describe.serial('resends and refusals', () => {
       const sent = admin.waitForRequest((r) => r.url().endsWith('/admin/candidates') && r.method() === 'POST')
       await main.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
       await sent
-      releaseHistory()
+      history.open()
       await expect(unresolved).toContainText('Applied: the gateway recorded it')
       const answered = admin.waitForResponse((r) => r.url().endsWith('/admin/candidates') && r.status() === 503)
-      releaseResend()
+      resend.open()
       await answered
       await go(admin, 'Overview')
       await go(admin, 'Changes')
       await expect(unresolved.getByRole('heading')).toHaveText('Outcome found')
       await expect(unresolved).toContainText('Applied: the gateway recorded it')
     } finally {
-      releaseHistory()
-      releaseResend()
+      history.open()
+      resend.open()
       await admin.unroute('**/admin/candidates')
       await admin.unroute('**/admin/history/admin*')
     }

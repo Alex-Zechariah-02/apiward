@@ -140,15 +140,22 @@ test.describe.serial('motion', () => {
       let dialog: Element | null = null
       while (!(dialog = document.querySelector('dialog[open]'))) await frame()
       while (dialog.getAnimations({ subtree: true }).length > 0) {
-        for (const animation of dialog.getAnimations()) seen.dialog.add((animation as CSSAnimation).animationName)
+        for (const { effect } of dialog.getAnimations()) {
+          if (!(effect instanceof KeyframeEffect)) continue
+          const changed = effect.getKeyframes().flatMap((step) => ['opacity', 'transform'].filter((name) => name in step))
+          seen.dialog.add(JSON.stringify({ changed: [...new Set(changed)].sort(), duration: effect.getComputedTiming().duration }))
+        }
         for (const button of dialog.querySelectorAll('.btn')) for (const animation of button.getAnimations()) seen.buttons.add(`${button.textContent}: ${(animation as CSSTransition).transitionProperty}`)
         await frame()
       }
-      return { dialog: [...seen.dialog], buttons: [...seen.buttons] }
+      return { dialog: [...seen.dialog].map((entry): { changed: string[]; duration: number } => JSON.parse(entry)), buttons: [...seen.buttons] }
     })
     await admin.getByRole('button', { name: 'Unblock cust-002' }).click()
     const running = await sampled
-    expect(running.dialog).toEqual(['dialog-in'])
+    expect(running.dialog.map(({ changed }) => changed)).toEqual([['opacity', 'transform']])
+    // Dialogs and drawers take at most half a second.
+    expect(running.dialog[0].duration).toBeGreaterThan(0)
+    expect(running.dialog[0].duration).toBeLessThanOrEqual(500)
     expect(running.buttons).toEqual([])
     await admin.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click()
     expect((await adminCall('DELETE', '/admin/blocked-accounts/cust-002', undefined, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)

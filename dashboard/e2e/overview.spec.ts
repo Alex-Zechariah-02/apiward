@@ -3,8 +3,10 @@
 
 import { expect, test } from '@playwright/test'
 import { list, object } from '../../../fetch/e2e/json'
+import { adminURL } from './env'
 import { go, record, revisions, shot, versionsPart } from './pages'
-import { admin, adminCall, adminRequests, finish, open, ready, status, strip, summary } from './setup'
+import { rounds } from './rounds'
+import { admin, adminCall, adminContext, adminRequests, finish, open, ready, status, strip, summary } from './setup'
 
 test.describe.serial('dashboard', () => {
   test.beforeAll(async ({ browser }) => {
@@ -159,16 +161,19 @@ test.describe.serial('dashboard', () => {
     // it shows is never more than a second old. A policy view reads nothing
     // else by itself.
     const idleReads = async (view: string) => {
-      await go(admin, view)
-      await admin.waitForTimeout(2_000)
-      const start = adminRequests.length
-      await admin.waitForTimeout(6_000)
-      return adminRequests.slice(start).map((url) => new URL(url).pathname)
+      const page = await adminContext.newPage()
+      try {
+        await page.clock.install()
+        await page.goto(adminURL + '/#/overview')
+        await go(page, view)
+        return await rounds(page, 6)
+      } finally {
+        await page.close()
+      }
     }
     const changesIdle = await idleReads('Changes')
     expect(changesIdle.filter((path) => path !== '/admin/status')).toEqual([])
-    expect(changesIdle.length).toBeGreaterThanOrEqual(4)
-    expect(changesIdle.length).toBeLessThanOrEqual(8)
+    expect(changesIdle).toHaveLength(6)
     // The Overview also rereads its traffic figures and recent refusals each
     // second, and its alerts and Policy Timeline every 5 seconds (each of
     // those reads is a security-log record), and nothing more.
@@ -179,8 +184,7 @@ test.describe.serial('dashboard', () => {
       expect(idle.filter((p) => p === path).length, path).toBeLessThanOrEqual(2)
     }
     for (const path of ['/admin/traffic', '/admin/events', '/admin/status']) {
-      expect(idle.filter((p) => p === path).length, path).toBeGreaterThanOrEqual(4)
-      expect(idle.filter((p) => p === path).length, path).toBeLessThanOrEqual(8)
+      expect(idle.filter((p) => p === path), path).toHaveLength(6)
     }
     record('overview', { status: now, changesIdle: changesIdle.length, overviewIdle: idle.length, seconds: 6 })
   })

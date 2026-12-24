@@ -70,10 +70,10 @@ test.describe.serial('dashboard', () => {
     await impact.getByRole('button', { name: 'Preview Impact' }).click()
     await expect(impact.getByText(/^Replayed \d+ of \d+ requests/)).toBeVisible()
     const direct = (await adminCall('POST', `/admin/candidates/${id}/impact`)).body as {
-      window: { requests: number; previewed: number; identity_unknown: number }
+      window: { requests: number; previewed: number; identity_unknown: number; request_unknown: number }
       flips: { operation: string; subject: string | null; before: string; after: string; count: number }[]
     }
-    expect(direct.window.requests).toBe(direct.window.previewed + direct.window.identity_unknown)
+    expect(direct.window.requests).toBe(direct.window.previewed + direct.window.identity_unknown + direct.window.request_unknown)
     const flip = direct.flips.find((f) => f.operation === 'reports.sales' && f.subject === 'cust-001')
     expect(flip).toMatchObject({ before: 'refused', after: 'allowed' })
     const flipRow = impact.getByRole('row').filter({ hasText: 'reports.sales' }).filter({ hasText: 'cust-001' })

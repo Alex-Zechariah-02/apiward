@@ -9,8 +9,9 @@
 
 import { expect, test } from '@playwright/test'
 import { activate, advanced, go, shot, trialStep } from './pages'
-import { admin, adminCall, finish, listAll, open, ready } from './setup'
-import { endTrial, saveChange, saveInexact } from './elsewhere'
+import { admin, finish, listAll, open, ready } from './setup'
+import { endTrial, saveChange, saveInexact, tryOut } from './elsewhere'
+import { gate, lose, restore } from './held'
 
 async function reviewChange(id: number) {
   // Opening Changes from another page reads its draft list again.
@@ -58,18 +59,12 @@ test.describe.serial('pages after failed reads and lost answers', () => {
     await main.getByLabel('Complete Policy Document (JSON)').fill('')
     await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
     // The gateway stores the change; the answer never reaches the browser, and History cannot be read to settle it.
-    await admin.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
-    await admin.route('**/admin/candidates', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue()
-      await route.fetch()
-      await route.abort('failed')
-    })
+    await lose(admin)
     await main.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
     await expect(main.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
     await expect(main.getByRole('button', { name: 'Save Draft and Check', exact: true })).toBeDisabled()
     await expect(main.getByText('The last save of this document has an unknown outcome.', { exact: false })).toBeVisible()
-    await admin.unroute('**/admin/candidates')
-    await admin.unroute('**/admin/history/admin*')
+    await restore(admin)
     await main.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
     await expect(main.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
   })
@@ -86,14 +81,7 @@ test.describe.serial('pages after failed reads and lost answers', () => {
     const before = (await listAll<{ id: number }>('/admin/candidates')).length
     const keys: string[] = []
     // The gateway stores the change; the answer never reaches the browser, and History cannot be read to settle it.
-    await admin.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
-    await admin.route('**/admin/candidates', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue()
-      keys.push(route.request().headers()['idempotency-key'])
-      if (keys.length > 1) return route.continue()
-      await route.fetch()
-      await route.abort('failed')
-    })
+    await lose(admin, keys)
     try {
       await main.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
       await expect(main.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
@@ -107,8 +95,7 @@ test.describe.serial('pages after failed reads and lost answers', () => {
       await main.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
       await expect(main.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
     } finally {
-      await admin.unroute('**/admin/candidates')
-      await admin.unroute('**/admin/history/admin*')
+      await restore(admin)
     }
     expect(keys).toHaveLength(2)
     expect(keys[1]).toBe(keys[0])
@@ -169,8 +156,7 @@ test.describe.serial('pages after failed reads and lost answers', () => {
       await resend.click()
       await expect(main.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
     } finally {
-      await admin.unroute('**/admin/candidates')
-      await admin.unroute('**/admin/history/admin*')
+      await restore(admin)
     }
     expect(stored).toBe(201)
     expect(keys).toHaveLength(4)
@@ -189,15 +175,12 @@ test.describe.serial('pages after failed reads and lost answers', () => {
     await editor.fill(text)
     const before = (await listAll<{ id: number }>('/admin/candidates')).length
     let posts = 0
-    let release = () => {}
-    const held = new Promise<void>((resolve) => {
-      release = resolve
-    })
+    const held = gate()
     // The gateway's answer to the save is held until the page has been left and opened again.
     await admin.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       posts++
-      await held
+      await held.wait
       await route.continue()
     })
     const save = main.getByRole('button', { name: 'Save Draft and Check', exact: true })
@@ -209,10 +192,10 @@ test.describe.serial('pages after failed reads and lost answers', () => {
       await editor.fill(text)
       await expect(main.getByText("A save of this document sent earlier is still waiting for the gateway's answer.")).toBeVisible()
       await expect(save).toBeDisabled()
-      release()
+      held.open()
       await expect(main.getByText("A save of this document sent earlier is still waiting for the gateway's answer.")).toHaveCount(0)
     } finally {
-      release()
+      held.open()
       await admin.unroute('**/admin/candidates')
     }
     expect(posts).toBe(1)
@@ -261,10 +244,7 @@ test.describe.serial('pages after failed reads and lost answers', () => {
     const editor = admin.getByLabel('Complete Policy Document (JSON)', { exact: true })
     const typed = (await editor.inputValue()) + '\n'
     await editor.fill(typed)
-    const { candidate, etag } = await saveInexact()
-    const body = { candidate: candidate.id, checksum: candidate.checksum, confirm_within_seconds: 600 }
-    const started = await adminCall('POST', '/admin/provisional', body, { 'If-Match': etag, 'Idempotency-Key': crypto.randomUUID() })
-    expect(started.status).toBeLessThan(300)
+    await tryOut(await saveInexact())
     await endTrial('confirm')
     await expect(admin.getByText('which this browser cannot keep exactly, so the Designer shows it read-only', { exact: false })).toBeVisible({ timeout: 10_000 })
     await expect(editor).toHaveValue(typed)

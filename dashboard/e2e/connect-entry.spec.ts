@@ -1,11 +1,10 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator } from '@playwright/test'
-import { applyJson, baseline, discard, page, open, ready, finish } from './designer'
-import { dialogButton, go, shot } from './pages'
+import { applyJson, baseline, discard, flow, next, page, open, ready, finish } from './designer'
+import { violations } from './axe'
+import { dialogButton, go, shot, widths } from './pages'
 
 // Connect an API: where it starts, keyboard use and the accessibility scan.
 
-const flow = () => page.getByRole('dialog', { name: 'Connect an API' })
 const heading = () => flow().locator('h3[tabindex="-1"]')
 const toolbar = () => page.locator('.designer-bar').getByRole('button', { name: 'Connect an API', exact: true })
 
@@ -100,14 +99,13 @@ test.describe.serial('Connect an API: entry points, keyboard and accessibility',
     await tabTo(toolbar())
     await page.keyboard.press('Enter')
     await expect(heading()).toBeFocused()
-    const next = flow().getByRole('button', { name: 'Next', exact: true })
     const close = flow().getByRole('button', { name: 'Close', exact: true })
     // Tab and Shift+Tab wrap between the first and last controls.
-    await tabTo(next)
+    await tabTo(next())
     await page.keyboard.press('Tab')
     await expect(close).toBeFocused()
     await page.keyboard.press('Shift+Tab')
-    await expect(next).toBeFocused()
+    await expect(next()).toBeFocused()
 
     const fill = async (label: string, text: string) => {
       await tabTo(flow().getByLabel(label, { exact: true }))
@@ -115,32 +113,32 @@ test.describe.serial('Connect an API: entry points, keyboard and accessibility',
     }
     await fill('Service Address ID', 'kb-svc')
     await fill('Address', '127.0.0.1:9691')
-    await tabTo(next)
+    await tabTo(next())
     await page.keyboard.press('Enter')
     await expect(heading()).toHaveText('Step 2 of 8: API')
     await expect(heading()).toBeFocused()
     await fill('API ID', 'keyboard')
-    await tabTo(next)
+    await tabTo(next())
     await page.keyboard.press('Enter')
     await expect(heading()).toHaveText('Step 3 of 8: Endpoints')
     await fill('Path', '/keyboard/items')
-    await tabTo(next)
+    await tabTo(next())
     await page.keyboard.press('Enter')
     await expect(heading()).toHaveText('Step 4 of 8: Roles')
     await tabTo(flow().getByLabel('OPERATIONS', { exact: true }))
     await page.keyboard.press('Space')
     await expect(flow().getByLabel('OPERATIONS', { exact: true })).toBeChecked()
-    await tabTo(next)
+    await tabTo(next())
     await page.keyboard.press('Enter')
     await expect(heading()).toHaveText('Step 5 of 8: Rate')
-    await tabTo(next)
+    await tabTo(next())
     await page.keyboard.press('Enter')
     await expect(heading()).toHaveText('Step 6 of 8: Browser Access')
-    await tabTo(next)
+    await tabTo(next())
     await page.keyboard.press('Enter')
     await expect(heading()).toHaveText('Step 7 of 8: Validate Request Bodies')
     await expect(flow().getByText('None of these endpoints takes a request body (POST, PUT or PATCH), so there is nothing to check.')).toBeVisible()
-    await tabTo(next)
+    await tabTo(next())
     await page.keyboard.press('Enter')
     await expect(heading()).toHaveText('Step 8 of 8: Review')
     await expect(flow().locator('.change-set li')).toHaveText([
@@ -168,11 +166,10 @@ test.describe.serial('Connect an API: entry points, keyboard and accessibility',
   test('the flow passes the accessibility scan at 1440, 768 and 375 px without sideways scrolling', async () => {
     const results: Record<string, string[]> = {}
     const scan = async (name: string) => {
-      for (const width of [1440, 768, 375]) {
+      for (const width of widths) {
         await page.setViewportSize({ width, height: 900 })
         await settled()
-        const report = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa']).analyze()
-        results[`${name}-${width}`] = report.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+        results[`${name}-${width}`] = await violations(page)
         expect(results[`${name}-${width}`], `${name} at ${width}`).toEqual([])
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} page at ${width}`).toBe(true)
         expect(await flow().evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth), `${name} drawer at ${width}`).toBe(true)
@@ -180,28 +177,27 @@ test.describe.serial('Connect an API: entry points, keyboard and accessibility',
       }
       await page.setViewportSize({ width: 1440, height: 900 })
     }
-    const next = flow().getByRole('button', { name: 'Next', exact: true })
     await toolbar().click()
-    await next.click()
+    await next().click()
     await scan('errors')
     await flow().getByLabel('Service Address', { exact: true }).selectOption('reports-svc')
-    await next.click()
+    await next().click()
     await flow().getByLabel('API ID', { exact: true }).fill('scanned')
-    await next.click()
+    await next().click()
     await flow().getByRole('group', { name: 'Endpoint 1', exact: true }).getByLabel('Path', { exact: true }).fill('/scanned/items')
     await flow().getByRole('button', { name: 'Add Another Endpoint', exact: true }).click()
     await flow().getByRole('group', { name: 'Endpoint 2', exact: true }).getByLabel('Method', { exact: true }).selectOption('PUT')
     await flow().getByRole('group', { name: 'Endpoint 2', exact: true }).getByLabel('Path', { exact: true }).fill('/scanned/items/*')
     await flow().getByRole('group', { name: 'Endpoint 2', exact: true }).getByLabel('Endpoint ID', { exact: true }).fill('scanned.update')
     await scan('endpoints')
-    await next.click()
-    await next.click()
-    await next.click()
+    await next().click()
+    await next().click()
+    await next().click()
     await scan('browser access')
-    await next.click()
+    await next().click()
     await flow().getByLabel("Check This Endpoint's Request Body", { exact: true }).check()
     await scan('bodies')
-    await next.click()
+    await next().click()
     await scan('review')
     await flow().getByRole('button', { name: 'Cancel', exact: true }).click()
     await dialogButton(page, 'Discard Input').click()

@@ -4,6 +4,7 @@
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
+import { gate } from './held'
 import { advanced, go } from './pages'
 import { admin, finish, listAll, open, ready } from './setup'
 
@@ -30,12 +31,11 @@ test.describe.serial('late and found answers', () => {
   test('a committed block answered after its page was left is listed as applied, never as refused', async () => {
     await go(admin, 'Blocking')
     const main = admin.getByRole('main')
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
+    const held = gate()
     // The gateway commits the block, cannot record its outcome, and the answer arrives after the page is left.
     await admin.route('**/admin/blocked-accounts/cust-007', async (route) => {
       if (route.request().method() !== 'PUT') return route.continue()
-      await held
+      await held.wait
       return route.fulfill({ status: 503, json: { error: 'outcome_audit_pending', outcome: 'committed' } })
     })
     try {
@@ -47,12 +47,12 @@ test.describe.serial('late and found answers', () => {
       await sent
       await go(admin, 'Overview')
       const answered = admin.waitForResponse((r) => r.url().endsWith('/admin/blocked-accounts/cust-007') && r.status() === 503)
-      release()
+      held.open()
       await answered
       await expect(unresolved().getByRole('heading')).toHaveText('Outcome found')
       await expect(unresolved()).toContainText('Applied, but the security log could not record it')
     } finally {
-      release()
+      held.open()
       await admin.unroute('**/admin/blocked-accounts/cust-007')
     }
     await unresolved().getByRole('button', { name: /^Dismiss/ }).click()
@@ -62,12 +62,11 @@ test.describe.serial('late and found answers', () => {
     await draft(1)
     const main = admin.getByRole('main')
     const before = (await listAll<{ id: number }>('/admin/candidates')).length
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
+    const held = gate()
     // The gateway's answer to the save is held until the page has been left.
     await admin.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
-      await held
+      await held.wait
       await route.continue()
     })
     try {
@@ -76,12 +75,12 @@ test.describe.serial('late and found answers', () => {
       await sent
       await go(admin, 'Overview')
       const answered = admin.waitForResponse((r) => r.url().endsWith('/admin/candidates') && r.status() === 201)
-      release()
+      held.open()
       await answered
       await expect(unresolved().getByRole('heading')).toHaveText('Outcome found')
       await expect(unresolved()).toContainText(/Applied: saved as draft change \d+\./)
     } finally {
-      release()
+      held.open()
       await admin.unroute('**/admin/candidates')
     }
     expect((await listAll<{ id: number }>('/admin/candidates')).length).toBe(before + 1)

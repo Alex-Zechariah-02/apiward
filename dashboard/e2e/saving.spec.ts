@@ -6,8 +6,20 @@
 // unfinished text.
 
 import { expect, test } from '@playwright/test'
-import { api, applyJson, baseline, candidates, currentPolicy, designer, discard, finish, formItem, open, page, ready, restoreBaseline, setSummaryRate, stagedDraft } from './designer'
+import type { Policy } from '../src/shared/api'
+import { api, applyJson, baseline, candidates, currentPolicy, designer, discard, finish, formItem, open, page, ready, restoreBaseline, stagedDraft, vary } from './designer'
+import { endTrial, startTrial } from './elsewhere'
+import { gate, lose } from './held'
 import { activate, dialogButton, resolve, stage } from './pages'
+
+// flip changes whether an endpoint may be called at all.
+function flip(target: string) {
+  return (document: Policy) => {
+    const operation = document.operations.find((item) => item.id === target)
+    if (!operation) throw new Error(`expected ${target} in the policy`)
+    operation.access = operation.access === 'deny' ? 'allow' : 'deny'
+  }
+}
 
 test.describe.serial('Saved draft changes', () => {
   test.beforeAll(async ({ browser }) => {
@@ -19,7 +31,7 @@ test.describe.serial('Saved draft changes', () => {
 
   test('a withdrawn draft change no longer marks the draft as saved', async () => {
     const document = structuredClone(baseline)
-    setSummaryRate(document, 4)
+    vary(document)
     await applyJson(document)
     const candidate = await stagedDraft()
     await page.getByRole('link', { name: 'Access Checker', exact: true }).click()
@@ -32,7 +44,7 @@ test.describe.serial('Saved draft changes', () => {
 
   test('a failed reread after a withdrawal leaves the draft unsaved', async () => {
     const document = structuredClone(baseline)
-    setSummaryRate(document, 10)
+    vary(document)
     await applyJson(document)
     const candidate = await stagedDraft()
     expect((await api('DELETE', `/admin/candidates/${candidate}`, undefined, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
@@ -56,7 +68,7 @@ test.describe.serial('Saved draft changes', () => {
 
   test('a draft change stored without its record still counts as saved', async () => {
     const document = structuredClone(baseline)
-    setSummaryRate(document, 5)
+    vary(document)
     await applyJson(document)
     const before = (await candidates()).length
     let posts = 0
@@ -89,7 +101,7 @@ test.describe.serial('Saved draft changes', () => {
 
   test('a saved draft rebased onto a newer version can be saved again', async () => {
     const document = structuredClone(baseline)
-    setSummaryRate(document, 6)
+    vary(document)
     await applyJson(document)
     const first = await stagedDraft()
     // Another change becomes the active version; the first draft change still stands.
@@ -110,16 +122,11 @@ test.describe.serial('Saved draft changes', () => {
 
   test('a save with no answer offers only the same request after the page is left', async () => {
     const document = structuredClone(baseline)
-    setSummaryRate(document, 7)
+    vary(document)
     await applyJson(document)
     const before = (await candidates()).length
     // The gateway stores the change; the answer never reaches the browser, and History cannot be read, so the outcome stays unknown.
-    await page.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
-    await page.route('**/admin/candidates', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue()
-      await route.fetch()
-      await route.abort('failed')
-    })
+    await lose(page)
     const unknown = page.getByText('No answer from the gateway: the draft may or may not have been saved.', { exact: true })
     try {
       await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
@@ -141,16 +148,10 @@ test.describe.serial('Saved draft changes', () => {
 
   test('the trial notice leaves once a trial that ended between two status reads is read again', async () => {
     const document = structuredClone(baseline)
-    setSummaryRate(document, 8)
-    const policy = await api('GET', '/admin/policy')
-    const saved = await api('POST', '/admin/candidates', { policy: document }, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
-    expect(saved.status).toBe(201)
-    const body = { candidate: saved.body.candidate.id, checksum: saved.body.candidate.checksum, confirm_within_seconds: 600 }
-    expect((await api('POST', '/admin/provisional', body, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })).status).toBeLessThan(300)
+    vary(document)
+    const revision = await startTrial((active) => Object.assign(active, document), api)
     const trial = await api('GET', '/admin/provisional')
-    const revision = trial.body.activation.revision
-    const undone = await api('POST', '/admin/provisional/rollback', { revision }, { 'If-Match': trial.etag, 'Idempotency-Key': crypto.randomUUID() })
-    expect(undone.status).toBeLessThan(300)
+    await endTrial('rollback', api)
     // The page's reads of the trial ran before the undo. A background read can come before the page opens, so each gets the ended trial until the notice shows.
     await page.route('**/admin/provisional', (route) => route.fulfill({ status: 200, json: trial.body }))
     await page.getByRole('link', { name: 'Access Checker', exact: true }).click()
@@ -187,17 +188,14 @@ test.describe.serial('Saved draft changes', () => {
 
   test('a save still waiting for its answer blocks a second save after the page is left', async () => {
     const document = structuredClone(baseline)
-    setSummaryRate(document, 9)
+    vary(document)
     await applyJson(document)
     const before = (await candidates()).length
-    let release = () => {}
-    const held = new Promise<void>((resolve) => {
-      release = resolve
-    })
+    const held = gate()
     // The gateway's answer to the save is held until the page has been left and opened again.
     await page.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
-      await held
+      await held.wait
       await route.continue()
     })
     try {
@@ -207,10 +205,10 @@ test.describe.serial('Saved draft changes', () => {
       await designer()
       await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeDisabled()
       await expect(page.getByText('Saving as a draft change…', { exact: true })).toBeVisible()
-      release()
+      held.open()
       await expect(page.getByText('Saved as a draft change', { exact: true })).toBeVisible()
     } finally {
-      release()
+      held.open()
       await page.unroute('**/admin/candidates')
     }
     expect((await candidates()).length).toBe(before + 1)
@@ -227,17 +225,8 @@ test.describe.serial('Saved draft changes', () => {
     const dialog = page.getByRole('dialog').filter({ hasText: 'Make this endpoint public?' })
     await expect(dialog).toBeVisible()
     // Another administrator changes that endpoint and keeps the change while the confirmation is open.
-    const other = structuredClone(baseline)
-    const operation = other.operations.find((item) => item.id === target)!
-    operation.access = operation.access === 'deny' ? 'allow' : 'deny'
-    const policy = await api('GET', '/admin/policy')
-    const saved = await api('POST', '/admin/candidates', { policy: other }, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
-    expect(saved.status).toBe(201)
-    const body = { candidate: saved.body.candidate.id, checksum: saved.body.candidate.checksum, confirm_within_seconds: 600 }
-    expect((await api('POST', '/admin/provisional', body, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })).status).toBeLessThan(300)
-    const trial = await api('GET', '/admin/provisional')
-    const kept = await api('POST', '/admin/provisional/confirm', { revision: trial.body.activation.revision }, { 'If-Match': trial.etag, 'Idempotency-Key': crypto.randomUUID() })
-    expect(kept.status).toBeLessThan(300)
+    await startTrial(flip(target), api)
+    await endTrial('confirm', api)
     await expect(dialog).toBeHidden({ timeout: 10_000 })
     await expect(page.getByText('This endpoint changed in a newer version while you were confirming', { exact: false })).toBeVisible()
     await page.getByRole('tab', { name: 'Canvas', exact: true }).click()
@@ -253,17 +242,8 @@ test.describe.serial('Saved draft changes', () => {
     const dialog = page.getByRole('dialog').filter({ hasText: 'Removes the box and its permissions' })
     await expect(dialog).toBeVisible()
     // Another administrator changes that endpoint and keeps the change while the confirmation is open.
-    const other = structuredClone(baseline)
-    const operation = other.operations.find((item) => item.id === target)!
-    operation.access = operation.access === 'deny' ? 'allow' : 'deny'
-    const policy = await api('GET', '/admin/policy')
-    const saved = await api('POST', '/admin/candidates', { policy: other }, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })
-    expect(saved.status).toBe(201)
-    const body = { candidate: saved.body.candidate.id, checksum: saved.body.candidate.checksum, confirm_within_seconds: 600 }
-    expect((await api('POST', '/admin/provisional', body, { 'If-Match': policy.etag, 'Idempotency-Key': crypto.randomUUID() })).status).toBeLessThan(300)
-    const trial = await api('GET', '/admin/provisional')
-    const kept = await api('POST', '/admin/provisional/confirm', { revision: trial.body.activation.revision }, { 'If-Match': trial.etag, 'Idempotency-Key': crypto.randomUUID() })
-    expect(kept.status).toBeLessThan(300)
+    await startTrial(flip(target), api)
+    await endTrial('confirm', api)
     await expect(dialog).toBeHidden({ timeout: 10_000 })
     await expect(page.getByText('so nothing was deleted', { exact: false })).toBeVisible()
     await page.getByRole('button', { name: 'Dismiss', exact: true }).click()

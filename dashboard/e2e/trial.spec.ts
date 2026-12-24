@@ -185,15 +185,14 @@ test.describe.serial('dashboard', () => {
 
   test('a status change while the keep check is reading is checked again', async ({ browser }) => {
     const other = await signedInPage(browser, administrator)
-    let release = () => {}
-    const held = new Promise<void>((done) => (release = done))
+    const held = gate()
     try {
       const rule = await createOverride(other.page, { action: 'Restrict Temporarily: Stop a Role Calling an Endpoint', operation: 'inventory.stock.adjust', role: 'OPERATIONS', seconds: 600 })
       await propose(admin, { role: 'CUSTOMER', operation: 'reports.summary' })
       await activate(admin, 600)
       await go(admin, 'Changes')
       await admin.route('**/admin/provisional', async (route) => {
-        await held
+        await held.wait
         await route.continue()
       })
       await trial(admin).getByRole('button', { name: 'Keep Change', exact: true }).click()
@@ -206,14 +205,14 @@ test.describe.serial('dashboard', () => {
       })
       await revokeOverride(other.page, rule)
       await seen
-      release()
+      held.open()
       await expect(dialog).toContainText("The gateway's status changed while this dialog was open.")
       await expect(dialogButton(admin, 'Keep Change')).toBeDisabled()
       await dialog.getByLabel('I have reviewed the current facts above').check()
       await expect(dialogButton(admin, 'Keep Change')).toBeEnabled()
       await dialogButton(admin, 'Cancel').click()
     } finally {
-      release()
+      held.open()
       await admin.unroute('**/admin/provisional')
       await other.context.close()
     }
@@ -222,10 +221,9 @@ test.describe.serial('dashboard', () => {
 
   test('the Overview says the trial is being read until the gateway answers', async () => {
     await go(admin, 'Changes')
-    let release = () => {}
-    const held = new Promise<void>((done) => (release = done))
+    const held = gate()
     await admin.route('**/admin/provisional', async (route) => {
-      await held
+      await held.wait
       await route.continue()
     })
     try {
@@ -235,10 +233,10 @@ test.describe.serial('dashboard', () => {
       const tile = admin.locator('.tile', { has: admin.getByText('Change on Trial', { exact: true }) })
       await expect(tile).toContainText('Reading…')
       await expect(tile.getByText('None', { exact: true })).toHaveCount(0)
-      release()
+      held.open()
       await expect(tile.getByText('None', { exact: true })).toBeVisible()
     } finally {
-      release()
+      held.open()
       await admin.unroute('**/admin/provisional')
     }
   })

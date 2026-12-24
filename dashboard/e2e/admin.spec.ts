@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test'
 import { historyPageSize } from '../src/shared/api'
 import { list, text } from '../../../fetch/e2e/json'
 import { administrator, adminURL, raw } from './env'
+import { gate } from './held'
 import { createOverride, enrol, go, moreDetail, nav, record, revisions, revokeOverride, shot, signIn } from './pages'
 import { admin, adminCall, adminContext, auditEvents, demo, finish, handedOut, listAll, newContext, open, password, ready, sales, sessionCookie, signedInPage, status, strip } from './setup'
 
@@ -20,6 +21,9 @@ test.describe.serial('dashboard', () => {
 
   test('history pages through every recorded transition, filters and orders them, and shows no secrets', async () => {
     const confirmed = await adminCall('GET', '/admin/policy')
+    // A permit for a role the policy lacks is refused, and History holds the refusal.
+    const refused = { ...confirmed.body.document, permits: [{ role: 'NOBODY', operation: 'reports.summary' }] }
+    expect((await adminCall('POST', '/admin/candidates', { policy: refused }, { 'If-Match': confirmed.etag, 'Idempotency-Key': crypto.randomUUID() })).status).toBe(400)
     const recorded = (await listAll('/admin/history')).length
     for (let i = recorded; i <= historyPageSize; i++) {
       const reply = await adminCall('POST', '/admin/candidates', { policy: confirmed.body.document }, { 'If-Match': confirmed.etag, 'Idempotency-Key': crypto.randomUUID() })
@@ -43,11 +47,10 @@ test.describe.serial('dashboard', () => {
     for (const kind of kinds) await expect(table.getByText(kind, { exact: true }).first()).toBeVisible()
     await shot(admin, '22-history')
 
-    let answer = () => {}
-    const held = new Promise<void>((resolve) => (answer = resolve))
+    const held = gate()
     const filteredRead = (url: URL) => url.pathname === '/admin/history' && url.searchParams.has('kind')
     await admin.route(filteredRead, async (route) => {
-      await held
+      await held.wait
       await route.continue()
     })
     const overrides = entries.filter((e) => ['tpo.create', 'tpo.revoke', 'tpo.expire'].includes(e.kind))
@@ -55,11 +58,11 @@ test.describe.serial('dashboard', () => {
       await admin.getByLabel('Area').selectOption('overrides')
       await expect(admin.getByText('Reading the history…')).toBeVisible()
       await expect(rows).toHaveCount(0)
-      answer()
+      held.open()
       expect(overrides.length).toBeGreaterThan(0)
       await expect(rows).toHaveCount(overrides.length)
     } finally {
-      answer()
+      held.open()
       await admin.unroute(filteredRead)
     }
     await expect(admin.getByText(`Showing ${overrides.length} matching entries: every match in the history.`)).toBeVisible()
@@ -67,8 +70,9 @@ test.describe.serial('dashboard', () => {
     await admin.getByLabel('Area').selectOption('all')
     await admin.getByLabel('Outcome', { exact: true }).selectOption('rejected')
     const rejected = entries.filter((e) => e.outcome === 'rejected')
-    if (rejected.length > 0) await expect(rows).toHaveCount(Math.min(rejected.length, historyPageSize))
-    else await expect(admin.getByText('No recorded transition matches these filters.')).toBeVisible()
+    expect(rejected.length).toBeGreaterThan(0)
+    await expect(rows).toHaveCount(rejected.length)
+    await expect(rows.first().locator('td').first()).toHaveText(String(Math.max(...rejected.map((e) => e.seq))))
     await admin.getByLabel('Outcome', { exact: true }).selectOption('all')
     await admin.getByLabel('Area').selectOption('policy')
     await shot(admin, '22b-history-filtered')

@@ -1,5 +1,6 @@
 import { expect, test, type Request } from '@playwright/test'
 import { administrator, adminURL, raw, ShortSessions } from './env'
+import { gate } from './held'
 import { createOverride, enrol, go, record, revokeOverride, shot, signIn } from './pages'
 import { admin, adminCall, adminContext, demo, finish, handedOut, listAll, newContext, open, password, ready, sessionCookie } from './setup'
 
@@ -24,25 +25,22 @@ test.describe.serial('dashboard', () => {
     // returns once the page has received the outcome and run what follows
     // from it: those continuations are done two frames later.
     async function hold(subject: string, answer: 'lost' | 'definite') {
-      let release = () => {}
-      const gate = new Promise<void>((resolve) => {
-        release = resolve
-      })
+      const held = gate()
       await admin.route(`**/admin/blocked-accounts/${subject}`, async (route) => {
         if (route.request().method() !== 'PUT') return route.continue()
         const response = await route.fetch()
-        await gate
+        await held.wait
         if (answer === 'lost') await route.abort('connectionreset')
         else await route.fulfill({ response })
       })
       async function answered() {
         const mine = (r: Request) => r.method() === 'PUT' && r.url().endsWith(`/admin/blocked-accounts/${subject}`)
         const outcome = answer === 'lost' ? admin.waitForEvent('requestfailed', mine) : admin.waitForEvent('requestfinished', mine)
-        release()
+        held.open()
         await outcome
         await admin.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
       }
-      return { release, answered }
+      return { release: held.open, answered }
     }
     async function block(subject: string) {
       await go(admin, 'Blocking')
@@ -110,36 +108,30 @@ test.describe.serial('dashboard', () => {
 
   test('a session check answered before a sign-out does not sign the page in again', async () => {
     await go(admin, 'Overview')
-    let release = () => {}
-    const held = new Promise<void>((done) => {
-      release = done
-    })
-    let reached = () => {}
-    const answered = new Promise<void>((done) => {
-      reached = done
-    })
+    const held = gate()
+    const reached = gate()
     // The gateway answers that the session is live; the answer reaches the page only after the sign-out.
     await admin.route('**/admin/session', async (route) => {
       if (route.request().method() !== 'GET') return route.continue()
       const response = await route.fetch()
-      reached()
-      await held
+      reached.open()
+      await held.wait
       await route.fulfill({ response })
     })
     try {
       // A page restored from the back-forward cache asks again whether its session is live.
       await admin.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
-      await answered
+      await reached.wait
       await admin.getByRole('button', { name: 'Sign Out' }).click()
       await expect(admin.getByRole('heading', { name: 'Sign in' })).toBeVisible()
       const delivered = admin.waitForEvent('requestfinished', (r) => r.method() === 'GET' && new URL(r.url()).pathname === '/admin/session')
-      release()
+      held.open()
       await delivered
       await admin.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
       await expect(admin.getByText(`Signed in as ${administrator}`)).toHaveCount(0)
       await expect(admin.getByText('Signed out.', { exact: true })).toBeVisible()
     } finally {
-      release()
+      held.open()
       await admin.unroute('**/admin/session')
     }
     await signIn(admin, administrator, password)
@@ -148,17 +140,14 @@ test.describe.serial('dashboard', () => {
   test('two changes looked up at once each show their own look-up until it ends', async () => {
     const subjects = ['cust-009', 'cust-010']
     const unresolved = admin.getByRole('region', { name: /unknown outcome|^Outcome found$/ })
-    let release = () => {}
-    const held = new Promise<void>((done) => {
-      release = done
-    })
+    const held = gate()
     await admin.route('**/admin/blocked-accounts/*', async (route) => {
       if (route.request().method() !== 'PUT') return route.continue()
       await route.fetch()
       await route.abort('connectionreset')
     })
     await admin.route('**/admin/history/admin*', async (route) => {
-      await held
+      await held.wait
       await route.continue()
     })
     try {
@@ -171,12 +160,12 @@ test.describe.serial('dashboard', () => {
         await expect(unresolved).toContainText(`Block ${subject}`)
       }
       await expect(unresolved.getByText('Asking the gateway…')).toHaveCount(2)
-      release()
+      held.open()
       await expect(unresolved.getByText(/^Applied: the gateway recorded it at /)).toHaveCount(2)
       for (const subject of subjects) await unresolved.getByRole('button', { name: `Dismiss Block ${subject}` }).click()
       await expect(unresolved).toHaveCount(0)
     } finally {
-      release()
+      held.open()
       await admin.unroute('**/admin/blocked-accounts/*')
       await admin.unroute('**/admin/history/admin*')
     }

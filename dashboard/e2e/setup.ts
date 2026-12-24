@@ -9,10 +9,10 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { administrator, adminURL, applicationDist, controls, deployment, raw, siteURL, type Demo, type Receipt } from './env'
+import { ask, send } from './client'
+import { administrator, adminURL, applicationDist, controls, deployment, type Demo, type Receipt } from './env'
 import { activate, dialogButton, enrol, resolve, revisions, signIn, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
-import * as json from '../../../fetch/e2e/json'
 
 export const password = 'correct horse battery staple 42'
 // The content policy the gateway must send with the Dashboard: nothing inline, nothing external, no framing, no form post.
@@ -60,16 +60,7 @@ export async function newContext(browser: Browser): Promise<BrowserContext> {
 // adminCall reads or changes state through the Admin API directly, with the
 // dashboard context's session, as an independent check of what it shows.
 export async function adminCall(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
-  const session = await adminContext.request.get(adminURL + '/admin/session')
-  const csrf = session.ok() ? json.text(await session.json(), 'csrf_token') : ''
-  const response = await adminContext.request.fetch(adminURL + path, {
-    method,
-    headers: method === 'GET' ? headers : { Origin: adminURL, 'X-CSRF-Token': csrf, ...headers },
-    data: body,
-    failOnStatusCode: false,
-  })
-  const text = await response.text()
-  return { status: response.status(), etag: response.headers()['etag'], body: text ? JSON.parse(text) : undefined }
+  return ask(adminContext, method, path, body, headers)
 }
 
 interface StatusBody {
@@ -114,11 +105,7 @@ export async function stock(item: string): Promise<number> {
 // an ordinary API client would, and returns the status together with the
 // receipts the named service recorded for it.
 export async function call(service: string, method: string, path: string, subject: string, body?: unknown) {
-  const since = (await demo.receipts(service)).length
-  const headers: Record<string, string> = { Authorization: `Bearer ${token(subject)}` }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const reply = await raw(method, siteURL + path, headers, body === undefined ? undefined : JSON.stringify(body))
-  return { status: reply.status, receipts: (await demo.receipts(service)).slice(since) }
+  return send(demo, token(subject), service, method, path, body)
 }
 
 // The Fetch baseline lets only OPERATIONS read the platform reports, and

@@ -7,7 +7,8 @@
 
 import { expect, test } from '@playwright/test'
 import { drawer, drawerFact, openLink, send } from './drawer'
-import { go } from './pages'
+import { gate } from './held'
+import { go, nav } from './pages'
 import { admin, adminCall, finish, open, ready, status, summary } from './setup'
 
 test.describe.serial('monitor reads', () => {
@@ -20,12 +21,28 @@ test.describe.serial('monitor reads', () => {
 
   test('traffic figures slower to read than the one-second refresh still arrive', async () => {
     await go(admin, 'Changes')
+    const held = gate()
+    let reads = 0
     await admin.route(/\/admin\/traffic\?/, async (route) => {
-      await new Promise((done) => setTimeout(done, 2_500))
+      reads++
+      await held.wait
       await route.continue()
     })
-    await go(admin, 'Live Traffic')
-    await expect(admin.getByRole('heading', { name: 'Traffic', exact: true })).toBeVisible({ timeout: 10_000 })
+    const statusRead = () => admin.waitForResponse((reply) => new URL(reply.url()).pathname === '/admin/status')
+    try {
+      const first = admin.waitForRequest(/\/admin\/traffic\?/)
+      // go() waits for every read to finish, so the view is opened by hand.
+      await nav(admin, 'Live Traffic').click()
+      await first
+      // The page rereads its status and its traffic at the same pace, so two more
+      // status reads mean that at least one traffic refresh fell due meanwhile.
+      await statusRead()
+      await statusRead()
+      expect(reads).toBe(1)
+    } finally {
+      held.open()
+    }
+    await expect(admin.getByRole('heading', { name: 'Traffic', exact: true })).toBeVisible()
     await admin.unrouteAll({ behavior: 'ignoreErrors' })
   })
 
@@ -48,19 +65,16 @@ test.describe.serial('monitor reads', () => {
 
   test('a request decided after the first read and before the stream subscribes still shows on Live Traffic', async () => {
     await go(admin, 'Changes')
-    let release = () => {}
-    const held = new Promise<void>((done) => {
-      release = done
-    })
+    const held = gate()
     await admin.route('**/admin/events/stream', async (route) => {
-      await held
+      await held.wait
       await route.continue()
     })
     const first = admin.waitForResponse((reply) => reply.url().includes('/admin/events?limit=50'))
     await go(admin, 'Live Traffic')
     await first
     const missed = await send('/reports/sales', 'cust-001')
-    release()
+    held.open()
     const stream = admin.getByRole('region', { name: /^Request Stream/ })
     await expect(stream.getByRole('status')).toHaveText('Live')
     await expect(stream.getByRole('row').filter({ hasText: missed.request_id.slice(0, 8) })).toBeVisible()
@@ -133,10 +147,10 @@ test.describe.serial('monitor reads', () => {
     await admin.mouse.move(0, 0)
     await chart.focus()
     for (let step = 0; step < 5; step++) await chart.press('ArrowLeft')
-    const chosen = admin.locator('.chart-tip-time')
+    const chosen = chart.getByRole('status').getByText(/ – /)
     const before = await chosen.innerText()
     // The one-minute window moves on by a bar each second.
-    const start = admin.locator('.chart-axis span').first()
+    const start = admin.getByRole('figure').getByText(/^\d\d:\d\d:\d\d$/).first()
     const first = await start.innerText()
     await expect(start).not.toHaveText(first, { timeout: 10_000 })
     await expect(chosen).toHaveText(before)

@@ -1,7 +1,7 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { violations } from './axe'
 import { administrator, adminURL } from './env'
-import { createOverride, dialogButton, go, nav, record, revisions, shot, trial, trialStep, versionsPart } from './pages'
+import { createOverride, dialogButton, go, nav, record, revisions, shot, trial, trialStep, versionsPart, widths } from './pages'
 import { admin, adminCall, finish, newContext, open, password, propose, ready, status } from './setup'
 
 // Automated accessibility rules, keyboard use and narrow screens.
@@ -18,17 +18,7 @@ test.describe.serial('dashboard', () => {
   test('the main screens pass the automated accessibility rules, work by keyboard and fit narrow screens', async ({ browser }) => {
     const results: Record<string, string[]> = {}
     const scan = async (page: Page, name: string) => {
-      // Contrast is judged on the settled screen: running fades and colour transitions would be measured half-way.
-      await page.evaluate(() =>
-        Promise.all(
-          document
-            .getAnimations()
-            .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
-            .map((animation) => animation.finished.catch(() => undefined)),
-        ),
-      )
-      const report = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa']).analyze()
-      results[name] = report.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+      results[name] = await violations(page)
       expect(results[name], name).toEqual([])
     }
     const tabTo = async (page: Page, target: ReturnType<Page['getByLabel']>) => {
@@ -126,13 +116,10 @@ test.describe.serial('dashboard', () => {
     // wide tables scroll inside their own region. On a narrow screen the
     // views are behind a menu button.
     const overflow: Record<string, number> = {}
-    for (const size of [
-      { width: 375, height: 812 },
-      { width: 768, height: 1024 },
-      { width: 1440, height: 900 },
-    ]) {
-      await page.setViewportSize(size)
-      const narrow = size.width <= 960
+    const heights: Record<(typeof widths)[number], number> = { 1440: 900, 768: 1024, 375: 812 }
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: heights[width] })
+      const narrow = width <= 960
       for (const view of views) {
         if (narrow) {
           const menu = page.getByRole('button', { name: 'Menu' })
@@ -152,15 +139,15 @@ test.describe.serial('dashboard', () => {
             .map((el) => `${el.tagName.toLowerCase()}.${el.className} ${Math.round(el.getBoundingClientRect().right)}px`)
           return { extra: document.documentElement.scrollWidth - window.innerWidth, offenders }
         })
-        overflow[`${size.width} ${view}`] = extra
-        expect(extra, `${size.width}px ${view}: ${offenders.join('; ')}`).toBeLessThanOrEqual(0)
-        await shot(page, `27-${size.width}-${view.toLowerCase().replace(/ /g, '-')}`)
+        overflow[`${width} ${view}`] = extra
+        expect(extra, `${width}px ${view}: ${offenders.join('; ')}`).toBeLessThanOrEqual(0)
+        await shot(page, `27-${width}-${view.toLowerCase().replace(/ /g, '-')}`)
       }
-      if (size.width === 375) {
-        await scan(page, 'My Account at 375px')
+      if (narrow) {
+        await scan(page, `My Account at ${width}px`)
         await page.getByRole('button', { name: 'Menu' }).click()
-        await shot(page, '28-375-menu-open')
-        await scan(page, 'menu open at 375px')
+        await shot(page, `28-${width}-menu-open`)
+        await scan(page, `menu open at ${width}px`)
         await page.getByRole('button', { name: 'Menu' }).click()
       }
     }

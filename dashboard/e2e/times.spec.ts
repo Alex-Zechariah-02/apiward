@@ -1,18 +1,15 @@
 // Time display and timezone selection across the Dashboard in 24-hour format.
 // Runs in Asia/Kuching with a 12-hour locale so browser defaults would show.
 
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { violations } from './axe'
 import { administrator, adminURL, deployment, type Demo } from './env'
 import { dialogButton, enrol, go, signIn, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
+import { compact, full } from './times'
 
 const password = 'correct horse battery staple 42'
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const full = /^\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}, \d{2}:\d{2}:\d{2} UTC[+-]\d{2}:\d{2}$/
-// Dense tables drop the date when it is today and name the zone once, in
-// the column header.
-const compact = /^(\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}, )?\d{2}:\d{2}:\d{2}$/
 const pages = [
   'overview',
   'live-traffic',
@@ -236,18 +233,6 @@ test.describe.serial('One time format and the Time Zone setting', () => {
     await expect(sessionEnd(page)).toHaveText(/ UTC\+00:00$/)
     await page.keyboard.press('ArrowUp')
     await expect(select).toHaveValue('auto')
-    await page.evaluate(() =>
-      Promise.race([
-        Promise.all(
-          document
-            .getAnimations()
-            .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
-            .map((animation) => animation.finished.catch(() => undefined)),
-        ),
-        new Promise((resolve) => setTimeout(resolve, 2_000)),
-      ]),
-    )
-    const report = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa']).analyze()
-    expect(report.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+    expect(await violations(page)).toEqual([])
   })
 })

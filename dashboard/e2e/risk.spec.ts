@@ -1,5 +1,6 @@
 // The typed confirmation's risk classes (riskOf): every class that removes
-// access gets its word, and a change that keeps some access needs none.
+// access gets its word, and a change that keeps some access needs none. Also
+// the changes they are read from.
 
 import { expect, test } from '@playwright/test'
 import { differences, riskOf, riskWord } from '../src/shared/diff'
@@ -34,4 +35,9 @@ test('a role that loses its last permission needs its ID', () => {
 test('a change that keeps some access needs no word', () => {
   expect(risk({ ...base, permits: base.permits.filter((p) => p.operation !== 'read') })).toBeNull()
   expect(risk({ ...base, operations: [...base.operations, op('new')], permits: [...base.permits.filter((p) => p.role !== 'writer'), { role: 'writer', operation: 'new' }] })).toBeNull()
+})
+
+test('a new member named like one every object inherits is listed as added', () => {
+  const edited: Policy = { ...base, operations: [Object.assign(op('list'), { constructor: { units: 3 } }), op('read')] }
+  expect(differences(base, edited).map(({ details }) => details)).toEqual([['constructor added: {"units":3}']])
 })

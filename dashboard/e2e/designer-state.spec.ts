@@ -2,14 +2,16 @@
 // lost save answer, a lost save History or a resend from Changes settles as saved, a linked box the draft gains, a selection or trace role
 // the document drops, the group of an endpoint whose API appears, a typed ID
 // after Discard, unapplied input when the tab closes, the template note after
-// a save, Copy after an edit, and TLS profiles still being read.
+// a save, Copy after an edit, and TLS profiles still being read; and the
+// canvas's least height, the check list's focus and look, and a new body rule.
 // Each file starts its own gateway; designer.ts holds the shared steps.
 
 import { expect, test } from '@playwright/test'
 import type { Policy } from '../src/shared/api'
-import { aborted, held } from './held'
+import { startBody } from '../src/policy/designer/model'
+import { held, lookups, lose } from './held'
 import { advanced, dialogButton, go } from './pages'
-import { applyJson, baseline, designer, discard, finish, formItem, node, open, page, ready, selected, stagedDraft } from './designer'
+import { applyJson, baseline, designer, discard, finish, flow, formItem, next, node, open, page, ready, selected, stagedDraft } from './designer'
 
 function without(role: string): Policy {
   const document = structuredClone(baseline)
@@ -17,9 +19,6 @@ function without(role: string): Policy {
   document.permits = document.permits.filter((permit) => permit.role !== role)
   return document
 }
-
-const flow = () => page.getByRole('dialog', { name: 'Connect an API' })
-const next = () => flow().getByRole('button', { name: 'Next', exact: true })
 
 // conflict types an ID another role has into RIDER's form, which the draft does not take.
 async function conflict() {
@@ -48,12 +47,7 @@ test.describe.serial('Designer state', () => {
   test('a lost save History confirms counts as saved after its result is dismissed, and a later edit saves', async () => {
     await applyJson(without('RIDER'))
     // History answers only after the unknown outcome is shown, so the look-up cannot settle it first.
-    let releaseHistory = () => {}
-    const historyHeld = new Promise<void>((resolve) => (releaseHistory = resolve))
-    await page.route('**/admin/history/admin*', async (route) => {
-      await historyHeld
-      await route.continue()
-    })
+    const release = await lookups(page)
     await page.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
       await route.fetch()
@@ -66,7 +60,7 @@ test.describe.serial('Designer state', () => {
       await dialogButton(page, 'Save Draft Change').click()
       await expect(unknown).toBeVisible()
     } finally {
-      releaseHistory()
+      release()
       await page.unroute('**/admin/candidates')
     }
     const found = page.getByRole('region', { name: 'Outcome found' })
@@ -87,15 +81,9 @@ test.describe.serial('Designer state', () => {
     const document = structuredClone(baseline)
     document.permits.push({ role: 'RIDER', operation: 'reports.sales' })
     await applyJson(document)
-    let sent = ''
     // The gateway stores the change, the answer never arrives, and History cannot be read.
-    await page.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
-    await page.route('**/admin/candidates', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue()
-      sent = route.request().postData() ?? ''
-      await route.fetch()
-      await route.abort('failed')
-    })
+    await lose(page)
+    const saved = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/admin/candidates'))
     try {
       await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
       await dialogButton(page, 'Save Draft Change').click()
@@ -103,6 +91,7 @@ test.describe.serial('Designer state', () => {
     } finally {
       await page.unroute('**/admin/candidates')
     }
+    const sent = (await saved).postData() ?? ''
     // The same document on the same version, pasted in Changes, is the same request.
     await go(page, 'Changes')
     await advanced(page)
@@ -121,18 +110,13 @@ test.describe.serial('Designer state', () => {
     document.permits.push({ role: 'CUSTOMER', operation: 'reports.sales' })
     await applyJson(document)
     // History cannot be read, so the outcome stays unknown and the Designer's own Check is what remains.
-    await page.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
-    await page.route('**/admin/candidates', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue()
-      await route.fetch()
-      await route.abort('connectionreset')
-    })
+    await lose(page)
     await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
     await dialogButton(page, 'Save Draft Change').click()
     await expect(page.getByText('No answer from the gateway: the draft may or may not have been saved.')).toBeVisible()
-    await held(page, /\/admin\/candidates$/, () => page.getByRole('button', { name: 'Check', exact: true }).click())
+    const aborted = await held(page, /\/admin\/candidates$/, () => page.getByRole('button', { name: 'Check', exact: true }).click())
     await page.getByRole('button', { name: 'Check', exact: true }).click()
-    await aborted(page)
+    await aborted()
     await page.unroute('**/admin/history/admin*')
   })
 
@@ -222,12 +206,17 @@ test.describe.serial('Designer state', () => {
     await page.evaluate(() => {
       navigator.clipboard.writeText = () => new Promise<void>((done) => document.addEventListener('release-copy', () => done(), { once: true }))
     })
-    await page.getByRole('button', { name: 'Copy', exact: true }).click()
-    const editor = page.getByLabel('Complete Policy Document (JSON)', { exact: true })
-    await editor.fill((await editor.inputValue()) + '\n')
-    await page.evaluate(() => document.dispatchEvent(new Event('release-copy')))
-    await expect(page.getByRole('button', { name: 'Copied', exact: true })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeVisible()
+    try {
+      await page.getByRole('button', { name: 'Copy', exact: true }).click()
+      const editor = page.getByLabel('Complete Policy Document (JSON)', { exact: true })
+      await editor.fill((await editor.inputValue()) + '\n')
+      await page.evaluate(() => document.dispatchEvent(new Event('release-copy')))
+      await expect(page.getByRole('button', { name: 'Copied', exact: true })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeVisible()
+    } finally {
+      await page.evaluate(() => Reflect.deleteProperty(navigator.clipboard, 'writeText'))
+    }
+    expect(await page.evaluate(() => navigator.clipboard.writeText.toString())).toContain('[native code]')
   })
 
   test('TLS profiles still being read are not offered as none', async () => {
@@ -241,5 +230,31 @@ test.describe.serial('Designer state', () => {
     await expect(flow().getByText(/profiles are still being read/)).toBeVisible()
     await flow().getByRole('button', { name: 'Close', exact: true }).click()
     await dialogButton(page, 'Discard Input').click()
+  })
+
+  test('a short window gives the canvas the same least height on wide and narrow screens', async () => {
+    const height = async (width: number) => {
+      await page.setViewportSize({ width, height: 500 })
+      // Two frames: the canvas measures itself after the resize.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+      return (await page.locator('.designer-canvas').boundingBox())?.height
+    }
+    const wide = await height(1280)
+    const narrow = await height(767)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    expect(wide).toBeGreaterThan(0)
+    expect(narrow).toBe(wide)
+  })
+
+  test('an endpoint\'s check rows lead to their controls, and a new body rule starts at the shared size', async () => {
+    await page.getByRole('tab', { name: 'Form', exact: true }).click()
+    await formItem('Endpoint reports.summary')
+    const row = page.locator('.designer-check').filter({ hasText: 'Sign-In' })
+    await expect(row).toHaveCSS('display', 'grid')
+    await expect(row).toHaveCSS('border-top-width', '0px')
+    await row.click()
+    await expect(page.getByRole('radio', { name: 'Required', exact: true })).toBeFocused()
+    await page.getByLabel('Body rule', { exact: true }).check()
+    await expect(page.getByLabel('Maximum body bytes', { exact: true })).toHaveValue(String(startBody))
   })
 })

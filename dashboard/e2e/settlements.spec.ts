@@ -9,6 +9,7 @@
 
 import { expect, test } from '@playwright/test'
 import { administrator } from './env'
+import { gate } from './held'
 import { advanced, go, startDraft } from './pages'
 import { admin, finish, open, ready } from './setup'
 
@@ -68,13 +69,11 @@ test.describe.serial('settled draft saves', () => {
   test('a confirmed outcome dismissed while a resend waits stays found when the resend is left unknown', async () => {
     await startDraft(admin, 2)
     const main = admin.getByRole('main')
-    let releaseHistory = () => {}
-    const historyHeld = new Promise<void>((resolve) => (releaseHistory = resolve))
-    let releaseResend = () => {}
-    const resendHeld = new Promise<void>((resolve) => (releaseResend = resolve))
+    const history = gate()
+    const resend = gate()
     // History answers only once the resend is on its way.
     await admin.route('**/admin/history/admin*', async (route) => {
-      await historyHeld
+      await history.wait
       await route.continue()
     })
     let posts = 0
@@ -86,7 +85,7 @@ test.describe.serial('settled draft saves', () => {
         await route.fetch()
         return route.abort('failed')
       }
-      await resendHeld
+      await resend.wait
       const key = route.request().headers()['idempotency-key']
       return route.fulfill({ status: 503, json: { transition_id: `admin:${administrator}:${key}`, outcome: 'rejected', reason: 'STORE_ERROR' } })
     })
@@ -99,18 +98,18 @@ test.describe.serial('settled draft saves', () => {
       const sent = admin.waitForRequest((r) => r.url().endsWith('/admin/candidates') && r.method() === 'POST')
       await main.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
       await sent
-      releaseHistory()
+      history.open()
       await expect(listed).toContainText('Applied: the gateway recorded it')
       await listed.getByRole('button', { name: /^Dismiss/ }).click()
       await expect(listed).toHaveCount(0)
       const answered = admin.waitForResponse((r) => r.url().endsWith('/admin/candidates') && r.status() === 503)
-      releaseResend()
+      resend.open()
       await answered
       await expect(main.getByText('Outcome found:', { exact: true })).toBeVisible()
       await expect(listed).toHaveCount(0)
     } finally {
-      releaseHistory()
-      releaseResend()
+      history.open()
+      resend.open()
       await admin.unroute('**/admin/candidates')
       await admin.unroute('**/admin/history/admin*')
     }
@@ -214,22 +213,21 @@ test.describe.serial('settled draft saves', () => {
   test('a late answer about an earlier document names it and makes no claim about the editor\'s document', async () => {
     const first = await startDraft(admin, 6)
     const main = admin.getByRole('main')
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
+    const held = gate()
     // The save's answer is held until the editor holds another document.
     await admin.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
-      await held
+      await held.wait
       await route.continue()
     })
     try {
       await main.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
       await main.getByLabel('Complete Policy Document (JSON)').fill(first + '\n')
-      release()
+      held.open()
       await expect(main.getByText(/^The gateway checked the earlier document: saved as draft change \d+/)).toBeVisible()
       await expect(main.getByText('This answer is about the document you sent earlier, not the one in the editor now.', { exact: true })).toBeVisible()
     } finally {
-      release()
+      held.open()
       await admin.unroute('**/admin/candidates')
     }
   })
@@ -241,24 +239,23 @@ test.describe.serial('settled draft saves', () => {
     const save = main.getByRole('button', { name: 'Save Draft and Check', exact: true })
     await save.click()
     await expect(main.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
+    const held = gate()
     // The second document's answer is held until the editor holds the first document again.
     await admin.route('**/admin/candidates', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
-      await held
+      await held.wait
       await route.continue()
     })
     try {
       await editor.fill(first + '\n')
       await save.click()
       await editor.fill(first)
-      release()
+      held.open()
       await expect(main.getByText(/^The gateway checked the earlier document: saved as draft change \d+/)).toBeVisible()
       await expect(main.getByText('This answer is about the document you sent earlier, not the one in the editor now.', { exact: true })).toBeVisible()
       await expect(main.getByText(/is not saved/)).toHaveCount(0)
     } finally {
-      release()
+      held.open()
       await admin.unroute('**/admin/candidates')
     }
   })

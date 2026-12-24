@@ -5,6 +5,7 @@
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
+import { flow } from './designer'
 import { go, versionsPart } from './pages'
 import { admin, adminCall, finish, open, ready } from './setup'
 
@@ -54,7 +55,7 @@ test.describe.serial('policy state', () => {
     await read
     // The flow opened, when it did, as soon as the draft was made from that read.
     await admin.waitForTimeout(1000)
-    await expect(admin.getByRole('dialog', { name: 'Connect an API' })).toHaveCount(0)
+    await expect(flow(admin)).toHaveCount(0)
   })
 
   test("Advice's Refresh reads the draft changes again", async () => {

@@ -1,8 +1,8 @@
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { violations } from './axe'
 import { adminURL } from './env'
 import { drawer, drawerFact, openLink, send, type RequestRecord } from './drawer'
-import { enrol, go, record, shot, signIn } from './pages'
+import { enrol, go, record, shot, signIn, widths } from './pages'
 import { admin, adminCall, demo, finish, handedOut, newContext, open, password, ready } from './setup'
 
 // The request drawer's links to other pages, its Block action and who is
@@ -120,13 +120,10 @@ test.describe.serial('request drawer links', () => {
 
   test('the open drawer passes the accessibility rules at 1440, 768 and 375 px with no sideways scrolling, keeps keyboard focus inside and shows a time in UTC on focus', async () => {
     const results: Record<string, string[]> = {}
-    for (const width of [1440, 768, 375]) {
+    for (const width of widths) {
       await admin.setViewportSize({ width, height: 900 })
       await openAt(admin, 'live-traffic', refused.request_id)
-      // Contrast is judged on the settled screen, after the drawer's entrance.
-      await admin.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))))
-      const report = await new AxeBuilder({ page: admin }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa']).analyze()
-      results[width] = report.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+      results[width] = await violations(admin)
       expect(results[width], `${width} px`).toEqual([])
       const overflow = await admin.evaluate(() => {
         const dialog = document.querySelector('dialog[open]')!

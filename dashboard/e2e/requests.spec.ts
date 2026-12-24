@@ -3,9 +3,10 @@
 
 import { expect, test } from '@playwright/test'
 import { adminURL } from './env'
-import { drawer, drawerFact, full, openLink, send, type RequestRecord } from './drawer'
+import { drawer, drawerFact, openLink, send, type RequestRecord } from './drawer'
 import { go, nav, record, shot } from './pages'
 import { admin, finish, open, ready } from './setup'
+import { full } from './times'
 
 let anonymous: RequestRecord
 let refused: RequestRecord

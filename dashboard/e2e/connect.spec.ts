@@ -3,12 +3,10 @@
 
 import { expect, test, type Locator } from '@playwright/test'
 import type { Policy } from '../src/shared/api'
-import { raw, siteURL } from './env'
+import { send as dispatch } from './client'
 import { activate, dialogButton, moreDetail, resolve, shot } from './pages'
-import { api, candidates, currentPolicy, demo, designer, discard, expandAll, formItem, node, page, open, ready, finish } from './designer'
+import { api, candidates, currentPolicy, demo, designer, discard, expandAll, flow, formItem, next, node, page, open, ready, finish } from './designer'
 
-const flow = () => page.getByRole('dialog', { name: 'Connect an API' })
-const next = () => flow().getByRole('button', { name: 'Next', exact: true })
 const row = (n: number) => flow().getByRole('group', { name: `Endpoint ${n}`, exact: true })
 const schema = '{"type": "object", "properties": {"note": {"type": "string", "maxLength": 200}}, "required": ["note"], "additionalProperties": false}'
 
@@ -59,12 +57,8 @@ async function connect(body: string | null) {
   await step('Review', 'Exactly what the flow adds to the draft, and nothing else.', /^Adds 0 to upstreams\[\], 1 to apis\[\], 2 to operations\[\] and 2 to permits\[\]\.$/)
 }
 
-async function send(method: string, path: string, subject: string, body?: unknown) {
-  const since = (await demo.receipts('reports')).length
-  const headers: Record<string, string> = { Authorization: `Bearer ${demo.token(subject)}` }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const reply = await raw(method, siteURL + path, headers, body === undefined ? undefined : JSON.stringify(body))
-  return { status: reply.status, receipts: (await demo.receipts('reports')).slice(since) }
+function send(method: string, path: string, subject: string, body?: unknown) {
+  return dispatch(demo, demo.token(subject), 'reports', method, path, body)
 }
 
 test.describe.serial('Connect an API on the native Gateway', () => {
@@ -260,7 +254,7 @@ test.describe.serial('Connect an API on the native Gateway', () => {
 
     // The gateway forwards OPERATIONS to the reports service and refuses a customer before it.
     const allowed = await send('GET', '/reports/daily', 'ops-01')
-    expect(allowed.receipts).toHaveLength(1)
+    expect(allowed.receipts, `the gateway answered ${allowed.status} ${allowed.body}`).toHaveLength(1)
     expect(allowed.receipts[0].target).toBe('/reports/daily')
     expect(allowed.status).toBe(allowed.receipts[0].status)
     const refused = await send('GET', '/reports/daily', 'cust-001')
@@ -268,7 +262,7 @@ test.describe.serial('Connect an API on the native Gateway', () => {
     expect(refused.receipts).toHaveLength(0)
     // The body rule is the gateway's: a body outside the schema never reaches the service.
     const valid = await send('POST', '/reports/notes', 'ops-01', { note: 'daily close' })
-    expect(valid.receipts).toHaveLength(1)
+    expect(valid.receipts, `the gateway answered ${valid.status} ${valid.body}`).toHaveLength(1)
     const invalid = await send('POST', '/reports/notes', 'ops-01', { note: 'daily close', extra: true })
     expect(invalid.status).toBe(400)
     expect(invalid.receipts).toHaveLength(0)

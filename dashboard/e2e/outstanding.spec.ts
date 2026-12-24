@@ -11,27 +11,10 @@
 // Each file starts its own gateway; designer.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
-import { api, applyJson, baseline, candidates, designer, discard, finish, open, page, ready, setSummaryRate, stagedDraft } from './designer'
+import { api, applyJson, baseline, candidates, designer, discard, finish, open, page, ready, stagedDraft, vary } from './designer'
+import { lose, restore } from './held'
 import { advanced, dialogButton, go } from './pages'
 import type { Policy } from '../src/shared/api'
-
-// lose stores the first draft save and loses its answer; later saves are answered. History cannot be read, so the
-// lost answer stays unknown. keys collects each save's request key.
-async function lose(keys: string[]) {
-  await page.route('**/admin/history/admin*', (route) => route.abort('connectionreset'))
-  await page.route('**/admin/candidates', async (route) => {
-    if (route.request().method() !== 'POST') return route.continue()
-    keys.push(route.request().headers()['idempotency-key'] ?? '')
-    if (keys.length > 1) return route.continue()
-    await route.fetch()
-    return route.abort('failed')
-  })
-}
-
-async function restore() {
-  await page.unroute('**/admin/candidates')
-  await page.unroute('**/admin/history/admin*')
-}
 
 // listed is the list of unknown outcomes at the top of the page.
 function listed() {
@@ -49,7 +32,7 @@ async function settledAway(document: Policy, keys: string[]) {
   await designer()
   await applyJson(document)
   try {
-    await lose(keys)
+    await lose(page, keys)
     await paste(JSON.stringify(document, null, 2))
     await page.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
     await expect(page.getByRole('main').getByText('No answer from the gateway: outcome unknown')).toBeVisible()
@@ -58,7 +41,7 @@ async function settledAway(document: Policy, keys: string[]) {
     await listed().getByRole('button', { name: /^Check Its Outcome/ }).click()
     await expect(listed()).toContainText('Applied')
   } finally {
-    await restore()
+    await restore(page)
   }
   await dismiss()
 }
@@ -66,7 +49,7 @@ async function settledAway(document: Policy, keys: string[]) {
 // lostChange saves document from the Changes page with its answer lost, then puts the same document in the draft,
 // which offers only the earlier save.
 async function lostChange(document: Policy, keys: string[]) {
-  await lose(keys)
+  await lose(page, keys)
   await paste(JSON.stringify(document, null, 2))
   await page.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
   await expect(page.getByRole('main').getByText('No answer from the gateway: outcome unknown')).toBeVisible()
@@ -112,10 +95,10 @@ test.describe.serial('Saves with lost answers across editors', () => {
 
   test('a lost save from the Changes page is offered again in the Designer, not saved anew', async () => {
     const document = structuredClone(baseline)
-    setSummaryRate(document, 11)
+    vary(document)
     const before = (await candidates()).length
     const keys: string[] = []
-    await lose(keys)
+    await lose(page, keys)
     try {
       await paste(JSON.stringify(document, null, 2))
       await page.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
@@ -127,7 +110,7 @@ test.describe.serial('Saves with lost answers across editors', () => {
       await notice.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
       await expect(page.getByText('Saved as a draft change', { exact: true })).toBeVisible()
     } finally {
-      await restore()
+      await restore(page)
     }
     expect(keys).toHaveLength(2)
     expect(keys[1]).toBe(keys[0])
@@ -137,10 +120,10 @@ test.describe.serial('Saves with lost answers across editors', () => {
 
   test('a lost save from the Designer is offered again on the Changes page, not saved anew', async () => {
     const document = structuredClone(baseline)
-    setSummaryRate(document, 12)
+    vary(document)
     const before = (await candidates()).length
     const keys: string[] = []
-    await lose(keys)
+    await lose(page, keys)
     try {
       await designer()
       await applyJson(document)
@@ -153,7 +136,7 @@ test.describe.serial('Saves with lost answers across editors', () => {
       await form.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
       await expect(form.getByText(/^The gateway checked it: saved as draft change \d+/)).toBeVisible()
     } finally {
-      await restore()
+      await restore(page)
     }
     expect(keys).toHaveLength(2)
     expect(keys[1]).toBe(keys[0])
@@ -164,7 +147,7 @@ test.describe.serial('Saves with lost answers across editors', () => {
 
   test('a lost Changes save that a resend from the list settles leaves the same draft saved', async () => {
     const document = structuredClone(baseline)
-    setSummaryRate(document, 13)
+    vary(document)
     const before = (await candidates()).length
     const keys: string[] = []
     try {
@@ -172,7 +155,7 @@ test.describe.serial('Saves with lost answers across editors', () => {
       await listed().getByRole('button', { name: /^Send the Identical Request Again/ }).click()
       await expect(listed()).toContainText('Applied: saved as draft change')
     } finally {
-      await restore()
+      await restore(page)
     }
     await expectSaved(before + 1)
     expect(keys).toHaveLength(2)
@@ -182,7 +165,7 @@ test.describe.serial('Saves with lost answers across editors', () => {
 
   test('a lost Changes save that History settles leaves the same draft saved', async () => {
     const document = structuredClone(baseline)
-    setSummaryRate(document, 14)
+    vary(document)
     const before = (await candidates()).length
     const keys: string[] = []
     try {
@@ -191,7 +174,7 @@ test.describe.serial('Saves with lost answers across editors', () => {
       await listed().getByRole('button', { name: /^Check Its Outcome/ }).click()
       await expect(listed()).toContainText('Applied')
     } finally {
-      await restore()
+      await restore(page)
     }
     await expectSaved(before + 1)
     expect(keys).toHaveLength(1)
@@ -200,7 +183,7 @@ test.describe.serial('Saves with lost answers across editors', () => {
 
   test('a lost Changes save that History settles while the Policy page is closed leaves the same draft saved after a dismissal', async () => {
     const document = structuredClone(baseline)
-    setSummaryRate(document, 17)
+    vary(document)
     const before = (await candidates()).length
     const keys: string[] = []
     await settledAway(document, keys)
@@ -212,7 +195,7 @@ test.describe.serial('Saves with lost answers across editors', () => {
 
   test('a learned draft change read as withdrawn is not learned again by a new draft whose reads of it fail', async () => {
     const document = structuredClone(baseline)
-    setSummaryRate(document, 18)
+    vary(document)
     const keys: string[] = []
     await settledAway(document, keys)
     const candidate = Math.max(...(await candidates()).map((item) => item.id))
@@ -235,9 +218,9 @@ test.describe.serial('Saves with lost answers across editors', () => {
 
   test('a watched save that settles after the draft saved another document leaves that document saved', async () => {
     const lost = structuredClone(baseline)
-    setSummaryRate(lost, 15)
+    vary(lost)
     const other = structuredClone(baseline)
-    setSummaryRate(other, 16)
+    vary(other)
     const before = (await candidates()).length
     const keys: string[] = []
     try {
@@ -252,7 +235,7 @@ test.describe.serial('Saves with lost answers across editors', () => {
       await listed().getByRole('button', { name: /^Check Its Outcome/ }).click()
       await expect(listed()).toContainText('Applied')
     } finally {
-      await restore()
+      await restore(page)
     }
     await expectSaved(before + 2)
     expect(keys).toHaveLength(2)

@@ -16,6 +16,9 @@ export function moreDetail(notice: Locator, label: string): Locator {
   return notice.locator('.more-details dt', { hasText: new RegExp(`^${escape(label)}$`) }).locator('xpath=following-sibling::dd[1]/code')
 }
 
+// widths are a desktop, a tablet and a phone: every page must fit each of them.
+export const widths = [1440, 768, 375] as const
+
 // nav finds a view's link in the sidebar. A link may carry a flag after its
 // name: "On Trial", or a count of temporary rules.
 export function nav(page: Page, name: string): Locator {
