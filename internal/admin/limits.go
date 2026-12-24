@@ -49,7 +49,7 @@ func (s *Server) handleLimits(w http.ResponseWriter, r *http.Request, who caller
 		blocked = list.Len()
 	}
 	if list := s.control.Addresses(); list != nil {
-		addresses = len(*list)
+		addresses = list.Len()
 	}
 	auditBytes, auditBytesLimit, files, auditFilesLimit := s.audit.Usage()
 	archive, _ := s.audit.Archive()

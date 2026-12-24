@@ -52,12 +52,12 @@ func Canonical(p Policy) (Policy, error) {
 	out.Operations = make([]Operation, len(p.Operations))
 	for i, op := range p.Operations {
 		var err error
-		if op.Headers, err = canonicalSchema(op.Headers); err != nil {
+		if op.Headers, err = CanonicalSchema(op.Headers); err != nil {
 			return Policy{}, err
 		}
 		if op.Body != nil {
 			body := *op.Body
-			if body.Schema, err = canonicalSchema(body.Schema); err != nil {
+			if body.Schema, err = CanonicalSchema(body.Schema); err != nil {
 				return Policy{}, err
 			}
 			op.Body = &body
@@ -139,9 +139,9 @@ func methodRank(method string) int {
 	return len(order)
 }
 
-// canonicalSchema re-encodes a schema with sorted members and sorted
+// CanonicalSchema re-encodes a schema with sorted members and sorted
 // "required" lists; both orders carry no meaning in JSON Schema.
-func canonicalSchema(raw json.RawMessage) (json.RawMessage, error) {
+func CanonicalSchema(raw json.RawMessage) (json.RawMessage, error) {
 	if raw == nil {
 		return nil, nil
 	}

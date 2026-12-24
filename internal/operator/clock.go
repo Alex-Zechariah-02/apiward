@@ -37,7 +37,7 @@ func runRecoverClock(o *operatorContext) (code int, err error) {
 		return 1, err
 	}
 
-	baseID := fmt.Sprintf("operator-clock-reset:%d", now.UnixMilli())
+	baseID := store.IDClock.ID(now.UnixMilli())
 	if err := o.record(audit.Event{Kind: audit.TransitionIntent, Transition: baseID, Target: store.ResetTarget}); err != nil {
 		return 1, err
 	}

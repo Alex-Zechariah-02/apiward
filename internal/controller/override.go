@@ -4,10 +4,8 @@ package controller
 
 import (
 	"cmp"
-	"log/slog"
 	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
@@ -92,21 +90,24 @@ func (r OverrideRequest) check() (store.Override, error) {
 // changes or removes another operation whose target matches or lies inside
 // the override's operation's target: such an operation takes requests from
 // that target, or gives them back, so the override would no longer govern
-// the requests it was created for.
-func overrideConflict(before, after policy.Policy, overrides []store.Override) *store.Override {
-	if canonical, err := policy.Canonical(before); err == nil {
-		before = canonical
-	} else {
-		slog.Warn("canonicalizing policy for override check failed", "error", err)
+// the requests it was created for. It fails when either policy has no
+// canonical form.
+func overrideConflict(before, after policy.Policy, overrides []store.Override) (*store.Override, error) {
+	before, err := policy.Canonical(before)
+	if err != nil {
+		return nil, err
 	}
-	if canonical, err := policy.Canonical(after); err == nil {
-		after = canonical
-	} else {
-		slog.Warn("canonicalizing policy for override check failed", "error", err)
+	after, err = policy.Canonical(after)
+	if err != nil {
+		return nil, err
+	}
+	changes, err := compile.PolicyChanges(before, after)
+	if err != nil {
+		return nil, err
 	}
 	changed := map[string]bool{}
 	var movedTargets []string
-	for _, c := range compile.PolicyChanges(before, after) {
+	for _, c := range changes {
 		changed[policy.Target(c.Control, c.Target)] = true
 		if c.Control != store.ControlOperation {
 			continue
@@ -132,20 +133,20 @@ func overrideConflict(before, after policy.Policy, overrides []store.Override) *
 	for _, o := range ordered {
 		for _, target := range o.Dependencies() {
 			if changed[target] {
-				return &o
+				return &o, nil
 			}
 		}
 		governed, found := findOperation(before, o.Operation)
 		if !found {
-			return &o
+			return &o, nil
 		}
 		for _, target := range movedTargets {
-			if narrows(governed.Target, target) {
-				return &o
+			if compile.Narrows(governed.Target, target) {
+				return &o, nil
 			}
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 func findOperation(p policy.Policy, id string) (policy.Operation, bool) {
@@ -154,19 +155,4 @@ func findOperation(p policy.Policy, id string) (policy.Operation, bool) {
 		return policy.Operation{}, false
 	}
 	return p.Operations[index], true
-}
-
-// narrows reports whether an operation at target other can take requests
-// from one at target governed: either on the exact same target (such as a
-// conditioned sibling) or on a more specific target beneath a prefix target.
-func narrows(governed, other string) bool {
-	if other == governed {
-		return true
-	}
-	prefix, isPrefix := strings.CutSuffix(governed, "*")
-	if !isPrefix {
-		return false
-	}
-	path := strings.TrimSuffix(other, "*")
-	return strings.HasPrefix(path, prefix) && len(path) > len(prefix)
 }

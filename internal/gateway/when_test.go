@@ -5,6 +5,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // variant adds a copy of the operation at index i of threeAPIPolicy with the
@@ -50,7 +52,7 @@ func TestWhenCompile(t *testing.T) {
 			variant(p, 0, "orders.v2", v2).Rate = nil
 		}, "CONDITION_WEAKER"},
 		"body where the sibling refuses one": {func(p *policy.Policy) {
-			variant(p, 0, "orders.v2", v2).Body = gatewaytest.JSONBody(1024, gatewaytest.AnyObject)
+			variant(p, 0, "orders.v2", v2).Body = storetest.JSONBody(1024, storetest.AnyObject)
 		}, "CONDITION_WEAKER"},
 		"allowed where the sibling is denied": {func(p *policy.Policy) {
 			variant(p, 5, "reports.v2", v2).Access = "allow"
@@ -68,6 +70,27 @@ func TestWhenCompile(t *testing.T) {
 		err := compileErr(p)
 		if invalid, ok := errors.AsType[*policy.PolicyError](err); !ok || invalid.Code != tc.code {
 			t.Errorf("%s: %v, want %s", name, err, tc.code)
+		}
+	}
+
+	// Schemas that differ only in an order without meaning are one schema; any
+	// other difference in the variant's is refused.
+	const (
+		schema    = `{"type":"object","additionalProperties":true,"required":["A","B"],"properties":{"A":{"type":"string"},"B":{"type":"string"}}}`
+		reordered = `{"properties":{"B":{"type":"string"},"A":{"type":"string"}},"required":["B","A"],"additionalProperties":true,"type":"object"}`
+		different = `{"type":"object","additionalProperties":true,"required":["A"],"properties":{"A":{"type":"string"},"B":{"type":"string"}}}`
+	)
+	for name, set := range map[string]func(op *policy.Operation, schema string){
+		"body":    func(op *policy.Operation, schema string) { op.Body = storetest.JSONBody(1024, schema) },
+		"headers": func(op *policy.Operation, schema string) { op.Headers = json.RawMessage(schema) },
+	} {
+		for _, tc := range []struct{ schema, code string }{{reordered, ""}, {different, "CONDITION_WEAKER"}} {
+			p := threeAPIPolicy()
+			set(&p.Operations[0], schema)
+			set(variant(&p, 0, "orders.v2", v2), tc.schema)
+			if got := errorCode(compileErr(p)); got != tc.code {
+				t.Errorf("%s schema %s: %q, want %q", name, tc.schema, got, tc.code)
+			}
 		}
 	}
 

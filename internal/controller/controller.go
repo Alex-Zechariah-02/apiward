@@ -38,11 +38,6 @@ const (
 	// stateStopping is published when the stop begins, stateStopped after it.
 	stateStopping = "stopping"
 	stateStopped  = "stopped"
-	// Unavailable states set in more than one place; see retryable.
-	stateStore      = "store_unavailable"
-	StateReconcile  = "audit_reconcile_failed"
-	stateClock      = "clock_regression"
-	stateIncomplete = "transition_incomplete"
 )
 
 // Config is the controller's configuration. Zero limits take their defaults.

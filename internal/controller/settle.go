@@ -64,7 +64,7 @@ func dueAt(a store.Authority, now time.Time, scope settlement) due {
 			continue
 		}
 		t := store.TransitionRecord{
-			ID:       fmt.Sprintf("auto-expire:%d", o.ID),
+			ID:       store.IDExpiry.ID(o.ID),
 			Kind:     store.KindExpire,
 			Actor:    "controller",
 			Target:   fmt.Sprintf("override %d", o.ID),
@@ -76,7 +76,7 @@ func dueAt(a store.Authority, now time.Time, scope settlement) due {
 	slices.SortStableFunc(d.ended, func(x, y expiry) int { return x.override.ExpiresAt.Compare(y.override.ExpiresAt) })
 	if scope == withProvisional && a.Provisional != 0 && !now.Before(a.Deadline) {
 		d.timeout = &store.TransitionRecord{
-			ID:        fmt.Sprintf("auto-rollback:%d", a.Provisional),
+			ID:        store.IDTimeout.ID(a.Provisional),
 			Kind:      store.KindTimeout,
 			Actor:     "controller",
 			Target:    store.Target(store.TargetRevision, a.Provisional),
@@ -247,7 +247,7 @@ func (c *Controller) finishDue(ctx context.Context, a store.Authority, d due, g 
 	t := *d.timeout
 	t.Revision, t.Candidate = a.Confirmed, a.Candidate
 	c.generations.record(t.ID, g.ID())
-	activation := &store.ActivationRecord{Revision: a.Provisional, RollbackTarget: a.Confirmed, Disposition: store.DispositionTimedOut, Resolution: t.ID}
+	activation := &store.ActivationRecord{Revision: a.Provisional, RollbackTarget: a.Confirmed, Disposition: store.Disposition(t.Kind), Resolution: t.ID}
 	result := committedReceipt(t, activation, nil, g.ID())
 	event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Revision: a.Confirmed, Generation: g.ID(),
 		Candidate: a.Candidate, Provisional: a.Provisional, RollbackTarget: a.Confirmed, Deadline: a.Deadline.UTC()}

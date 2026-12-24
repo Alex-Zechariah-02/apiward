@@ -262,7 +262,7 @@ func compileControls(op policy.Operation, i int, r *Rule, schemas schemaSet) err
 		if op.Body.MaxBytes <= 0 || op.Body.MaxBytes > policy.MaxBodyLimit {
 			return policy.Invalid(policy.CodeInvalidValue, "operations[%d].body.max_bytes", i)
 		}
-		schema, _, err := schemas.compile(op.Body.Schema, SchemaBody, fmt.Sprintf("operations[%d].body.schema", i))
+		schema, err := schemas.compile(op.Body.Schema, SchemaBody, fmt.Sprintf("operations[%d].body.schema", i))
 		if err != nil {
 			return err
 		}

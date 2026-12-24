@@ -53,14 +53,21 @@ func inflate(t *testing.T, name string) {
 	}
 }
 
-// TestEmbeddedAssetsHaveTypes proves the gateway serves every asset the build
-// holds: each one, plain or as its gzip copy, has a content type in Type. A
+// hashed is an asset the gateway can serve as immutable: a flat file under
+// assets/ whose name ends with the build's 8-character content hash.
+var hashed = regexp.MustCompile(`^assets/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+(\.gz)?$`)
+
+// TestEmbeddedAssetsHaveTypes proves the gateway serves every file the build
+// holds: beside the page there are only assets, and each one, plain or as its gzip copy, has a content type in Type. A
 // script or style sheet is embedded only as a gzip copy that inflates.
 func TestEmbeddedAssetsHaveTypes(t *testing.T) {
 	found := 0
-	err := fs.WalkDir(Files, "assets", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || !entry.Type().IsRegular() {
+	err := fs.WalkDir(Files, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() || name == "index.html" {
 			return err
+		}
+		if !hashed.MatchString(name) {
+			t.Errorf("%s: not a flat asset named after its content", name)
 		}
 		found++
 		if Type(path.Ext(strings.TrimSuffix(name, ".gz"))) == "" {

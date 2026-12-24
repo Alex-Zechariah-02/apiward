@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -112,9 +113,10 @@ func BenchmarkPreflight(b *testing.B) {
 func BenchmarkAddressAllowed(b *testing.B) {
 	g := benchGeneration(b)
 	_, rule := g.Match("/b/items/42", http.MethodGet, Inbound{Header: http.Header{}})
+	addr := netip.MustParseAddr("10.255.3.4")
 	b.ReportAllocs()
 	for b.Loop() {
-		if !rule.AddressAllowed("10.255.3.4") {
+		if !rule.Admits(addr) {
 			b.Fatal("refused")
 		}
 	}

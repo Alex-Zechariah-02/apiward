@@ -19,6 +19,9 @@ import (
 
 var ErrCursorGone = errors.New("the file the search stopped in is no longer present")
 
+// errRecord is a complete record that does not decode or has no time.
+var errRecord = errors.New("the security log holds a damaged record")
+
 // Search reads the files, by path, newest first from start, at most
 // scan bytes, until limit records match. Only the final record of each
 // request (request.rejected, request.forwarded or request.outcome_unknown)
@@ -224,8 +227,8 @@ func securityLogRecord(line []byte, query Query, result *Result) (RequestView, b
 // RecentRecord finds the first complete record that starts at or after span
 // bytes before the file's logical end (audit.End). It returns the bytes from
 // that record to the end and the record's time; zero time when the file holds
-// less than span or no complete, decodable record starts there. Besides
-// audit.End's search, it reads at most two records.
+// less than span or no complete record starts there, and errRecord when that
+// record is damaged. Besides audit.End's search, it reads at most two records.
 func RecentRecord(path string, span int64) (size int64, at time.Time, err error) {
 	file, err := audit.OpenLog(path)
 	if err != nil {
@@ -255,8 +258,8 @@ func RecentRecord(path string, span int64) (size int64, at time.Time, err error)
 		return 0, time.Time{}, ignoreEOF(err) // the line is still being written
 	}
 	var record headRecord
-	if json.Unmarshal(line[:len(line)-1], &record) != nil {
-		return 0, time.Time{}, nil
+	if json.Unmarshal(line[:len(line)-1], &record) != nil || record.Time.IsZero() {
+		return 0, time.Time{}, errRecord
 	}
 	return end - start, record.Time, nil
 }

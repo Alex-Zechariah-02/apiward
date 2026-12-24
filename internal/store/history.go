@@ -11,29 +11,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/Alex-Zechariah-02/apiward/internal/policy"
-	"github.com/Alex-Zechariah-02/apiward/module"
 )
-
-// Policy returns stored revision id decoded within limits and the default
-// module registry; a missing revision is an error.
-func (s *DB) Policy(ctx context.Context, id int64, limits policy.Limits) (policy.Policy, error) {
-	return s.PolicyWith(ctx, id, limits, nil)
-}
-
-// PolicyWith returns stored revision id decoded within limits and modules; a
-// missing revision is an error.
-func (s *DB) PolicyWith(ctx context.Context, id int64, limits policy.Limits, modules *module.Registry) (policy.Policy, error) {
-	r, found, err := s.Revision(ctx, id)
-	if err == nil && !found {
-		err = fmt.Errorf("revision %d missing", id)
-	}
-	if err != nil {
-		return policy.Policy{}, err
-	}
-	return policy.DecodePolicyWith(r.Document, limits, modules)
-}
 
 func (s *DB) Revision(ctx context.Context, id int64) (RevisionInfo, bool, error) {
 	var r RevisionInfo

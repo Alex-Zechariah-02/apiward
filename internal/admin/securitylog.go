@@ -91,8 +91,6 @@ func (s *Server) handleSecurityLog(w http.ResponseWriter, r *http.Request, who c
 	defer s.scanDone()
 	result, err := monitor.SearchLog(r.Context(), s.audit.Path(), s.audit.ArchivePath(), start, query, limit, scan)
 	switch {
-	case r.Context().Err() != nil:
-		return // the client has gone
 	case errors.Is(err, monitor.ErrCursorGone):
 		adminError(w, http.StatusGone, "cursor_gone", "after")
 		return

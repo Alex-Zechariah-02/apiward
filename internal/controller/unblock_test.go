@@ -43,7 +43,8 @@ func TestUnblockPrecondition(t *testing.T) {
 					if body, code := c.BlockAddress(ctx, record, entry); code != http.StatusOK {
 						t.Fatalf("block range %d: %s", code, body)
 					}
-					return checked(store.BlockTag((*c.Addresses())[target]))
+					stored, _ := c.Addresses().Find(target)
+					return checked(store.BlockTag(stored))
 				}
 				if body, code := c.Block(ctx, record, reason); code != http.StatusOK {
 					t.Fatalf("block subject %d: %s", code, body)

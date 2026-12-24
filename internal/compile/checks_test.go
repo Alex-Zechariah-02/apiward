@@ -7,6 +7,7 @@ package compile
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -150,6 +151,41 @@ func TestDecideRefusals(t *testing.T) {
 		a := g.Decide(q, func() bool { return tc.blocked })
 		if a.Allowed != tc.allowed || a.Check != tc.check || a.Code != tc.code {
 			t.Errorf("%s: allowed %v at %q with %q, want %v at %q with %q", tc.name, a.Allowed, a.Check, a.Code, tc.allowed, tc.check, tc.code)
+		}
+	}
+}
+
+// A request refused by both its address and its access is refused for the
+// address, the first check of the request order.
+func TestEnterChecksAddressFirst(t *testing.T) {
+	t.Parallel()
+	g, err := Compile(policy.Policy{
+		SchemaVersion: policy.LatestSchemaVersion, Profile: policy.ProfileCore,
+		Upstreams: []policy.Upstream{{ID: "u", Dial: "127.0.0.1:9"}},
+		APIs:      []policy.API{{ID: "a", Upstream: "u", AllowAddresses: []string{"10.0.0.0/8"}}},
+		Operations: []policy.Operation{
+			{ID: "open", API: "a", Method: "GET", Target: "/open", Access: "allow", Auth: "none"},
+			{ID: "shut", API: "a", Method: "GET", Target: "/shut", Access: "deny", Auth: "none"},
+		},
+	}, 1, time.Time{}, policy.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inside, outside := netip.MustParseAddr("10.1.2.3"), netip.MustParseAddr("192.0.2.1")
+	for _, tc := range []struct {
+		path string
+		addr netip.Addr
+		want Code
+	}{
+		{"/open", inside, CodeNone},
+		{"/open", outside, CodeAddress},
+		{"/open", netip.Addr{}, CodeAddress},
+		{"/shut", inside, CodeForbidden},
+		{"/shut", outside, CodeAddress},
+	} {
+		_, rule, _ := g.Route(tc.path, "GET", Inbound{})
+		if got := rule.Enter(tc.addr); got != tc.want {
+			t.Errorf("%s from %v: %q, want %q", tc.path, tc.addr, got, tc.want)
 		}
 	}
 }

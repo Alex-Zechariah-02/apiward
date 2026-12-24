@@ -158,12 +158,29 @@ func (g *Generation) lookup(path string) *target {
 		}
 	}
 	for _, candidate := range g.prefixes {
-		rest, ok := strings.CutPrefix(path, candidate.prefix)
-		if ok && rest != "" {
+		if covers(candidate.prefix, path) {
 			return candidate
 		}
 	}
 	return nil
+}
+
+// covers reports whether a prefix target with this prefix matches path: the
+// prefix itself is no match.
+func covers(prefix, path string) bool {
+	rest, ok := strings.CutPrefix(path, prefix)
+	return ok && rest != ""
+}
+
+// Narrows reports whether an operation at target other can take requests
+// from one at target governed: either on the exact same target (such as a
+// conditioned sibling) or on a more specific target beneath a prefix target.
+func Narrows(governed, other string) bool {
+	if other == governed {
+		return true
+	}
+	prefix, _ := parseTarget(governed)
+	return prefix != "" && covers(prefix, strings.TrimSuffix(other, "*"))
 }
 
 // Authorise retains only declared roles from already verified claims. Unknown

@@ -31,7 +31,7 @@ func (s *Server) handleBlockedAddresses(w http.ResponseWriter, r *http.Request, 
 		ETag      string     `json:"etag"`
 	}
 	items := []item{}
-	for _, entry := range *current {
+	for entry := range current.All() {
 		if !entry.Active(now) {
 			continue
 		}
@@ -78,8 +78,7 @@ func (s *Server) handleBlockAddress(w http.ResponseWriter, r *http.Request, who 
 	}
 	if request.ExpiresAt != nil {
 		// The controller checks the window after replay, so a retry keeps its answer.
-		at := request.ExpiresAt.UTC().Truncate(time.Millisecond)
-		request.ExpiresAt = &at
+		request.ExpiresAt = new(store.Instant(*request.ExpiresAt))
 	}
 	t, ok := s.transition(w, r, who, key, store.KindAddressBlock, prefix.String(), sql.NullInt64{}, request)
 	if !ok {

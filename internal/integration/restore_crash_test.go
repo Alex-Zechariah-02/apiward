@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"database/sql"
 	"errors"
 	"io/fs"
 	"net/http"
@@ -181,5 +182,44 @@ func TestRestoreSurvivesCrash(t *testing.T) {
 				t.Fatalf("stat the staging file: %v", err)
 			}
 		})
+	}
+}
+
+// A restore whose outcome event was written but whose audit receipt was not
+// gets the receipt at the next start, and no second outcome event.
+func TestRestoreReceiptRecordedOnce(t *testing.T) {
+	t.Parallel()
+	e := gatewaytest.NewEnv(t)
+	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
+	older := filepath.Join(e.Dir, "older.db")
+	writeBackup(e, older)
+	if out, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, "restore", "--backup", older); code != 0 {
+		t.Fatalf("restore exited %d: %s", code, out)
+	}
+	// The state a failed receipt step leaves.
+	db, err := sql.Open("sqlite", store.DatabaseURI(e.Database))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, `UPDATE transition SET audited_at = NULL WHERE kind = 'operator.restore'`)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	id := gatewaytest.QueryString(t, e.Database, `SELECT id FROM transition WHERE kind = 'operator.restore' AND audited_at IS NULL`)
+
+	e.Start(gatewaytest.Binaries.Plain)
+	events := e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "controller.unavailable") > 0 })
+	e.Stop()
+	var outcomes []any
+	for _, ev := range events {
+		if ev["transition"] == id && ev["kind"] != "transition.intent" {
+			outcomes = append(outcomes, ev)
+		}
+	}
+	if len(outcomes) != 1 {
+		t.Fatalf("outcome events of %s: %v, want the restore's own only", id, outcomes)
+	}
+	if n := gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM transition WHERE id = ? AND audited_at IS NOT NULL`, id); n != 1 {
+		t.Fatalf("the restore %s still has no audit receipt", id)
 	}
 }

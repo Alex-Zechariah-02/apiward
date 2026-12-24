@@ -43,7 +43,7 @@ func (s *DB) ResetClock(ctx context.Context, baseID, actor string, a Authority, 
 			Digest:   "operator",
 			Revision: a.Confirmed,
 		}
-		if err := resolveProvisional(ctx, tx, pt, a, DispositionTimedOut, now); err != nil {
+		if err := resolveProvisional(ctx, tx, pt, a, now); err != nil {
 			return nil, err
 		}
 		ended = append(ended, pt.ID)

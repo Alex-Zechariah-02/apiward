@@ -111,7 +111,7 @@ What the gateway records, when a record is waited for, and how to read the log. 
 - Searches and exports read the files one at a time and stop when the client leaves.
 - An answer is `complete` when no page follows, `files_missing` is empty and the gateway could list the archive folder.
 - While the archive folder cannot be listed, `files_missing` names the newest file that the search could not reach, also when that file was evicted; it stays empty when no readable record names one.
-- `GET /admin/alerts` reads the active file's last 1 MiB for its write rate; `GET /admin/advice` reads tracked permission use from the database instead of scanning log files.
+- `GET /admin/alerts` reads the active file's last 1 MiB for its write rate (a damaged record there gives no rate and counts as a `log` failure); `GET /admin/advice` reads tracked permission use from the database instead of scanning log files.
 - The Dashboard's Security Log page uses these endpoints; its live views read the gateway's memory, not the files.
 - `gateway_audit_bytes` and `gateway_audit_budget_bytes` on the metrics listener show how full the log is.
 - `gateway_key_reload_failures_total` counts key reloads refused because the keys or the settings beside them were invalid.

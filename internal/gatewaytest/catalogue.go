@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 	fixture "github.com/Alex-Zechariah-02/apiward/internal/testfixture"
 )
 
@@ -31,7 +32,7 @@ const (
 // is wide enough that no catalogue replay reaches it; rate tests use their
 // own, tighter rules.
 func fixtureRate() *policy.RateRule {
-	return &policy.RateRule{Algorithm: "sliding-window", Count: 100, WindowSeconds: 60, Key: "subject"}
+	return storetest.Rate(100, 60)
 }
 
 // FixturePolicy is the gateway policy for the three fixtures. It is written
@@ -56,11 +57,11 @@ func FixturePolicy(fixtures map[string]*FixtureProcess) policy.Policy {
 			{ID: "orders.get", API: "orders", Method: "GET", Target: "/orders/*", Access: "allow", Auth: "required", Rate: fixtureRate()},
 			{ID: "orders.create", API: "orders", Method: "POST", Target: "/orders", Access: "allow", Auth: "required",
 				// 1024 bytes bounds both fixture writes; their bodies hold a few short fields.
-				Body: JSONBody(1024, OrdersCreateSchema), Rate: fixtureRate()},
+				Body: storetest.JSONBody(1024, OrdersCreateSchema), Rate: fixtureRate()},
 			{ID: "inventory.health", API: "inventory", Method: "GET", Target: "/inventory/health", Access: "allow", Auth: "none"},
 			{ID: "inventory.get", API: "inventory", Method: "GET", Target: "/inventory/items/*", Access: "allow", Auth: "required", Rate: fixtureRate()},
 			{ID: "inventory.adjust", API: "inventory", Method: "PATCH", Target: "/inventory/items/*", Access: "allow", Auth: "required",
-				Body: JSONBody(1024, InventoryAdjustSchema), Rate: fixtureRate()},
+				Body: storetest.JSONBody(1024, InventoryAdjustSchema), Rate: fixtureRate()},
 			{ID: "reports.sales", API: "reports", Method: "GET", Target: "/reports/sales", Access: "allow", Auth: "required", Rate: fixtureRate()},
 			{ID: "reports.summary", API: "reports", Method: "GET", Target: "/reports/summary", Access: "allow", Auth: "required", Rate: fixtureRate()},
 		},

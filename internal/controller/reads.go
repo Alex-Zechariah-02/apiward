@@ -123,7 +123,7 @@ func (c *Controller) Gauges() []monitor.Gauge {
 	}
 	var addresses int64
 	if snapshot := c.addresses.Load(); snapshot != nil {
-		addresses = int64(len(snapshot.list))
+		addresses = int64(snapshot.list.Len())
 	}
 	used, budget := c.audit.Budget()
 	gauges := []monitor.Gauge{

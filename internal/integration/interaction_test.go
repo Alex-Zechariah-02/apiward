@@ -14,6 +14,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // These tests cover temporary overrides together with confirmed policy
@@ -39,14 +40,14 @@ func TestCandidateAgainstActiveOverrides(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	basePolicy := e.ProtectedPolicy()
-	basePolicy.Operations[0].Rate = gatewaytest.Rate(4, 60) // read-a
+	basePolicy.Operations[0].Rate = storetest.Rate(4, 60) // read-a
 	gatewaytest.Seed(t, e.Database, basePolicy, gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 
 	// Staged before any override exists: grants READER the write permanently.
 	grantCandidate := e.CpaCandidate()
-	grantCandidate.Operations[0].Rate = gatewaytest.Rate(4, 60)
+	grantCandidate.Operations[0].Rate = storetest.Rate(4, 60)
 	code, early, body := e.Stage(harness, grantCandidate, `"r1"`, "stage-before-override")
 	if code != http.StatusCreated {
 		t.Fatalf("staging: %d %s", code, body)
@@ -65,13 +66,13 @@ func TestCandidateAgainstActiveOverrides(t *testing.T) {
 		holder int64
 	}{grantCandidate, grant.Override}
 	newCount := e.ProtectedPolicy()
-	newCount.Operations[0].Rate = gatewaytest.Rate(6, 60)
+	newCount.Operations[0].Rate = storetest.Rate(6, 60)
 	refused["rate count of an overridden rule"] = struct {
 		policy policy.Policy
 		holder int64
 	}{newCount, raise.Override}
 	noReader := e.ProtectedPolicy()
-	noReader.Operations[0].Rate = gatewaytest.Rate(4, 60)
+	noReader.Operations[0].Rate = storetest.Rate(4, 60)
 	noReader.Roles = []policy.Role{{ID: "WRITER"}}
 	noReader.Permits = slices.DeleteFunc(noReader.Permits, func(p policy.Permit) bool { return p.Role == "READER" })
 	refused["role an override grants removed"] = struct {
@@ -79,14 +80,14 @@ func TestCandidateAgainstActiveOverrides(t *testing.T) {
 		holder int64
 	}{noReader, grant.Override}
 	narrower := e.ProtectedPolicy()
-	narrower.Operations[0].Rate = gatewaytest.Rate(4, 60)
+	narrower.Operations[0].Rate = storetest.Rate(4, 60)
 	narrower.Operations = append(narrower.Operations, policy.Operation{ID: "special-a", API: "a", Method: "GET", Target: "/a/special", Access: "allow", Auth: "none"})
 	refused["more specific route inside an overridden prefix"] = struct {
 		policy policy.Policy
 		holder int64
 	}{narrower, raise.Override}
 	reRouted := e.ProtectedPolicy()
-	reRouted.Operations[0].Rate = gatewaytest.Rate(4, 60)
+	reRouted.Operations[0].Rate = storetest.Rate(4, 60)
 	reRouted.Operations[3].Target = "/bee/*"
 	refused["contained operation moved"] = struct {
 		policy policy.Policy

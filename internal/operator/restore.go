@@ -74,7 +74,7 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 
 	now := time.Now()
 	episode := randomHex(16)
-	t := store.TransitionRecord{ID: "operator:restore:" + episode, Kind: store.KindRestore, Actor: o.actor, Target: filepath.Base(backup), Digest: manifest.SHA256}
+	t := store.TransitionRecord{ID: store.IDRestore.ID(episode), Kind: store.KindRestore, Actor: o.actor, Target: filepath.Base(backup), Digest: manifest.SHA256}
 	if err := o.record(audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, File: filepath.Base(backup)}); err != nil {
 		return 1, err
 	}
@@ -83,37 +83,14 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 	}
 	fault.CrashPoint("restore-before-promote")
 
-	retired := ""
-	liveDir := filepath.Dir(live)
-	if err := o.ctx.Err(); err != nil {
-		return 1, o.recordFailed(t.ID, filepath.Base(backup), err)
-	}
-	_, err = os.Stat(live)
-	switch {
-	case err == nil:
-		retired = fmt.Sprintf("%s.replaced-%s-%s", live, now.UTC().Format("20060102T150405Z"), randomHex(4))
-		if err := filecheck.Rename(live, retired); err != nil {
-			return 1, o.recordFailed(t.ID, filepath.Base(backup), err)
-		}
-		// Keep the retired name durable before promoting staging over live.
-		if err := filecheck.SyncDir(liveDir); err != nil {
-			err = errors.Join(err, filecheck.Rename(retired, live), filecheck.SyncDir(liveDir))
-			return 1, o.recordFailed(t.ID, filepath.Base(backup), err)
-		}
-	case !errors.Is(err, fs.ErrNotExist):
-		return 1, o.recordFailed(t.ID, filepath.Base(backup), fmt.Errorf("inspecting the live database: %w", err))
-	}
-	fault.CrashPoint("restore-after-retire")
-	if err := filecheck.Rename(staging, live); err != nil {
-		if retired != "" {
-			err = errors.Join(err, filecheck.Rename(retired, live), filecheck.SyncDir(liveDir))
-		}
+	retired, err := promote(o.ctx, staging, live, now)
+	if err != nil {
 		return 1, o.recordFailed(t.ID, filepath.Base(backup), err)
 	}
 	// The renamed names must be durable before the restore is recorded done.
 	// Promotion has already replaced live; do not record transition.failed,
 	// which would contradict startup reconciliation of the promoted database.
-	if err := filecheck.SyncDir(liveDir); err != nil {
+	if err := filecheck.SyncDir(filepath.Dir(live)); err != nil {
 		return 1, fmt.Errorf("syncing the live database directory after promotion: %w", err)
 	}
 	fault.CrashPoint("restore-after-promote")
@@ -140,6 +117,38 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 	}
 	fmt.Println("next: enrol an administrator, then confirm a deny-all recovery base")
 	return 0, nil
+}
+
+// promote renames staging over live, unless ctx has ended, and returns the
+// name the replaced database is kept as, "" when there was none. On an error
+// the live database is back under its own name.
+func promote(ctx context.Context, staging, live string, now time.Time) (retired string, err error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	liveDir := filepath.Dir(live)
+	_, err = os.Stat(live)
+	switch {
+	case err == nil:
+		retired = fmt.Sprintf("%s.replaced-%s-%s", live, now.UTC().Format("20060102T150405Z"), randomHex(4))
+		if err := filecheck.Rename(live, retired); err != nil {
+			return "", err
+		}
+		// Keep the retired name durable before promoting staging over live.
+		if err := filecheck.SyncDir(liveDir); err != nil {
+			return "", errors.Join(err, filecheck.Rename(retired, live), filecheck.SyncDir(liveDir))
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return "", fmt.Errorf("inspecting the live database: %w", err)
+	}
+	fault.CrashPoint("restore-after-retire")
+	if err := filecheck.Rename(staging, live); err != nil {
+		if retired != "" {
+			err = errors.Join(err, filecheck.Rename(retired, live), filecheck.SyncDir(liveDir))
+		}
+		return "", err
+	}
+	return retired, nil
 }
 
 // copyDatabase copies a database file through SQLite into a new file.

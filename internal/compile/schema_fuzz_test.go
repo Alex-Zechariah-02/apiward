@@ -18,7 +18,7 @@ func FuzzSchemaBody(f *testing.F) {
 	f.Add([]byte(`{"type":"object","properties":{"a":{"type":"string","pattern":"^(a+)+$"}}}`), []byte(`{"a":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab"}`))
 	f.Add([]byte(`{"type":"object","$ref":"#"}`), []byte(`{}`))
 	f.Fuzz(func(t *testing.T, schema, body []byte) {
-		compiled, _, err := CompileSchema(json.RawMessage(schema), SchemaBody, "body")
+		compiled, err := CompileSchema(json.RawMessage(schema), SchemaBody, "body")
 		if err != nil {
 			return
 		}

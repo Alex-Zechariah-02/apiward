@@ -57,7 +57,7 @@ func BenchmarkEffectiveGeneration(b *testing.B) {
 	network := closedNetwork(b)
 	b.ReportAllocs()
 	for b.Loop() {
-		unlabelled, err := effectiveGeneration(network, base, 0, time.Time{}, overrides, policy.Limits{})
+		unlabelled, err := effectiveGeneration(network, base, 0, time.Time{}, overrides, policy.Limits{}, nil)
 		if err != nil {
 			b.Fatal(err)
 		}

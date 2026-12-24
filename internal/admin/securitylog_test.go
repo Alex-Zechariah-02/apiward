@@ -3,6 +3,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -102,6 +103,29 @@ func TestBusyLogScanIsCounted(t *testing.T) {
 	}
 	if got := failures(t, c, "busy"); got != "1" {
 		t.Fatalf("busy failures counted: %s", got)
+	}
+}
+
+// A log that cannot be read is counted even when the client left meanwhile.
+func TestSecurityLogFailureCountsAfterClientLeft(t *testing.T) {
+	t.Parallel()
+	c := openController(t)
+	s := testServer(c)
+	if err := c.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	active := s.audit.Path()
+	if err := os.Remove(active); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(active, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	s.handleSecurityLog(httptest.NewRecorder(), httptest.NewRequestWithContext(gone, http.MethodGet, "/admin/security-log", nil), caller{})
+	if got := failures(t, c, "log"); got != "1" {
+		t.Fatalf("log failures counted: %s", got)
 	}
 }
 

@@ -51,7 +51,7 @@ func (c *Controller) Changes() string {
 func (c *Controller) publishAuthority(a store.Authority) *compile.Generation {
 	g, err := authorityGenerationWith(c.Network(), a, a.Overrides, c.config.Limits, c.config.Modules)
 	if err != nil {
-		c.unavailable("policy_invalid", fmt.Sprintf("stored revision %d with overrides %v: %v", a.Revision, overrideIDs(a.Overrides), err))
+		c.unavailable(statePolicy, fmt.Sprintf("stored revision %d with overrides %v: %v", a.Revision, overrideIDs(a.Overrides), err))
 		return nil
 	}
 	c.publishGeneration(g)
@@ -79,7 +79,7 @@ func authorityGenerationWith(network compile.Network, a store.Authority, overrid
 	if a.Provisional != 0 {
 		deadline = a.Deadline
 	}
-	return effectiveGenerationWith(network, p, a.Revision, deadline, overrides, limits, modules)
+	return effectiveGeneration(network, p, a.Revision, deadline, overrides, limits, modules)
 }
 
 func overrideIDs(overrides []store.Override) []int64 {
@@ -90,13 +90,26 @@ func overrideIDs(overrides []store.Override) []int64 {
 	return ids
 }
 
+// StoredPolicy returns the stored revision id decoded within limits and
+// modules (nil: the default set); a missing revision is an error.
+func StoredPolicy(ctx context.Context, reads store.Reads, id int64, limits policy.Limits, modules *module.Registry) (policy.Policy, error) {
+	revision, found, err := reads.Revision(ctx, id)
+	if err == nil && !found {
+		err = fmt.Errorf("revision %d missing", id)
+	}
+	if err != nil {
+		return policy.Policy{}, err
+	}
+	return policy.DecodePolicyWith(revision.Document, limits, modules)
+}
+
 // compileEffective compiles a stored revision with the given overrides.
 func (c *Controller) compileEffective(ctx context.Context, revision int64, deadline time.Time, overrides []store.Override) (*compile.Generation, error) {
-	p, err := c.store.PolicyWith(ctx, revision, c.config.Limits, c.config.Modules)
+	p, err := StoredPolicy(ctx, c.store, revision, c.config.Limits, c.config.Modules)
 	if err != nil {
 		return nil, err
 	}
-	return effectiveGenerationWith(c.Network(), p, revision, deadline, overrides, c.config.Limits, c.config.Modules)
+	return effectiveGeneration(c.Network(), p, revision, deadline, overrides, c.config.Limits, c.config.Modules)
 }
 
 // publish applies a complete proposed policy: compile it with the
@@ -107,7 +120,7 @@ func (c *Controller) compileEffective(ctx context.Context, revision int64, deadl
 func (c *Controller) publish(ctx context.Context, t store.TransitionRecord, policy policy.Policy, change store.RevisionChange, overrides []store.Override, now time.Time) (Outcome, int) {
 	// Compiled before anything is recorded, so a policy that cannot be served
 	// is never committed; the commit then only names its revision.
-	unlabelled, err := effectiveGenerationWith(c.Network(), policy, 0, change.Deadline, overrides, c.config.Limits, c.config.Modules)
+	unlabelled, err := effectiveGeneration(c.Network(), policy, 0, change.Deadline, overrides, c.config.Limits, c.config.Modules)
 	if err != nil {
 		code, field := policyRejection(err)
 		return c.reject(ctx, t, code, field, now)
@@ -236,7 +249,12 @@ func (c *Controller) rejectConflict(ctx context.Context, t store.TransitionRecor
 		result, status := c.storeFailure(t.ID, err)
 		return result, status, true
 	}
-	o := overrideConflict(current, next, a.Overrides)
+	o, err := overrideConflict(current, next, a.Overrides)
+	if err != nil {
+		code, field := policyRejection(err)
+		result, status := c.reject(ctx, t, code, field, now)
+		return result, status, true
+	}
 	if o == nil {
 		return Outcome{}, 0, false
 	}

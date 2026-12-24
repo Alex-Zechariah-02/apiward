@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // usePorts sets the port block of this process for one test and restores
@@ -190,8 +191,8 @@ func TestRevisionArgsRejectsBadJSON(t *testing.T) {
 			{Headers: json.RawMessage(`{`)},
 		},
 	}
-	if _, err := revisionArgs(p); err == nil {
-		t.Fatal("revisionArgs accepted invalid JSON")
+	if _, err := storetest.Revision(p); err == nil {
+		t.Fatal("Revision accepted invalid JSON")
 	}
 }
 

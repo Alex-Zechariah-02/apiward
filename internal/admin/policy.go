@@ -130,15 +130,12 @@ func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request, who call
 }
 
 // writePolicyOutcome returns the receipt with the policy ETag the client
-// needs next: the confirmed revision after a change, the current one after a
-// stale precondition.
-func (s *Server) writePolicyOutcome(w http.ResponseWriter, r *http.Request, outcome controller.Outcome, status int) {
+// needs next: confirmed, the confirmed revision a change leaves, or the
+// current one after a stale precondition.
+func (s *Server) writePolicyOutcome(w http.ResponseWriter, r *http.Request, outcome controller.Outcome, status int, confirmed int64) {
 	switch {
-	case status == http.StatusOK && outcome.Provisional != 0 && outcome.Disposition == "":
-		// An activation leaves the confirmed revision as it was.
-		w.Header().Set("ETag", policyETag(outcome.RollbackTarget))
-	case status == http.StatusOK && outcome.Revision != 0:
-		w.Header().Set("ETag", policyETag(outcome.Revision))
+	case status == http.StatusOK && confirmed != 0:
+		w.Header().Set("ETag", policyETag(confirmed))
 	case status == http.StatusPreconditionFailed:
 		if err := s.staleETag(w, r); err != nil {
 			s.fail(w, r, nil, "unavailable", monitor.FailStore, err)

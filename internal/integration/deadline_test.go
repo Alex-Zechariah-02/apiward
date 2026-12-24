@@ -105,3 +105,33 @@ func TestDeadlineSetWhileClockAhead(t *testing.T) {
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "the rollback after the clock moved back", func() bool { return e.Status().Provisional == 0 })
 	expectEnforced(e, false, baseGeneration)
 }
+
+// A refused override and a refused activation while the wall clock is an hour
+// ahead leave no lead behind: once the clock is set back, a new override
+// lasts its own minute.
+func TestRefusedDeadlineLeavesNoClockLead(t *testing.T) {
+	t.Parallel()
+	e := gatewaytest.NewEnv(t)
+	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
+	offset := filepath.Join(t.TempDir(), "wall-offset")
+	setOffset(t, offset, 0)
+	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_WALL_OFFSET="+offset)
+	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
+	code, staged, body := e.Stage(harness, e.CpaCandidate(), `"r1"`, "clock-refused-stage")
+	if code != http.StatusCreated {
+		t.Fatalf("staging: %d %s", code, body)
+	}
+
+	setOffset(t, offset, time.Hour)
+	if code, _, body := e.CreateOverride(harness, gatewaytest.OperationContainment("read-b", 60), `"r9"`, "clock-refused-override"); code != http.StatusPreconditionFailed {
+		t.Fatalf("override on a stale revision: %d %s", code, body)
+	}
+	if code, _, body := e.Activate(harness, staged.Candidate, 60, `"r9"`, "clock-refused-activate"); code != http.StatusPreconditionFailed {
+		t.Fatalf("activation on a stale revision: %d %s", code, body)
+	}
+	setOffset(t, offset, 0)
+	created := e.MustOverride(harness, gatewaytest.OperationContainment("read-b", 60), `"r1"`, "clock-refused-kept")
+	if left := time.Until(created.Expires); left > 2*time.Minute {
+		t.Fatalf("a 60 s override expires in %v", left.Round(time.Second))
+	}
+}

@@ -65,7 +65,8 @@ func contractList(b *strings.Builder, name, kind string, items []string) {
 // contractText renders the Dashboard's Admin API contract module: the header,
 // the string lists, the number lists, the numbers and the strings, in the
 // order the render table lists them.
-func contractText() string {
+func contractText(t *testing.T) string {
+	t.Helper()
 	methods := []string{}
 	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
 		http.MethodPatch, http.MethodDelete, http.MethodConnect, http.MethodOptions, http.MethodTrace} {
@@ -86,6 +87,8 @@ func contractText() string {
 		name, kind string
 		values     []string
 	}{
+		{"errorCodes", "", errorCodes(t)},
+		{"refusalReasons", "", refusalReasons(t)},
 		{"unstoredReasons", "UnstoredReason", controller.UnstoredReasons()},
 		{"refusals", "Refusal", compile.Codes()},
 		{"limitKeys", "LimitKey", limitKeys()},
@@ -158,7 +161,7 @@ func contractText() string {
 	}
 	for _, row := range []struct{ name, value string }{
 		{"unrouted", policy.Unrouted},
-		{"reconcileState", controller.StateReconcile},
+		{"reconcileState", string(controller.StateReconcile)},
 		{"idPattern", policy.IDPattern()},
 		{"subjectPattern", policy.SubjectPattern()},
 		{"etagPattern", `^"r(\d+)"$`},
@@ -180,7 +183,7 @@ func dashboardSource(t *testing.T, path string) string {
 
 func TestDashboardContract(t *testing.T) {
 	t.Parallel()
-	text := contractText()
+	text := contractText(t)
 	if os.Getenv("APIWARD_UPDATE_CONTRACT") == "1" {
 		path := filepath.Join("..", "..", "dashboard", "src", "shared", "contract.ts")
 		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
@@ -212,7 +215,7 @@ func TestDashboardContract(t *testing.T) {
 
 func TestContractPatterns(t *testing.T) {
 	t.Parallel()
-	text := contractText()
+	text := contractText(t)
 	for _, name := range []string{"idPattern", "subjectPattern", "etagPattern"} {
 		if _, err := regexp.Compile(contractString(t, text, name)); err != nil {
 			t.Fatalf("%s does not compile: %v", name, err)

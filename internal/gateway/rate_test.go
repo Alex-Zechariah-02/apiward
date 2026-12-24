@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
-	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // Rate rules compile only with a supported algorithm and key, a positive
@@ -20,7 +20,7 @@ func TestRateRuleCompilation(t *testing.T) {
 	t.Parallel()
 	p := threeAPIPolicy()
 	const windowSeconds = 60
-	p.Operations[0].Rate = gatewaytest.Rate(10, windowSeconds)
+	p.Operations[0].Rate = storetest.Rate(10, windowSeconds)
 	g, err := compile.Compile(p, 1, time.Time{}, policy.Limits{})
 	if err != nil {
 		t.Fatalf("valid rate rule rejected: %v", err)
@@ -64,7 +64,7 @@ func TestRateRuleCompilation(t *testing.T) {
 
 	// A public operation has no verified subject to count per account.
 	p = threeAPIPolicy()
-	p.Operations[3].Rate = gatewaytest.Rate(10, 60)
+	p.Operations[3].Rate = storetest.Rate(10, 60)
 	err = compileErr(p)
 	policyErr, ok := errors.AsType[*policy.PolicyError](err)
 	if !ok || policyErr.Code != "INVALID_VALUE" || policyErr.Field != "operations[3].rate" {
@@ -73,7 +73,7 @@ func TestRateRuleCompilation(t *testing.T) {
 
 	// A valid rate rule next to an invalid body schema: nothing compiles.
 	p = threeAPIPolicy()
-	p.Operations[0].Rate = gatewaytest.Rate(10, 60)
+	p.Operations[0].Rate = storetest.Rate(10, 60)
 	p.Operations[2].Body.Schema = []byte(`{"type":"object","additionalProperties":true,"$ref":"#"}`)
 	if g, err := compile.Compile(p, 1, time.Time{}, policy.Limits{}); g != nil || errorCode(err) != "UNSUPPORTED_FEATURE" {
 		t.Errorf("valid rate rule with an invalid schema: generation %v error %v", g != nil, err)

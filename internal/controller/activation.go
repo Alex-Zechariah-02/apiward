@@ -42,10 +42,10 @@ func (c *Controller) EstablishBase(ctx context.Context, base BaseKind, actor str
 		return c.storeFailure(kind, err)
 	}
 
-	t := store.TransitionRecord{ID: "genesis:" + a.Installation, Kind: store.KindGenesis, Actor: actor, Target: fmt.Sprintf("candidate %d", candidate)}
+	t := store.TransitionRecord{ID: store.IDGenesis.ID(a.Installation), Kind: store.KindGenesis, Actor: actor, Target: fmt.Sprintf("candidate %d", candidate)}
 	requiredMode := store.ModeBootstrap
 	if kind == store.KindRecovery {
-		t.ID, t.Kind = "recovery:"+a.Episode, store.KindRecovery
+		t.ID, t.Kind = store.IDRecovery.ID(a.Episode), store.KindRecovery
 		requiredMode = store.ModeRecovery
 	}
 	if t.Digest, err = store.Digest(t.Kind, t.Target, sql.NullInt64{}, checksum); err != nil {
@@ -158,13 +158,13 @@ func (c *Controller) Activate(ctx context.Context, t store.TransitionRecord, can
 	return result, status
 }
 
-// Resolve confirms or rolls back the current provisional base on an
-// administrator's explicit request. The request names the provisional
+// Resolve confirms or rolls back the current provisional base, as t's kind
+// says, on an administrator's explicit request. The request names the provisional
 // revision it means and the confirmed revision it was prepared against; a
 // request for any other state is refused. At or after the deadline neither is
 // possible: the request is refused and the automatic rollback runs instead,
 // however late its timer is.
-func (c *Controller) Resolve(ctx context.Context, t store.TransitionRecord, provisional int64, disposition string) (Outcome, int) {
+func (c *Controller) Resolve(ctx context.Context, t store.TransitionRecord, provisional int64) (Outcome, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.clock.Now()
@@ -211,5 +211,5 @@ func (c *Controller) Resolve(ctx context.Context, t store.TransitionRecord, prov
 		c.endDue(ctx, a, now, withProvisional)
 		return result, status
 	}
-	return c.endProvisional(ctx, t, a, disposition, now)
+	return c.endProvisional(ctx, t, a, now)
 }

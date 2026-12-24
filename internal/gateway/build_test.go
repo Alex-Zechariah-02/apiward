@@ -58,7 +58,7 @@ func TestVersionCommand(t *testing.T) {
 	code, out := capture(t, &os.Stdout, func() int {
 		return Main([]string{"version"})
 	})
-	if code != 0 || out != admin.VersionText() || !strings.Contains(out, "\nmodule jwt identity ") {
+	if code != 0 || out != admin.VersionTextFor(nil) || !strings.Contains(out, "\nmodule jwt identity ") {
 		t.Fatalf("version: exit %d, output %q", code, out)
 	}
 	if code := Main([]string{"version", "--config", "x"}); code != exitFailed {

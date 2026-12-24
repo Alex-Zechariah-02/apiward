@@ -24,9 +24,9 @@ func (c *Controller) Enrol(ctx context.Context, e store.Enrolment, passwordHash 
 	// uniquely and fit the transition ID cap; a stored hash is 64, so a
 	// shorter one is a damaged row, refused rather than sliced.
 	if len(e.Secret) < 32 {
-		return c.countFailure("enrol:invalid", fmt.Errorf("stored enrolment of %s has a %d-character secret hash", e.Name, len(e.Secret)))
+		return c.countFailure(store.IDEnrol.ID("invalid"), fmt.Errorf("stored enrolment of %s has a %d-character secret hash", e.Name, len(e.Secret)))
 	}
-	t := store.TransitionRecord{ID: "enrol:" + e.Secret[:32], Kind: store.KindEnrol, Actor: e.Name, Target: e.Name, Digest: e.Secret}
+	t := store.TransitionRecord{ID: store.IDEnrol.ID(e.Secret[:32]), Kind: store.KindEnrol, Actor: e.Name, Target: e.Name, Digest: e.Secret}
 	if !c.ready() {
 		return c.unavailableOutcome(t.ID, t.Actor)
 	}
@@ -56,7 +56,7 @@ func (c *Controller) ChangePassword(ctx context.Context, admin store.Administrat
 	defer c.mu.Unlock()
 	now := c.clock.Now()
 	t := store.TransitionRecord{
-		ID:     fmt.Sprintf("password:%s:%d", admin.Name, admin.Credential),
+		ID:     store.IDPassword.ID(admin.Name, admin.Credential),
 		Kind:   store.KindPassword,
 		Actor:  admin.Name,
 		Target: admin.Name,

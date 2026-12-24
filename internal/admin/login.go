@@ -177,8 +177,7 @@ func (s *Server) commitAudit(ctx context.Context, e audit.Event) error {
 	return s.audit.Commit(ctx, e)
 }
 
-// sessionAnswer is the Admin API's view of a signed-in session. Its fields
-// keep the sorted key order the earlier map encoding wrote.
+// sessionAnswer is the Admin API's view of a signed-in session.
 type sessionAnswer struct {
 	CSRF        string    `json:"csrf_token"`
 	Expires     time.Time `json:"expires_at"`

@@ -170,7 +170,7 @@ func (s *DB) CommitExpiries(ctx context.Context, a Authority, expiries []Transit
 		}
 	}
 	if timeout != nil {
-		if err := resolveProvisional(ctx, tx, *timeout, a, DispositionTimedOut, now); err != nil {
+		if err := resolveProvisional(ctx, tx, *timeout, a, now); err != nil {
 			return err
 		}
 	}

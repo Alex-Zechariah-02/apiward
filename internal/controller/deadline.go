@@ -87,7 +87,7 @@ func (c *Controller) expire(g *compile.Generation) {
 	// The generation expired, so a stored deadline must have passed and been
 	// ended above. If none had, runtime and stored state disagree.
 	if c.generation() == g {
-		c.unavailable("deadline_mismatch", fmt.Sprintf("generation %s expired but no stored deadline has passed", g.ID()))
+		c.unavailable(stateDeadline, fmt.Sprintf("generation %s expired but no stored deadline has passed", g.ID()))
 	}
 }
 
@@ -103,15 +103,16 @@ func (c *Controller) prepare(ctx context.Context, now time.Time) (a store.Author
 	return a, true, err
 }
 
-// endProvisional records the final disposition of the provisional base in a
-// and publishes the base that follows it, through the same steps as any
+// endProvisional records the final disposition of the provisional base in a,
+// the one t's kind names, and publishes the base that follows it, through the same steps as any
 // publication: compile the target before anything is committed, record the
 // audit intent, commit, swap, record the receipt and the durable outcome.
 // Confirmation republishes the provisional revision without its deadline.
 // Every other disposition restores the rollback target; if that cannot be
 // completed, the controller stops admitting protected requests rather than
 // keep serving a provisional policy that is being withdrawn.
-func (c *Controller) endProvisional(ctx context.Context, t store.TransitionRecord, a store.Authority, disposition string, now time.Time) (Outcome, int) {
+func (c *Controller) endProvisional(ctx context.Context, t store.TransitionRecord, a store.Authority, now time.Time) (Outcome, int) {
+	disposition := store.Disposition(t.Kind)
 	target := a.Confirmed
 	if disposition == store.DispositionConfirmed {
 		target = a.Provisional
@@ -143,7 +144,7 @@ func (c *Controller) endProvisional(ctx context.Context, t store.TransitionRecor
 	}
 	fault.CrashPoint(stage + "-before-commit")
 	t.Revision = target
-	if err := c.store.CommitResolution(ctx, t, a, disposition, now); err != nil {
+	if err := c.store.CommitResolution(ctx, t, a, now); err != nil {
 		result, status := c.commitFailure(ctx, t.ID, err)
 		return failed("commit failed", result, status)
 	}

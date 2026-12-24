@@ -139,8 +139,11 @@ func TestSignIn(t *testing.T) {
 	t.Run("busy is counted", func(t *testing.T) {
 		c := withPassword(t, password)
 		s := testServer(c)
-		for range maxHashing {
-			s.hashing <- struct{}{}
+		// docs/keys.md: at most 2 passwords are checked at once.
+		for range 2 {
+			if !s.acquireHashing() {
+				t.Fatal("fewer than 2 password checks at once")
+			}
 		}
 		if w := post(s.handleLogin, "/admin/session", login); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "busy") {
 			t.Fatalf("sign-in without a slot: %d %s", w.Code, w.Body)

@@ -18,6 +18,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // Every refusal is decided at its stage, answered with its status, error code
@@ -29,7 +30,7 @@ func TestEnforcementRefusals(t *testing.T) {
 	p := e.ProtectedPolicy()
 	p.Operations = append(p.Operations,
 		policy.Operation{ID: "strict", API: "a", Method: "POST", Target: "/a/strict", Access: "allow", Auth: "required",
-			Body: gatewaytest.JSONBody(1024, `{"type":"object","additionalProperties":true,"required":["n"],"properties":{"n":{"type":"integer"}}}`)},
+			Body: storetest.JSONBody(1024, `{"type":"object","additionalProperties":true,"required":["n"],"properties":{"n":{"type":"integer"}}}`)},
 		policy.Operation{ID: "probe", API: "a", Method: "GET", Target: "/a/probe", Access: "allow", Auth: "none",
 			Headers: json.RawMessage(`{"type":"object","additionalProperties":true,"required":["X-Probe"],"properties":{"X-Probe":{"type":"string","enum":["on"]}}}`)},
 	)
@@ -163,7 +164,7 @@ func TestEnforcementRateLimit(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	p := e.ProtectedPolicy()
-	p.Operations[0].Rate = gatewaytest.Rate(2, 60)
+	p.Operations[0].Rate = storetest.Rate(2, 60)
 	c, _, f := serveEnforcement(e, p, pipeline.Limits{})
 	get := func(subject string) (int, string) {
 		resp, body := e.Exchange(http.MethodGet, "/a/x", "", "", "Authorization", "Bearer "+gatewaytest.Issuer.TokenFor(t, subject))

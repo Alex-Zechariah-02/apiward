@@ -22,6 +22,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // benchOrder is a valid checkout body of about 200 bytes.
@@ -39,7 +40,7 @@ const benchSchema = `{"type":"object","additionalProperties":false,"required":["
 // CUSTOMER, rate-limited per account high enough never to refuse here) and
 // serves a public inventory search, all from the upstream at dial.
 func benchPolicy(dial string) policy.Policy {
-	limit := gatewaytest.Rate(1_000_000, 3600)
+	limit := storetest.Rate(1_000_000, 3600)
 	return policy.Policy{
 		SchemaVersion: policy.SchemaVersion,
 		Profile:       policy.ProfileCore,
@@ -49,7 +50,7 @@ func benchPolicy(dial string) policy.Policy {
 		Operations: []policy.Operation{
 			{ID: "orders.mine", API: "orders", Method: "GET", Target: "/orders/mine", Access: "allow", Auth: "required", Rate: limit},
 			{ID: "orders.create", API: "orders", Method: "POST", Target: "/orders", Access: "allow", Auth: "required", Rate: limit,
-				Body: gatewaytest.JSONBody(4096, benchSchema)},
+				Body: storetest.JSONBody(4096, benchSchema)},
 			{ID: "inventory.search", API: "inventory", Method: "GET", Target: "/inventory/search", Access: "allow", Auth: "none"},
 		},
 		Permits: []policy.Permit{{Role: "CUSTOMER", Operation: "orders.mine"}, {Role: "CUSTOMER", Operation: "orders.create"}},

@@ -17,12 +17,12 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // Concurrent allowed and denied requests while publications move API a
-// between A and B: every admitted request reaches the upstream of the
-// generation it captured, its outcome event names that generation, and no
-// denied request reaches any upstream.
+// between A and B: an admitted request reaches the upstream of the generation
+// that its outcome event names, and a denied request reaches none.
 func TestNativeForwardingUnderConcurrency(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
@@ -127,7 +127,7 @@ func TestNativeForwardingRoutingTable(t *testing.T) {
 		Operations: []policy.Operation{
 			{ID: "reports", API: "reports", Method: "GET", Target: "/reports", Access: "allow", Auth: "none"},
 			{ID: "order", API: "orders", Method: "GET", Target: "/orders/*", Access: "allow", Auth: "none"},
-			{ID: "create", API: "orders", Method: "POST", Target: "/orders", Access: "allow", Auth: "none", Body: gatewaytest.JSONBody(1024, gatewaytest.AnyObject)},
+			{ID: "create", API: "orders", Method: "POST", Target: "/orders", Access: "allow", Auth: "none", Body: storetest.JSONBody(1024, storetest.AnyObject)},
 			{ID: "archive", API: "orders", Method: "DELETE", Target: "/orders/archive", Access: "deny", Auth: "none"},
 		},
 	}
@@ -218,8 +218,8 @@ func TestNativeForwardingRefusalsReachNoUpstream(t *testing.T) {
 	p := e.ProtectedPolicy()
 	p.Operations = append(p.Operations,
 		policy.Operation{ID: "strict", API: "a", Method: "POST", Target: "/a/strict", Access: "allow", Auth: "required",
-			Body: gatewaytest.JSONBody(1024, `{"type":"object","additionalProperties":true,"required":["n"],"properties":{"n":{"type":"integer"}}}`)},
-		policy.Operation{ID: "limited", API: "a", Method: "GET", Target: "/a/limited", Access: "allow", Auth: "required", Rate: gatewaytest.Rate(3, 60)},
+			Body: storetest.JSONBody(1024, `{"type":"object","additionalProperties":true,"required":["n"],"properties":{"n":{"type":"integer"}}}`)},
+		policy.Operation{ID: "limited", API: "a", Method: "GET", Target: "/a/limited", Access: "allow", Auth: "required", Rate: storetest.Rate(3, 60)},
 		policy.Operation{ID: "probe", API: "b", Method: "GET", Target: "/b/probe", Access: "allow", Auth: "none",
 			Headers: json.RawMessage(`{"type":"object","additionalProperties":true,"required":["X-Probe"],"properties":{"X-Probe":{"type":"string","enum":["on"]}}}`)},
 	)

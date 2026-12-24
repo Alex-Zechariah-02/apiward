@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -56,6 +57,33 @@ func TestSchemaComparison(t *testing.T) {
 	var difference *schemaDifference
 	if !errors.Is(err, ErrUnavailable) || !errors.As(err, &difference) || difference.object != "table administrator" {
 		t.Fatalf("a changed constraint: %v", err)
+	}
+}
+
+// The stored lengths are the lengths validation accepts, so a value that
+// passes validation is never refused by the database.
+func TestSchemaBounds(t *testing.T) {
+	t.Parallel()
+	db := memory(t, func(s string) string { return s })
+	for _, tc := range []struct {
+		table, length string
+		want          int
+	}{
+		{"revision", "length(document)", policy.MaxPolicyBytes},
+		{"candidate", "length(document)", policy.MaxPolicyBytes},
+		{"administrator", "length(name)", policy.MaxIDLength},
+		{"enrolment", "length(administrator)", policy.MaxIDLength},
+		{"override", "length(operation)", policy.MaxIDLength},
+		{"override", "length(role)", policy.MaxIDLength},
+		{"blocked_account", "length(subject)", policy.MaxSubjectLength},
+	} {
+		var definition string
+		if err := db.QueryRowContext(t.Context(), "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?", tc.table).Scan(&definition); err != nil {
+			t.Fatalf("%s: %v", tc.table, err)
+		}
+		if check := fmt.Sprintf("%s BETWEEN 1 AND %d)", tc.length, tc.want); !strings.Contains(definition, check) {
+			t.Errorf("table %s does not hold %q: %s", tc.table, check, definition)
+		}
 	}
 }
 

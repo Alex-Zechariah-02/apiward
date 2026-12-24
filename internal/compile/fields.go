@@ -43,11 +43,12 @@ func (r *Rule) RateKey() string { return r.rateKey }
 
 // RateWindows returns the distinct rate windows (in milliseconds) of every
 // permitted rule sharing this rule's counter, or nil when only Rate applies.
+// It is a copy: the rules of one counter share the compiled list.
 func (r *Rule) RateWindows() []int64 {
 	if r == nil {
 		return nil
 	}
-	return r.rateWindows
+	return slices.Clone(r.rateWindows)
 }
 
 // Roles lists, sorted, the roles holding a permit for the operation.
@@ -118,18 +119,8 @@ func (r *Rule) Response() *ResponseRule { return r.settings.response }
 // of those has a rate rule.
 func (r *Rule) PreflightRate() *RateRule { return r.settings.preflight }
 
-// AddressAllowed reports whether the API's allow list admits the client
-// address; an address that does not parse is never admitted by a list.
-func (r *Rule) AddressAllowed(address string) bool {
-	if !r.settings.limited {
-		return true
-	}
-	addr, err := netip.ParseAddr(address)
-	return err == nil && r.Admits(addr)
-}
-
-// Admits is AddressAllowed for an address already parsed; the zero Addr
-// is never admitted by a list.
+// Admits reports whether the API's allow list admits the client address; the
+// zero Addr is never admitted by a list.
 func (r *Rule) Admits(addr netip.Addr) bool {
 	if !r.settings.limited {
 		return true

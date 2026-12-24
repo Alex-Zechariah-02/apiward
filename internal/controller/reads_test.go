@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
@@ -98,13 +99,11 @@ func TestReadsNilBeforeOpenAndAfterStop(t *testing.T) {
 
 // A published address list always comes with its lookup: a reader never sees a list without an index.
 func TestAddressesAndIndexPublishTogether(t *testing.T) {
-	first := store.BlockedAddresses{
-		"192.0.2.1/32": {Range: "192.0.2.1/32", Prefix: netip.MustParsePrefix("192.0.2.1/32")},
+	block := func(text string) store.BlockedAddress {
+		return store.BlockedAddress{Prefix: netip.MustParsePrefix(text)}
 	}
-	second := store.BlockedAddresses{
-		"198.51.100.1/32": {Range: "198.51.100.1/32", Prefix: netip.MustParsePrefix("198.51.100.1/32")},
-		"203.0.113.1/32":  {Range: "203.0.113.1/32", Prefix: netip.MustParsePrefix("203.0.113.1/32")},
-	}
+	first := store.BlockedAddresses{}.With(block("192.0.2.1/32"))
+	second := store.BlockedAddresses{}.With(block("198.51.100.1/32")).With(block("203.0.113.1/32"))
 	c := &Controller{}
 	const rounds = 500
 	start := make(chan struct{})
@@ -134,5 +133,20 @@ func TestAddressesAndIndexPublishTogether(t *testing.T) {
 	wg.Wait()
 	if torn.Load() {
 		t.Fatal("a published address list had no index")
+	}
+}
+
+// A stored policy that is absent is an error, never an empty policy.
+func TestStoredPolicyNeedsRevision(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	storetest.Seed(t, e.database, storetest.Protected(), storetest.Options{})
+	c := e.own(e.controllerConfig())
+	p, err := StoredPolicy(t.Context(), c.Reads(), 1, policy.Limits{}, nil)
+	if err != nil || len(p.Operations) != len(storetest.Protected().Operations) {
+		t.Fatalf("revision 1: %d operations, %v", len(p.Operations), err)
+	}
+	if _, err := StoredPolicy(t.Context(), c.Reads(), 2, policy.Limits{}, nil); err == nil {
+		t.Fatal("an absent revision was read as a policy")
 	}
 }

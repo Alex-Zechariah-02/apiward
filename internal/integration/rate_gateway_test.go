@@ -18,6 +18,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // ratePolicy is the protected test policy with a rate rule on each of its
@@ -89,7 +90,7 @@ func times(n, status int) []int {
 func TestRateLimitThroughGateway(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
-	gatewaytest.Seed(t, e.Database, ratePolicy(e, gatewaytest.Rate(3, compile.MaxWindowSec), gatewaytest.Rate(2, compile.MaxWindowSec)), gatewaytest.SeedOptions{})
+	gatewaytest.Seed(t, e.Database, ratePolicy(e, storetest.Rate(3, compile.MaxWindowSec), storetest.Rate(2, compile.MaxWindowSec)), gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 
 	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 4); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
@@ -157,7 +158,7 @@ const base = int64(1_800_000_000_000)
 // vectors on the real gateway, with receipts counted at the upstream.
 func TestWeightedWindowThroughGateway(t *testing.T) {
 	t.Parallel()
-	e, clock := newRateEnv(t, func(e *gatewaytest.Env) policy.Policy { return ratePolicy(e, gatewaytest.Rate(4, 10), nil) }, base+1000)
+	e, clock := newRateEnv(t, func(e *gatewaytest.Env) policy.Policy { return ratePolicy(e, storetest.Rate(4, 10), nil) }, base+1000)
 
 	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 6); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests, http.StatusTooManyRequests) {
 		t.Fatalf("first bucket: %v", got)
@@ -193,7 +194,7 @@ func TestWeightedWindowThroughGateway(t *testing.T) {
 func TestEarlierRejectionsConsumeNoQuota(t *testing.T) {
 	t.Parallel()
 	e, _ := newRateEnv(t, func(e *gatewaytest.Env) policy.Policy {
-		return ratePolicy(e, gatewaytest.Rate(2, 60), gatewaytest.Rate(2, 60))
+		return ratePolicy(e, storetest.Rate(2, 60), storetest.Rate(2, 60))
 	}, base)
 
 	expired := gatewaytest.Issuer.Token(t, issuertest.Changed(issuertest.ValidClaims("alice"), map[string]any{"exp": time.Now().Add(-time.Minute).Unix()}))
@@ -210,7 +211,7 @@ func TestEarlierRejectionsConsumeNoQuota(t *testing.T) {
 		t.Fatalf("alice after refused tokens: %v", got)
 	}
 	// Grant TRIAL write-a; carol's quota is untouched by the refusals.
-	p := ratePolicy(e, gatewaytest.Rate(2, 60), gatewaytest.Rate(2, 60))
+	p := ratePolicy(e, storetest.Rate(2, 60), storetest.Rate(2, 60))
 	p.Permits = append(p.Permits, policy.Permit{Role: "TRIAL", Operation: "write-a"})
 	if outcome, code := e.Publish(controller.Change{ID: "grant", Expected: 1, Policy: gatewaytest.MustJSON(p)}); code != http.StatusOK {
 		t.Fatalf("publish: %d %+v", code, outcome)

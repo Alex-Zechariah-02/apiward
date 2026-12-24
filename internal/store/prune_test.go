@@ -72,8 +72,7 @@ func resolvedActivation(t *testing.T, st *store.DB, at time.Time) int64 {
 	resolution := historyChange("activation:resolution", "cpa.rollback")
 	resolution.Revision = 1
 	resolution.Candidate = candidate
-	if err := st.CommitResolution(ctx, resolution, store.Authority{Confirmed: 1, Provisional: revision},
-		store.DispositionRolledBack, at.Add(time.Second)); err != nil {
+	if err := st.CommitResolution(ctx, resolution, store.Authority{Confirmed: 1, Provisional: revision}, at.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	return candidate

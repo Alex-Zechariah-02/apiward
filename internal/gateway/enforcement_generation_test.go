@@ -17,6 +17,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // publishOnCapture is the controller as the handler's authority, publishing
@@ -46,7 +47,7 @@ func TestEnforcementUsesCapturedGeneration(t *testing.T) {
 
 	// The next generation sends API a to B and requires the member "x".
 	next := e.Policy(e.B, false)
-	next.Operations[1].Body = gatewaytest.JSONBody(1024, `{"type":"object","additionalProperties":true,"required":["x"],"properties":{"x":{"type":"integer"}}}`)
+	next.Operations[1].Body = storetest.JSONBody(1024, `{"type":"object","additionalProperties":true,"required":["x"],"properties":{"x":{"type":"integer"}}}`)
 	outcomes := make(chan controller.Outcome, 1)
 	f := serveAuthority(e, c, &publishOnCapture{Controller: c, publish: func() {
 		published, status := c.Publish(context.Background(), "test", controller.Change{ID: "during-request", Expected: 1, Policy: gatewaytest.MustJSON(next)})

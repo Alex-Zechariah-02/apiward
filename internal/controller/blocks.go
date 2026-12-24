@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -139,7 +138,7 @@ func (c *Controller) changeBlock(ctx context.Context, t store.TransitionRecord, 
 	if body, status, done := c.replayControl(ctx, t); done {
 		return body, status
 	}
-	now := c.clock.Now().UTC().Truncate(time.Millisecond)
+	now := store.Instant(c.clock.Now())
 	current := c.blocked.Load()
 	if current == nil {
 		return controlError("gateway_unavailable", ""), http.StatusServiceUnavailable
@@ -182,36 +181,34 @@ func (c *Controller) changeAddress(ctx context.Context, t store.TransitionRecord
 	if body, status, done := c.replayControl(ctx, t); done {
 		return body, status
 	}
-	now := c.clock.Now().UTC().Truncate(time.Millisecond)
+	now := store.Instant(c.clock.Now())
 	current := c.addresses.Load()
 	if current == nil {
 		return controlError("gateway_unavailable", ""), http.StatusServiceUnavailable
 	}
-	next := make(map[string]store.BlockedAddress, len(current.list))
-	maps.Copy(next, current.list)
-	maps.DeleteFunc(next, func(_ string, e store.BlockedAddress) bool { return !e.Active(now) })
+	next := current.list.Active(now)
 	entry = entry.Owned()
-	previous, found := next[entry.Range]
+	previous, found := next.Find(entry.Range)
 	cmd := command{record: t}
 	if t.Kind == store.KindAddressBlock {
 		if !expiryAhead(entry, now) {
 			return []byte("{\"error\":\"bad_request\",\"field\":\"expires_at\"}"), http.StatusBadRequest
 		}
-		if !found && len(next) >= store.MaxBlockedAddresses {
+		if !found && next.Len() >= store.MaxBlockedAddresses {
 			return c.rejectControl(ctx, t, reasonLimitExceeded, now)
 		}
 		entry.BlockedBy, entry.BlockedAt = t.Actor, now
 		if found && previous.Reason == entry.Reason && sameExpiry(previous.ExpiresAt, entry.ExpiresAt) {
 			entry = previous
 		}
-		next[entry.Range] = entry
+		next = next.With(entry)
 		cmd.receipt = entry
 		cmd.change = func(tx *sql.Tx) error { return store.SaveBlockedAddress(ctx, tx, entry, now) }
 	} else {
 		if body, status := checkUnblock(ctx, c, t, now, previous, found, match); body != nil {
 			return body, status
 		}
-		delete(next, entry.Range)
+		next = next.Without(entry.Range)
 		cmd.receipt = map[string]any{"range": entry.Range, "unblocked": true}
 		cmd.change = func(tx *sql.Tx) error { return store.DeleteBlockedAddress(ctx, tx, entry.Range, now) }
 	}

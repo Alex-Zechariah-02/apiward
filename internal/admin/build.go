@@ -58,8 +58,5 @@ var runningBuild = sync.OnceValue(func() buildInfo {
 	return currentBuild(module.Default())
 })
 
-// VersionText is the version command's output for the running binary.
-func VersionText() string { return runningBuild().text() }
-
 // VersionTextFor is the version command's output for modules (nil: the default).
 func VersionTextFor(modules *module.Registry) string { return currentBuild(modules).text() }

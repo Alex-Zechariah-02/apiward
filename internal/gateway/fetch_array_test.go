@@ -71,12 +71,12 @@ func TestFetchArraySchemaRefusals(t *testing.T) {
 		{`{"type":"array","items":{"type":"string"},"uniqueItems":true}`, "UNSUPPORTED_FEATURE"},
 		{`{"type":"object","additionalProperties":true,"items":{"type":"string"}}`, "INVALID_VALUE"},
 	} {
-		_, _, err := compile.CompileSchema(json.RawMessage(tc.schema), compile.SchemaBody, "body")
+		_, err := compile.CompileSchema(json.RawMessage(tc.schema), compile.SchemaBody, "body")
 		if code := errorCode(err); code != tc.code {
 			t.Errorf("%s: %v, want %s", tc.schema, err, tc.code)
 		}
 	}
-	if _, _, err := compile.CompileSchema(json.RawMessage(`{"type":"array","items":{"type":"string"}}`), compile.SchemaHeaders, "headers"); err == nil {
+	if _, err := compile.CompileSchema(json.RawMessage(`{"type":"array","items":{"type":"string"}}`), compile.SchemaHeaders, "headers"); err == nil {
 		t.Fatal("header root accepted an array")
 	}
 }

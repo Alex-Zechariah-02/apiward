@@ -35,7 +35,7 @@ func layerTable() map[string][]string {
 		"controller":  {"fault", "policy", "compile", "forward", "store", "audit", "session", "monitor", "pipeline", "connections"},
 		"admin":       {"policy", "compile", "store", "audit", "session", "monitor", "pipeline", "controller"},
 		"operator":    {"fault", "filecheck", "policy", "store", "audit", "session"},
-		"gatewaytest": {"policy", "store", "audit", "session", "pipeline", "controller", "issuertest", "demoports", "testfixture"},
+		"gatewaytest": {"policy", "store", "storetest", "audit", "session", "pipeline", "controller", "issuertest", "demoports", "testfixture"},
 		"testfixture": nil,
 		"once":        nil,
 		"demoports":   nil,
@@ -115,6 +115,10 @@ func TestPackageLayers(t *testing.T) {
 			pkg, err := ctx.ImportDir(filepath.Join(root, "internal", filepath.FromSlash(name)), 0)
 			if err != nil {
 				t.Fatalf("internal/%s: %v", name, err)
+			}
+			// The store keeps documents as bytes; reading one needs no module set.
+			if name == "store" && slices.Contains(pkg.Imports, module+"/module") {
+				t.Errorf("internal/store imports module (tags %v)", tags)
 			}
 			for _, imp := range pkg.Imports {
 				dep, ok := strings.CutPrefix(imp, module+"/internal/")

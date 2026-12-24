@@ -29,7 +29,7 @@ func (c *Controller) reconcile(now time.Time) {
 		return
 	}
 	if a.Mode != store.ModeNormal {
-		c.unavailable(a.Mode, "")
+		c.unavailable(outage(a.Mode), "")
 		return
 	}
 	if now.Before(a.HighWater.Add(-store.ClockTolerance)) {
@@ -47,7 +47,7 @@ func (c *Controller) reconcile(now time.Time) {
 	// still be restored with the active overrides.
 	if a.Provisional != 0 {
 		if _, err := c.compileEffective(ctx, a.Confirmed, time.Time{}, a.Overrides); err != nil {
-			c.unavailable("rollback_target_invalid", fmt.Sprintf("rollback target revision %d: %v", a.Confirmed, err))
+			c.unavailable(stateRollback, fmt.Sprintf("rollback target revision %d: %v", a.Confirmed, err))
 			return
 		}
 	}

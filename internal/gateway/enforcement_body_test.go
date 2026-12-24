@@ -15,6 +15,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/openapi"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // The effective body ceiling, the smaller of the global and the operation's,
@@ -26,9 +27,9 @@ func TestEnforcementBodyCeiling(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	p := e.Policy(e.A, false)
 	p.Operations = append(p.Operations,
-		policy.Operation{ID: "large", API: "a", Method: "POST", Target: "/a/large", Access: "allow", Auth: "none", Body: gatewaytest.JSONBody(4096, gatewaytest.AnyObject)},
-		policy.Operation{ID: "small", API: "a", Method: "POST", Target: "/a/small", Access: "allow", Auth: "none", Body: gatewaytest.JSONBody(1024, gatewaytest.AnyObject)},
-		policy.Operation{ID: "equal", API: "a", Method: "POST", Target: "/a/equal", Access: "allow", Auth: "none", Body: gatewaytest.JSONBody(2048, gatewaytest.AnyObject)},
+		policy.Operation{ID: "large", API: "a", Method: "POST", Target: "/a/large", Access: "allow", Auth: "none", Body: storetest.JSONBody(4096, storetest.AnyObject)},
+		policy.Operation{ID: "small", API: "a", Method: "POST", Target: "/a/small", Access: "allow", Auth: "none", Body: storetest.JSONBody(1024, storetest.AnyObject)},
+		policy.Operation{ID: "equal", API: "a", Method: "POST", Target: "/a/equal", Access: "allow", Auth: "none", Body: storetest.JSONBody(2048, storetest.AnyObject)},
 	)
 	const global = 2048
 	c, _, f := serveEnforcement(e, p, pipeline.Limits{MaxBodyBytes: global})

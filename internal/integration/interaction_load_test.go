@@ -17,13 +17,13 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // An activation and an override creation sent at the same moment are
 // decided in one order: if the activation is first, the creation is refused
-// as provisional; if the creation is first, the conflicting candidate is
-// refused. Confirmation, rollback and an override's expiry racing at a
-// provisional deadline give each its single final disposition.
+// as provisional; if not, the conflicting candidate is refused. Confirmation,
+// rollback and an expiry that race at a deadline each end in one disposition.
 func TestConcurrentOverridesAndActivation(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
@@ -140,13 +140,13 @@ func TestRateOverrideAcrossActivation(t *testing.T) {
 	t.Parallel()
 	ratePolicy := func(e *gatewaytest.Env) policy.Policy {
 		p := e.ProtectedPolicy()
-		p.Operations[0].Rate = gatewaytest.Rate(3, 60) // read-a: 3 per minute per subject
+		p.Operations[0].Rate = storetest.Rate(3, 60) // read-a: 3 per minute per subject
 		return p
 	}
 	e, clock := newRateEnv(t, ratePolicy, base)
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 	candidate := upstreamCandidate(e)
-	candidate.Operations[0].Rate = gatewaytest.Rate(3, 60)
+	candidate.Operations[0].Rate = storetest.Rate(3, 60)
 
 	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 2); !statusesAre(got, http.StatusOK, http.StatusOK) {
 		t.Fatalf("alice under the base: %v", got)

@@ -13,13 +13,14 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 const bodyBytes = 1024
 
 func schemaPolicy(schema string) policy.Policy {
 	p := threeAPIPolicy()
-	p.Operations[2].Body = gatewaytest.JSONBody(bodyBytes, schema)
+	p.Operations[2].Body = storetest.JSONBody(bodyBytes, schema)
 	return p
 }
 
@@ -30,7 +31,7 @@ func TestSchemaCompilation(t *testing.T) {
 	valid := []string{
 		gatewaytest.OrdersCreateSchema,
 		gatewaytest.InventoryAdjustSchema,
-		gatewaytest.AnyObject,
+		storetest.AnyObject,
 		`{"type":"object","additionalProperties":false}`,
 		`{"type":"object","additionalProperties":false,"properties":{"note":{"type":["string","null"],"maxLength":8}}}`,
 		`{"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["a","b"]},"n":{"type":"number","minimum":-1.5,"maximum":1e3}}}`,
@@ -166,7 +167,7 @@ func TestSchemaCompilation(t *testing.T) {
 		{"camel-case keywords", document(`{"type":"object","additionalProperties":false,"properties":{"MixedCase":{"type":"string","maxLength":3}}}`), ""},
 		{"repeated schema member", document(`{"type":"object","additionalProperties":false,"additionalProperties":true}`), "DUPLICATE_MEMBER"},
 		{"repeated property name", document(`{"type":"object","additionalProperties":true,"properties":{"a":{"type":"string"},"a":{"type":"integer"}}}`), "DUPLICATE_MEMBER"},
-		{"upper-case member outside a schema", strings.Replace(document(gatewaytest.AnyObject), `"max_bytes"`, `"Max_bytes"`, 1), "UNKNOWN_FIELD"},
+		{"upper-case member outside a schema", strings.Replace(document(storetest.AnyObject), `"max_bytes"`, `"Max_bytes"`, 1), "UNKNOWN_FIELD"},
 		// nested(n) places its innermost schema at depth 1+2n within the
 		// schema value, which has its own budget of policy.MaxSchemaDepth.
 		{"nesting above the policy bound", document(nested(policy.MaxSchemaDepth / 2)), "LIMIT_EXCEEDED"},

@@ -2,12 +2,7 @@
 
 package store
 
-import (
-	"context"
-
-	"github.com/Alex-Zechariah-02/apiward/internal/policy"
-	"github.com/Alex-Zechariah-02/apiward/module"
-)
+import "context"
 
 // Reads is every store read the Admin API makes. It has no write method, so
 // code holding only Reads cannot change stored state; changes go through the
@@ -15,8 +10,6 @@ import (
 type Reads interface {
 	Load(ctx context.Context) (Authority, error)
 	LoadProvisional(ctx context.Context) (Authority, ActivationRecord, bool, error)
-	Policy(ctx context.Context, id int64, limits policy.Limits) (policy.Policy, error)
-	PolicyWith(ctx context.Context, id int64, limits policy.Limits, modules *module.Registry) (policy.Policy, error)
 	Revision(ctx context.Context, id int64) (RevisionInfo, bool, error)
 	Revisions(ctx context.Context, after int64, limit int) ([]RevisionInfo, error)
 	Candidate(ctx context.Context, id int64) (CandidateRecord, bool, error)

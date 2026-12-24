@@ -16,6 +16,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // allStages is the stage map of a request that passed every control and was
@@ -85,7 +86,7 @@ func fixtureWithRate(fixtures map[string]*gatewaytest.FixtureProcess, r *policy.
 		if p.Operations[i].ID == "orders.create" {
 			p.Operations[i].Rate = r
 			if schema != "" {
-				p.Operations[i].Body = gatewaytest.JSONBody(1024, schema)
+				p.Operations[i].Body = storetest.JSONBody(1024, schema)
 			}
 		}
 	}
@@ -99,7 +100,7 @@ func TestEarlyRefusalsStopThePath(t *testing.T) {
 	t.Parallel()
 	fixtures := gatewaytest.StartFixtures(t)
 	e := gatewaytest.NewEnv(t)
-	gatewaytest.Seed(t, e.Database, fixtureWithRate(fixtures, gatewaytest.Rate(2, 60), ""), gatewaytest.SeedOptions{})
+	gatewaytest.Seed(t, e.Database, fixtureWithRate(fixtures, storetest.Rate(2, 60), ""), gatewaytest.SeedOptions{})
 	clock := newControlledClock(t, base)
 	e.Start(gatewaytest.Binaries.Fault, clock.env())
 
@@ -148,7 +149,7 @@ func TestValidationRefusalDuringPublication(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	strict := `{"type":"object","additionalProperties":false,"required":["customer","item","quantity"],"properties":{` +
 		`"customer":{"type":"string"},"item":{"type":"string"},"quantity":{"type":"integer","maximum":1}}}`
-	gatewaytest.Seed(t, e.Database, fixtureWithRate(fixtures, gatewaytest.Rate(2, 60), strict), gatewaytest.SeedOptions{})
+	gatewaytest.Seed(t, e.Database, fixtureWithRate(fixtures, storetest.Rate(2, 60), strict), gatewaytest.SeedOptions{})
 	clock := newControlledClock(t, base)
 	dir := t.TempDir()
 	holdFile, release := filepath.Join(dir, "captured"), filepath.Join(dir, "release")
@@ -168,7 +169,7 @@ func TestValidationRefusalDuringPublication(t *testing.T) {
 		result <- reply{status, body}
 	}()
 	waitCapture(t, holdFile)
-	outcome, code := e.Publish(controller.Change{ID: "fixture-schema", Expected: 1, Policy: gatewaytest.MustJSON(fixtureWithRate(fixtures, gatewaytest.Rate(2, 60), gatewaytest.OrdersCreateSchema))})
+	outcome, code := e.Publish(controller.Change{ID: "fixture-schema", Expected: 1, Policy: gatewaytest.MustJSON(fixtureWithRate(fixtures, storetest.Rate(2, 60), gatewaytest.OrdersCreateSchema))})
 	if code != http.StatusOK {
 		t.Fatalf("publish: %d %+v", code, outcome)
 	}
@@ -202,7 +203,7 @@ func TestForgedControlHeadersSkipNothing(t *testing.T) {
 	t.Parallel()
 	fixtures := gatewaytest.StartFixtures(t)
 	e := gatewaytest.NewEnv(t)
-	gatewaytest.Seed(t, e.Database, fixtureWithRate(fixtures, gatewaytest.Rate(2, 60), ""), gatewaytest.SeedOptions{})
+	gatewaytest.Seed(t, e.Database, fixtureWithRate(fixtures, storetest.Rate(2, 60), ""), gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 
 	forged := []string{
@@ -237,11 +238,11 @@ func TestForgedControlHeadersSkipNothing(t *testing.T) {
 func TestUpstreamFailureUnderFiveControls(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
-	p := ratePolicy(e, gatewaytest.Rate(30, 60), nil)
+	p := ratePolicy(e, storetest.Rate(30, 60), nil)
 	p.Upstreams = append(p.Upstreams, policy.Upstream{ID: "Z", Dial: gatewaytest.FreeAddr(t)})
 	p.APIs = append(p.APIs, policy.API{ID: "z", Upstream: "Z"})
 	p.Operations = append(p.Operations, policy.Operation{ID: "write-z", API: "z", Method: "POST", Target: "/z", Access: "allow", Auth: "required",
-		Body: gatewaytest.JSONBody(1024, `{"type":"object","additionalProperties":false,"required":["n"],"properties":{"n":{"type":"integer"}}}`), Rate: gatewaytest.Rate(20, 60)})
+		Body: storetest.JSONBody(1024, `{"type":"object","additionalProperties":false,"required":["n"],"properties":{"n":{"type":"integer"}}}`), Rate: storetest.Rate(20, 60)})
 	p.Permits = append(p.Permits, policy.Permit{Role: "WRITER", Operation: "write-z"})
 	gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)

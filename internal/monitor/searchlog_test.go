@@ -3,6 +3,7 @@
 package monitor
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -31,6 +32,24 @@ func TestSearchLogRepeatsAfterRotation(t *testing.T) {
 	}
 	if refs := refsOf(result.Items); !slices.Equal(refs, []string{"2", "1"}) || len(result.Missing) != 0 {
 		t.Fatalf("renamed file's requests = %v, missing %v", refs, result.Missing)
+	}
+}
+
+// A file that cannot be read is reported, not hidden behind the client's
+// departure during the same round.
+func TestSearchLogReportsDamageAfterCancel(t *testing.T) {
+	t.Parallel()
+	active := filepath.Join(t.TempDir(), "audit.log")
+	writeAuditFile(t, active, 1, 2, "")
+	unreadable := t.TempDir()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	list := func() ([]string, []string, bool, error) {
+		cancel()
+		return []string{unreadable}, nil, false, nil
+	}
+	if _, err := searchLog(ctx, active, list, nil, Query{}, 100, PageScan); err == nil || errors.Is(err, context.Canceled) {
+		t.Fatalf("search error %v, want the unreadable file's", err)
 	}
 }
 

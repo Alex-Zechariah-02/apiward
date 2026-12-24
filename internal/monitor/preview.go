@@ -4,6 +4,8 @@
 package monitor
 
 import (
+	"net/netip"
+
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 )
 
@@ -25,11 +27,12 @@ func PreviewDecision(g *compile.Generation, event Observed) (decision, code, ope
 	if rule == nil {
 		return Refused, refusal.String(), "", true
 	}
-	if !rule.AddressAllowed(event.ClientAddress) {
-		return Refused, compile.CodeAddress.String(), rule.Operation(), true
+	addr, err := netip.ParseAddr(event.ClientAddress)
+	if err != nil {
+		addr = netip.Addr{} // no allow list admits the zero Addr
 	}
-	if !rule.Permitted() {
-		return Refused, compile.CodeForbidden.String(), rule.Operation(), true
+	if entry := rule.Enter(addr); entry != compile.CodeNone {
+		return Refused, entry.String(), rule.Operation(), true
 	}
 	if !rule.Public() {
 		if !event.identityKnown {
@@ -38,10 +41,12 @@ func PreviewDecision(g *compile.Generation, event Observed) (decision, code, ope
 		if event.Subject == nil {
 			return Refused, compile.CodeUnauthenticated.String(), rule.Operation(), true
 		}
-		if event.Stage == "blocked" {
-			return Refused, compile.CodeBlocked.String(), rule.Operation(), true
-		}
-		if _, _, reason := g.Authorise(event.assertedRoles, rule); reason != "" {
+		blocked := func() bool { return event.Stage == "blocked" }
+		switch _, _, reason := g.Admit(event.assertedRoles, rule, blocked); reason {
+		case "":
+		case compile.CodeBlocked.String():
+			return Refused, reason, rule.Operation(), true
+		default:
 			return Refused, compile.CodeForbidden.String(), rule.Operation(), true
 		}
 	}

@@ -84,7 +84,14 @@ func TestGenerationDeadlineMatchesIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.ID() == b.ID() && !a.NotAfter().Equal(b.NotAfter()) {
-		t.Fatalf("same generation ID %q for distinct NotAfter %v vs %v", a.ID(), a.NotAfter(), b.NotAfter())
+	if !a.NotAfter().Equal(b.NotAfter()) || a.ID() != b.ID() {
+		t.Fatalf("one millisecond: deadlines %v and %v, IDs %q and %q, want one of each", a.NotAfter(), b.NotAfter(), a.ID(), b.ID())
+	}
+	next, err := Compile(benchPolicy(1), 2, base.Add(1200*time.Microsecond), policy.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.NotAfter().Equal(a.NotAfter()) || next.ID() == a.ID() {
+		t.Fatalf("the next millisecond: deadlines %v and %v, IDs %q and %q, want two of each", a.NotAfter(), next.NotAfter(), a.ID(), next.ID())
 	}
 }

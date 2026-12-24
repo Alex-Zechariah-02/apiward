@@ -9,6 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // storedKinds parses the package's non-test source and returns the literal
@@ -99,6 +101,90 @@ func TestKindsKnown(t *testing.T) {
 		if family != want {
 			t.Errorf("%s: family %v, want %v", kind, family, want)
 		}
+	}
+}
+
+// Each kind's audit event, who names its transitions and whether it decides
+// the served policy, as the contracts and the stored log records have them.
+func TestKindMeanings(t *testing.T) {
+	t.Parallel()
+	type meaning struct {
+		event          string
+		server, policy bool
+	}
+	want := map[string]meaning{
+		"genesis":              {"", true, true},
+		"recovery_base":        {"", true, true},
+		"publish":              {"", false, true},
+		"cpa.activate":         {"cpa.activated", false, true},
+		"cpa.confirm":          {"cpa.confirmed", false, true},
+		"cpa.rollback":         {"cpa.rolled_back", false, true},
+		"cpa.timeout":          {"cpa.timed_out", true, true},
+		"tpo.create":           {"tpo.created", false, true},
+		"tpo.revoke":           {"tpo.revoked", false, true},
+		"tpo.expire":           {"tpo.expired", true, true},
+		"candidate.create":     {},
+		"candidate.withdraw":   {},
+		"admin.enrol":          {"", true, false},
+		"admin.password":       {},
+		"account.block":        {"account.block", false, false},
+		"account.unblock":      {"account.unblock", false, false},
+		"address.block":        {"address.block", false, false},
+		"address.unblock":      {"address.unblock", false, false},
+		"keys.reload":          {"keys.reload", false, false},
+		"operator.clock_reset": {"operator.clock_reset", false, false},
+		"operator.install":     {},
+		"operator.migrate":     {},
+		"operator.restore":     {},
+		"operator.disable":     {},
+		"operator.enrol":       {},
+	}
+	policy := store.PolicyKinds()
+	for _, kind := range storedKinds(t) {
+		expected, named := want[kind]
+		if !named {
+			t.Errorf("%s: not named here", kind)
+		}
+		got := meaning{store.KindEvent(kind), store.ServerKind(kind), slices.Contains(policy, kind)}
+		if got != expected {
+			t.Errorf("%s: %+v, want %+v", kind, got, expected)
+		}
+	}
+}
+
+// Only the four kinds that end a provisional base name a disposition, and
+// committing another kind as a resolution fails without a change.
+func TestKindDispositions(t *testing.T) {
+	t.Parallel()
+	ends := map[string]string{
+		"cpa.confirm":          "confirmed",
+		"cpa.rollback":         "rolled_back",
+		"cpa.timeout":          "timed_out",
+		"operator.clock_reset": "timed_out",
+	}
+	for _, kind := range storedKinds(t) {
+		if got := store.Disposition(kind); got != ends[kind] {
+			t.Errorf("%s: disposition %q, want %q", kind, got, ends[kind])
+		}
+	}
+	path := filepath.Join(t.TempDir(), "gateway.db")
+	trial := storetest.Policy(false)
+	storetest.Seed(t, path, storetest.Policy(false), storetest.Options{Provisional: &trial, Deadline: time.Now().Add(time.Hour)})
+	st, err := store.OpenStore(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	wrong := store.TransitionRecord{ID: "wrong", Kind: store.KindPublish, Actor: "test", Target: "t", Digest: "d"}
+	if err := st.CommitResolution(t.Context(), wrong, store.Authority{Confirmed: 1, Provisional: 2}, time.Now()); err == nil {
+		t.Error("a publish ended a provisional base")
+	}
+	if _, found, err := st.Transition(t.Context(), wrong.ID); err != nil || found {
+		t.Errorf("refused resolution stored: %v, %v", found, err)
 	}
 }
 

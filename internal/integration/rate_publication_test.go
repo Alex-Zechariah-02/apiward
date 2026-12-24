@@ -15,6 +15,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // Simultaneous requests near the quota never admit more than the rule
@@ -22,7 +23,7 @@ import (
 func TestConcurrentRequestsThroughGateway(t *testing.T) {
 	t.Parallel()
 	e, _ := newRateEnv(t, func(e *gatewaytest.Env) policy.Policy {
-		p := ratePolicy(e, gatewaytest.Rate(10, 60), nil)
+		p := ratePolicy(e, storetest.Rate(10, 60), nil)
 		return p
 	}, base)
 
@@ -88,7 +89,7 @@ func TestConcurrentRequestsThroughGateway(t *testing.T) {
 // Each request uses the rule of the generation it captured.
 func TestRateCountersAcrossPublication(t *testing.T) {
 	t.Parallel()
-	e, clock := newRateEnv(t, func(e *gatewaytest.Env) policy.Policy { return ratePolicy(e, gatewaytest.Rate(3, 60), nil) }, base)
+	e, clock := newRateEnv(t, func(e *gatewaytest.Env) policy.Policy { return ratePolicy(e, storetest.Rate(3, 60), nil) }, base)
 	revision := int64(1)
 	publish := func(id string, read *policy.RateRule) {
 		t.Helper()
@@ -106,26 +107,26 @@ func TestRateCountersAcrossPublication(t *testing.T) {
 	}
 
 	expect("first generation", 4, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests)
-	publish("same-rule", gatewaytest.Rate(3, 60))
+	publish("same-rule", storetest.Rate(3, 60))
 	expect("equivalent republication", 1, http.StatusTooManyRequests)
-	publish("count-5", gatewaytest.Rate(5, 60))
+	publish("count-5", storetest.Rate(5, 60))
 	expect("count raised to 5", 3, http.StatusOK, http.StatusOK, http.StatusTooManyRequests)
-	publish("count-2", gatewaytest.Rate(2, 60))
+	publish("count-2", storetest.Rate(2, 60))
 	expect("count lowered to 2", 1, http.StatusTooManyRequests)
-	publish("window-120", gatewaytest.Rate(5, 120))
+	publish("window-120", storetest.Rate(5, 120))
 	expect("window changed, usage 5 carried", 1, http.StatusTooManyRequests)
 	publish("disabled", nil)
 	expect("rule removed", 2, http.StatusOK, http.StatusOK)
-	publish("enabled", gatewaytest.Rate(5, 120))
+	publish("enabled", storetest.Rate(5, 120))
 	expect("rule restored, earlier usage kept", 1, http.StatusTooManyRequests)
 	// Representative temporary override: raise the quota, then publish the
 	// previous rule back, as an expiry or rollback would.
-	publish("override", gatewaytest.Rate(7, 120))
+	publish("override", storetest.Rate(7, 120))
 	expect("override", 3, http.StatusOK, http.StatusOK, http.StatusTooManyRequests)
-	publish("override-ended", gatewaytest.Rate(5, 120))
+	publish("override-ended", storetest.Rate(5, 120))
 	expect("override ended", 1, http.StatusTooManyRequests)
 	// Representative rollback to the first document.
-	publish("rollback", gatewaytest.Rate(3, 60))
+	publish("rollback", storetest.Rate(3, 60))
 	expect("rolled back to the first rule", 1, http.StatusTooManyRequests)
 	// Real time passing is the only thing that restores quota.
 	clock.set(base + 3*60000)
@@ -138,7 +139,7 @@ func TestRateCountersAcrossPublication(t *testing.T) {
 func TestInFlightRequestKeepsCapturedRateRule(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
-	gatewaytest.Seed(t, e.Database, ratePolicy(e, gatewaytest.Rate(1, 60), nil), gatewaytest.SeedOptions{})
+	gatewaytest.Seed(t, e.Database, ratePolicy(e, storetest.Rate(1, 60), nil), gatewaytest.SeedOptions{})
 	clock := newControlledClock(t, base)
 	dir := t.TempDir()
 	holdFile, release := filepath.Join(dir, "captured"), filepath.Join(dir, "release")
@@ -153,7 +154,7 @@ func TestInFlightRequestKeepsCapturedRateRule(t *testing.T) {
 		result <- code
 	}()
 	waitCapture(t, holdFile)
-	if outcome, code := e.Publish(controller.Change{ID: "count-10", Expected: 1, Policy: gatewaytest.MustJSON(ratePolicy(e, gatewaytest.Rate(10, 60), nil))}); code != http.StatusOK {
+	if outcome, code := e.Publish(controller.Change{ID: "count-10", Expected: 1, Policy: gatewaytest.MustJSON(ratePolicy(e, storetest.Rate(10, 60), nil))}); code != http.StatusOK {
 		t.Fatalf("publish: %d %+v", code, outcome)
 	}
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
@@ -172,7 +173,7 @@ func TestInFlightRequestKeepsCapturedRateRule(t *testing.T) {
 // endpoint on either listener resets them.
 func TestRateCountersAndRestart(t *testing.T) {
 	t.Parallel()
-	e, _ := newRateEnv(t, func(e *gatewaytest.Env) policy.Policy { return ratePolicy(e, gatewaytest.Rate(2, 60), nil) }, base)
+	e, _ := newRateEnv(t, func(e *gatewaytest.Env) policy.Policy { return ratePolicy(e, storetest.Rate(2, 60), nil) }, base)
 	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("before reset attempts: %v", got)
 	}

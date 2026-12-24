@@ -16,6 +16,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/openapi"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // answers is the part of an exported description this test reads.
@@ -40,7 +41,7 @@ func TestExportDescribesRefusals(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	p := e.Policy(e.A, false)
-	limited := gatewaytest.Rate(1, 60)
+	limited := storetest.Rate(1, 60)
 	limited.Key = compile.RateKeyAddress
 	p.Operations = append(p.Operations,
 		policy.Operation{ID: "signed", API: "a", Method: "GET", Target: "/a/signed", Access: "allow", Auth: "required"},

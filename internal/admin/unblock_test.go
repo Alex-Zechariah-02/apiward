@@ -71,6 +71,25 @@ const (
 	nextBlock  = `{"reason":"next"}`
 )
 
+// The digest of an unblock without If-Match is stored with its transition, so
+// a client that resends one after an upgrade must meet the same value: the
+// SHA-256 of "<kind>|<target>|false|0|null".
+func TestPlainUnblockDigest(t *testing.T) {
+	t.Parallel()
+	s := testServer(openSeeded(t, storetest.Options{Administrator: "root"}, nil))
+	for _, tc := range []struct{ kind, target, digest string }{
+		{store.KindAccountUnblock, "cust-002", "74833dde07a5aa1ed4fb58844ae843fafd9715c5f2d2446cd81519b72813cdee"},
+		{store.KindAddressUnblock, "203.0.113.0/24", "e9b732d81aab638c0e21aa250e5e84137e5f74d4aaa02e4775db56c124afc1a4"},
+	} {
+		w := httptest.NewRecorder()
+		who := caller{admin: store.Administrator{Name: "root", Permissions: store.PermAll}}
+		record, _, ok := s.unblock(w, httptest.NewRequest(http.MethodDelete, "/admin/blocked", nil), who, "plain-unblock-key", tc.kind, tc.target)
+		if !ok || record.Digest != tc.digest {
+			t.Errorf("%s: accepted %v, digest %s, want %s", tc.kind, ok, record.Digest, tc.digest)
+		}
+	}
+}
+
 func TestChangesBlocks(t *testing.T) {
 	t.Parallel()
 	s := testServer(openSeeded(t, storetest.Options{Administrator: "root"}, nil))

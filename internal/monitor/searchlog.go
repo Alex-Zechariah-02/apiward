@@ -3,6 +3,7 @@
 package monitor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -58,7 +59,8 @@ func searchLog(ctx context.Context, active string, list func() (files, missing [
 		result, err := Search(ctx, files, start, query, limit, scan)
 		scan -= result.Read
 		if ctx.Err() != nil {
-			return result, ctx.Err()
+			// A damaged file is reported even when the client has gone.
+			return result, cmp.Or(err, ctx.Err())
 		}
 		after, readErr := id()
 		if readErr != nil {

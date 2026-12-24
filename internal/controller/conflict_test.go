@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
@@ -99,7 +100,10 @@ func TestOverrideConflictWithCandidate(t *testing.T) {
 		{"nothing changed", func(p *policy.Policy) {}, 0},
 	}
 	for _, c := range cases {
-		got := overrideConflict(before, change(c.edit), overrides)
+		got, err := overrideConflict(before, change(c.edit), overrides)
+		if err != nil {
+			t.Fatal(err)
+		}
 		switch {
 		case c.want == 0 && got != nil:
 			t.Errorf("%s: conflicts with override %d", c.name, got.ID)
@@ -107,7 +111,7 @@ func TestOverrideConflictWithCandidate(t *testing.T) {
 			t.Errorf("%s: %v, want override %d", c.name, got, c.want)
 		}
 	}
-	if narrows("/a/item", "/a/item/x") || !narrows("/a/*", "/a/x") || narrows("/a/*", "/a/") || narrows("/a/*", "/ab") || !narrows("/*", "/a") {
+	if compile.Narrows("/a/item", "/a/item/x") || !compile.Narrows("/a/*", "/a/x") || compile.Narrows("/a/*", "/a/") || compile.Narrows("/a/*", "/ab") || !compile.Narrows("/*", "/a") {
 		t.Error("narrows does not follow most-specific matching")
 	}
 }
@@ -145,7 +149,10 @@ func TestOverrideConflictSameTargetConditioned(t *testing.T) {
 	for _, tc := range cases {
 		after := before
 		after.Operations = append(slices.Clone(before.Operations), tc.added)
-		got := overrideConflict(before, after, []store.Override{tc.override})
+		got, err := overrideConflict(before, after, []store.Override{tc.override})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if got == nil || got.ID != tc.override.ID {
 			t.Errorf("%s: conflict = %v, want override %d", tc.name, got, tc.override.ID)
 		}
@@ -177,7 +184,10 @@ func TestOverrideConflictSiblingConditionChanged(t *testing.T) {
 		after := before
 		after.Operations = slices.Clone(before.Operations)
 		tc.edit(&after.Operations[sibling])
-		got := overrideConflict(before, after, []store.Override{override})
+		got, err := overrideConflict(before, after, []store.Override{override})
+		if err != nil {
+			t.Fatal(err)
+		}
 		switch {
 		case tc.want == 0 && got != nil:
 			t.Errorf("%s: conflicts with override %d", tc.name, got.ID)

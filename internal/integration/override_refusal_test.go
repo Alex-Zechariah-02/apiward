@@ -14,6 +14,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // A refused or malformed override request changes nothing: no row, no
@@ -24,7 +25,7 @@ func TestOverrideRefusals(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	e.Interruptible = true // assertAbsent stops it gracefully
 	p := e.ProtectedPolicy()
-	p.Operations[0].Rate = gatewaytest.Rate(4, 60) // read-a
+	p.Operations[0].Rate = storetest.Rate(4, 60) // read-a
 	gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 	_, readerPassword := addAdmin(e, gatewaytest.Binaries.Plain, "reader", "read,read_history")

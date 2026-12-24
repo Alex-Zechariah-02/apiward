@@ -56,6 +56,10 @@ func Seed(t testing.TB, path string, p policy.Policy, opts Options) {
 	if err := store.ApplyMigrations(ctx, tx, 0, store.DatabaseVersion); err != nil {
 		t.Fatal(err)
 	}
+	confirmed, err := Revision(p)
+	if err != nil {
+		t.Fatal(err)
+	}
 	installation := make([]byte, 16)
 	rand.Read(installation)
 	type statement struct {
@@ -65,7 +69,7 @@ func Seed(t testing.TB, path string, p policy.Policy, opts Options) {
 	statements := []statement{
 		{`INSERT INTO deployment (id, installation, mode, recovery_episode, high_water) VALUES (1, ?, ?, NULL, ?)`,
 			[]any{hex.EncodeToString(installation), store.ModeNormal, time.Now().UnixMilli()}},
-		{`INSERT INTO revision (id, parent, origin, document, checksum, actor, created_at) VALUES (1, NULL, 'genesis', ?, ?, 'seed', ?)`, revision(p)},
+		{`INSERT INTO revision (id, parent, origin, document, checksum, actor, created_at) VALUES (1, NULL, 'genesis', ?, ?, 'seed', ?)`, confirmed},
 		{`INSERT INTO base (id, confirmed, provisional, deadline) VALUES (1, 1, NULL, NULL)`, nil},
 	}
 	if opts.Administrator != "" {
@@ -74,9 +78,13 @@ func Seed(t testing.TB, path string, p policy.Policy, opts Options) {
 	}
 	if opts.Provisional != nil {
 		deadline := opts.Deadline.UnixMilli()
+		trial, err := Revision(*opts.Provisional)
+		if err != nil {
+			t.Fatal(err)
+		}
 		statements = append(statements,
-			statement{`INSERT INTO candidate (id, parent, document, checksum, deny_all, status, actor, created_at) VALUES (1, 1, ?, ?, 0, 'established', 'seed', ?)`, revision(*opts.Provisional)},
-			statement{`INSERT INTO revision (id, parent, origin, document, checksum, actor, created_at) VALUES (2, 1, 'publish', ?, ?, 'seed', ?)`, revision(*opts.Provisional)},
+			statement{`INSERT INTO candidate (id, parent, document, checksum, deny_all, status, actor, created_at) VALUES (1, 1, ?, ?, 0, 'established', 'seed', ?)`, trial},
+			statement{`INSERT INTO revision (id, parent, origin, document, checksum, actor, created_at) VALUES (2, 1, 'publish', ?, ?, 'seed', ?)`, trial},
 			statement{`INSERT INTO activation (revision, candidate, rollback_target, deadline, activated_at, actor) VALUES (2, 1, 1, ?, ?, 'seed')`,
 				[]any{deadline, deadline - time.Minute.Milliseconds()}},
 			statement{`UPDATE base SET provisional = 2, deadline = ? WHERE id = 1`, []any{deadline}},
@@ -92,13 +100,13 @@ func Seed(t testing.TB, path string, p policy.Policy, opts Options) {
 	}
 }
 
-// revision is the document, checksum and creation time columns of p.
-func revision(p policy.Policy) []any {
+// Revision is the document, checksum and creation time columns of p.
+func Revision(p policy.Policy) ([]any, error) {
 	document, err := json.Marshal(p)
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
-	return []any{document, store.DocumentChecksum(document), time.Now().UnixMilli()}
+	return []any{document, store.DocumentChecksum(document), time.Now().UnixMilli()}, nil
 }
 
 func Int(t testing.TB, path, query string) int {
@@ -125,6 +133,8 @@ func JSONBody(maxBytes int64, schema string) *policy.BodyRule {
 	return &policy.BodyRule{MaxBytes: maxBytes, Schema: json.RawMessage(schema)}
 }
 
+// Rate is a sliding-window rule of count requests per windowSeconds for each
+// subject.
 func Rate(count, windowSeconds int64) *policy.RateRule {
 	return &policy.RateRule{Algorithm: "sliding-window", Count: count, WindowSeconds: windowSeconds, Key: "subject"}
 }

@@ -1,30 +1,12 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { committedMessage, explain, message } from '../src/shared/messages'
 import { uncheckedWords } from '../src/shared/checks'
-import { unchecked } from '../src/shared/contract'
+import { errorCodes, refusalReasons, unchecked } from '../src/shared/contract'
 
-// Every error and refusal code the Admin API can send, read from the
-// gateway's source so a new code without a plain title fails here: the
-// protected Admin API's own codes, the controller's refusal reasons and the
-// policy compiler's reasons (sent in upper case, and in lower case by
-// blocked-account and key changes).
-const gateway = resolve('..', 'internal')
-const source = (...dirs: string[]) =>
-  dirs
-    .flatMap((dir) => readdirSync(join(gateway, dir)).filter((name) => name.endsWith('.go') && !name.endsWith('_test.go')).map((name) => join(gateway, dir, name)))
-    .map((file) => readFileSync(file, 'utf8'))
-    .join('\n')
-const found = (text: string, pattern: RegExp) => [...new Set([...text.matchAll(pattern)].map((match) => match[1]))]
-const adminCodes = found(source('admin'), /(?:adminError\(w|refuse\(w, r|fail\(w, r), [^,]+, "([a-z_]+)"/g)
-const controllerReasons = [
-  ...new Set([
-    ...found(source('controller'), /"([A-Z][A-Z_]{3,})"/g),
-    ...found(source('compile', 'policy', 'controller'), /Invalid\("([A-Z_]+)"/g),
-    ...found(source('policy'), /\bCode\w+\s*= "([A-Z_]+)"/g),
-  ]),
-]
+// Every error code and refusal reason the Admin API can send comes from the
+// generated contract, which TestDashboardContract keeps equal to the gateway's
+// source, so a new code without a plain title fails here. Blocked-account and
+// key changes send the reasons in lower case.
 
 // The checks an Access Checker answer can list as not made come from the
 // generated contract (compile.Unchecked), which TestDashboardContract keeps
@@ -34,10 +16,10 @@ const fallback = message('a_code_no_gateway_sends')
 
 test('every code the Admin API can send has its own plain title and next step, and an unknown code still gets one', () => {
   expect(fallback.action).toContain('no description')
-  // The source reading still finds the codes the gateway has long sent.
-  expect(adminCodes).toEqual(expect.arrayContaining(['bad_request', 'forbidden', 'unauthenticated', 'too_many_attempts', 'stream_limit']))
-  expect(controllerReasons).toEqual(expect.arrayContaining(['STALE', 'ALREADY_RESOLVED', 'DUPLICATE_ID', 'UNSUPPORTED_FEATURE']))
-  const codes = [...adminCodes, ...controllerReasons, ...controllerReasons.map((code) => code.toLowerCase())]
+  // The contract still holds the codes the gateway has long sent.
+  expect(errorCodes).toEqual(expect.arrayContaining(['bad_request', 'forbidden', 'unauthenticated', 'too_many_attempts', 'stream_limit']))
+  expect(refusalReasons).toEqual(expect.arrayContaining(['STALE', 'ALREADY_RESOLVED', 'DUPLICATE_ID', 'UNSUPPORTED_FEATURE']))
+  const codes = [...errorCodes, ...refusalReasons, ...refusalReasons.map((code) => code.toLowerCase())]
   const missing = codes.filter((code) => {
     const words = message(code)
     return (words.title === fallback.title && words.action === fallback.action) || !words.title || !words.action

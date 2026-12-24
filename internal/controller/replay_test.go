@@ -138,12 +138,12 @@ func TestReplayedReceiptsMatchFirstAnswers(t *testing.T) {
 		ID: "admin:root:confirm-1", Kind: store.KindConfirm, Actor: "root", Target: "revision 2",
 		Expected: sql.NullInt64{Int64: 1, Valid: true}, Digest: "d-confirm-1",
 	}
-	confirmed, status := c.Resolve(ctx, confirmTx, act1.Revision, store.DispositionConfirmed)
+	confirmed, status := c.Resolve(ctx, confirmTx, act1.Revision)
 	if !confirmed.Deadline.IsZero() {
 		t.Fatalf("cpa.confirm first answer set deadline %v", confirmed.Deadline)
 	}
 	assertReplayMatches("cpa.confirm", confirmed, status, func() (Outcome, int) {
-		return c.Resolve(ctx, confirmTx, act1.Revision, store.DispositionConfirmed)
+		return c.Resolve(ctx, confirmTx, act1.Revision)
 	})
 
 	// 4. CPA rollback + replay (in-process AND after restart).
@@ -160,9 +160,9 @@ func TestReplayedReceiptsMatchFirstAnswers(t *testing.T) {
 		ID: "admin:root:rollback-2", Kind: store.KindRollback, Actor: "root", Target: "revision 3",
 		Expected: sql.NullInt64{Int64: confirmed.Revision, Valid: true}, Digest: "d-rollback-2",
 	}
-	rolledBack, status := c.Resolve(ctx, rollbackTx, act2.Revision, store.DispositionRolledBack)
+	rolledBack, status := c.Resolve(ctx, rollbackTx, act2.Revision)
 	assertReplayMatches("cpa.rollback", rolledBack, status, func() (Outcome, int) {
-		return c.Resolve(ctx, rollbackTx, act2.Revision, store.DispositionRolledBack)
+		return c.Resolve(ctx, rollbackTx, act2.Revision)
 	})
 
 	if err := c.Stop(); err != nil {
@@ -170,6 +170,6 @@ func TestReplayedReceiptsMatchFirstAnswers(t *testing.T) {
 	}
 	restarted := e.own(e.controllerConfig())
 	assertReplayMatches("cpa.rollback after restart", rolledBack, status, func() (Outcome, int) {
-		return restarted.Resolve(ctx, rollbackTx, act2.Revision, store.DispositionRolledBack)
+		return restarted.Resolve(ctx, rollbackTx, act2.Revision)
 	})
 }

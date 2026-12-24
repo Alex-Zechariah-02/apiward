@@ -55,28 +55,27 @@ func validSchemaType(name string) bool {
 
 // CompileSchema accepts a JSON Schema 2020-12 document only if every keyword
 // in it belongs to the supported subset, then compiles it with the library.
-// Checking the subset first means no keyword is ever silently ignored. It
-// also returns the decoded root object.
-func CompileSchema(raw json.RawMessage, kind schemaKind, field string) (*jsonschema.Schema, map[string]any, error) {
+// Checking the subset first means no keyword is ever silently ignored.
+func CompileSchema(raw json.RawMessage, kind schemaKind, field string) (*jsonschema.Schema, error) {
 	if len(raw) == 0 {
-		return nil, nil, policy.Invalid(policy.CodeInvalidValue, "%s", field)
+		return nil, policy.Invalid(policy.CodeInvalidValue, "%s", field)
 	}
 	// A schema has its own depth budget (policy.MaxSchemaDepth), as the
 	// policy's member scan gives it.
 	document, reason := policy.DecodeBounded(raw, policy.MaxSchemaDepth, policy.MaxJSONValues)
 	if reason != "" {
-		return nil, nil, policy.Invalid(policy.CodeSchemaInvalid, "%s", field)
+		return nil, policy.Invalid(policy.CodeSchemaInvalid, "%s", field)
 	}
 	root, ok := document.(map[string]any)
 	if !ok || (root["type"] != "object" && (kind == SchemaHeaders || root["type"] != "array")) {
-		return nil, nil, policy.Invalid(policy.CodeInvalidValue, "%s.type", field)
+		return nil, policy.Invalid(policy.CodeInvalidValue, "%s.type", field)
 	}
 	if err := checkSchema(root, field); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if kind == SchemaHeaders {
 		if err := checkHeaderSchema(root, field); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 
@@ -84,20 +83,20 @@ func CompileSchema(raw json.RawMessage, kind schemaKind, field string) (*jsonsch
 	compiler.DefaultDraft(jsonschema.Draft2020)
 	compiler.UseLoader(jsonschema.SchemeURLLoader{})
 	if err := compiler.AddResource(schemaURL, document); err != nil {
-		return nil, nil, policy.Invalid(policy.CodeSchemaInvalid, "%s", field)
+		return nil, policy.Invalid(policy.CodeSchemaInvalid, "%s", field)
 	}
 	schema, err := compiler.Compile(schemaURL)
 	if err != nil || schema == nil {
-		return nil, nil, policy.Invalid(policy.CodeSchemaInvalid, "%s", field)
+		return nil, policy.Invalid(policy.CodeSchemaInvalid, "%s", field)
 	}
-	return schema, root, nil
+	return schema, nil
 }
 
 // schemaSet compiles each distinct schema of one policy once and shares the
 // result, which is read-only: OpenAPI imports repeat a shared component in
 // every operation that uses it, and compiling a schema costs about 37 KB and
 // 0.15 ms, most of it the library's metaschema check.
-type schemaSet map[schemaKey]compiledSchema
+type schemaSet map[schemaKey]*jsonschema.Schema
 
 // schemaKey is a schema's kind and compact JSON text.
 type schemaKey struct {
@@ -105,31 +104,26 @@ type schemaKey struct {
 	text string
 }
 
-type compiledSchema struct {
-	schema *jsonschema.Schema
-	root   map[string]any
-}
-
 // compile returns raw compiled as CompileSchema would, reusing an earlier
 // result for the same kind and the same compact JSON text.
-func (set schemaSet) compile(raw json.RawMessage, kind schemaKind, field string) (*jsonschema.Schema, map[string]any, error) {
+func (set schemaSet) compile(raw json.RawMessage, kind schemaKind, field string) (*jsonschema.Schema, error) {
 	var compact bytes.Buffer
 	if json.Compact(&compact, raw) != nil {
 		return CompileSchema(raw, kind, field)
 	}
 	key := schemaKey{kind: kind, text: compact.String()}
-	if c, ok := set[key]; ok {
-		return c.schema, c.root, nil
+	if schema, ok := set[key]; ok {
+		return schema, nil
 	}
-	schema, root, err := CompileSchema(raw, kind, field)
+	schema, err := CompileSchema(raw, kind, field)
 	if err == nil {
-		set[key] = compiledSchema{schema: schema, root: root}
+		set[key] = schema
 	}
-	return schema, root, err
+	return schema, err
 }
 
 func compileHeaders(schemas schemaSet, raw json.RawMessage, field string) (*headerRule, error) {
-	schema, _, err := schemas.compile(raw, SchemaHeaders, field)
+	schema, err := schemas.compile(raw, SchemaHeaders, field)
 	if err != nil {
 		return nil, err
 	}

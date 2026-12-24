@@ -99,7 +99,7 @@ func TestChangesPolicy(t *testing.T) {
 	}
 	original := c.Current().ID()
 	revision := trial("first")
-	if result, code := c.Resolve(ctx, record("undo", store.KindRollback), revision, store.DispositionRolledBack); code != http.StatusOK {
+	if result, code := c.Resolve(ctx, record("undo", store.KindRollback), revision); code != http.StatusOK {
 		t.Fatalf("rollback %d: %+v", code, result)
 	}
 	if c.Current().ID() != original {

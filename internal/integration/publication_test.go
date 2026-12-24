@@ -15,6 +15,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 func TestInvalidCandidateLeavesStateUnchanged(t *testing.T) {
@@ -53,7 +54,7 @@ func TestInvalidCandidateLeavesStateUnchanged(t *testing.T) {
 		// else in it is published.
 		{"body without a schema", controller.Change{Policy: withOperation(policy.Operation{ID: "x", API: "a", Method: "POST", Target: "/x", Access: "allow", Auth: "none", Body: &policy.BodyRule{MaxBytes: 10}})}, http.StatusBadRequest, "INVALID_VALUE"},
 		{"schema with an unsupported keyword", controller.Change{Policy: withOperation(policy.Operation{ID: "x", API: "a", Method: "POST", Target: "/x", Access: "allow", Auth: "none",
-			Body: gatewaytest.JSONBody(10, `{"type":"object","additionalProperties":true,"patternProperties":{}}`)})}, http.StatusBadRequest, "UNSUPPORTED_FEATURE"},
+			Body: storetest.JSONBody(10, `{"type":"object","additionalProperties":true,"patternProperties":{}}`)})}, http.StatusBadRequest, "UNSUPPORTED_FEATURE"},
 		{"rate rule with zero count", controller.Change{Policy: withOperation(policy.Operation{ID: "x", API: "a", Method: "GET", Target: "/x", Access: "allow", Auth: "required",
 			Rate: &policy.RateRule{Algorithm: "sliding-window", Count: 0, WindowSeconds: 60, Key: "subject"}})}, http.StatusBadRequest, "INVALID_VALUE"},
 		{"rate rule on a public operation", controller.Change{Policy: withOperation(policy.Operation{ID: "x", API: "a", Method: "GET", Target: "/x", Access: "allow", Auth: "none",

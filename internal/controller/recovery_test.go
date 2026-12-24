@@ -281,3 +281,19 @@ func eventsIn(t *testing.T, path, id, kind string) []audit.Event {
 	}
 	return events
 }
+
+// The gateway names an expiry itself: a refused one is recorded in the log
+// but leaves no stored transition, so the next attempt can run.
+func TestRefusedExpiryKeepsItsIdentity(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	storetest.Seed(t, e.database, storetest.Protected(), storetest.Options{})
+	c := e.own(e.controllerConfig())
+	expiry := store.TransitionRecord{ID: "expire-1", Kind: store.KindExpire, Actor: "gateway", Target: "override 1", Digest: "expire"}
+	if result, _ := c.reject(t.Context(), expiry, reasonTargetInvalid, "", time.Now()); result.Reason != reasonTargetInvalid {
+		t.Fatalf("refusal: %+v", result)
+	}
+	if _, found, err := c.store.Transition(t.Context(), expiry.ID); err != nil || found {
+		t.Fatalf("the refused expiry is stored: %v, %v", found, err)
+	}
+}

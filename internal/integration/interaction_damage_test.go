@@ -10,6 +10,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // Stored overrides that do not fit the base they would apply to make startup
@@ -34,7 +35,7 @@ func TestDamagedOverrideStateAndAuditFailures(t *testing.T) {
 		t.Run(d.name, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
 			p := e.ProtectedPolicy()
-			p.Operations[0].Rate = gatewaytest.Rate(4, 60)
+			p.Operations[0].Rate = storetest.Rate(4, 60)
 			gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})
 			db := gatewaytest.Inspect(t, e.Database)
 			mustExec(t, db, `INSERT INTO transition (id, kind, actor, target, digest, outcome, reason, committed_at, published_at, audited_at)

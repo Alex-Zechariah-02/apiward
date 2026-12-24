@@ -16,6 +16,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // requestView returns the one request view endpoint answers for ref.
@@ -59,7 +60,7 @@ func TestEventViewsCarryCheckResults(t *testing.T) {
 	p.Operations = append(p.Operations, policy.Operation{ID: "pub", API: "a", Method: "GET", Target: "/a/pub", Access: "allow", Auth: "none"})
 	for i := range p.Operations {
 		if p.Operations[i].ID == "read-a" {
-			p.Operations[i].Rate = gatewaytest.Rate(1, 60)
+			p.Operations[i].Rate = storetest.Rate(1, 60)
 		}
 	}
 	gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})

@@ -7,6 +7,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"iter"
+	"maps"
 	"net/netip"
 	"slices"
 	"time"
@@ -38,13 +40,17 @@ func (b BlockedAddress) Active(now time.Time) bool {
 	return active(b.ExpiresAt, now)
 }
 
+// Instant is t as the store keeps it: in UTC, to the millisecond. A time made
+// with it is equal to itself after a restart.
+func Instant(t time.Time) time.Time { return t.UTC().Truncate(time.Millisecond) }
+
 // Owned is the entry as it is stored: keyed by its masked prefix, with its
-// own copy of the expiry, so the caller's later writes cannot change it.
+// own copy of the expiry as an Instant, so the caller's later writes cannot change it.
 func (b BlockedAddress) Owned() BlockedAddress {
 	b.Prefix = b.Prefix.Masked()
 	b.Range = b.Prefix.String()
 	if b.ExpiresAt != nil {
-		b.ExpiresAt = new(*b.ExpiresAt)
+		b.ExpiresAt = new(Instant(*b.ExpiresAt))
 	}
 	return b
 }
@@ -54,18 +60,58 @@ func active(expires *time.Time, now time.Time) bool {
 	return expires == nil || now.Before(*expires)
 }
 
-// BlockedAddresses is immutable after publication, keyed by range.
-type BlockedAddresses map[string]BlockedAddress
+// BlockedAddresses is an immutable set of blocked ranges keyed by range,
+// published independently of policy. With, Without and Active return changed
+// copies, and every entry given or taken is Owned; the zero value is the
+// empty set.
+type BlockedAddresses struct {
+	entries map[string]BlockedAddress
+}
 
-// Blocks reports whether an active entry covers the address.
-func (list BlockedAddresses) Blocks(addr netip.Addr, now time.Time) bool {
-	addr = addr.Unmap()
-	for _, entry := range list {
-		if entry.Prefix.Contains(addr) && entry.Active(now) {
-			return true
+// Find returns the entry of the canonical range, if it is in the set.
+func (b BlockedAddresses) Find(cidr string) (BlockedAddress, bool) {
+	entry, found := b.entries[cidr]
+	if !found {
+		return BlockedAddress{}, false
+	}
+	return entry.Owned(), true
+}
+
+func (b BlockedAddresses) Len() int { return len(b.entries) }
+
+// All yields the entries in no particular order.
+func (b BlockedAddresses) All() iter.Seq[BlockedAddress] {
+	return func(yield func(BlockedAddress) bool) {
+		for _, entry := range b.entries {
+			if !yield(entry.Owned()) {
+				return
+			}
 		}
 	}
-	return false
+}
+
+// With returns a copy of the set holding entry in place of any earlier entry
+// for its range.
+func (b BlockedAddresses) With(entry BlockedAddress) BlockedAddresses {
+	entry = entry.Owned()
+	next := make(map[string]BlockedAddress, len(b.entries)+1)
+	maps.Copy(next, b.entries)
+	next[entry.Range] = entry
+	return BlockedAddresses{entries: next}
+}
+
+// Without returns a copy of the set without the canonical range.
+func (b BlockedAddresses) Without(cidr string) BlockedAddresses {
+	next := maps.Clone(b.entries)
+	delete(next, cidr)
+	return BlockedAddresses{entries: next}
+}
+
+// Active returns a copy of the set without the entries that ended by now.
+func (b BlockedAddresses) Active(now time.Time) BlockedAddresses {
+	next := maps.Clone(b.entries)
+	maps.DeleteFunc(next, func(_ string, entry BlockedAddress) bool { return !entry.Active(now) })
+	return BlockedAddresses{entries: next}
 }
 
 // AddressIndex answers Blocks for one published list without testing every
@@ -81,9 +127,9 @@ type AddressIndex struct {
 func (index *AddressIndex) Len() int { return len(index.ranges) }
 
 func NewAddressIndex(list BlockedAddresses) *AddressIndex {
-	index := &AddressIndex{ranges: make(map[netip.Prefix]*time.Time, len(list))}
-	for _, entry := range list {
-		prefix := entry.Prefix.Masked()
+	index := &AddressIndex{ranges: make(map[netip.Prefix]*time.Time, list.Len())}
+	for entry := range list.All() {
+		prefix := entry.Prefix
 		index.ranges[prefix] = entry.ExpiresAt
 		if prefix.Addr().Is4() {
 			index.v4 = append(index.v4, prefix.Bits())
@@ -136,31 +182,31 @@ func (s *DB) BlockedAddresses(ctx context.Context) (result BlockedAddresses, err
 	// without being read whole.
 	rows, err := s.db.QueryContext(ctx, `SELECT cidr, reason, blocked_by, blocked_at, expires_at FROM blocked_address LIMIT ?`, MaxBlockedAddresses+1)
 	if err != nil {
-		return nil, err
+		return BlockedAddresses{}, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	result = BlockedAddresses{}
+	entries := map[string]BlockedAddress{}
 	for rows.Next() {
 		var entry BlockedAddress
 		var at int64
 		var expires sql.NullInt64
 		if err := rows.Scan(&entry.Range, &entry.Reason, &entry.BlockedBy, &at, &expires); err != nil {
-			return nil, err
+			return BlockedAddresses{}, err
 		}
 		prefix, ok := BlockRange(entry.Range)
 		if !ok || prefix.String() != entry.Range || !IsAdminName(entry.BlockedBy) || !ValidBlockReason(entry.Reason) {
-			return nil, errors.New("invalid blocked address")
+			return BlockedAddresses{}, errors.New("invalid blocked address")
 		}
 		entry.Prefix, entry.BlockedAt, entry.ExpiresAt = prefix, storedTime(at), optionalTime(expires)
-		result[entry.Range] = entry
+		entries[entry.Range] = entry
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return BlockedAddresses{}, err
 	}
-	if len(result) > MaxBlockedAddresses {
-		return nil, errors.New("too many blocked addresses")
+	if len(entries) > MaxBlockedAddresses {
+		return BlockedAddresses{}, errors.New("too many blocked addresses")
 	}
-	return result, nil
+	return BlockedAddresses{entries: entries}, nil
 }
 
 // SaveBlockedAddress writes one entry and removes expired ones in tx.

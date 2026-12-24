@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 )
 
 func pathsAlias(a, b string) (bool, error) {
@@ -61,9 +61,9 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 		}{"identity key", cfg.IdentityKey, true})
 	}
 	for i, file := range protected {
-		check := store.RegularPath
+		check := filecheck.RegularPath
 		if file.readOnly {
-			check = store.ReadOnlyPath
+			check = filecheck.ReadOnlyPath
 		}
 		if err := check(file.path); err != nil {
 			return fmt.Errorf("%s: %w", file.name, err)
@@ -90,7 +90,7 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 		paths = append(paths, companions(cfg.Database+restoreSuffix)...)
 	}
 	for i, path := range paths {
-		if err := store.RegularPath(path); err != nil {
+		if err := filecheck.RegularPath(path); err != nil {
 			return err
 		}
 		for _, other := range protected {

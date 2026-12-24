@@ -86,7 +86,7 @@ func TestConfiguredModulesResolve(t *testing.T) {
 			t.Fatalf("activation: %d %+v", status, activated)
 		}
 		confirmation := record("modules-confirm", store.KindConfirm, "revision", 1)
-		confirmed, status := c.Resolve(ctx, confirmation, activated.Revision, store.DispositionConfirmed)
+		confirmed, status := c.Resolve(ctx, confirmation, activated.Revision)
 		if status != http.StatusOK {
 			t.Fatalf("confirmation: %d %+v", status, confirmed)
 		}
@@ -102,7 +102,7 @@ func TestConfiguredModulesResolve(t *testing.T) {
 			t.Fatalf("second activation: %d %+v", status, activated)
 		}
 		rollback := record("modules-rollback", store.KindRollback, "revision", confirmed.Revision)
-		rolledBack, status := c.Resolve(ctx, rollback, activated.Revision, store.DispositionRolledBack)
+		rolledBack, status := c.Resolve(ctx, rollback, activated.Revision)
 		if status != http.StatusOK {
 			t.Fatalf("rollback: %d %+v", status, rolledBack)
 		}

@@ -18,21 +18,39 @@ const (
 	lastRetry  = time.Minute
 )
 
-// retryable reports whether state is an unavailable state a later read can
-// clear. The others (an invalid stored policy, a rollback target or deadline
-// that does not match, an incomplete transition) need an administrator or an
-// operator.
-func retryable(state string) bool {
+// outage is a state in which the controller serves no policy because
+// something failed; docs/logs.md lists the codes.
+type outage string
+
+const (
+	stateStore outage = "store_unavailable"
+	// StateReconcile is the outage in which the audit log refused a record
+	// the controller needs.
+	StateReconcile  outage = "audit_reconcile_failed"
+	stateClock      outage = "clock_regression"
+	stateRollback   outage = "rollback_target_invalid"
+	stateDeadline   outage = "deadline_mismatch"
+	stateIncomplete outage = "transition_incomplete"
+	statePolicy     outage = "policy_invalid"
+)
+
+// retryable reports whether a later read can clear state. An invalid stored
+// policy, a rollback target or deadline that does not match, an incomplete
+// transition and a stored mode that serves no policy need an administrator
+// or an operator.
+func retryable(state outage) bool {
 	switch state {
 	case stateStore, StateReconcile, stateClock:
 		return true
+	case stateRollback, stateDeadline, stateIncomplete, statePolicy:
+		return false
 	}
 	return false
 }
 
 // scheduleRetry arms one retry for state, with mu held. A stop, a database
 // that never opened, or a state no retry clears schedules nothing.
-func (c *Controller) scheduleRetry(state string) {
+func (c *Controller) scheduleRetry(state outage) {
 	if c.stopped() || c.store == nil || !retryable(state) || c.retry != nil {
 		return
 	}
@@ -47,7 +65,7 @@ func (c *Controller) retryAuthority() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.retry = nil
-	if c.stopped() || !retryable(c.mode()) {
+	if c.stopped() || !retryable(outage(c.mode())) {
 		return
 	}
 	c.logger.Info("retrying the stored authority", "after", c.mode())
@@ -65,7 +83,7 @@ func (c *Controller) retryAuthority() {
 	c.blocked.Store(&blocked)
 	c.publishAddresses(addresses)
 	c.reconcile(c.clock.Now())
-	if !retryable(c.mode()) {
+	if !retryable(outage(c.mode())) {
 		c.retryWait = 0
 	}
 }

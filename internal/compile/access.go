@@ -6,6 +6,7 @@ package compile
 
 import (
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -184,6 +185,19 @@ func (g *Generation) Route(path, method string, in Inbound) (t *target, rule *Ru
 		return t, nil, CodeMethod
 	}
 	return t, rule, CodeNone
+}
+
+// Enter is the request order's first decision on a selected rule: the client
+// address is checked before the operation's access. It returns CodeAddress,
+// CodeForbidden, or CodeNone when the request goes on.
+func (r *Rule) Enter(addr netip.Addr) Code {
+	switch {
+	case !r.Admits(addr):
+		return CodeAddress
+	case !r.permitted:
+		return CodeForbidden
+	}
+	return CodeNone
 }
 
 // Admit is the request order's permission decision for an operation that

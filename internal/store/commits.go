@@ -108,15 +108,16 @@ func (s *DB) CommitRevision(ctx context.Context, t TransitionRecord, change Revi
 // the base that follows it, in one transaction: confirmation makes the
 // provisional revision the confirmed base, every other disposition leaves the
 // earlier confirmed base active. Both guarded updates fail unless the
-// provisional base is still the one the caller resolved.
-func (s *DB) CommitResolution(ctx context.Context, t TransitionRecord, a Authority, disposition string, now time.Time) error {
+// provisional base is still the one the caller resolved. The kind of t names
+// the disposition (Disposition); a kind that ends no provisional base fails.
+func (s *DB) CommitResolution(ctx context.Context, t TransitionRecord, a Authority, now time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	if err := resolveProvisional(ctx, tx, t, a, disposition, now); err != nil {
+	if err := resolveProvisional(ctx, tx, t, a, now); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -124,7 +125,8 @@ func (s *DB) CommitResolution(ctx context.Context, t TransitionRecord, a Authori
 
 // resolveProvisional records t, the disposition of the provisional base of a
 // and the confirmed base that follows it in tx.
-func resolveProvisional(ctx context.Context, tx *sql.Tx, t TransitionRecord, a Authority, disposition string, now time.Time) error {
+func resolveProvisional(ctx context.Context, tx *sql.Tx, t TransitionRecord, a Authority, now time.Time) error {
+	disposition := Disposition(t.Kind) // the schema refuses an empty one
 	if err := insertCommitted(ctx, tx, t, now); err != nil {
 		return err
 	}

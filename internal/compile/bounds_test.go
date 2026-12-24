@@ -51,12 +51,12 @@ func TestSchemaKeywordBounds(t *testing.T) {
 		{"integer bounds", `{"type":"object","additionalProperties":false,"properties":{"a":{"type":"integer","minimum":1,"maximum":5}}}`, true},
 	}
 	for _, tc := range cases {
-		_, _, err := CompileSchema([]byte(tc.schema), SchemaBody, "body")
+		_, err := CompileSchema([]byte(tc.schema), SchemaBody, "body")
 		if (err == nil) != tc.ok {
 			t.Errorf("%s: error %v, want accepted %v", tc.name, err, tc.ok)
 		}
 	}
-	if _, _, err := CompileSchema([]byte(`{"type":"array","items":{"type":"string"}}`), SchemaHeaders, "headers"); err == nil {
+	if _, err := CompileSchema([]byte(`{"type":"array","items":{"type":"string"}}`), SchemaHeaders, "headers"); err == nil {
 		t.Error("an array header schema was accepted")
 	}
 }

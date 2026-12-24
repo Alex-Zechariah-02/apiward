@@ -145,7 +145,7 @@ func TestHistoryPruning(t *testing.T) {
 			break
 		}
 		undo := fmt.Sprintf("undo-%d", trial)
-		if err := s.CommitResolution(ctx, record(undo, "cpa.rollback"), store.Authority{Confirmed: 5, Provisional: provisional}, store.DispositionRolledBack, now()); err != nil {
+		if err := s.CommitResolution(ctx, record(undo, "cpa.rollback"), store.Authority{Confirmed: 5, Provisional: provisional}, now()); err != nil {
 			t.Fatal(err)
 		}
 		// The first undo's audit record is never written.

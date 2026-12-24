@@ -17,7 +17,7 @@ import (
 // Like the database, it must be private (filecheck.Private).
 func LockDeployment(database string) (*os.File, error) {
 	path := database + ".lock"
-	if err := RegularPath(path); err != nil {
+	if err := filecheck.RegularPath(path); err != nil {
 		return nil, err
 	}
 	// #nosec G304 -- the lock file beside the operator-configured database
@@ -47,15 +47,15 @@ func LockDeployment(database string) (*os.File, error) {
 // companion is fine.
 func CheckPrivate(database string) error {
 	for _, path := range []string{database, database + "-wal", database + "-shm", database + "-journal"} {
+		if err := filecheck.RegularPath(path); err != nil {
+			return err
+		}
 		info, err := os.Lstat(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return err
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("%s must be a regular file, not a link, device or directory", path)
 		}
 		if err := filecheck.Private(info); err != nil {
 			return fmt.Errorf("%s: %w", path, err)

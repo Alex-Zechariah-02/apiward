@@ -8,7 +8,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -18,6 +17,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/session"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // Seeding writes test state directly with the production schema. It stands in
@@ -100,7 +100,7 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 		query string
 		args  []any
 	}
-	baseArgs, err := revisionArgs(policy)
+	baseArgs, err := storetest.Revision(policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,11 +122,11 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 			// An expired activation was necessarily activated before its deadline.
 			activated = deadline - 1
 		}
-		candidateArgs, err := revisionArgs(*opts.Provisional)
+		candidateArgs, err := storetest.Revision(*opts.Provisional)
 		if err != nil {
 			t.Fatal(err)
 		}
-		provisionalArgs, err := revisionArgs(*opts.Provisional)
+		provisionalArgs, err := storetest.Revision(*opts.Provisional)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -150,14 +150,6 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 		t.Fatal(err)
 	}
 	seeded = true
-}
-
-func revisionArgs(p policy.Policy) ([]any, error) {
-	document, err := json.Marshal(p)
-	if err != nil {
-		return nil, err
-	}
-	return []any{document, store.DocumentChecksum(document), time.Now().UnixMilli()}, nil
 }
 
 // Inspect opens a stopped gateway's database for assertions.

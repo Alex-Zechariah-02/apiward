@@ -9,6 +9,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // ProtectedPolicy is the standard test policy with authentication required on
@@ -56,12 +57,6 @@ func WithSubject(p policy.Policy, s issuertest.Subject) json.RawMessage {
 	return MustJSON(document)
 }
 
-// Rate is a sliding-window rule of count requests per windowSeconds for each
-// subject.
-func Rate(count, windowSeconds int64) *policy.RateRule {
-	return &policy.RateRule{Algorithm: "sliding-window", Count: count, WindowSeconds: windowSeconds, Key: "subject"}
-}
-
 // KeywordPolicy is the receiver test policy with a richer schema and header
 // schema on POST /a/item, a header-only bodyless operation, and a large-body
 // operation for decoder limits.
@@ -70,7 +65,7 @@ func (e *Env) KeywordPolicy() policy.Policy {
 	for i := range p.Operations {
 		if p.Operations[i].ID == "write-a" {
 			// 1 KiB is room for the schema cases below; the gateway refuses more.
-			p.Operations[i].Body = JSONBody(1024, `{"type":"object","additionalProperties":false,"required":["kind","count"],"properties":{`+
+			p.Operations[i].Body = storetest.JSONBody(1024, `{"type":"object","additionalProperties":false,"required":["kind","count"],"properties":{`+
 				`"kind":{"type":"string","enum":["alpha","beta"]},`+
 				`"count":{"type":"integer","minimum":1,"maximum":5},`+
 				`"note":{"type":["string","null"],"maxLength":8},`+
@@ -83,7 +78,7 @@ func (e *Env) KeywordPolicy() policy.Policy {
 	p.Operations = append(p.Operations,
 		policy.Operation{ID: "probe", API: "a", Method: "GET", Target: "/a/probe", Access: "allow", Auth: "none",
 			Headers: json.RawMessage(`{"type":"object","additionalProperties":true,"required":["X-Probe"],"properties":{"X-Probe":{"type":"string","enum":["on"]}}}`)},
-		policy.Operation{ID: "bulk", API: "a", Method: "POST", Target: "/a/bulk", Access: "allow", Auth: "none", Body: JSONBody(16000, AnyObject)},
+		policy.Operation{ID: "bulk", API: "a", Method: "POST", Target: "/a/bulk", Access: "allow", Auth: "none", Body: storetest.JSONBody(16000, storetest.AnyObject)},
 	)
 	return p
 }

@@ -8,14 +8,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 // A header schema may not declare a field whose validated value the upstream
@@ -51,6 +54,51 @@ func TestHeaderSchemaRefusesUnforwardedFields(t *testing.T) {
 		t.Fatalf("validated Accept named in Connection: %d", code)
 	}
 	e.AssertReceipts(1, 0, 0)
+}
+
+// The compiler refuses every field that the proxy itself sets, changes or
+// removes, whatever the proxy's list is: the test compares what a client
+// sends with what an upstream receives.
+func TestHeaderSchemaMatchesForwarding(t *testing.T) {
+	t.Parallel()
+	e := gatewaytest.NewEnv(t)
+	serveNative(e, e.Policy(e.A, false), forwardTimeouts)
+	sent := http.Header{}
+	for _, name := range []string{
+		"Accept", "Accept-Encoding", "Accept-Language", "Content-Type", "Cookie", "Idempotency-Key", "Origin", "Referer", "User-Agent", "X-Probe", "X-Real-Ip",
+		"Authorization", "Keep-Alive", "Proxy-Connection", "Proxy-Authenticate", "Proxy-Authorization", "Te",
+		"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Via", "X-Gateway-Subject", "X-Request-Id",
+	} {
+		sent.Set(name, "probe")
+	}
+	sent.Set("Expect", "100-continue")
+	var request strings.Builder
+	request.WriteString("GET /a/x HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n")
+	if err := sent.Write(&request); err != nil {
+		t.Fatal(err)
+	}
+	request.WriteString("\r\n")
+	if status, body := e.Raw(request.String()); status != http.StatusOK {
+		t.Fatalf("probe request: %d %s", status, body)
+	}
+	received := e.A.Receipts()[0].Headers
+	changed := 0
+	names := maps.Clone(sent)
+	maps.Copy(names, received)
+	for name := range names {
+		if slices.Equal(sent.Values(name), received.Values(name)) {
+			continue
+		}
+		changed++
+		p := threeAPIPolicy()
+		p.Operations[2].Headers = json.RawMessage(`{"type":"object","additionalProperties":true,"properties":{"` + name + `":{"type":"string"}}}`)
+		if code := errorCode(compileErr(p)); code != policy.CodeInvalidValue {
+			t.Errorf("%s: sent %q, received %q, but a schema may declare it (%q)", name, sent.Values(name), received.Values(name), code)
+		}
+	}
+	if changed == 0 || received.Get("X-Probe") != "probe" {
+		t.Fatalf("%d changed fields, received %v", changed, received)
+	}
 }
 
 // Authentication and role authorisation stay authoritative around header

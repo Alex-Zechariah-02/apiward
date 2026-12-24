@@ -135,8 +135,15 @@ func checkLoopbackListen(name, listen string, all bool) error {
 	return nil
 }
 
+// The smallest encodings of an operation and a permit in a policy, in bytes.
+const (
+	minOperationBytes = 80
+	minPermitBytes    = 28
+)
+
 // check resolves the capacity ceilings: each omitted one takes its default,
-// a written one must be 1 to its maximum.
+// a written one must be 1 to its maximum, and a written operation or permit
+// ceiling must be one a policy within policy_bytes can reach.
 func (s limitSettings) check() (policy.Limits, error) {
 	var l policy.Limits
 	for _, setting := range []struct {
@@ -165,7 +172,19 @@ func (s limitSettings) check() (policy.Limits, error) {
 	}
 	limits, err := l.Resolve()
 	if err != nil {
-		return policy.Limits{}, configCause{cause: errLimitUnreachable, err: err}
+		return policy.Limits{}, err
+	}
+	for _, ceiling := range []struct {
+		name  string
+		value *int
+		size  int
+	}{
+		{"operations", s.Operations, minOperationBytes},
+		{"permits", s.Permits, minPermitBytes},
+	} {
+		if most := limits.PolicyBytes / ceiling.size; ceiling.value != nil && *ceiling.value > most {
+			return policy.Limits{}, configCause{cause: errLimitUnreachable, err: fmt.Errorf("limits.%s %d cannot be reached within limits.policy_bytes %d (at most %d)", ceiling.name, *ceiling.value, limits.PolicyBytes, most)}
+		}
 	}
 	return limits, nil
 }

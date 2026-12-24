@@ -8,36 +8,19 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
+	"github.com/Alex-Zechariah-02/apiward/internal/timetest"
 )
 
-func clockFile(t *testing.T) string {
-	t.Helper()
-	offset := filepath.Join(t.TempDir(), "wall-offset")
-	t.Setenv("GATEWAY_WALL_OFFSET", offset)
-	return offset
-}
-
-func moveClock(t *testing.T, offset string, step time.Duration) {
-	t.Helper()
-	milliseconds := fmt.Sprintf("%d", step.Milliseconds())
-	if err := os.WriteFile(offset, []byte(milliseconds), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestBlockAddressExpiryWindow(t *testing.T) {
-	// Serial: GATEWAY_WALL_OFFSET is process-wide.
+	t.Parallel()
 	e := newEnv(t)
 	storetest.Seed(t, e.database, storetest.Protected(), storetest.Options{Administrator: "root"})
 	c := e.own(e.controllerConfig())
-	offset := clockFile(t)
 	n := 0
 	block := func(ahead *time.Duration) (store.TransitionRecord, store.BlockedAddress, string, int) {
 		n++
@@ -78,20 +61,23 @@ func TestBlockAddressExpiryWindow(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("timed block: %d %s", status, first)
 	}
-	moveClock(t, offset, margin+500*time.Millisecond)
+	if err := timetest.Elapse(t.Context(), margin+500*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
 	if body, status := c.BlockAddress(t.Context(), record, entry); status != http.StatusOK || string(body) != first {
 		t.Fatalf("retry after the window moved: %d %s, want %s", status, body, first)
 	}
 }
 
 // A repeated timed block with the same reason and the same expiry instant,
-// written in another time zone, keeps the entry already in force.
+// written in another time zone, keeps the entry already in force. So does one
+// finer than the stored millisecond after a restart.
 func TestBlockAddressSameExpiryKept(t *testing.T) {
-	// Serial: GATEWAY_WALL_OFFSET is process-wide.
+	t.Parallel()
 	e := newEnv(t)
 	storetest.Seed(t, e.database, storetest.Protected(), storetest.Options{Administrator: "root"})
 	c := e.own(e.controllerConfig())
-	offset := clockFile(t)
+	fine := time.Now().Add(time.Hour).UTC().Truncate(time.Millisecond).Add(300 * time.Microsecond)
 	prefix := netip.MustParsePrefix("198.51.100.200/32")
 	at := time.Now().Add(time.Hour).UTC().Truncate(time.Millisecond)
 	blockedAt := func(id string, expires time.Time) time.Time {
@@ -111,8 +97,21 @@ func TestBlockAddressSameExpiryKept(t *testing.T) {
 		return got.BlockedAt
 	}
 	first := blockedAt("same-expiry-1", at)
-	moveClock(t, offset, 5*time.Millisecond)
+	if err := timetest.Elapse(t.Context(), 5*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
 	if again := blockedAt("same-expiry-2", at.In(time.FixedZone("UTC+8", 8*3600))); !again.Equal(first) {
 		t.Fatalf("the same expiry in another zone replaced the entry: blocked at %v, first %v", again, first)
+	}
+	first = blockedAt("fine-expiry-1", fine)
+	if err := c.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	c = e.own(e.controllerConfig())
+	if err := timetest.Elapse(t.Context(), 5*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if again := blockedAt("fine-expiry-2", fine); !again.Equal(first) {
+		t.Fatalf("the same fine expiry replaced the entry after a restart: blocked at %v, first %v", again, first)
 	}
 }

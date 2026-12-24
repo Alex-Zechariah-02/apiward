@@ -102,7 +102,7 @@ Every request goes through these checks in this order; the first that refuses an
 
 ### Checks
 
-- The compiler refuses two conditioned operations of equal rank that one request could meet (`TARGET_COLLISION`) and a conditioned operation weaker than the unconditioned one beside it (`CONDITION_WEAKER`): allowed where that one is denied, public where it requires sign-in, a role it does not permit, a missing, differently keyed or looser rate rule, a body it refuses or a larger or different one, or a missing header schema.
+- The compiler refuses two conditioned operations of equal rank that one request could meet (`TARGET_COLLISION`) and a conditioned operation weaker than the unconditioned one beside it (`CONDITION_WEAKER`): allowed where that one is denied, public where it requires sign-in, a role it does not permit, a missing, differently keyed or looser rate rule, a body it refuses or a larger or different one, or a missing or different header schema. The order of members and of `required` names in a schema is not a difference.
 - The access checker takes optional `host` and `headers` (an object of names and values) to check such a request; the change preview reports requests to conditioned operations as unknown, since the log keeps neither.
 
 ## Browser access (CORS)
@@ -177,7 +177,8 @@ An API's `"response_headers": {"hsts": true, "nosniff": true, "frame": "deny", "
 
 ## Capacity limits
 
-- Capacity ceilings are settings under `limits`, each optional with today's default and a hard maximum: `policy_bytes` (65,536; also the maximum, the database's bound on a stored policy), `apis` (64, up to 256; also bounds upstreams), `operations` (256, up to 4,096), `roles` (64, up to 256), `permits` (4,096, up to 65,536), `rate_counters` (262,144, up to 1,048,576; about 257 bytes of memory each) and `monitor_window` (10,000 recent requests kept for live views, up to 100,000).
+- Capacity ceilings are settings under `limits`, each optional with today's default and a hard maximum: `policy_bytes` (65,536; also the maximum, the database's bound on a stored policy), `apis` (64, up to 256; also bounds upstreams), `operations` (256, up to 4,096), `roles` (64, up to 256), `permits` (4,096, up to 65,536), `rate_counters` (32,768, up to 1,048,576; about 257 bytes of memory each) and `monitor_window` (10,000 recent requests kept for live views, up to 100,000).
+- A written `operations` or `permits` ceiling that no policy of `policy_bytes` can reach is refused at start, also when it equals the default: at most one operation for each 80 bytes and one permit for each 28 bytes. Leave the setting out to keep its default.
 - A policy over a ceiling is refused `LIMIT_EXCEEDED`, so a policy saved under raised settings is refused by a gateway with lower ones.
 - A token carries at most 64 roles whatever the role ceiling.
 - `GET /admin/limits` reports the effective values.

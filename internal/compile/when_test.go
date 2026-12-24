@@ -92,6 +92,13 @@ func TestWhenSharedWindows(t *testing.T) {
 	if got := rule("/diff", "2").RateWindows(); !slices.Equal(got, want) {
 		t.Fatalf("diff-v2 windows = %v, want %v", got, want)
 	}
+	// A caller that changes its answer changes no rule of the shared counter.
+	rule("/diff", "").RateWindows()[0] = 1
+	for _, version := range []string{"", "2"} {
+		if got := rule("/diff", version).RateWindows(); !slices.Equal(got, want) {
+			t.Fatalf("version %q windows after a caller's change = %v, want %v", version, got, want)
+		}
+	}
 	if got := rule("/diff", "3").RateWindows(); got != nil {
 		t.Fatalf("denied variant windows = %v, want nil", got)
 	}

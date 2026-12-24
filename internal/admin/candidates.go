@@ -188,12 +188,13 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request, who call
 		return
 	}
 	outcome, status := s.control.Activate(r.Context(), t, body.Candidate, body.Checksum, body.ConfirmWithinSeconds)
-	s.writePolicyOutcome(w, r, outcome, status)
+	// An activation leaves the confirmed revision as it was.
+	s.writePolicyOutcome(w, r, outcome, status, outcome.RollbackTarget)
 }
 
 // handleResolve confirms or rolls back the provisional revision named in the
 // body.
-func (s *Server) handleResolve(kind, disposition string) adminHandler {
+func (s *Server) handleResolve(kind string) adminHandler {
 	return func(w http.ResponseWriter, r *http.Request, who caller) {
 		expected, ok := ifMatch(w, r)
 		if !ok {
@@ -213,8 +214,8 @@ func (s *Server) handleResolve(kind, disposition string) adminHandler {
 		if !ok {
 			return
 		}
-		outcome, status := s.control.Resolve(r.Context(), t, body.Revision, disposition)
-		s.writePolicyOutcome(w, r, outcome, status)
+		outcome, status := s.control.Resolve(r.Context(), t, body.Revision)
+		s.writePolicyOutcome(w, r, outcome, status, outcome.Revision)
 	}
 }
 
@@ -238,16 +239,20 @@ func (s *Server) handleProvisional(w http.ResponseWriter, r *http.Request, who c
 	}
 	var before, after policy.Policy
 	if err == nil {
-		before, err = s.store.PolicyWith(ctx, a.Confirmed, s.config.Limits, s.modules)
+		before, err = controller.StoredPolicy(ctx, s.store, a.Confirmed, s.config.Limits, s.modules)
 	}
 	if err == nil {
-		after, err = s.store.PolicyWith(ctx, a.Provisional, s.config.Limits, s.modules)
+		after, err = controller.StoredPolicy(ctx, s.store, a.Provisional, s.config.Limits, s.modules)
+	}
+	var changes []compile.ControlChange
+	if err == nil {
+		changes, err = compile.PolicyChanges(before, after)
 	}
 	if err != nil {
 		s.fail(w, r, &who, "unavailable", monitor.FailStore, err)
 		return
 	}
-	view := map[string]any{"activation": record, "changes": compile.PolicyChanges(before, after)}
+	view := map[string]any{"activation": record, "changes": changes}
 	if g := s.control.Current(); g != nil && g.Revision() == a.Provisional {
 		view["generation"] = g.ID()
 	}

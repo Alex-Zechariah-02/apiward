@@ -92,15 +92,16 @@ func weaker(v, base *Rule, op, baseOp policy.Operation) bool {
 	if base.rate != nil && (v.rate == nil || v.rateKey != base.rateKey || v.rate.count > base.rate.count || v.rate.window < base.rate.window) {
 		return true
 	}
-	if v.body != nil && (base.body == nil || v.body.maxBytes > base.body.maxBytes || !sameJSON(op.Body.Schema, baseOp.Body.Schema)) {
+	if v.body != nil && (base.body == nil || v.body.maxBytes > base.body.maxBytes || !sameSchema(op.Body.Schema, baseOp.Body.Schema)) {
 		return true
 	}
-	return base.headers != nil && !sameJSON(op.Headers, baseOp.Headers)
+	return base.headers != nil && !sameSchema(op.Headers, baseOp.Headers)
 }
 
-// sameJSON compares two schemas after removing insignificant space; a
-// different member order counts as different, which can only refuse.
-func sameJSON(a, b json.RawMessage) bool {
-	var x, y bytes.Buffer
-	return json.Compact(&x, a) == nil && json.Compact(&y, b) == nil && bytes.Equal(x.Bytes(), y.Bytes())
+// sameSchema compares two schemas in canonical form, so an order without
+// meaning is no difference; a schema without that form equals none.
+func sameSchema(a, b json.RawMessage) bool {
+	x, errX := policy.CanonicalSchema(a)
+	y, errY := policy.CanonicalSchema(b)
+	return errX == nil && errY == nil && bytes.Equal(x, y)
 }

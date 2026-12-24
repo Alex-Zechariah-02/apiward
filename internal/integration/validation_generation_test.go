@@ -14,6 +14,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // A request keeps the schema of the generation it captured, and under
@@ -28,7 +29,7 @@ func TestSchemaFollowsCapturedGeneration(t *testing.T) {
 		p := e.Policy(e.A, false)
 		for i := range p.Operations {
 			if p.Operations[i].ID == "write-a" {
-				p.Operations[i].Body = gatewaytest.JSONBody(1024, schema)
+				p.Operations[i].Body = storetest.JSONBody(1024, schema)
 			}
 		}
 		return p

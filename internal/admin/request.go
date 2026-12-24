@@ -112,7 +112,7 @@ func (s *Server) transition(w http.ResponseWriter, r *http.Request, who caller, 
 		return store.TransitionRecord{}, false
 	}
 	return store.TransitionRecord{
-		ID:       "admin:" + who.admin.Name + ":" + key,
+		ID:       store.IDAdmin.ID(who.admin.Name, key),
 		Kind:     kind,
 		Actor:    who.admin.Name,
 		Target:   target,

@@ -11,21 +11,6 @@ import (
 
 const maxGenerationHistory = 256
 
-func policyTransitionKinds() [10]string {
-	return [10]string{
-		store.KindGenesis,
-		store.KindRecovery,
-		store.KindPublish,
-		store.KindActivate,
-		store.KindConfirm,
-		store.KindRollback,
-		store.KindTimeout,
-		store.KindCreate,
-		store.KindRevoke,
-		store.KindExpire,
-	}
-}
-
 // generationRing remembers the generation ID published by recent transitions so
 // in-process replays match the first answer. Guarded by Controller.mu.
 type generationRing struct {
@@ -97,8 +82,8 @@ func (c *Controller) replayGeneration(ctx context.Context, previous store.Transi
 	if gen, ok := c.generations.lookup(previous.ID); ok {
 		return gen, nil
 	}
-	kinds := policyTransitionKinds()
-	if !slices.Contains(kinds[:], previous.Kind) {
+	kinds := store.PolicyKinds()
+	if !slices.Contains(kinds, previous.Kind) {
 		return "", nil
 	}
 	g := c.generation()
@@ -108,7 +93,7 @@ func (c *Controller) replayGeneration(ctx context.Context, previous store.Transi
 	latest, err := c.store.History(ctx, store.HistoryFilter{
 		NewestFirst: true,
 		Outcome:     store.OutcomeCommitted,
-		Kinds:       kinds[:],
+		Kinds:       kinds,
 	}, 0, 1)
 	if err != nil {
 		return "", err

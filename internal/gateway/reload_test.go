@@ -120,18 +120,7 @@ func TestKeysReloadScope(t *testing.T) {
 func TestKeysReloadChecksIdentityKey(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	identity := filepath.Join(dir, "identity.pem")
-	if err := os.WriteFile(identity, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	identity := identityFixture(t, dir)
 	path := filepath.Join(dir, "settings.json")
 	document := configDocument(t, dir, func(s map[string]any) { gatewaytest.Section(s, "upstream")["identity_key"] = identity })
 	if err := os.WriteFile(path, document, 0o600); err != nil {
@@ -146,5 +135,59 @@ func TestKeysReloadChecksIdentityKey(t *testing.T) {
 	}
 	if _, _, _, _, err := settings.native.controller.ReloadKeys(); err == nil {
 		t.Fatal("reload with a damaged identity key file succeeded, want refusal")
+	}
+}
+
+// identityFixture writes a new identity signing key in dir and returns its path.
+func identityFixture(t *testing.T, dir string) string {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := filepath.Join(dir, "identity.pem")
+	if err := os.WriteFile(identity, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return identity
+}
+
+// Whether identity headers are signed changes only at a restart: a reload
+// after either switch reads no signer and names the setting.
+func TestKeysReloadKeepsSigningMode(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	identity := identityFixture(t, dir)
+	signed := func(s map[string]any) { gatewaytest.Section(s, "upstream")["identity_key"] = identity }
+	unsigned := func(s map[string]any) { gatewaytest.Section(s, "upstream")["unsigned_identity"] = true }
+	for _, tc := range []struct {
+		name          string
+		before, after func(map[string]any)
+	}{
+		{"signed to unsigned", signed, unsigned},
+		{"unsigned to signed", unsigned, signed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "settings.json")
+			if err := os.WriteFile(path, configDocument(t, dir, tc.before), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			settings, err := LoadSettings(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, configDocument(t, dir, tc.after), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, _, signer, warnings, err := settings.native.controller.ReloadKeys()
+			if err != nil || signer != nil || len(warnings) != 1 || !strings.Contains(warnings[0], "only at a restart: upstream.unsigned_identity") {
+				t.Fatalf("reload: signer %v, warnings %v, %v", signer, warnings, err)
+			}
+		})
 	}
 }

@@ -168,7 +168,7 @@ func (h *Handler) route(q *request, r *http.Request, g *compile.Generation, path
 		return "", nil, maxForwards{}, false
 	}
 	// The routing and permission order is the generation's, shared with the
-	// access checker (compile.Route, compile.Admit).
+	// access checker and the impact preview (compile.Route, Enter, Admit).
 	t, rule, code := g.Route(path, r.Method, inbound)
 	if t == nil {
 		q.reject(audit.StageRoute, http.StatusNotFound, code)
@@ -193,14 +193,14 @@ func (h *Handler) route(q *request, r *http.Request, g *compile.Generation, path
 	// From here every answer, refusals included, carries the API's browser
 	// access and response headers.
 	q.w = newAPIWriter(q.w, rule, r)
-	if !rule.Admits(q.addr) {
-		q.reject(audit.StageRoute, http.StatusForbidden, compile.CodeAddress)
+	entry := rule.Enter(q.addr)
+	if entry == compile.CodeAddress {
+		q.reject(audit.StageRoute, http.StatusForbidden, entry)
 		return "", nil, maxForwards{}, false
 	}
 	q.pass(audit.StageRoute)
-
-	if !rule.Permitted() {
-		q.reject(audit.StageAccess, http.StatusForbidden, compile.CodeForbidden)
+	if entry != compile.CodeNone {
+		q.reject(audit.StageAccess, http.StatusForbidden, entry)
 		return "", nil, maxForwards{}, false
 	}
 	q.pass(audit.StageAccess)

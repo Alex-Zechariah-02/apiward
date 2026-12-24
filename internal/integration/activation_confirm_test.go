@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
+	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -206,4 +207,34 @@ func TestActivationAndConfirmation(t *testing.T) {
 	if n := gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM transition WHERE id LIKE 'auto-rollback:%'`); n != 0 {
 		t.Fatalf("%d automatic rollbacks recorded", n)
 	}
+}
+
+// The answer to an activation, a rollback and a confirmation carries the ETag
+// of the confirmed revision, the precondition of the next change.
+func TestMutationsNameConfirmedRevision(t *testing.T) {
+	t.Parallel()
+	e := gatewaytest.NewEnv(t)
+	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
+	e.Start(gatewaytest.Binaries.Plain)
+	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
+	change := func(path, key, want string, body map[string]any) controller.Outcome {
+		t.Helper()
+		code, data, header := e.As(harness, http.MethodPost, path, string(gatewaytest.MustJSON(body)), "If-Match", `"r1"`, "Idempotency-Key", key)
+		if code != http.StatusOK || header.Get("ETag") != want {
+			t.Fatalf("%s: %d %s with ETag %s, want %s", path, code, data, header.Get("ETag"), want)
+		}
+		return fromJSON[controller.Outcome](t, data)
+	}
+	activate := func(key string) int64 {
+		t.Helper()
+		code, staged, body := e.Stage(harness, e.CpaCandidate(), `"r1"`, "stage-"+key)
+		if code != http.StatusCreated {
+			t.Fatalf("staging: %d %s", code, body)
+		}
+		return change("/admin/provisional", "activate-"+key, `"r1"`, map[string]any{
+			"candidate": staged.Candidate.ID, "checksum": staged.Candidate.Checksum, "confirm_within_seconds": 600}).Provisional
+	}
+	change("/admin/provisional/rollback", "etag-rollback-01", `"r1"`, map[string]any{"revision": activate("etag-first-001")})
+	kept := activate("etag-second-01")
+	change("/admin/provisional/confirm", "etag-confirm-001", gatewaytest.RevisionTag(kept), map[string]any{"revision": kept})
 }

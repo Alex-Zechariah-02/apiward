@@ -14,6 +14,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 // Everything that is not exactly a valid native configuration is refused
@@ -29,6 +30,7 @@ func TestNativeConfigRefusals(t *testing.T) {
 		return func(s map[string]any) { delete(gatewaytest.Section(s, object), name) }
 	}
 	valid := string(configDocument(t, dir, nil))
+	tight := map[string]any{"policy_bytes": 2048, "operations": policy.DefaultOperations}
 	cases := []struct {
 		name     string
 		document string
@@ -61,6 +63,8 @@ func TestNativeConfigRefusals(t *testing.T) {
 		{name: "wrong type", document: string(configDocument(t, dir, set("data", "max_body_bytes", "1024"))), cause: errWrongType, setting: "data.max_body_bytes"},
 		{name: "limit written as zero", document: string(configDocument(t, dir, set("limits", "operations", 0))), cause: errRange, setting: "limits.operations"},
 		{name: "ceiling no policy can reach", document: string(configDocument(t, dir, set("limits", "operations", 4096))), cause: errLimitUnreachable, setting: ""},
+		{name: "default operations written beyond a smaller policy", document: string(configDocument(t, dir, func(s map[string]any) { s["limits"] = tight })), cause: errLimitUnreachable, setting: ""},
+		{name: "default permits written", document: string(configDocument(t, dir, set("limits", "permits", policy.DefaultPermits))), cause: errLimitUnreachable, setting: ""},
 		{name: "limit above its maximum", document: string(configDocument(t, dir, set("limits", "rate_counters", 1<<20+1))), cause: errRange, setting: "limits.rate_counters"},
 		{name: "fractional number", document: string(configDocument(t, dir, set("gateway", "audit_max_files", 2.5))), cause: errWrongType, setting: "gateway.audit_max_files"},
 		{name: "duration as a number", document: string(configDocument(t, dir, set("data", "read_timeout", 10))), cause: errWrongType, setting: "data.read_timeout"},

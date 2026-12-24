@@ -14,9 +14,9 @@ import (
 
 // fullList is MaxBlockedAddresses entries: IPv4 hosts and /24 ranges and
 // IPv6 /64 ranges, the shapes an operator blocks during an incident.
-func fullList() map[string]store.BlockedAddress {
-	list := map[string]store.BlockedAddress{}
-	for i := 0; len(list) < store.MaxBlockedAddresses; i++ {
+func fullList() store.BlockedAddresses {
+	var list store.BlockedAddresses
+	for i := 0; list.Len() < store.MaxBlockedAddresses; i++ {
 		var text string
 		switch i % 3 {
 		case 0:
@@ -26,10 +26,20 @@ func fullList() map[string]store.BlockedAddress {
 		default:
 			text = fmt.Sprintf("2001:db8:%x:%x::/64", i>>8, i&255)
 		}
-		prefix := netip.MustParsePrefix(text)
-		list[text] = store.BlockedAddress{Range: text, Prefix: prefix, Reason: "incident", BlockedBy: "admin"}
+		list = list.With(store.BlockedAddress{Prefix: netip.MustParsePrefix(text), Reason: "incident", BlockedBy: "admin"})
 	}
 	return list
+}
+
+// scan tests every entry of list, the plain rule the index must agree with.
+func scan(list store.BlockedAddresses, addr netip.Addr, now time.Time) bool {
+	addr = addr.Unmap()
+	for entry := range list.All() {
+		if entry.Prefix.Contains(addr) && entry.Active(now) {
+			return true
+		}
+	}
+	return false
 }
 
 // The index answers as a test of every entry would, for covered and
@@ -40,27 +50,44 @@ func TestBlocksMatchesScan(t *testing.T) {
 	now := time.Now()
 	past, future := now.Add(-time.Minute), now.Add(time.Minute)
 	for text, until := range map[string]*time.Time{"192.0.2.0/24": &past, "198.51.100.7/32": &future, "0.0.0.0/1": &past, "2001:db8::/32": &past} {
-		entries[text] = store.BlockedAddress{Range: text, Prefix: netip.MustParsePrefix(text), ExpiresAt: until}
+		entries = entries.With(store.BlockedAddress{Prefix: netip.MustParsePrefix(text), ExpiresAt: until})
 	}
 	list := store.NewAddressIndex(entries)
 	for _, text := range []string{"10.0.0.0", "10.0.1.2", "10.0.1.3", "172.16.5.9", "172.31.255.1", "192.0.2.10", "198.51.100.7",
 		"::ffff:198.51.100.7", "::ffff:172.16.5.9", "2001:db8:0:5::1", "2001:db8:ffff::1", "8.8.8.8", "fe80::1%eth0"} {
 		addr := netip.MustParseAddr(text)
-		want := false
-		for _, entry := range entries {
-			if entry.Prefix.Contains(addr.Unmap()) && entry.Active(now) {
-				want = true
-			}
-		}
+		want := scan(entries, addr, now)
 		if got := list.Blocks(addr, now); got != want {
 			t.Errorf("Blocks(%s) = %v, want %v", text, got, want)
 		}
 	}
 }
 
+// A published list cannot be changed through an entry taken from it: neither
+// the list nor its index moves the block's end.
+func TestBlockedAddressesKeepExpiry(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	end := store.Instant(now.Add(time.Hour))
+	prefix := netip.MustParsePrefix("198.51.100.0/24")
+	list := store.BlockedAddresses{}.With(store.BlockedAddress{Prefix: prefix, ExpiresAt: new(end)})
+	index := store.NewAddressIndex(list)
+	found, _ := list.Find(prefix.String())
+	*found.ExpiresAt = now.Add(-time.Hour)
+	for entry := range list.All() {
+		*entry.ExpiresAt = now.Add(-time.Hour)
+	}
+	if kept, ok := list.Find(prefix.String()); !ok || !kept.ExpiresAt.Equal(end) {
+		t.Errorf("the list holds %+v, want the block until %v", kept, end)
+	}
+	if !index.Blocks(prefix.Addr(), now) {
+		t.Error("the index ended the block")
+	}
+}
+
 func BenchmarkBlocks(b *testing.B) {
-	scan := store.BlockedAddresses(fullList())
-	index := store.NewAddressIndex(scan)
+	list := fullList()
+	index := store.NewAddressIndex(list)
 	now := time.Now()
 	for _, tc := range []struct {
 		name string
@@ -72,7 +99,7 @@ func BenchmarkBlocks(b *testing.B) {
 	} {
 		b.Run("scan-"+tc.name, func(b *testing.B) {
 			for b.Loop() {
-				scan.Blocks(tc.addr, now)
+				scan(list, tc.addr, now)
 			}
 		})
 		b.Run("index-"+tc.name, func(b *testing.B) {

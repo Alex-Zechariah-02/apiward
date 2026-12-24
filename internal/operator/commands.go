@@ -172,7 +172,7 @@ func runInstall(o *operatorContext, flags map[string]string) (code int, err erro
 	installation := randomHex(16)
 	secret := session.NewToken()
 	first := store.Enrolment{Name: name, Secret: session.Hash(secret), Permissions: store.PermAll, ExpiresAt: now.Add(enrolmentLifetime)}
-	t := store.TransitionRecord{ID: "operator:install:" + installation, Kind: store.KindInstall, Actor: o.actor, Target: name, Digest: "operator"}
+	t := store.TransitionRecord{ID: store.IDInstall.ID(installation), Kind: store.KindInstall, Actor: o.actor, Target: name, Digest: "operator"}
 	if err := o.record(audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Target: name}); err != nil {
 		return 1, err
 	}
@@ -217,7 +217,7 @@ func runMigrate(o *operatorContext) (code int, err error) {
 	}
 
 	t := store.TransitionRecord{
-		ID:     fmt.Sprintf("operator:migrate:%d:%s", store.DatabaseVersion, randomHex(8)),
+		ID:     store.IDMigrate.ID(store.DatabaseVersion, randomHex(8)),
 		Kind:   store.KindMigrate,
 		Actor:  o.actor,
 		Target: fmt.Sprintf("schema version %d", store.DatabaseVersion),

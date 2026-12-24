@@ -16,6 +16,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // The five controls run in the native process as in the shared enforcement
@@ -30,7 +31,7 @@ func TestNativeGatewayEnforcesControls(t *testing.T) {
 	for i := range p.Operations {
 		switch p.Operations[i].ID {
 		case "write-a":
-			p.Operations[i].Body = gatewaytest.JSONBody(64, `{"type":"object","additionalProperties":false,"required":["n"],"properties":{"n":{"type":"integer"}}}`)
+			p.Operations[i].Body = storetest.JSONBody(64, `{"type":"object","additionalProperties":false,"required":["n"],"properties":{"n":{"type":"integer"}}}`)
 			p.Operations[i].Headers = json.RawMessage(`{"type":"object","additionalProperties":true,"required":["X-Mode"],"properties":{"X-Mode":{"type":"string","enum":["fast","safe"]}}}`)
 		case "read-b":
 			p.Operations[i].Rate = &policy.RateRule{Algorithm: "sliding-window", Count: 2, WindowSeconds: 60, Key: "subject"}

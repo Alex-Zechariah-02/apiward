@@ -54,23 +54,8 @@ const overrideRejected = "tpo.rejected"
 
 // outcomeKind names the outcome event of a committed transition.
 func outcomeKind(t store.TransitionRecord) string {
-	switch t.Kind {
-	case store.KindAccountBlock, store.KindAccountUnblock, store.KindAddressBlock, store.KindAddressUnblock, store.KindReload, store.KindClockReset:
-		return t.Kind
-	case store.KindActivate:
-		return "cpa.activated"
-	case store.KindConfirm:
-		return "cpa.confirmed"
-	case store.KindRollback:
-		return "cpa.rolled_back"
-	case store.KindTimeout:
-		return "cpa.timed_out"
-	case store.KindCreate:
-		return "tpo.created"
-	case store.KindRevoke:
-		return "tpo.revoked"
-	case store.KindExpire:
-		return "tpo.expired"
+	if event := store.KindEvent(t.Kind); event != "" {
+		return event
 	}
 	if t.Revision != 0 {
 		return "transition.published"
@@ -137,7 +122,7 @@ func (c *Controller) reject(ctx context.Context, t store.TransitionRecord, reaso
 	t.Reason, t.Field = reason, field
 	result := Outcome{Transition: t.ID, Outcome: store.OutcomeRejected, Reason: reason, Field: field, Override: t.Override}
 	event := rejectionEvent(t)
-	if serverKind(t.Kind) {
+	if store.ServerKind(t.Kind) {
 		c.audit.Record(event)
 		return result, rejectionStatus(reason)
 	}
@@ -170,15 +155,6 @@ func rejectionKind(kind string) string {
 		return overrideRejected
 	default:
 		return audit.TransitionRejected
-	}
-}
-
-func serverKind(kind string) bool {
-	switch kind {
-	case store.KindGenesis, store.KindRecovery, store.KindTimeout, store.KindExpire, store.KindEnrol:
-		return true
-	default:
-		return false
 	}
 }
 

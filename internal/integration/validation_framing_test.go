@@ -15,6 +15,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // Through the real orders fixture: a valid order padded to exactly the
@@ -46,7 +47,7 @@ func TestBodyCeilingAtFixtures(t *testing.T) {
 		p := gatewaytest.FixturePolicy(fixtures)
 		for i := range p.Operations {
 			if p.Operations[i].ID == "orders.create" {
-				p.Operations[i].Body = gatewaytest.JSONBody(int64(c.operation), gatewaytest.OrdersCreateSchema)
+				p.Operations[i].Body = storetest.JSONBody(int64(c.operation), gatewaytest.OrdersCreateSchema)
 			}
 		}
 		gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})

@@ -27,9 +27,11 @@ const (
 	// when it is reached and pruning frees none, an attempt that needs a new
 	// counter is refused.
 	maxEntries = 10_000
-	// maxHashing bounds concurrent argon2id hashing at 19 MiB each, so password
-	// checks hold at most 38 MiB on a small host.
-	maxHashing = 2
+	// hashingMemory is what password checks may hold together, in KiB, so
+	// that they fit a small host.
+	hashingMemory = 38 * 1024
+	// maxHashing bounds concurrent argon2id hashing to that memory.
+	maxHashing = hashingMemory / argonMemory
 )
 
 // throttle limits password guessing with two windows, per administrator name

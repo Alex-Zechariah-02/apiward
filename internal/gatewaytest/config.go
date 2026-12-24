@@ -12,6 +12,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // testStorage are the security log storage settings of every test
@@ -127,7 +128,7 @@ func (e *Env) Policy(aTarget *Receiver, withB bool) policy.Policy {
 		Operations: []policy.Operation{
 			{ID: "read-a", API: "a", Method: "GET", Target: "/a/*", Access: "allow", Auth: "none"},
 			// Under the 16384-byte global default, so an over-size body is refused by this operation's ceiling.
-			{ID: "write-a", API: "a", Method: "POST", Target: "/a/item", Access: "allow", Auth: "none", Body: JSONBody(1024, AnyObject)},
+			{ID: "write-a", API: "a", Method: "POST", Target: "/a/item", Access: "allow", Auth: "none", Body: storetest.JSONBody(1024, storetest.AnyObject)},
 			{ID: "denied", API: "d", Method: "GET", Target: "/d", Access: "deny", Auth: "none"},
 		},
 	}

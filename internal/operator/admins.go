@@ -49,7 +49,7 @@ func runEnrol(o *operatorContext, flags map[string]string) (code int, err error)
 	now := time.Now()
 	secret := session.NewToken()
 	e := store.Enrolment{Name: name, Secret: session.Hash(secret), Permissions: permissions, ExpiresAt: now.Add(enrolmentLifetime)}
-	t := store.TransitionRecord{ID: fmt.Sprintf("operator:enrol:%s:%s", name, randomHex(8)), Kind: store.KindOperatorEnrol, Actor: o.actor, Target: name, Digest: "operator"}
+	t := store.TransitionRecord{ID: store.IDIssue.ID(name, randomHex(8)), Kind: store.KindOperatorEnrol, Actor: o.actor, Target: name, Digest: "operator"}
 	granted := name + " (" + strings.Join(permissions.Names(), ", ") + ")"
 	if err := o.record(audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Target: granted}); err != nil {
 		return 1, err
@@ -92,7 +92,7 @@ func runDisable(o *operatorContext, flags map[string]string) (code int, err erro
 		return 1, err
 	}
 
-	t := store.TransitionRecord{ID: fmt.Sprintf("operator:disable:%s:%s", name, randomHex(8)), Kind: store.KindDisable, Actor: o.actor, Target: name, Digest: "operator"}
+	t := store.TransitionRecord{ID: store.IDDisable.ID(name, randomHex(8)), Kind: store.KindDisable, Actor: o.actor, Target: name, Digest: "operator"}
 	if err := o.record(audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Target: name}); err != nil {
 		return 1, err
 	}

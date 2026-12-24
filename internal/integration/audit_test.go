@@ -20,6 +20,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // auditRecords reads every record of the rotated audit files, oldest first,
@@ -98,12 +99,12 @@ func TestEventsCoverEveryDecisionClass(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Fault) // publication below uses the test publication hook
 	started := time.Now().UTC()
 
-	tight := withRate(gatewaytest.FixturePolicy(fixtures), gatewaytest.Rate(1, 60))
+	tight := withRate(gatewaytest.FixturePolicy(fixtures), storetest.Rate(1, 60))
 	published, code := e.Publish(controller.Change{ID: "tight", Expected: 1, Policy: gatewaytest.MustJSON(tight)})
 	if code != http.StatusOK {
 		t.Fatalf("publish: %d %+v", code, published)
 	}
-	if rejected, code := e.Publish(controller.Change{ID: "broken", Expected: published.Revision, Policy: gatewaytest.MustJSON(withRate(tight, gatewaytest.Rate(0, 60)))}); code != http.StatusBadRequest || rejected.Reason != "INVALID_VALUE" {
+	if rejected, code := e.Publish(controller.Change{ID: "broken", Expected: published.Revision, Policy: gatewaytest.MustJSON(withRate(tight, storetest.Rate(0, 60)))}); code != http.StatusBadRequest || rejected.Reason != "INVALID_VALUE" {
 		t.Fatalf("invalid publish: %d %+v", code, rejected)
 	}
 	g := e.Status().Generation

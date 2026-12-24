@@ -12,6 +12,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // Rate overrides change only the count of an existing rule. The counters
@@ -25,7 +26,7 @@ func TestRateOverrideKeepsCounters(t *testing.T) {
 		p := e.ProtectedPolicy()
 		p.Roles = append(p.Roles, policy.Role{ID: "TRIAL"})
 		p.Permits = append(p.Permits, policy.Permit{Role: "TRIAL", Operation: "read-a"})
-		p.Operations[0].Rate = gatewaytest.Rate(4, 10) // read-a: 4 per 10 s per subject
+		p.Operations[0].Rate = storetest.Rate(4, 10) // read-a: 4 per 10 s per subject
 		return p
 	}
 	e, clock := newRateEnv(t, ratePolicy, base)

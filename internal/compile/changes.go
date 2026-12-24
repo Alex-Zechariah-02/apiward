@@ -4,7 +4,6 @@ package compile
 
 import (
 	"encoding/json"
-	"log/slog"
 	"sort"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
@@ -21,8 +20,9 @@ type ControlChange struct {
 // PolicyChanges lists, in a stable order, every control target whose
 // definition differs between two complete policies: an upstream, API,
 // operation (route, method, access, authentication, body and header rules),
-// its rate rule, a role or a permit (role and operation).
-func PolicyChanges(before, after policy.Policy) []ControlChange {
+// its rate rule, a role or a permit (role and operation). It fails when
+// either policy holds a schema that has no canonical form.
+func PolicyChanges(before, after policy.Policy) ([]ControlChange, error) {
 	// encode gives a definition a comparable form; policy types always encode.
 	encode := func(value any) string {
 		data, err := json.Marshal(value)
@@ -33,14 +33,11 @@ func PolicyChanges(before, after policy.Policy) []ControlChange {
 	}
 	// collect maps each control to its targets and their definitions, in the
 	// canonical form, so an order enforcement ignores (a list inside an API,
-	// a schema's members) is not a change. Canonical fails only on a schema
-	// that is not JSON, which DecodePolicy never accepts; such a policy is
-	// compared as written.
-	collect := func(p policy.Policy) map[string]map[string]string {
-		if canonical, err := policy.Canonical(p); err == nil {
-			p = canonical
-		} else {
-			slog.Warn("canonicalizing policy for diff failed", "error", err)
+	// a schema's members) is not a change.
+	collect := func(p policy.Policy) (map[string]map[string]string, error) {
+		p, err := policy.Canonical(p)
+		if err != nil {
+			return nil, err
 		}
 		d := map[string]map[string]string{policy.ControlUpstream: {}, policy.ControlAPI: {}, policy.ControlOperation: {}, policy.ControlRate: {}, policy.ControlRole: {}, policy.ControlPermit: {}}
 		for _, u := range p.Upstreams {
@@ -62,9 +59,16 @@ func PolicyChanges(before, after policy.Policy) []ControlChange {
 		for _, permit := range p.Permits {
 			d[policy.ControlPermit][policy.PermitKey(permit.Role, permit.Operation)] = ""
 		}
-		return d
+		return d, nil
 	}
-	old, current := collect(before), collect(after)
+	old, err := collect(before)
+	if err != nil {
+		return nil, err
+	}
+	current, err := collect(after)
+	if err != nil {
+		return nil, err
+	}
 
 	changes := []ControlChange{}
 	for control, targets := range current {
@@ -85,5 +89,5 @@ func PolicyChanges(before, after policy.Policy) []ControlChange {
 		}
 		return changes[i].Target < changes[j].Target
 	})
-	return changes
+	return changes, nil
 }

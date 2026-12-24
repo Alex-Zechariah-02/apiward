@@ -148,6 +148,27 @@ func TestKeysReloadRefusesMissingNetwork(t *testing.T) {
 	}
 }
 
+// A reload that reads no signer keeps the running one.
+func TestKeysReloadKeepsSigner(t *testing.T) {
+	t.Parallel()
+	e := gatewaytest.NewEnv(t)
+	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
+	network, signer := snapshotNetwork(t, ""), snapshotSigner(t, e.Dir, "running")
+	cfg := controllerConfig(e)
+	cfg.Network, cfg.Signer = network, signer
+	cfg.ReloadKeys = func() (pipeline.TrustConfig, *forward.Network, *pipeline.Signer, []string, error) {
+		return cfg.JWT, network, nil, nil, nil
+	}
+	c, _ := own(e, cfg)
+	before := c.Verifier()
+	if body, status := c.ReloadKeys(t.Context(), store.TransitionRecord{ID: "unsigned-reload", Actor: "operator"}); status != http.StatusOK {
+		t.Fatalf("reload: %d %s", status, body)
+	}
+	if c.Verifier() == before || c.Signer() != signer {
+		t.Fatalf("after the reload: verifier replaced %v, signer kept %v", c.Verifier() != before, c.Signer() == signer)
+	}
+}
+
 func snapshotUpstream(t *testing.T, dir string) (*httptest.Server, string) {
 	t.Helper()
 	cert, key := filepath.Join(dir, "upstream.crt"), filepath.Join(dir, "upstream.key")

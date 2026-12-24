@@ -16,8 +16,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 func (e *Env) Get(path string, header ...string) (int, string) {
@@ -166,12 +164,6 @@ func (e *Env) rawReply(request string) (*http.Response, net.Conn) {
 		e.T.Fatalf("reading response to %q: %v", requestLine(request), err)
 	}
 	return resp, conn
-}
-
-const AnyObject = `{"type":"object","additionalProperties":true}`
-
-func JSONBody(maxBytes int64, schema string) *policy.BodyRule {
-	return &policy.BodyRule{MaxBytes: maxBytes, Schema: json.RawMessage(schema)}
 }
 
 // MustJSON encodes v, panicking if it cannot be encoded.

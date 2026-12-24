@@ -109,7 +109,7 @@ func TestBlockAddressStoresMaskedRange(t *testing.T) {
 	if list == nil {
 		t.Fatal("no address list published")
 	}
-	if _, found := (*list)[masked]; !found {
+	if _, found := list.Find(masked); !found {
 		t.Errorf("no entry stored under %q", masked)
 	}
 }
@@ -139,7 +139,7 @@ func TestBlockAddressOwnsExpiry(t *testing.T) {
 	if list == nil {
 		t.Fatal("no address list published")
 	}
-	stored := (*list)[prefix.String()]
+	stored, _ := list.Find(prefix.String())
 	if stored.ExpiresAt == nil || !stored.ExpiresAt.Equal(first) {
 		t.Fatalf("stored expiry moved with the caller's value: %v, want %v", stored.ExpiresAt, first)
 	}

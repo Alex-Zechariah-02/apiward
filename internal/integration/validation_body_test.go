@@ -20,6 +20,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // bodyFramings are the request framings the data plane serves for a body:
@@ -38,9 +39,9 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	p := e.Policy(e.A, false)
 	p.Operations = append(p.Operations,
-		policy.Operation{ID: "large", API: "a", Method: "POST", Target: "/a/large", Access: "allow", Auth: "none", Body: gatewaytest.JSONBody(32768, gatewaytest.AnyObject)},
-		policy.Operation{ID: "small", API: "a", Method: "POST", Target: "/a/small", Access: "allow", Auth: "none", Body: gatewaytest.JSONBody(8192, gatewaytest.AnyObject)},
-		policy.Operation{ID: "equal", API: "a", Method: "POST", Target: "/a/equal", Access: "allow", Auth: "none", Body: gatewaytest.JSONBody(16384, gatewaytest.AnyObject)},
+		policy.Operation{ID: "large", API: "a", Method: "POST", Target: "/a/large", Access: "allow", Auth: "none", Body: storetest.JSONBody(32768, storetest.AnyObject)},
+		policy.Operation{ID: "small", API: "a", Method: "POST", Target: "/a/small", Access: "allow", Auth: "none", Body: storetest.JSONBody(8192, storetest.AnyObject)},
+		policy.Operation{ID: "equal", API: "a", Method: "POST", Target: "/a/equal", Access: "allow", Auth: "none", Body: storetest.JSONBody(16384, storetest.AnyObject)},
 	)
 	gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})
 	e.Interruptible = true

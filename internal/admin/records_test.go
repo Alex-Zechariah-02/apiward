@@ -95,12 +95,15 @@ func TestWritesDeadline(t *testing.T) {
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
 	recorder := httptest.NewRecorder()
+	const budget = controller.AdminWriteTimeout - answerRoom
+	earliest := time.Now().Add(budget)
 	detached.ServeHTTP(recorder, httptest.NewRequestWithContext(gone, http.MethodPost, "/admin/candidates", nil))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("detached write status: %d", recorder.Code)
 	}
-	if !live || deadline.IsZero() || time.Until(deadline) > controller.AdminWriteTimeout {
-		t.Fatalf("detached write: live %v, deadline %v", live, deadline)
+	latest := time.Now().Add(budget)
+	if !live || deadline.Before(earliest) || deadline.After(latest) {
+		t.Fatalf("detached write: live %v, deadline %v, want %v to %v", live, deadline, earliest, latest)
 	}
 }
 

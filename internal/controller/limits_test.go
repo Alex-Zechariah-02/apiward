@@ -42,7 +42,7 @@ func TestOverrideSetAtBound(t *testing.T) {
 		o.ID, o.ExpiresAt = int64(i+1), expiry
 		full[i] = o
 	}
-	if _, err := effectiveGeneration(closedNetwork(t), base, 7, time.Time{}, full, policy.Limits{}); err != nil {
+	if _, err := effectiveGeneration(closedNetwork(t), base, 7, time.Time{}, full, policy.Limits{}, nil); err != nil {
 		t.Fatalf("%d valid overrides: %v", len(full), err)
 	}
 	a := store.Authority{Mode: store.ModeNormal, Confirmed: 1, Overrides: full}

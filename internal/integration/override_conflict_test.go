@@ -12,6 +12,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
@@ -24,7 +25,7 @@ func TestOverrideConflicts(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	p := e.ProtectedPolicy()
-	p.Operations[0].Rate = gatewaytest.Rate(4, 60) // read-a
+	p.Operations[0].Rate = storetest.Rate(4, 60) // read-a
 	gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)

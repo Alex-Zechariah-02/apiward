@@ -3,11 +3,13 @@
 package operator
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -76,4 +78,27 @@ func TestRestorePreservesUnverifiedStage(t *testing.T) {
 		t.Fatalf("restore with an unverified stage: exit %d, %v", code, err)
 	}
 	assertFile(t, staging, content)
+}
+
+// A restore canceled before its cutover replaces nothing: the live database
+// and the staged copy stay as they were.
+func TestRestoreAbortsBeforeCutoverWhenCanceled(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	live, staging := filepath.Join(dir, "live.db"), filepath.Join(dir, "live.db"+restoreSuffix)
+	for _, path := range []string{live, staging} {
+		if err := os.WriteFile(path, []byte(path), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if retired, err := promote(ctx, staging, live, time.Now()); retired != "" || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled cutover: retired %q, %v", retired, err)
+	}
+	for _, path := range []string{live, staging} {
+		if data, err := os.ReadFile(path); err != nil || string(data) != path {
+			t.Fatalf("%s holds %q after a canceled cutover: %v", path, data, err)
+		}
+	}
 }

@@ -221,14 +221,14 @@ func (c *Controller) shutdown(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// unavailable withdraws the published generation. code, a fixed word, becomes
+// unavailable withdraws the published generation. code becomes
 // the state the Admin API reports; detail, which may hold driver text, goes
 // only to the log and the security record.
 // A state a later read can clear is retried (scheduleRetry).
-func (c *Controller) unavailable(code, detail string) {
-	c.serve(code, nil)
+func (c *Controller) unavailable(code outage, detail string) {
+	c.serve(string(code), nil)
 	c.logger.Error("protected admission unavailable", "reason", code, "detail", detail)
-	c.audit.Record(audit.Event{Kind: "controller.unavailable", Reason: code, Error: detail})
+	c.audit.Record(audit.Event{Kind: "controller.unavailable", Reason: string(code), Error: detail})
 	c.scheduleRetry(code)
 }
 

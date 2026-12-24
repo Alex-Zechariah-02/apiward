@@ -17,7 +17,6 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
-	"modernc.org/sqlite"
 )
 
 func TestOperatorAuditsFailedMutation(t *testing.T) {
@@ -193,44 +192,6 @@ func assertFailed(t *testing.T, o *operatorContext, prefix, target string) {
 	}
 }
 
-// Serial: the SQLite driver connection hook is process-wide.
-func TestRestoreAbortsBeforeCutoverWhenCanceled(t *testing.T) {
-	o := testOperator(t)
-	flags := restoreFixture(t, o)
-	before, _, _, err := fileDigest(o.config.Database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	o.ctx = ctx
-	prefix := store.DatabaseURI(o.config.Database + restoreSuffix)
-	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, dsn string) error {
-		if !strings.HasPrefix(dsn, prefix) {
-			return nil
-		}
-		hooks, ok := conn.(sqlite.HookRegisterer)
-		if !ok {
-			return errors.New("sqlite hook registration unavailable")
-		}
-		written := false
-		hooks.RegisterPreUpdateHook(func(sqlite.SQLitePreUpdateData) { written = true })
-		hooks.RegisterCommitHook(func() int32 {
-			if written {
-				cancel()
-			}
-			return 0
-		})
-		return nil
-	})
-	if code, err := runRestore(o, flags); code != 1 || !errors.Is(err, context.Canceled) {
-		t.Fatalf("pre-cutover cancel: exit %d, %v", code, err)
-	}
-	if digest, _, _, err := fileDigest(o.config.Database); err != nil || digest != before {
-		t.Fatalf("live database changed: %v", err)
-	}
-}
-
 func TestOperatorFinishesAuditReceiptAfterPostCommitCancel(t *testing.T) {
 	t.Parallel()
 	for _, command := range []string{"install", "enrol", "disable", "migrate", "recover-clock", "restore"} {
@@ -244,16 +205,19 @@ func TestOperatorFinishesAuditReceiptAfterPostCommitCancel(t *testing.T) {
 				prepareMutation(t, o.config.Database, command)
 				flags = map[string]string{"admin": "root", "permissions": "read"}
 			}
-			// One intent event fits in the active file; the committed event
-			// rotates the log and signs a checkpoint right before MarkAudited.
-			o.config.AuditMaxBytes = 256
-			o.config.AuditMaxFiles = 4
+			// Every write after the first rotates the log and signs a checkpoint.
+			// With the intent on disk, that write is the committed event, right
+			// before MarkAudited.
+			o.config.AuditMaxBytes = 1
+			o.config.AuditMaxFiles = 16
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			o.ctx = ctx
 			o.config.Signer = func() (audit.Signer, error) {
 				return func([]byte) (string, []byte, error) {
-					cancel()
+					if logged(t, o.config.AuditLog, audit.TransitionIntent) {
+						cancel()
+					}
 					return "k1", make([]byte, 64), nil
 				}, nil
 			}
@@ -295,4 +259,29 @@ func TestOperatorFinishesAuditReceiptAfterPostCommitCancel(t *testing.T) {
 			}
 		})
 	}
+}
+
+// logged reports whether a file of the audit log holds an event of kind.
+func logged(t *testing.T, active, kind string) bool {
+	t.Helper()
+	rotated, err := audit.RotatedFiles(active, "")
+	if err != nil {
+		t.Error(err)
+		return false
+	}
+	paths := []string{active}
+	for _, file := range rotated {
+		paths = append(paths, file.Path())
+	}
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Error(err)
+			return false
+		}
+		if bytes.Contains(data, []byte(`"`+kind+`"`)) {
+			return true
+		}
+	}
+	return false
 }

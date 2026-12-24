@@ -45,7 +45,10 @@ func TestOverrideConflictCanonicalCondition(t *testing.T) {
 		copy(after.Operations, before.Operations)
 		after.Operations[sibling].When = tc.when
 		after.Operations[sibling].Access = "deny"
-		got := overrideConflict(before, after, []store.Override{override})
+		got, err := overrideConflict(before, after, []store.Override{override})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if got == nil {
 			if tc.want != 0 {
 				t.Errorf("%s: no conflict, want override %d", tc.name, tc.want)
@@ -54,6 +57,21 @@ func TestOverrideConflictCanonicalCondition(t *testing.T) {
 		}
 		if got.ID != tc.want {
 			t.Errorf("%s: conflicts with override %d, want %d", tc.name, got.ID, tc.want)
+		}
+	}
+}
+
+// A policy without a canonical form is refused on either side, never compared
+// as written.
+func TestOverrideConflictRefusesMalformedSchema(t *testing.T) {
+	t.Parallel()
+	valid := storetest.Protected()
+	malformed := valid
+	malformed.Operations = slices.Clone(valid.Operations)
+	malformed.Operations[0].Body = storetest.JSONBody(512, `{"type":"object","properties":[]}`)
+	for name, pair := range map[string][2]policy.Policy{"before": {malformed, valid}, "after": {valid, malformed}} {
+		if conflict, err := overrideConflict(pair[0], pair[1], nil); err == nil {
+			t.Errorf("malformed schema %s: conflict %v, want an error", name, conflict)
 		}
 	}
 }
