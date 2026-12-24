@@ -6,6 +6,7 @@ package audit
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
@@ -96,24 +97,27 @@ func TestUnderPressureEvictsOnSpaceFails(t *testing.T) {
 // still out of space: the pass counts the refusal as seen once the file goes.
 func TestTrimAnswersRefusedWriteOnce(t *testing.T) {
 	t.Parallel()
-	a, path, archive := archiving(t, Settings{MaxBytes: 4 << 10, MaxFiles: 64, WhenFull: FullEvict})
-	commitUntil(t, a, func() bool { return len(stored(t, path, archive, archive)) >= 3 })
-	a.archive.halt(t.Context())
-	a.archive.ctx = t.Context()
-	files, err := RotatedFiles(path, archive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		a.health.Store(int32(healthWriting))
-		if err := a.Close(context.Background()); err != nil {
-			t.Error(err)
+	// The bubble's clock stands still while the pass runs, so the writer does not retry in between.
+	synctest.Test(t, func(t *testing.T) {
+		a, path, archive := archiving(t, Settings{MaxBytes: 4 << 10, MaxFiles: 64, WhenFull: FullEvict})
+		commitUntil(t, a, func() bool { return len(stored(t, path, archive, archive)) >= 3 })
+		a.archive.halt(t.Context())
+		a.archive.ctx = t.Context()
+		files, err := RotatedFiles(path, archive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			a.health.Store(int32(healthWriting))
+			if err := a.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		a.spaceFails.Store(1)
+		a.health.Store(int32(healthNoSpace))
+		a.archive.trim()
+		if n := a.evictions.Load(); n != 1 || fileExists(files[0].Path()) || !fileExists(files[1].Path()) {
+			t.Fatalf("one refused write evicted %d files, want the oldest alone", n)
 		}
 	})
-	a.spaceFails.Store(1)
-	a.health.Store(int32(healthNoSpace))
-	a.archive.trim()
-	if n := a.evictions.Load(); n != 1 || fileExists(files[0].Path()) || !fileExists(files[1].Path()) {
-		t.Fatalf("one refused write evicted %d files, want the oldest alone", n)
-	}
 }
