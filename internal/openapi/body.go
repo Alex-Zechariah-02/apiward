@@ -44,13 +44,11 @@ func (m *mapper) body(object map[string]any, pointer string, c *candidate, s *sc
 	// since the gateway refuses a body it cannot validate with 415.
 	var types, others []string
 	for _, name := range sortedKeys(content) {
-		mediaType, params, err := mime.ParseMediaType(name)
+		mediaType, _, err := mime.ParseMediaType(name)
 		if err == nil && (mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")) {
 			types = append(types, name)
 		}
-		// The data plane accepts only application/json with at most a UTF-8 charset.
-		jsonParams := len(params) == 0 || len(params) == 1 && strings.EqualFold(params["charset"], "utf-8")
-		if err != nil || mediaType != "application/json" || !jsonParams {
+		if !policy.IsJSONMedia([]string{name}) {
 			others = append(others, policy.Clip(name))
 		}
 	}

@@ -275,10 +275,14 @@ func suggest(operationID, method, path string, prefix int) string {
 	return text
 }
 
-// follow resolves a chain of internal references of a non-schema object.
+// maxHops ends a reference chain that loops; a real description needs one or two.
+const maxHops = 16
+
+// follow resolves a chain of at most maxHops internal references of a
+// non-schema object.
 func follow(root map[string]any, node any, pointer string) (any, *refusal) {
-	// A reference chain can loop, so it stops after MaxJSONDepth hops.
-	for range policy.MaxJSONDepth {
+	// The last pass reads the node behind the last hop.
+	for range maxHops + 1 {
 		object, ok := node.(map[string]any)
 		if !ok {
 			return node, nil
@@ -292,5 +296,5 @@ func follow(root map[string]any, node any, pointer string) (any, *refusal) {
 			return nil, refused
 		}
 	}
-	return nil, refuse(CodeRefInvalid, pointer, "The reference chain is longer than %d.", policy.MaxJSONDepth)
+	return nil, refuse(CodeRefInvalid, pointer, "The reference chain is longer than %d.", maxHops)
 }

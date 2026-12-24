@@ -91,6 +91,14 @@ func TestImportNullAddresses(t *testing.T) {
 	}
 }
 
+func TestImportRefusesNestedSetting(t *testing.T) {
+	t.Parallel()
+	spec := `{"openapi": "3.1.0", "x-apiward-cors": {"origins": ["https://shop.example"], "extra": {"any": [["x"]]}}, "paths": {}}`
+	if _, _, err := Import([]byte(spec), JSON, testOptions()); !errors.Is(err, errSettingShape) {
+		t.Fatalf("error %v, want %v", err, errSettingShape)
+	}
+}
+
 func TestImportExtensions(t *testing.T) {
 	permitted := testOptions()
 	permitted.WithPermits = true
@@ -100,6 +108,8 @@ func TestImportExtensions(t *testing.T) {
 		{"access value", `, "x-apiward-access": "maybe"`, "x-apiward-access"},
 		{"rate member", `, "x-apiward-rate": {"algorithm": "sliding-window", "count": 1, "window_seconds": 1, "key": "subject", "burst": 2}`, "x-apiward-rate"},
 		{"rate case", `, "x-apiward-rate": {"Count": 1, "algorithm": "sliding-window", "window_seconds": 1, "key": "subject"}`, "x-apiward-rate"},
+		{"rate nested", `, "x-apiward-rate": {"algorithm": "sliding-window", "count": 1, "window_seconds": 1, "key": "subject", "burst": {"size": [2]}}`, "x-apiward-rate"},
+		{"when nested", `, "x-apiward-when": {"hosts": ["shop.example"], "paths": {"any": [["/a"]]}}`, "x-apiward-when"},
 		{"rate value", `, "x-apiward-rate": {"algorithm": "fixed", "count": 1, "window_seconds": 1, "key": "subject"}`, "rate.algorithm"},
 		{"max bytes", fmt.Sprintf(`, "x-apiward-max-bytes": %d`, policy.MaxBodyLimit+1), "x-apiward-max-bytes"},
 		{"max bytes fraction", `, "x-apiward-max-bytes": 1.5`, "x-apiward-max-bytes"},

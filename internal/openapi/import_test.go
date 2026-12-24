@@ -5,7 +5,7 @@ package openapi
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -233,16 +233,16 @@ func TestImportOpenAPI(t *testing.T) {
 			change     func(*Options)
 			want       string
 		}{
-			{"swagger 2", `{"swagger":"2.0","paths":{}}`, nil, "openapi"},
-			{"version 4", `{"openapi":"4.0.0","paths":{}}`, nil, "openapi"},
-			{"not an object", `[1]`, nil, "object"},
-			{"malformed", `{"openapi":`, nil, "malformed_json"},
-			{"duplicate member", `{"openapi":"3.1.0","openapi":"3.1.0"}`, nil, "duplicate_member"},
-			{"info not object", `{"openapi":"3.1.0","info":[],"paths":{}}`, nil, "info"},
-			{"too deep", `{"openapi":"3.1.0","x":` + strings.Repeat(`[`, policy.MaxJSONDepth) + strings.Repeat(`]`, policy.MaxJSONDepth) + `}`, nil, "limit_exceeded"},
-			{"unknown upstream", valid, func(o *Options) { o.Upstream = "nowhere" }, "upstream"},
-			{"invalid api", valid, func(o *Options) { o.API = "bad api" }, "api"},
-			{"body limit", valid, func(o *Options) { o.MaxBodyBytes = policy.MaxBodyLimit + 1 }, "max-body-bytes"},
+			{"swagger 2", `{"swagger":"2.0","paths":{}}`, nil, `unsupported openapi version "": 3.0.x or 3.1.x is required`},
+			{"version 4", `{"openapi":"4.0.0","paths":{}}`, nil, `unsupported openapi version "4.0.0": 3.0.x or 3.1.x is required`},
+			{"not an object", `[1]`, nil, "the description is not a JSON object"},
+			{"malformed", `{"openapi":`, nil, "the description is not accepted: malformed_json"},
+			{"duplicate member", `{"openapi":"3.1.0","openapi":"3.1.0"}`, nil, "the description is not accepted: duplicate_member"},
+			{"info not object", `{"openapi":"3.1.0","info":[],"paths":{}}`, nil, "the info member is not an object"},
+			{"too deep", `{"openapi":"3.1.0","x":` + strings.Repeat(`[`, policy.MaxJSONDepth) + strings.Repeat(`]`, policy.MaxJSONDepth) + `}`, nil, "the description is not accepted: limit_exceeded"},
+			{"unknown upstream", valid, func(o *Options) { o.Upstream = "nowhere" }, `upstream "nowhere" is not in the base policy`},
+			{"invalid api", valid, func(o *Options) { o.API = "bad api" }, `api "bad api" is not a valid identifier`},
+			{"body limit", valid, func(o *Options) { o.MaxBodyBytes = policy.MaxBodyLimit + 1 }, fmt.Sprintf("max-body-bytes must be 1 to %d", policy.MaxBodyLimit)},
 		}
 		for _, c := range cases {
 			options := testOptions()
@@ -250,8 +250,8 @@ func TestImportOpenAPI(t *testing.T) {
 				c.change(&options)
 			}
 			_, _, err := Import([]byte(c.spec), JSON, options)
-			if refused, ok := errors.AsType[importError](err); !ok || refused.code != c.want {
-				t.Errorf("%s: error %v, want it to mention %q", c.name, err, c.want)
+			if err == nil || err.Error() != c.want {
+				t.Errorf("%s: error %v, want %q", c.name, err, c.want)
 			}
 		}
 	})

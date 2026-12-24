@@ -36,13 +36,13 @@ type Options struct {
 
 func (o Options) check() error {
 	if policy.CheckID(o.API, "api") != nil {
-		return importError{code: codeAPI, err: fmt.Errorf("api %q is not a valid identifier", policy.Clip(o.API))}
+		return fmt.Errorf("api %q is not a valid identifier", policy.Clip(o.API))
 	}
 	if !slices.ContainsFunc(o.Base.Upstreams, func(u policy.Upstream) bool { return u.ID == o.Upstream }) {
-		return importError{code: codeUpstream, err: fmt.Errorf("upstream %q is not in the base policy", policy.Clip(o.Upstream))}
+		return fmt.Errorf("upstream %q is not in the base policy", policy.Clip(o.Upstream))
 	}
 	if o.MaxBodyBytes < 1 || o.MaxBodyBytes > policy.MaxBodyLimit {
-		return importError{code: codeBodyLimit, err: fmt.Errorf("max-body-bytes must be 1 to %d", policy.MaxBodyLimit)}
+		return fmt.Errorf("max-body-bytes must be 1 to %d", policy.MaxBodyLimit)
 	}
 	return nil
 }
@@ -57,7 +57,7 @@ func Import(spec []byte, format Format, options Options) (policy.Policy, *Report
 	}
 	root, ok := value.(map[string]any)
 	if !ok {
-		return policy.Policy{}, nil, importError{code: codeRoot, err: errors.New("the description is not a JSON object")}
+		return policy.Policy{}, nil, errors.New("the description is not a JSON object")
 	}
 	if err := options.check(); err != nil {
 		return policy.Policy{}, nil, err
@@ -80,7 +80,7 @@ func Import(spec []byte, format Format, options Options) (policy.Policy, *Report
 func assemble(root map[string]any, format Format, options Options) (policy.Policy, *Report, error) {
 	version, versionOK := root["openapi"].(string)
 	if !versionOK || !supportedVersion.MatchString(version) {
-		return policy.Policy{}, nil, importError{code: codeVersion, err: fmt.Errorf("unsupported openapi version %q: 3.0.x or 3.1.x is required", policy.Clip(version))}
+		return policy.Policy{}, nil, fmt.Errorf("unsupported openapi version %q: 3.0.x or 3.1.x is required", policy.Clip(version))
 	}
 	// OpenAPI 3.1 lets paths be absent; present, it is an object. Read as
 	// empty, a malformed one would replace the API's operations with none.
@@ -105,7 +105,7 @@ func assemble(root map[string]any, format Format, options Options) (policy.Polic
 		var isObject bool
 		info, isObject = value.(map[string]any)
 		if !isObject {
-			return policy.Policy{}, nil, importError{code: codeInfo, err: errors.New("the info member is not an object")}
+			return policy.Policy{}, nil, errors.New("the info member is not an object")
 		}
 	}
 	report.DescriptionVersion = policy.Clip(descriptionVersion(info["version"]))

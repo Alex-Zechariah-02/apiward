@@ -141,14 +141,14 @@ func Export(p policy.Policy, options ExportOptions) (map[string]any, *ExportRepo
 // describe returns one operation's path and OpenAPI form, or a nil form
 // when it cannot be described; either way the report says what changed.
 func describe(op policy.Operation, roles []string, report *ExportReport) (string, map[string]any) {
-	if strings.ContainsAny(op.Target, "{}") {
-		report.Changed = append(report.Changed, Changed{Operation: op.ID, Field: "target",
-			Note: "Not exported: OpenAPI reads braces in a path as a template, which would widen the target."})
-		return "", nil
+	path := op.Target
+	prefix, widened := strings.CutSuffix(op.Target, "*")
+	if widened {
+		path = prefix + "{" + restParameter + "}"
 	}
-	if op.Target == "/*" {
+	if target, _, refused := targetOf(path); refused != nil || target != op.Target {
 		report.Changed = append(report.Changed, Changed{Operation: op.ID, Field: "target",
-			Note: "Not exported: /* matches every path; as /{" + restParameter + "} it would not import back, since a path whose only segment is templated is refused."})
+			Note: "Not exported: the OpenAPI path " + path + " would not import back as the target " + op.Target + "."})
 		return "", nil
 	}
 	operation := map[string]any{"operationId": op.ID, accessExtension: op.Access, "security": []any{}}
@@ -158,9 +158,8 @@ func describe(op policy.Operation, roles []string, report *ExportReport) (string
 		report.Changed = append(report.Changed, Changed{Operation: op.ID, Field: "id",
 			Note: "The import names operations <api>.<operationId>, so this one returns as " + op.API + "." + op.ID + "."})
 	}
-	path, parameters := op.Target, []any{}
-	if prefix, cut := strings.CutSuffix(op.Target, "*"); cut {
-		path = prefix + "{" + restParameter + "}"
+	parameters := []any{}
+	if widened {
 		operation[targetExtension] = op.Target
 		parameters = append(parameters, map[string]any{"name": restParameter, "in": "path", "required": true, "schema": map[string]any{"type": "string"}})
 		report.Changed = append(report.Changed, Changed{Operation: op.ID, Field: "target",
@@ -176,7 +175,7 @@ func describe(op policy.Operation, roles []string, report *ExportReport) (string
 		operation["security"] = []any{map[string]any{scheme: []any{}}}
 		operation[rolesExtension] = list
 	}
-	parameters = append(parameters, headerParameters(op)...)
+	parameters = append(parameters, headerParameters(op, report)...)
 	if len(parameters) > 0 {
 		operation["parameters"] = parameters
 	}
@@ -201,36 +200,6 @@ func describe(op policy.Operation, roles []string, report *ExportReport) (string
 	return path, operation
 }
 
-// responses lists the answers the gateway gives for op itself: its refusals
-// before the service sees the request, and its answers when the service
-// gives none; the service's own answer is the default.
-func responses(op policy.Operation) map[string]any {
-	// The schema is built per call: a package-level map would let a caller's
-	// change to one description reach every later export.
-	schema := map[string]any{"type": "object", "required": []any{"error", "request_id"},
-		"properties": map[string]any{"error": map[string]any{"type": "string"}, "request_id": map[string]any{"type": "string"}}}
-	refusal := func(text string) map[string]any {
-		return map[string]any{"description": text, "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
-	}
-	out := map[string]any{
-		"default": map[string]any{"description": "The service's answer, passed through."},
-		"400":     refusal("Refused by the gateway: the path (a control character in a segment included), a declared header or the body breaks the endpoint's rules."),
-		"403":     refusal("Refused by the gateway: the endpoint, the client address or the browser origin is not allowed, or the caller lacks the permission."),
-		"429":     refusal("Refused by the gateway: the endpoint's rate limit, or a temporary rule's, was reached."),
-		"502":     refusal("The gateway got no usable answer from the service."),
-		"503":     refusal("The gateway could not decide on or record the request, or the service is out of rotation or not configured."),
-		"504":     refusal("The service did not answer within the gateway's upstream timeout."),
-	}
-	if op.Auth == policy.AuthRequired {
-		out["401"] = refusal("Refused by the gateway: no valid bearer token.")
-	}
-	if op.Body != nil {
-		out["413"] = refusal("Refused by the gateway: the body is larger than the endpoint allows.")
-		out["415"] = refusal("Refused by the gateway: the body is not application/json.")
-	}
-	return out
-}
-
 // conditioned ranks operations with conditions after those without.
 func conditioned(op policy.Operation) int {
 	if op.When == nil {
@@ -240,17 +209,26 @@ func conditioned(op policy.Operation) int {
 }
 
 // headerParameters writes a header schema as one parameter per declared
-// header. The compiler allows only type, properties, required and
-// additionalProperties at the root and a schema for every required header;
-// the gateway validates declared headers only, so additionalProperties has
-// no effect and is not written.
-func headerParameters(op policy.Operation) []any {
+// header. The compiler requires type and additionalProperties at the root
+// and a schema for every required header; the gateway validates declared
+// headers only, so additionalProperties has no effect and is not written. A
+// parameter list has no place for any other root keyword, so it is reported.
+func headerParameters(op policy.Operation, report *ExportReport) []any {
 	var root struct {
 		Properties map[string]json.RawMessage `json:"properties"`
 		Required   []string                   `json:"required"`
 	}
-	if op.Headers == nil || json.Unmarshal(op.Headers, &root) != nil {
+	var keywords map[string]json.RawMessage
+	if op.Headers == nil || json.Unmarshal(op.Headers, &root) != nil || json.Unmarshal(op.Headers, &keywords) != nil {
 		return nil // the compiler accepted the schema, so it decodes
+	}
+	for _, keyword := range slices.Sorted(maps.Keys(keywords)) {
+		switch keyword {
+		case "type", "properties", "required", "additionalProperties":
+		default:
+			report.Changed = append(report.Changed, Changed{Operation: op.ID, Field: "headers",
+				Note: "Not exported: this description omits " + keyword + " at the root of the header schema; the gateway still enforces it."})
+		}
 	}
 	var parameters []any
 	for _, name := range slices.Sorted(maps.Keys(root.Properties)) {

@@ -22,20 +22,20 @@ func write(outPath string, output any, reportPath string, report any) error {
 	if outPath == reportPath {
 		return errors.New("the output and the report must be different files")
 	}
-	files := make([]newFile, 0, 2)
-	for _, f := range []struct {
+	var files [2]newFile
+	for i, f := range [len(files)]struct {
 		path  string
 		value any
 	}{{outPath, output}, {reportPath, report}} {
 		if raw, ok := f.value.(json.RawMessage); ok {
-			files = append(files, newFile{f.path, raw})
+			files[i] = newFile{f.path, raw}
 			continue
 		}
 		data, err := indent(f.value)
 		if err != nil {
 			return err
 		}
-		files = append(files, newFile{f.path, data})
+		files[i] = newFile{f.path, data}
 	}
 	return writeNew(files)
 }
@@ -87,7 +87,7 @@ func (e existsError) Unwrap() error { return e.err }
 // bytes match adopts it as its own unfinished output and writes the rest.
 // Each file's directory is synced, so both names survive a power cut once
 // the command succeeds.
-func writeNew(files []newFile) error {
+func writeNew(files [2]newFile) error {
 	var temps []string
 	var failure error
 	for _, f := range files {
@@ -98,12 +98,6 @@ func writeNew(files []newFile) error {
 		}
 		temps = append(temps, temporary)
 	}
-	defer func() {
-		for _, temporary := range temps {
-			// #nosec G104 -- a temporary left behind is hidden and a retry ignores it
-			os.Remove(temporary)
-		}
-	}()
 	linked := 0
 	adopted := ""
 	for i, temporary := range temps {
@@ -112,7 +106,7 @@ func writeNew(files []newFile) error {
 		}
 		err := os.Link(temporary, files[i].path)
 		if errors.Is(err, fs.ErrExist) {
-			if i == 0 && len(files) == 2 {
+			if i == 0 {
 				orphan, ok, statErr := unfinished(files[i], files[1].path)
 				if statErr != nil {
 					failure = statErr
@@ -136,19 +130,31 @@ func writeNew(files []newFile) error {
 	if adopted != "" {
 		temps = append(temps, adopted)
 	}
-	for i := range linked {
+	for _, f := range files[:linked] {
 		if failure == nil {
-			failure = filecheck.SyncDir(filepath.Dir(files[i].path))
+			failure = filecheck.SyncDir(filepath.Dir(f.path))
 		}
 	}
+	failure = errors.Join(failure, discard(temps))
 	if failure != nil {
-		for i := range linked {
-			if err := os.Remove(files[i].path); err != nil {
-				failure = errors.Join(failure, fmt.Errorf("%s was left behind; remove it by hand: %w", files[i].path, err))
-			}
+		var outputs []string
+		for _, f := range files[:linked] {
+			outputs = append(outputs, f.path)
 		}
+		failure = errors.Join(failure, discard(outputs))
 	}
 	return failure
+}
+
+// discard removes each path and names every one it had to leave.
+func discard(paths []string) error {
+	var left error
+	for _, path := range paths {
+		if err := os.Remove(path); err != nil {
+			left = errors.Join(left, fmt.Errorf("%s was left behind; remove it by hand: %w", path, err))
+		}
+	}
+	return left
 }
 
 // unfinished returns the temporary whose hard link is f.path when that file

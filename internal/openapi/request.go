@@ -31,7 +31,7 @@ func (m *mapper) security(object map[string]any, c *candidate) *refusal {
 		// A malformed requirement must never read as the empty list (public).
 		return refuse(CodeSecurity, "", "The security requirement must be a list.")
 	case len(list) == 0:
-		c.op.Auth = "none"
+		c.op.Auth = policy.AuthNone
 		c.entry.addNote("public: consider a rate limit by client address")
 		return nil
 	}

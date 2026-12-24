@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -219,5 +220,44 @@ func TestImportYAMLNumberLength(t *testing.T) {
 				t.Fatalf("number within the JSON limit should import as %s: report %+v, error %v", c.want, report, err)
 			}
 		})
+	}
+}
+
+// The command prints what is wrong and on which line for every YAML refusal.
+func TestYAMLRefusalText(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, spec, want string }{
+		{"empty", "", "the description is empty"},
+		{"malformed", "a: [1\n", "not valid YAML: "},
+		{"documents", "a: 1\n---\nb: 2\n", "line 3: more than one document"},
+		{"anchor", "a: 1\nb: &x 2\n", "line 2: anchors and aliases are not supported"},
+		{"tag", "a: 1\nb: !!str 2\n", "line 2: tags are not supported"},
+		{"depth", "a: 1\nb: " + strings.Repeat("[", policy.MaxJSONDepth) + strings.Repeat("]", policy.MaxJSONDepth) + "\n", fmt.Sprintf("line 2: nested deeper than %d", policy.MaxJSONDepth)},
+		{"duplicate", "a: 1\nb: 2\na: 3\n", `line 3: duplicate key "a"`},
+		{"key type", "a: 1\n2: y\n", "line 2: key is not a string"},
+		{"merge key", "a: 1\n<<: {b: 1}\n", "line 2: merge keys are not supported"},
+		{"not JSON", "a: 1\nb: .nan\n", "line 2: .nan is not representable in JSON"},
+		{"long number", "a: 1\nb: ." + strings.Repeat("7", policy.MaxNumberLength) + "\n", fmt.Sprintf("line 2: number longer than %d characters", policy.MaxNumberLength)},
+	} {
+		var stderr bytes.Buffer
+		code := Command(newRun(t, "spec.yaml", []byte(c.spec)).args(), &stderr, testLimits)
+		if code != ExitFailed || !strings.Contains(stderr.String(), c.want) {
+			t.Errorf("%s: exit %d, %q; want %q", c.name, code, stderr.String(), c.want)
+		}
+	}
+}
+
+// A result over a capacity limit tells the operator which limits applied and
+// how to check against the deployment's own.
+func TestLimitRefusalText(t *testing.T) {
+	t.Parallel()
+	spec := "openapi: 3.1.0\npaths:\n"
+	for n := range policy.DefaultOperations + 1 {
+		spec += fmt.Sprintf("  /p%d: {get: {operationId: p%d}}\n", n, n)
+	}
+	var stderr bytes.Buffer
+	code := Command(newRun(t, "spec.yaml", []byte(spec)).args(), &stderr, testLimits)
+	if code != ExitFailed || !strings.Contains(stderr.String(), fmt.Sprintf("%d operations", policy.DefaultOperations)) || !strings.Contains(stderr.String(), "--config") {
+		t.Errorf("exit %d, %q; want the operation limit and --config", code, stderr.String())
 	}
 }

@@ -85,3 +85,26 @@ func TestWriteRefusesUnprovenOutput(t *testing.T) {
 		t.Fatal("the existing output changed or the report was written")
 	}
 }
+
+// A path that cannot be removed is named, and the paths after it still go.
+func TestDiscardNamesWhatStays(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	stuck, loose := filepath.Join(dir, "stuck"), filepath.Join(dir, "loose")
+	if err := os.Mkdir(stuck, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(stuck, "child"), loose} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := discard([]string{stuck, loose})
+	var left *fs.PathError
+	if !errors.As(err, &left) || left.Path != stuck {
+		t.Errorf("error %v, want one naming %s", err, stuck)
+	}
+	if exists(loose) {
+		t.Error("the path after the failed one was kept")
+	}
+}

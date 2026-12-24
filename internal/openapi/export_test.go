@@ -265,16 +265,30 @@ func TestExportFlags(t *testing.T) {
 	}
 }
 
-// The refusal schema is built per call: a change through one description
-// cannot reach another operation's or export's.
+// Each operation and each export has its own refusal schema: a change to one
+// description cannot reach another operation or a later export.
 func TestRefusalSchemaPerCall(t *testing.T) {
-	op := policy.Operation{ID: "orders.a", API: "orders", Method: "GET", Target: "/a", Access: "allow", Auth: "required"}
-	schema, ok := at(t, responses(op), "400", "content", "application/json", "schema").(map[string]any)
-	if !ok {
-		t.Fatalf("refusal schema is not an object")
+	shop := policyFixture(t, "policy-shop.json")
+	export := func() map[string]any {
+		document, _, err := Export(shop, ExportOptions{API: "shop"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return document
 	}
-	schema["type"] = "corrupted"
-	if got := at(t, responses(op), "400", "content", "application/json", "schema", "type"); got != "object" {
-		t.Fatalf("a later responses() reuses the first call's schema: %v", got)
+	refusal := func(document map[string]any, path, method string) map[string]any {
+		schema, ok := at(t, document, "paths", path, method, "responses", "400", "content", "application/json", "schema").(map[string]any)
+		if !ok {
+			t.Fatalf("%s %s: the refusal schema is not an object", method, path)
+		}
+		return schema
+	}
+	first := export()
+	refusal(first, "/items", "get")["type"] = "corrupted"
+	if got := refusal(first, "/items/{rest}", "get")["type"]; got != "object" {
+		t.Errorf("another operation shares the changed schema: %v", got)
+	}
+	if got := refusal(export(), "/items", "get")["type"]; got != "object" {
+		t.Errorf("a later export shares the changed schema: %v", got)
 	}
 }

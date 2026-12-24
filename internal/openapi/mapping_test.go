@@ -214,3 +214,28 @@ func TestImportRefusesMistypedResponses(t *testing.T) {
 		t.Fatalf("refused %+v, want one %s at %s", report.Refused, CodeRefInvalid, field)
 	}
 }
+
+// A path item may stand behind a chain of references up to a bound, which
+// also ends a loop.
+func TestReferenceChainBound(t *testing.T) {
+	t.Parallel()
+	chain := func(hops int, last string) string {
+		items := []string{fmt.Sprintf(`"p%d":%s`, hops, last)}
+		for n := 1; n < hops; n++ {
+			items = append(items, fmt.Sprintf(`"p%d":{"$ref":"#/components/pathItems/p%d"}`, n, n+1))
+		}
+		return `{"openapi":"3.1.0","components":{"pathItems":{` + strings.Join(items, ",") + `}},"paths":{"/x":{"$ref":"#/components/pathItems/p1"}}}`
+	}
+	const item = `{"get":{"operationId":"x","security":[]}}`
+	if report := imported(t, chain(maxHops, item), testOptions()); len(report.Mapped) != 1 {
+		t.Errorf("%d references: refused %+v, want it mapped", maxHops, report.Refused)
+	}
+	for name, spec := range map[string]string{
+		"one more": chain(maxHops+1, item),
+		"loop":     chain(2, `{"$ref":"#/components/pathItems/p1"}`),
+	} {
+		if report := imported(t, spec, testOptions()); refusedCode(report, "/x") != CodeRefInvalid {
+			t.Errorf("%s: refused %+v, want %s", name, report.Refused, CodeRefInvalid)
+		}
+	}
+}

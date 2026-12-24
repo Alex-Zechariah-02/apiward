@@ -1,4 +1,5 @@
-// Request body ceiling, unparsed lengths and connection close on refusals.
+// Request body ceiling, unparsed lengths, a missing body and connection close
+// on refusals.
 
 package gateway
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/openapi"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
@@ -114,5 +116,37 @@ func TestRefusalCloseOnlyHTTP1(t *testing.T) {
 		if rec.Code != http.StatusBadRequest || rec.Header().Get("Connection") != want {
 			t.Errorf("HTTP/%d: %d, Connection %q; want 400, %q", major, rec.Code, rec.Header().Get("Connection"), want)
 		}
+	}
+}
+
+// The import's report tells operators how the gateway refuses a request
+// without a body to an operation that needs one: the gateway's own answers
+// give that sentence.
+func TestImportNotesMissingBody(t *testing.T) {
+	t.Parallel()
+	e := gatewaytest.NewEnv(t)
+	p := e.Policy(e.A, false)
+	serveEnforcement(e, p, pipeline.Limits{})
+	refusal := func(contentType string, header ...string) (int, string) {
+		status, id := gatewaytest.RequestID(e.Exchange("POST", "/a/item", contentType, "", header...))
+		_, reason := eventReason(e, id)
+		return status, reason
+	}
+	mediaStatus, mediaReason := refusal("", "Content-Encoding", "gzip")
+	if mediaReason != "media_type" {
+		t.Errorf("no Content-Type: reason %q, want media_type before any other check", mediaReason)
+	}
+	codedStatus, codedReason := refusal("application/json", "Content-Encoding", "gzip")
+	emptyStatus, emptyReason := refusal("application/json")
+	want := fmt.Sprintf("The description allows no body; the gateway refuses a request without one (%d without a JSON Content-Type, else %d %s unless Content-Encoding is absent or identity, else %d %s).",
+		mediaStatus, codedStatus, codedReason, emptyStatus, emptyReason)
+
+	spec := `{"openapi":"3.1.0","paths":{"/a/item":{"post":{"operationId":"write","security":[],"requestBody":{"content":{"application/json":{"schema":{"type":"object"}}}}}}}}`
+	_, report, err := openapi.Import([]byte(spec), openapi.JSON, openapi.Options{API: "a", Upstream: "A", Base: p, MaxBodyBytes: openapi.DefaultBodyBytes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Changed) != 1 || report.Changed[0].Note != want {
+		t.Errorf("changed %+v, want the note %q", report.Changed, want)
 	}
 }

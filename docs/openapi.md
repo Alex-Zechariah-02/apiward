@@ -53,7 +53,7 @@ Exit status: `0` every operation mapped; `2` both files written, but some operat
  "mapped": [{"method": "GET", "path": "/orders", "operation": "orders.listOrders", "target": "/orders", "auth": "required"}],
  "widened": [{"method": "GET", "path": "/orders/{id}", "operation": "orders.getOrder", "target": "/orders/*", "auth": "required", "note": "matches /orders/<anything>, including deeper paths"}],
  "assumed": [{"operation": "orders.createOrder", "field": "body.max_bytes", "value": 16384}],
- "changed": [{"operation": "orders.updateOrder", "field": "body", "note": "The description allows no body; the gateway refuses a request without one (415 without a JSON Content-Type, else 400 malformed_json)."}],
+ "changed": [{"operation": "orders.updateOrder", "field": "body", "note": "The description allows no body; the gateway refuses a request without one (415 without a JSON Content-Type, else 415 content_encoding unless Content-Encoding is absent or identity, else 400 malformed_json)."}],
  "refused": [{"method": "GET", "path": "/orders/{id}/items", "code": "PATH_TEMPLATE_UNSUPPORTED", "message": "A templated segment followed by more segments cannot be expressed."}],
  "needs_permissions": ["orders.listOrders", "orders.getOrder"],
  "scopes_not_mapped": ["orders:read"],
@@ -94,13 +94,13 @@ apiward policy export-openapi --policy <policy.json> --api <id>
 - A prefix target `/orders/*` becomes `/orders/{rest}` with `x-apiward-target: /orders/*`.
 - Sign-in required becomes the bearer scheme `apiward`; public becomes `security: []`.
 - `info.version` is `sha256:` and the SHA-256 of the policy as the gateway encodes it, so a description names the policy it came from.
-- Every operation lists the gateway's own answers under `responses`: its refusals (`400`, `403`, `429`, `503`; `401` when sign-in is required; `413` and `415` with a body) and its answers when the service gives none (`502`, `503`, `504`), each with the body `{"error", "request_id"}`, and `default` for the service's answer.
-- A body rule becomes a required `application/json` request body with its schema, `x-apiward-max-bytes` and the limit in its `description`; a header schema becomes header parameters (its root `additionalProperties` is not written, since the gateway checks declared headers only).
+- Every operation lists the gateway's own answers under `responses`: its refusals (`400`, `403`, `429`, `503`; `401` when sign-in is required; `413` and `415` with a body), its own failure (`500`) and its answers when the service gives none (`502`, `503`, `504`), each with the body `{"error", "request_id"}`, and `default` for the service's answer.
+- A body rule becomes a required `application/json` request body with its schema, `x-apiward-max-bytes` and the limit in its `description`; a header schema becomes header parameters (its root `additionalProperties` is not written, since the gateway checks declared headers only; any other root keyword a parameter cannot carry, such as `enum`, is reported `changed`).
 - Access, rate rule and permitted roles go into `x-apiward-access`, `x-apiward-rate` and `x-apiward-roles`; the API's forward rule, browser access, response headers and address allow list go into the root members `x-apiward-forward`, `x-apiward-cors`, `x-apiward-response-headers` and `x-apiward-addresses`, and an operation's conditions into `x-apiward-when`.
 - A description holds one operation per path and method, so a second operation on the same target and method (a conditioned one, after the one without conditions) is not exported and is reported `changed`.
 - The upstream address is written as a server only with `--with-upstream`.
 
-Exit status: `0` the description means exactly what the policy does; `2` both files written, but something differs (read `changed`): a prefix target, which OpenAPI reads as one segment while the gateway also matches deeper paths; an identifier without the `<api>.` prefix, which comes back with it; a target containing `{` or `}`, which is not exported; `1` nothing written. The report lists `exported` (`operation`, `method`, `path`), `changed` (`operation`, `field`, `note`), `omitted` (what a flag would add) and `limits` (the default capacity limits, or the deployment's with `--config`).
+Exit status: `0` the description means exactly what the policy does; `2` both files written, but something differs (read `changed`): a prefix target, which OpenAPI reads as one segment while the gateway also matches deeper paths; an identifier without the `<api>.` prefix, which comes back with it; a target the import would not read back, which is not exported: one containing `{` or `}`, or `/*`; `1` nothing written. The report lists `exported` (`operation`, `method`, `path`), `changed` (`operation`, `field`, `note`), `omitted` (what a flag would add) and `limits` (the default capacity limits, or the deployment's with `--config`).
 
 ## Moving to or from another gateway
 

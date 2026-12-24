@@ -75,30 +75,34 @@ func convert(node *yaml.Node, depth int) (any, error) {
 		return nil, &yamlError{kind: yamlAnchors, line: node.Line}
 	case node.Style&yaml.TaggedStyle != 0:
 		return nil, &yamlError{kind: yamlTags, line: node.Line}
+	case node.Kind != yaml.ScalarNode && depth > policy.MaxJSONDepth:
+		return nil, &yamlError{kind: yamlDepth, line: node.Line, limit: policy.MaxJSONDepth}
 	}
 	switch node.Kind {
 	case yaml.ScalarNode:
 		return scalar(node)
-	case yaml.SequenceNode, yaml.MappingNode:
-		if depth > policy.MaxJSONDepth {
-			return nil, &yamlError{kind: yamlDepth, line: node.Line, limit: policy.MaxJSONDepth}
-		}
+	case yaml.SequenceNode:
+		return sequence(node, depth)
+	case yaml.MappingNode:
+		return mapping(node, depth)
 	case yaml.DocumentNode, yaml.AliasNode, yaml.StreamNode:
-		return nil, fmt.Errorf("line %d: unsupported YAML node", node.Line)
-	default:
-		return nil, fmt.Errorf("line %d: unsupported YAML node", node.Line)
 	}
-	if node.Kind == yaml.SequenceNode {
-		items := make([]any, 0, len(node.Content))
-		for _, child := range node.Content {
-			item, err := convert(child, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			items = append(items, item)
+	return nil, fmt.Errorf("line %d: unsupported YAML node", node.Line)
+}
+
+func sequence(node *yaml.Node, depth int) (any, error) {
+	items := make([]any, 0, len(node.Content))
+	for _, child := range node.Content {
+		item, err := convert(child, depth+1)
+		if err != nil {
+			return nil, err
 		}
-		return items, nil
+		items = append(items, item)
 	}
+	return items, nil
+}
+
+func mapping(node *yaml.Node, depth int) (any, error) {
 	members := make(map[string]any, len(node.Content)/2)
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		name, err := key(node.Content[i])

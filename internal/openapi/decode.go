@@ -28,24 +28,6 @@ const MaxSpecBytes = 16 * policy.MaxPolicyBytes
 
 var errSpecSize = errors.New("the description is larger")
 
-type importError struct {
-	code string
-	err  error
-}
-
-func (e importError) Error() string { return e.err.Error() }
-
-func (e importError) Unwrap() error { return e.err }
-
-const (
-	codeVersion   = "openapi"
-	codeRoot      = "object"
-	codeInfo      = "info"
-	codeUpstream  = "upstream"
-	codeAPI       = "api"
-	codeBodyLimit = "max-body-bytes"
-)
-
 // formatOf chooses the format from the file extension alone.
 func formatOf(path string) (Format, error) {
 	switch strings.ToLower(filepath.Ext(path)) {
@@ -83,7 +65,7 @@ func decode(data []byte, format Format) (any, error) {
 	// value count; each schema is held to policy.MaxJSONValues later.
 	value, reason := policy.DecodeBounded(data, policy.MaxJSONDepth, MaxSpecBytes)
 	if reason != "" {
-		return nil, importError{code: reason, err: fmt.Errorf("the description is not accepted: %s", reason)}
+		return nil, fmt.Errorf("the description is not accepted: %s", reason)
 	}
 	return value, nil
 }
