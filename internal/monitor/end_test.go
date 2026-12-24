@@ -1,4 +1,4 @@
-// A length read that fails once while the files are held.
+// A length read that fails during a search.
 
 package monitor
 
@@ -10,39 +10,28 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 )
 
-type flakyEnd struct {
-	audit.LogReader
-	failed bool
-}
+var errLength = errors.New("read error")
 
-func (f *flakyEnd) End() (int64, error) {
-	if !f.failed {
-		f.failed = true
-		return 0, errors.New("read error")
-	}
-	return f.LogReader.End()
-}
+type brokenEnd struct{ audit.LogReader }
 
+func (brokenEnd) End() (int64, error) { return 0, errLength }
+
+// The failure ends the search: going on would drop the file's requests
+// silently.
 func TestHoldReportsAFailedLength(t *testing.T) {
 	t.Parallel()
 	active := filepath.Join(t.TempDir(), "audit.log")
 	writeAuditFile(t, active+".1", 1, 2, "")
 	writeAuditFile(t, active, 3, 4, "")
-	s, err := snapshotOf(active, active+".1")
-	if err != nil {
-		t.Fatal(err)
+	w := pathWalk(active, active+".1")
+	list := w.snapshot
+	w.snapshot = func(read func(audit.Snapshot) error) error {
+		return list(func(s audit.Snapshot) error {
+			s.Active = brokenEnd{s.Active}
+			return read(s)
+		})
 	}
-	s.Active = &flakyEnd{LogReader: s.Active}
-	files, missing, err := hold(s, nil, PageScan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := search(t.Context(), &held{files: files}, nil, Query{}, 100, PageScan)
-	closeErr := closeFiles(files)
-	if closeErr != nil {
-		t.Fatal(closeErr)
-	}
-	if err == nil && len(result.Items) != 4 {
-		t.Errorf("requests %v, missing %v, next %v, no error: older file dropped silently", refsOf(result.Items), missing, result.Next)
+	if result, err := w.search(t.Context(), nil, Query{}, 100, PageScan); !errors.Is(err, errLength) {
+		t.Errorf("requests %v, next %v, error %v; want %v", refsOf(result.Items), result.Next, err, errLength)
 	}
 }

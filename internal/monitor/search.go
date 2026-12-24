@@ -39,13 +39,18 @@ func decodeRecord(line []byte) (audit.Event, bool) {
 	return event, true
 }
 
-// Cursor is where a search stopped: lines before offset in the
-// file whose first record is first are still to be read. first identifies
-// the file across a rotation, which renames the active file.
+// Cursor is where a search stopped: lines before Offset in File are still to
+// be read, all of them when it is -1. A rotation renames the active file, so a
+// cursor to that one also holds the ID of its first record in First and the
+// file rotated before it in Prior. Archived is the folder of a rotated file.
+// Gap says that the search has found files missing so far.
 type Cursor struct {
-	File   string `json:"f"`
-	First  string `json:"i"`
-	Offset int64  `json:"o"`
+	File     string `json:"f"`
+	First    string `json:"i"`
+	Offset   int64  `json:"o"`
+	Prior    string `json:"p,omitempty"`
+	Archived bool   `json:"a,omitempty"`
+	Gap      bool   `json:"g,omitempty"`
 }
 
 type Result struct {
@@ -53,6 +58,8 @@ type Result struct {
 	Next     *Cursor
 	Searched []string
 	Missing  []string
+	// Gap reports files that earlier pages of this search found missing.
+	Gap bool
 	// Unlisted reports an archive folder that could not be listed: it may
 	// hold files that Missing does not name.
 	Unlisted   bool

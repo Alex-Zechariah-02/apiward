@@ -170,11 +170,7 @@ func (r *archiver) evict(picked securitylog.Eviction) error {
 			return err
 		}
 	}
-	remove := r.remove
-	if picked.Reason == evictPressure {
-		remove = r.reclaim
-	}
-	if err := remove(f); err != nil {
+	if err := r.remove(f); err != nil {
 		return err
 	}
 	r.spaceSeen = picked.Seen

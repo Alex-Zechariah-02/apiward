@@ -27,9 +27,13 @@ func PreviewDecision(g *compile.Generation, event Observed) (decision, code, ope
 	if event.routingPath == "" {
 		return Refused, compile.CodeBadRequest.String(), "", GapNone
 	}
-	// A preflight's event does not keep the method it asked about.
-	if event.Code != nil && (*event.Code == compile.CodePreflight.String() || *event.Code == compile.CodeCORS.String()) {
-		return "", "", "", GapRequest
+	// Where g answers preflights, the answer needs the method that this one
+	// asked about, whatever refused it at the time: its origin, the address
+	// list or the preflight rate. Elsewhere it is an ordinary OPTIONS request.
+	if event.preflight {
+		if _, api := g.Preflight(event.routingPath, "", compile.Inbound{}); api != nil {
+			return "", "", "", GapRequest
+		}
 	}
 	// Events keep neither host nor headers, so conditions cannot be replayed.
 	if g.Conditioned(event.routingPath, event.Method) {

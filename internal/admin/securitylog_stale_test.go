@@ -34,14 +34,15 @@ func TestSecurityLogKeepsRequestsWhenFilesUnreadable(t *testing.T) {
 	}
 	path := s.audit.Path()
 	record := `{"event_id":"e1","time":"2026-12-03T08:00:00Z","kind":"request.forwarded","request_id":"000000000000000000000000000000cd","decision":"forwarded","method":"GET","path":"/a/x"}` + "\n"
-	// Only the oldest file may be damaged without failing a listing.
-	for _, suffix := range []string{".1", ".2"} {
-		if err := os.WriteFile(path+suffix, []byte(record), 0o600); err != nil {
+	for _, name := range []string{path + ".1", path + ".2", path} {
+		if err := os.WriteFile(name, []byte(record), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// The search stops in the active file, which then goes; the file rotated
+	// since could be it, and cannot be read.
 	ctx := &actingContext{Context: t.Context(), act: func() {
-		if err := errors.Join(os.Rename(path+".2", path+"-moved"), os.WriteFile(path+".3.gz", []byte("not gzip"), 0o600)); err != nil {
+		if err := errors.Join(os.Rename(path, path+"-moved"), os.WriteFile(path+".3.gz", []byte("not gzip"), 0o600)); err != nil {
 			t.Error(err)
 		}
 	}}

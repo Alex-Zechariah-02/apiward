@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"path/filepath"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -20,65 +19,27 @@ var ErrCursorGone = errors.New("the file the search stopped in is no longer pres
 // errRecord is a complete record that does not decode or has no time.
 var errRecord = errors.New("the security log holds a damaged record")
 
-// search scans files, newest first, the first of them from start's offset.
-func search(ctx context.Context, h *held, start *Cursor, query Query, limit int, scan int64) (Result, error) {
-	result := Result{Items: []RequestView{}, Searched: []string{}, Missing: []string{}}
-	offset := int64(-1) // -1 reads a file from its end
-	if start != nil {
-		offset = start.Offset
-	}
-	budget := scan
-	for i := range h.files {
-		f := h.take(i)
-		if f.err != nil {
-			return result, f.err
-		}
-		if budget <= 0 || f.next {
-			err := f.stopAt(offset, &result)
-			return result, err
-		}
-		done, err := scanLogFile(ctx, f, offset, query, limit, &budget, &result)
-		result.Searched = append(result.Searched, filepath.Base(f.path))
-		if err != nil || done {
-			return result, err
-		}
-		offset = -1
-	}
-	return result, nil
+// scanEnd is how the scan of one file ended: stopped inside it at offset, or at
+// its start with the first record passed, if any.
+type scanEnd struct {
+	stopped bool
+	offset  int64
+	head    headRecord
 }
 
-// scanLogFile searches one file backwards from end (-1: its logical
-// size). It reports done when the search stops inside the file, with
-// result.next set where it stopped.
-func scanLogFile(ctx context.Context, f logFile, end int64, query Query, limit int, budget *int64, result *Result) (bool, error) {
-	stop, stopped, err := scanLinesBackward(ctx, f.file, end, 0, budget, func(line []byte, _ int64) bool {
+// scanLogFile searches one file backwards from end (-1: its logical size).
+func scanLogFile(ctx context.Context, file audit.LogReader, end int64, query Query, limit int, budget *int64, result *Result) (scanned scanEnd, err error) {
+	scanned.offset, scanned.stopped, err = scanLinesBackward(ctx, file, end, 0, budget, func(line []byte, start int64) bool {
+		if start == 0 {
+			scanned.head = decodeHead(line)
+		}
 		if view, ok := securityLogRecord(line, query, result); ok {
 			result.Items = append(result.Items, view)
 			return len(result.Items) >= limit
 		}
 		return false
 	})
-	if err != nil {
-		return false, err
-	}
-	if stopped {
-		return true, f.stopAt(stop, result)
-	}
-	return false, nil
-}
-
-// stopAt sets the cursor for the rest of the search. A file held before its
-// first record, as the active one can be, gives its identity now.
-func (f logFile) stopAt(offset int64, result *Result) error {
-	if f.id == "" && f.file != nil {
-		head, err := readHead(f.file)
-		if err != nil {
-			return err
-		}
-		f.id = head.ID
-	}
-	result.Next = &Cursor{File: filepath.Base(f.path), First: f.id, Offset: offset}
-	return nil
+	return scanned, err
 }
 
 // scanLinesBackward calls visit for each complete line of a file, newest

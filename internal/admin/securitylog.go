@@ -108,7 +108,7 @@ func (s *Server) handleSecurityLog(w http.ResponseWriter, r *http.Request, who c
 		encoded := monitor.EncodeCursor(*result.Next)
 		next = &encoded
 	}
-	complete := next == nil && len(missing) == 0 && !result.Unlisted && result.Stale == nil
+	complete := next == nil && len(missing) == 0 && !result.Gap && !result.Unlisted && result.Stale == nil
 	if format == "csv" {
 		writeLogCSV(w, result, next, missing, complete)
 		return

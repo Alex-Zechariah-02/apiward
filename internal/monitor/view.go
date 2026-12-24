@@ -106,6 +106,7 @@ type Entry struct {
 	// canonical: canonicalization passed, so the path can be matched again.
 	identityKnown bool
 	canonical     bool
+	preflight     bool // a CORS preflight, however it was answered
 	// checks holds the recorded check results when hasChecks; version and
 	// overrides the base revision and temporary rules, sorted ascending.
 	hasChecks bool
@@ -137,8 +138,8 @@ func newEntry(event audit.Event) Entry {
 		Subject: event.Subject, ClientAddress: event.ClientAddress, Code: event.Error, Generation: event.Generation,
 		Upstream: event.Upstream, Decision: entryDecision, Stage: entryStage, Status: event.Status,
 		verified: len(event.Roles), modules: event.Modules, identityKnown: event.IdentityKnown(),
-		canonical: event.Stages[audit.StageCanonical] == audit.StagePass,
-		checks:    checks, hasChecks: hasChecks, version: version, overrides: overrides,
+		canonical: event.Stages[audit.StageCanonical] == audit.StagePass, preflight: event.Preflight(),
+		checks: checks, hasChecks: hasChecks, version: version, overrides: overrides,
 		truncated: event.PathCut(),
 	}
 	if event.ForwardedPath != "" {
@@ -264,13 +265,14 @@ type Observed struct {
 	sequence      uint64
 	assertedRoles []string // verified assertions, including roles dropped by the active policy, sorted
 	identityKnown bool
+	preflight     bool
 	// routingPath is separate from the displayed path; empty means
 	// canonicalization did not pass.
 	routingPath string
 }
 
 func (e *Entry) observed() Observed {
-	o := Observed{RequestView: e.View(), sequence: e.sequence, assertedRoles: slices.Sorted(slices.Values(e.roles)), identityKnown: e.identityKnown}
+	o := Observed{RequestView: e.View(), sequence: e.sequence, assertedRoles: slices.Sorted(slices.Values(e.roles)), identityKnown: e.identityKnown, preflight: e.preflight}
 	if o.assertedRoles == nil {
 		o.assertedRoles = []string{}
 	}

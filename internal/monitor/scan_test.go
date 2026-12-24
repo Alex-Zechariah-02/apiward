@@ -140,6 +140,15 @@ func TestScanLinesBackwardRejectsShortRead(t *testing.T) {
 	}
 }
 
+func headOf(path string) (headRecord, error) {
+	file, err := audit.OpenLog(path)
+	if err != nil {
+		return headRecord{}, err
+	}
+	head, err := readHead(file)
+	return head, errors.Join(err, file.Close())
+}
+
 // A file's identity is its first record: a damaged first line is named by
 // its bytes, never the empty identity an empty file has.
 func TestFirstRecordRefusesADamagedFirstLine(t *testing.T) {
@@ -150,7 +159,7 @@ func TestFirstRecordRefusesADamagedFirstLine(t *testing.T) {
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if head, err := firstRecord(path); err != nil || head.ID != "" {
+		if head, err := headOf(path); err != nil || head.ID != "" {
 			t.Fatalf("%s: %+v, %v; want no identity and no error", name, head, err)
 		}
 	}
@@ -158,7 +167,7 @@ func TestFirstRecordRefusesADamagedFirstLine(t *testing.T) {
 	if err := os.WriteFile(path, []byte("not json\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	head, err := firstRecord(path)
+	head, err := headOf(path)
 	if err != nil || head.ID == "" {
 		t.Fatalf("a damaged first line: %+v, %v; want an identity of its own", head, err)
 	}

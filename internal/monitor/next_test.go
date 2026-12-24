@@ -3,14 +3,11 @@
 package monitor
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
-
-	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 )
 
 // Three files, each with two requests; the search stops in or before one of
@@ -79,48 +76,22 @@ func TestCursorNamesRemainingFile(t *testing.T) {
 			writeAuditFile(t, active, 5, 6, "")
 			prependMarker(t, active+".2", "audit.log.1")
 			prependMarker(t, active, "audit.log.2")
-			s, err := snapshotOf(active, active+".2", active+".1")
-			if err != nil {
-				t.Fatal(err)
-			}
 			scan := tc.scan
 			if scan == 1 {
-				// Just the active file, so the hold ends with the file after it.
+				// Just the active file, so the search ends at the file after it.
 				info, err := os.Stat(active)
 				if err != nil {
 					t.Fatal(err)
 				}
 				scan = info.Size()
 			}
-			files, missing, err := hold(s, nil, scan)
-			if err != nil {
-				t.Fatal(err)
-			}
-			h := &held{files: files, listed: s.Files}
-			result, err := search(t.Context(), h, nil, Query{}, tc.limit, scan)
-			if err := errors.Join(err, h.err, closeFiles(h.files)); err != nil || result.Next == nil {
+			w := folderWalk(active, "")
+			result, err := w.search(t.Context(), nil, Query{}, tc.limit, scan)
+			if err != nil || result.Next == nil {
 				t.Fatalf("next %v (%v), want a stopped search", result.Next, err)
 			}
-			result.Missing = missing
 			tc.act(t, active)
-			paths := []string{active}
-			for _, suffix := range []string{".3", ".2", ".1"} {
-				if _, err := os.Lstat(active + suffix); err == nil {
-					paths = append(paths, active+suffix)
-				}
-			}
-			now, err := snapshotOf(paths...)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if now.Evicted, err = audit.Tombstones(active); err != nil {
-				t.Fatal(err)
-			}
-			err = h.renew(now, &result)
-			if now.Active != nil {
-				err = errors.Join(err, now.Active.Close())
-			}
-			if err != nil {
+			if err := w.renew(&result); err != nil {
 				t.Fatal(err)
 			}
 			next := ""
@@ -133,7 +104,7 @@ func TestCursorNamesRemainingFile(t *testing.T) {
 			if result.Next == nil {
 				return
 			}
-			rest, err := searchPaths(t.Context(), paths, result.Next, Query{}, 100, PageScan)
+			rest, err := folderWalk(active, "").search(t.Context(), result.Next, Query{}, 100, PageScan)
 			if refs := refsOf(rest.Items); err != nil || !slices.Equal(refs, tc.rest) {
 				t.Fatalf("from the cursor: requests %v (%v), want %v", refs, err, tc.rest)
 			}
@@ -141,35 +112,28 @@ func TestCursorNamesRemainingFile(t *testing.T) {
 	}
 }
 
-// Files that cannot be read again after the scan do not lose the requests
-// found: the answer keeps them and a cursor, so it is not complete.
+// A damaged file that the scan has not reached costs neither the requests found
+// nor the cursor to the next file.
 func TestSearchKeepsRequestsBesideDamagedFile(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		damaged string // the file that is not gzip when the scan has ended
 		next    string
-		stale   bool
 	}{
 		"oldest file": {damaged: "audit.log.1.gz", next: "audit.log.1.gz"},
-		"newer file":  {damaged: "audit.log.3.gz", next: "audit.log.2", stale: true},
+		"newer file":  {damaged: "audit.log.3.gz", next: "audit.log.1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			archive := filepath.Join(dir, "archive")
-			log := audit.OpenAudit(filepath.Join(dir, "audit.log"), audit.Settings{MaxBytes: 1 << 20, MaxFiles: 4, Append: true, Storage: audit.Storage{Archive: archive}})
-			t.Cleanup(func() {
-				if err := log.Close(context.Background()); err != nil {
-					t.Error(err)
-				}
-			})
-			// The scan pauses in the active file, so that file must hold a record.
-			if err := log.Commit(t.Context(), audit.Event{Kind: audit.RequestAdmitted}); err != nil {
+			active, archive := filepath.Join(dir, "audit.log"), filepath.Join(dir, "archive")
+			if err := errors.Join(os.Mkdir(archive, 0o700), os.WriteFile(active, nil, 0o600)); err != nil {
 				t.Fatal(err)
 			}
 			writeAuditFile(t, filepath.Join(archive, "audit.log.1"), 1, 2, "")
 			writeAuditFile(t, filepath.Join(archive, "audit.log.2"), 3, 4, "")
-			ctx := &pausedContext{Context: t.Context(), act: func() {
+			w := folderWalk(active, archive)
+			used := ledger{act: func() { // in audit.log.2
 				err := errors.Join(os.Rename(filepath.Join(archive, "audit.log.2"), filepath.Join(dir, "moved")),
 					os.Rename(filepath.Join(archive, "audit.log.1"), filepath.Join(dir, "first")),
 					os.WriteFile(filepath.Join(archive, tc.damaged), []byte("not gzip"), 0o600))
@@ -180,16 +144,16 @@ func TestSearchKeepsRequestsBesideDamagedFile(t *testing.T) {
 					t.Error(err)
 				}
 			}}
-			// The first match ends the search in audit.log.2.
-			result, err := SearchLog(ctx, log, nil, Query{}, 1, PageScan)
+			used.watch(w)
+			result, err := w.search(t.Context(), nil, Query{}, 1, PageScan)
 			if err != nil {
 				t.Fatal(err)
 			}
+			if err := w.renew(&result); err != nil {
+				t.Fatalf("files not read again: %v", err)
+			}
 			if refs := refsOf(result.Items); !slices.Equal(refs, []string{"4"}) || result.Next == nil || result.Next.File != tc.next {
 				t.Fatalf("requests %v, next %+v; want 4 and a cursor to %s", refs, result.Next, tc.next)
-			}
-			if stale := result.Stale != nil; stale != tc.stale {
-				t.Fatalf("files not read again: %v, want %t", result.Stale, tc.stale)
 			}
 		})
 	}

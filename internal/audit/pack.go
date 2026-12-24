@@ -86,7 +86,7 @@ func pack(src, dir string, room int64) (Event, error) {
 		return Event{}, err
 	}
 	target := filepath.Join(dir, filepath.Base(src)+securitylog.PackedSuffix)
-	if err := vacant(target, e.Digest); err != nil {
+	if err := published(src, target, e.Digest); err != nil {
 		return Event{}, err
 	}
 	temporary := target + ".tmp"

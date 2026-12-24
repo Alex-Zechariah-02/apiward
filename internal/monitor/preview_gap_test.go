@@ -15,10 +15,11 @@ func TestPreviewDecisionNamesItsGap(t *testing.T) {
 	g, err := compile.Compile(policy.Policy{
 		SchemaVersion: policy.LatestSchemaVersion, Profile: policy.ProfileCore,
 		Upstreams: []policy.Upstream{{ID: "u", Dial: "127.0.0.1:9"}},
-		APIs:      []policy.API{{ID: "a", Upstream: "u"}},
+		APIs:      []policy.API{{ID: "a", Upstream: "u"}, {ID: "browser", Upstream: "u", CORS: &policy.CORS{Origins: []string{"https://shop.example.com"}, Methods: []string{"GET"}}}},
 		Roles:     []policy.Role{{ID: "READER"}},
 		Operations: []policy.Operation{
 			{ID: "read", API: "a", Method: "GET", Target: "/read", Access: "allow", Auth: "required"},
+			{ID: "items", API: "browser", Method: "GET", Target: "/items", Access: "allow", Auth: "none"},
 			{ID: "tenant", API: "a", Method: "GET", Target: "/tenant", Access: "allow", Auth: "none", When: &policy.When{Hosts: []string{"tenant.example"}}},
 		},
 		Permits: []policy.Permit{{Role: "READER", Operation: "read"}},
@@ -27,16 +28,18 @@ func TestPreviewDecisionNamesItsGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, tc := range map[string]struct {
-		path, code string
-		want       Gap
+		method, path string
+		preflight    bool
+		want         Gap
 	}{
-		"sign-in never checked": {"/read", "", GapIdentity},
-		"conditioned on a host": {"/tenant", "", GapRequest},
-		"preflight":             {"/read", compile.CodePreflight.String(), GapRequest},
-		"refused preflight":     {"/read", compile.CodeCORS.String(), GapRequest},
-		"no such path":          {"/other", "", GapNone},
+		"sign-in never checked":        {"GET", "/read", false, GapIdentity},
+		"conditioned on a host":        {"GET", "/tenant", false, GapRequest},
+		"preflight":                    {"OPTIONS", "/items", true, GapRequest},
+		"plain OPTIONS":                {"OPTIONS", "/items", false, GapNone},
+		"preflight, no browser access": {"OPTIONS", "/read", true, GapNone},
+		"no such path":                 {"GET", "/other", false, GapNone},
 	} {
-		event := Observed{RequestView: RequestView{Method: "GET", ClientAddress: "192.0.2.1", Code: OptionalString(tc.code)}, routingPath: tc.path}
+		event := Observed{RequestView: RequestView{Method: tc.method, ClientAddress: "192.0.2.1"}, routingPath: tc.path, preflight: tc.preflight}
 		if _, _, _, gap := PreviewDecision(g, event); gap != tc.want {
 			t.Errorf("%s: gap %d, want %d", name, gap, tc.want)
 		}

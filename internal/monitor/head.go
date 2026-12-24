@@ -1,4 +1,5 @@
-// Audit file identities and rotation markers from one bounded first-line read.
+// The first record of an audit file: its identity and the file it names as
+// rotated before it.
 
 package monitor
 
@@ -22,19 +23,21 @@ type headRecord struct {
 	File string    `json:"file"`
 }
 
-func firstRecord(path string) (head headRecord, err error) {
-	file, err := audit.OpenLog(path)
-	if err != nil {
-		return headRecord{}, err
+// headBytes is the most that readHead reads.
+const headBytes = audit.MaxRecordBytes + 1
+
+// previous is the file that a rotation record names, or "".
+func (h headRecord) previous() string {
+	if h.Kind != audit.KindRotated {
+		return ""
 	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	return readHead(file)
+	return h.File
 }
 
 // An incomplete first line has no identity yet; a damaged complete line has
 // its own digest so a cursor cannot mistake it for an empty file.
 func readHead(file io.ReaderAt) (headRecord, error) {
-	line, err := bufio.NewReader(io.NewSectionReader(file, 0, audit.MaxRecordBytes+1)).ReadBytes('\n')
+	line, err := bufio.NewReader(io.NewSectionReader(file, 0, headBytes)).ReadBytes('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return headRecord{}, err
 	}
@@ -42,10 +45,14 @@ func readHead(file io.ReaderAt) (headRecord, error) {
 	if !found {
 		return headRecord{}, nil
 	}
+	return decodeHead(complete), nil
+}
+
+func decodeHead(line []byte) headRecord {
 	var record headRecord
-	if json.Unmarshal(complete, &record) != nil {
-		sum := sha256.Sum256(complete)
-		record = headRecord{ID: "damaged-" + hex.EncodeToString(sum[:])}
+	if json.Unmarshal(line, &record) != nil {
+		sum := sha256.Sum256(line)
+		return headRecord{ID: "damaged-" + hex.EncodeToString(sum[:])}
 	}
-	return record, nil
+	return record
 }

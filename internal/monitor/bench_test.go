@@ -135,6 +135,39 @@ func BenchmarkPermitUse(b *testing.B) {
 	}
 }
 
+// BenchmarkSearchArchive finds the newest request of a log with 100 archived
+// files of one full block each.
+func BenchmarkSearchArchive(b *testing.B) {
+	dir := b.TempDir()
+	archive := filepath.Join(dir, "archive")
+	log := audit.OpenAudit(filepath.Join(dir, "audit.log"), audit.Settings{MaxBytes: 1 << 20, MaxFiles: 4, Append: true, Storage: audit.Storage{Archive: archive}})
+	b.Cleanup(func() {
+		if err := log.Close(context.Background()); err != nil {
+			b.Error(err)
+		}
+	})
+	content, err := os.ReadFile(benchLog(b, 1<<20-1<<10))
+	if err != nil {
+		b.Fatal(err)
+	}
+	for n := range 100 {
+		path := filepath.Join(archive, fmt.Sprintf("audit.log.%d", n+1))
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			b.Fatal(err)
+		}
+		replacePacked(b, path)
+	}
+	if err := log.Commit(b.Context(), benchEvent(1)); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if result, err := SearchLog(b.Context(), log, nil, Query{}, 1, PageScan); err != nil || len(result.Items) != 1 {
+			b.Fatal(len(result.Items), err)
+		}
+	}
+}
+
 // BenchmarkSearchExport scans 32 MiB for a record that is not there.
 func BenchmarkSearchExport(b *testing.B) {
 	path := benchLog(b, 32<<20)

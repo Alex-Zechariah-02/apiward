@@ -155,6 +155,7 @@ func TestProvisionalAndImpactWithModules(t *testing.T) {
 	trial.Operations[0].Modules = settings
 	candidate := storetest.Protected()
 	candidate.Operations[0].Modules = settings
+	candidate.APIs[0].CORS = &policy.CORS{Origins: []string{"https://shop.example.com"}, Methods: []string{http.MethodGet}}
 
 	dir := t.TempDir()
 	key := filepath.Join(dir, "issuer.pem")
@@ -219,7 +220,8 @@ func TestProvisionalAndImpactWithModules(t *testing.T) {
 	}
 
 	// An event does not keep what a preflight asked about.
-	preflight := audit.Event{RequestID: "preflight", Time: time.Now(), Method: http.MethodOptions, Path: "/a", Decision: audit.DecisionAllowed, Error: compile.CodePreflight.String()}
+	preflight := audit.Event{RequestID: "preflight", Time: time.Now(), Method: http.MethodOptions, Path: "/a/1", Decision: audit.DecisionReject, Error: compile.CodeRateLimited.String()}
+	preflight.SetPreflight(true)
 	preflight.Stages[audit.StageCanonical] = audit.StagePass
 	s.observations.Record(preflight)
 	id := strconv.FormatInt(staged.Receipt.Candidate, 10)

@@ -47,6 +47,23 @@ func (r *archiver) store(f securitylog.File, dir string) (Event, error) {
 	return e, err
 }
 
+// published reports whether the copy of src with SHA-256 digest may be published
+// at target: neither target nor its other form, plain or packed, holds a
+// different file, as the two forms are one file to every reader. src itself may
+// be the other form, when it is packed in place.
+func published(src, target, digest string) error {
+	other, packed := strings.CutSuffix(target, securitylog.PackedSuffix)
+	if !packed {
+		other += securitylog.PackedSuffix
+	}
+	if other != src {
+		if err := vacant(other, digest); err != nil {
+			return err
+		}
+	}
+	return vacant(target, digest)
+}
+
 // vacant reports whether a copy of the original with SHA-256 digest may be published at target: the name is free, or it holds a copy of the same original.
 func vacant(target, digest string) error {
 	info, err := os.Lstat(target)
@@ -91,7 +108,7 @@ func place(f securitylog.File, dir string) (Event, error) {
 		return Event{}, err
 	}
 	target := filepath.Join(dir, f.Name)
-	if err := vacant(target, e.Digest); err != nil {
+	if err := published(f.Path(), target, e.Digest); err != nil {
 		return Event{}, err
 	}
 	temporary := target + ".tmp"

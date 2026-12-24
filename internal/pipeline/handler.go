@@ -164,11 +164,11 @@ func (h *Handler) capture(q *request, r *http.Request) (*compile.Generation, str
 // Allow field and reports whether the request goes on.
 func (h *Handler) route(q *request, r *http.Request, g *compile.Generation, path string) (string, *compile.Rule, maxForwards, bool) {
 	inbound := compile.Inbound{Host: r.Host, Header: r.Header}
-	if isPreflight(r) && h.preflight(q, g, path, inbound) {
+	q.event.SetPreflight(isPreflight(r))
+	if q.event.Preflight() && h.preflight(q, g, path, inbound) {
 		return "", nil, maxForwards{}, false
 	}
-	// The routing and permission order is the generation's, shared with the
-	// access checker and the impact preview (compile.Route, Enter, Admit).
+	// The access checker and the impact preview share this order (compile.Route, Enter, Admit).
 	t, rule, code := g.Route(path, r.Method, inbound)
 	if t == nil {
 		q.reject(audit.StageRoute, http.StatusNotFound, code)

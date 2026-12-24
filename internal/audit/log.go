@@ -139,9 +139,7 @@ type AuditLog struct {
 	removal sync.Mutex
 	// turn is held while the active file is renamed and replaced, and by a
 	// Snapshot while it opens that file.
-	turn sync.Mutex
-	// holders close their files when disk pressure evicts one.
-	holders holders
+	turn    sync.Mutex
 	done    chan struct{} // closed when the writer has ended
 	fileErr error         // the result of closing the file; set by the writer before done
 }

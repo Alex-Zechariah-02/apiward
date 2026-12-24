@@ -172,8 +172,9 @@ type Event struct {
 	NewHighWater time.Time      `json:"new_high_water,omitzero"`
 	Ended        []string       `json:"ended_transitions,omitempty"`
 	// Private replay context; neither the durable envelope nor the public Event
-	// exposes this flag or retains the credential that led to it.
+	// exposes these flags or retains the credential that led to the first.
 	identityKnown bool
+	preflight     bool
 }
 
 // SetIdentityKnown records whether the request's identity is known.
@@ -181,6 +182,13 @@ func (e *Event) SetIdentityKnown(known bool) { e.identityKnown = known }
 
 // IdentityKnown reports whether the request's identity is known.
 func (e *Event) IdentityKnown() bool { return e.identityKnown }
+
+// SetPreflight records whether the request is a CORS preflight.
+func (e *Event) SetPreflight(preflight bool) { e.preflight = preflight }
+
+// Preflight reports whether the request is a CORS preflight, however it was
+// answered.
+func (e *Event) Preflight() bool { return e.preflight }
 
 // Request stages in evaluation order. BODY covers framing, size, media type
 // and JSON decoding; VALIDATION covers the header and body schemas.

@@ -109,13 +109,14 @@ What the gateway records, when a record is waited for, and how to read the log. 
 - The files are plain JSON lines: `jq` or any log shipper reads them.
 - `GET /admin/security-log` (permission `read_history`) searches the final record of each request, preflights that the gateway answered itself included, in the active, rotated and archived files, newest first, by request ID, account, operation, decision and time, 50 rows a page unless `limit` (1 to 100) says otherwise; a repeated or empty filter, `limit` or `after` is refused.
 - `format=csv` or `format=json` exports up to 10,000 rows within 256 MiB of reading, so an export refuses `limit`; the CSV escapes values a spreadsheet would run as formulas.
-- Searches and exports read the files one at a time and stop when the client leaves.
-- A search reads the files as they were when it began, so a rotation, a move to the archive or an eviction meanwhile neither fails it nor hides a record; an evicted file's disk space is free once the search has read past it or ended.
-- When the log evicts a file for disk pressure, a running search or export closes the files it has not reached, finishes the one it reads and names where to go on in `next`; at most that one file keeps its space meanwhile.
+- Searches and exports open the files one at a time, each only when the search reaches it, and stop when the client leaves. The cost of a page depends on what it reads, not on how much the archive holds.
+- A search covers the files that were there when it began. A rotation or a move to the archive meanwhile neither fails it nor hides a record. A file that the gateway evicts before the search reaches it is left out, as if it had been evicted before the search.
+- At most the one file that a search is reading keeps its disk space after an eviction.
 - `next` names a file that is still there when the answer is made, and is `null` when no older file is left. A file moved away during the search is in `files_missing` under the rule for every search ([settings.md](settings.md#security-log)); a file that the gateway evicted is not. If the files cannot be read again after the search, the answer keeps the requests found and its `next` and is not `complete`; the gateway logs the cause and counts it in `gateway_admin_failures_total{reason="log"}`.
 - A page or an export opens at most 256 files, then stops and names where to go on in `next`, as it does at its byte limit.
-- An answer is `complete` when no page follows, `files_missing` is empty and the gateway could list the archive folder.
-- While the archive folder cannot be listed, `files_missing` names the newest file that the search could not reach, also when that file was evicted; it stays empty when no readable record names one.
+- `files_missing` names the gaps between the files that this page read; a later page does not repeat them.
+- An answer is `complete` when no page follows, neither it nor an earlier page of the search found a file missing, and the gateway could list the archive folder.
+- An archive folder that does not exist counts as one that cannot be listed. While the archive folder cannot be listed, `files_missing` names the newest file that the search could not reach, also when that file was evicted; it stays empty when no readable record names one.
 - `GET /admin/alerts` reads the active file's last 1 MiB for its write rate (a damaged record there gives no rate and counts as a `log` failure); `GET /admin/advice` reads tracked permission use from the database instead of scanning log files.
 - The Dashboard's Security Log page uses these endpoints; its live views read the gateway's memory, not the files.
 - `gateway_audit_bytes` and `gateway_audit_budget_bytes` on the metrics listener show how full the log is.

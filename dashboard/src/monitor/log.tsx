@@ -113,6 +113,8 @@ export function SecurityLogView({ admin }: ViewProps) {
   }, [taken])
   const items = pages.flatMap((page) => page.items)
   const last = pages.at(-1)
+  // Each page names only the gaps between the files it read.
+  const missing = [...new Set(pages.flatMap((page) => page.files_missing))]
   // An export uses the search's filters; the gateway caps it (10,000 rows), as the hint beside the buttons says.
   const exportQuery = (format: string) => `/admin/security-log?${new URLSearchParams([...(query ?? new URLSearchParams()), ['format', format]])}`
   const set = (name: keyof typeof blankLogForm) => (e: { target: { value: string } }) => setForm({ ...form, [name]: e.target.value })
@@ -176,7 +178,7 @@ export function SecurityLogView({ admin }: ViewProps) {
           <div className="card-pad-x log-coverage">
             <p className="hint">
               Searched {last.files_searched.join(', ') || 'no files'}.
-              {last.files_missing.length ? ` Not searched, moved away from the gateway: ${last.files_missing.join(', ')}.` : ''}
+              {missing.length ? ` Not searched, moved away from the gateway: ${missing.join(', ')}.` : ''}
               {last.unreadable_lines ? ` ${last.unreadable_lines} damaged lines could not be read.` : ''}
               {last.complete ? ' This is everything the gateway still holds.' : ' Older records remain.'}
             </p>

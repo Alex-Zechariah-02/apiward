@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -24,47 +23,12 @@ type Snapshot struct {
 	Active  LogReader
 	Synced  int64
 	Evicted map[string]bool
-	holders *holders
-}
-
-// holders are the readers that keep files of a Snapshot open after it.
-type holders struct {
-	mu       sync.Mutex
-	releases map[*func()]struct{}
-}
-
-// release has every holder close the files it can do without.
-func (h *holders) release() {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for release := range h.releases {
-		(*release)()
-	}
-}
-
-// OnPressure has release called before each file the log deletes for disk
-// pressure, until stop returns: a deleted file that stays open frees no space,
-// and the log would delete newer files instead. read calls it before it
-// returns. release must not call stop.
-func (s Snapshot) OnPressure(release func()) (stop func()) {
-	h := s.holders
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.releases == nil {
-		h.releases = map[*func()]struct{}{}
-	}
-	h.releases[&release] = struct{}{}
-	return func() {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		delete(h.releases, &release)
-	}
 }
 
 // Snapshot calls read with the files of one moment. The archiver removes none
-// of them until read returns, so read opens those it needs later; an open file
-// outlives its removal. read closes Active. The writer waits only while the
-// active file is opened.
+// of them until read returns, which delays its deletions for disk space too, so
+// a long reader takes the listing only and opens each file later. read closes
+// Active. The writer waits only while the active file is opened.
 func (a *AuditLog) Snapshot(read func(Snapshot) error) error {
 	a.removal.Lock()
 	defer a.removal.Unlock()
@@ -97,7 +61,7 @@ func (a *AuditLog) list(active *os.File, last time.Time) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	s := Snapshot{Listing: found, Path: a.path, Evicted: evicted, holders: &a.holders}
+	s := Snapshot{Listing: found, Path: a.path, Evicted: evicted}
 	if active == nil {
 		return s, nil
 	}

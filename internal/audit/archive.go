@@ -219,16 +219,6 @@ func (r *archiver) remove(f securitylog.File) error {
 	return os.Remove(f.Path())
 }
 
-// reclaim is remove for a file whose space the disk needs: every reader first
-// closes the files it can do without. The lock is held across both, so no
-// reader moves on to the file or opens it between them.
-func (r *archiver) reclaim(f securitylog.File) error {
-	r.log.removal.Lock()
-	defer r.log.removal.Unlock()
-	r.log.holders.release()
-	return os.Remove(f.Path())
-}
-
 // record writes e through the writer and waits until it is synced. The
 // wait is not cancelled by halt: a record the writer already took is
 // written, so the deletion it announces must follow.

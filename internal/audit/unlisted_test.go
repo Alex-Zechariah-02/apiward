@@ -39,3 +39,20 @@ func TestUnlistedArchiveKeepsRotatedAdmissions(t *testing.T) {
 		t.Fatalf("unknown %v, want [b]", unknown)
 	}
 }
+
+// A configured archive folder that does not exist hides its files, as one that
+// cannot be listed does; a log without an archive hides nothing.
+func TestListFilesReportsAMissingArchive(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path, archive := filepath.Join(dir, "audit.log"), filepath.Join(dir, "archive")
+	for name, tc := range map[string]struct {
+		archive  string
+		unlisted bool
+	}{"missing": {archive, true}, "none configured": {"", false}, "there": {t.TempDir(), false}} {
+		found, err := ListFiles(path, tc.archive)
+		if err != nil || (found.Unlisted != nil) != tc.unlisted {
+			t.Errorf("%s: unlisted %v, error %v; want unlisted %t", name, found.Unlisted, err, tc.unlisted)
+		}
+	}
+}
