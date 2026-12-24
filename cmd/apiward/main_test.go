@@ -40,6 +40,7 @@ func stderrOf(t *testing.T, args ...string) (int, string) {
 }
 
 func TestRouting(t *testing.T) {
+	// Serial: replaces os.Stderr of the process.
 	missing := filepath.Join(t.TempDir(), "missing.json")
 	cases := []struct {
 		args          []string

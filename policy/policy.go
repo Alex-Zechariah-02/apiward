@@ -58,11 +58,11 @@ type (
 )
 
 const (
-	AccessAllow Access = "allow" // the operation may be called
-	AccessDeny  Access = "deny"  // the operation is refused for everyone
+	AccessAllow Access = document.AccessAllow // the operation may be called
+	AccessDeny  Access = document.AccessDeny  // the operation is refused for everyone
 
-	AuthRequired Auth = "required" // a verified token is needed
-	AuthNone     Auth = "none"     // public: no token is read
+	AuthRequired Auth = document.AuthRequired // a verified token is needed
+	AuthNone     Auth = document.AuthNone     // public: no token is read
 
 	SlidingWindow Algorithm = compile.RateAlgorithm // the only rate algorithm
 
