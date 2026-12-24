@@ -71,7 +71,7 @@ func TestFetchBlockedAccountBoundaries(t *testing.T) {
 	if code, _, _ := e.As(admin, "PUT", "/admin/blocked-accounts/alice", `{"reason":"x"}`); code != http.StatusBadRequest {
 		t.Errorf("missing key: %d", code)
 	}
-	if code, _, _ := e.AdminSend("PUT", "/admin/blocked-accounts/alice", `{"reason":"x"}`, "Cookie", admin.Headers(e)[1], "Origin", e.AdminOrigin(), "Idempotency-Key", "block-without-csrf"); code != http.StatusForbidden {
+	if code, _, _ := e.AdminSend("PUT", "/admin/blocked-accounts/alice", `{"reason":"x"}`, "Cookie", gatewaytest.AdminCookie+"="+admin.Cookie, "Origin", e.AdminOrigin(), "Idempotency-Key", "block-without-csrf"); code != http.StatusForbidden {
 		t.Errorf("csrf: %d", code)
 	}
 	e.EventsWhen(func(events []map[string]any) bool {

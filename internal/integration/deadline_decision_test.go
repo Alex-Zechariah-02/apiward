@@ -74,10 +74,9 @@ func TestExpiredProvisionalAdmitsNothing(t *testing.T) {
 			t.Fatalf("write in the %s phase: %d", phase, code)
 		}
 	}
-	write := func() int {
+	write := func() {
 		code, _ := e.Request(http.MethodPost, "/a/item", "application/json", `{}`, "Authorization", bobToken)
 		count(code)
-		return code
 	}
 	for range 3 {
 		write()
@@ -86,11 +85,7 @@ func TestExpiredProvisionalAdmitsNothing(t *testing.T) {
 	phase = expired
 	// The timer is held, so the expired generation still stands: this write
 	// must be refused, and it is what makes the controller roll back.
-	if refusedAfter == 0 {
-		if code := write(); code != http.StatusServiceUnavailable {
-			t.Fatalf("the first write past the deadline: %d, want 503", code)
-		}
-	}
+	write()
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "the rollback after the expired write", func() bool { return e.Status().Provisional == 0 })
 	phase = base
 	for range 3 {

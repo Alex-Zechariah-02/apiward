@@ -4,9 +4,7 @@ package integration
 
 import (
 	"net/http"
-	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
 	"time"
 
@@ -24,34 +22,25 @@ func TestOverrideExpiryUnderClockChanges(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
 	offset := filepath.Join(t.TempDir(), "wall-offset")
-	setOffset := func(d time.Duration) {
-		tmp := offset + ".tmp"
-		if err := os.WriteFile(tmp, []byte(strconv.FormatInt(d.Milliseconds(), 10)), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(tmp, offset); err != nil {
-			t.Fatal(err)
-		}
-	}
-	setOffset(0)
+	setOffset(t, offset, 0)
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_WALL_OFFSET="+offset)
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 
 	// Set back an hour after creation: still expires on time.
 	setBack := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 2), `"r1"`, "clock-set-back-0001")
-	setOffset(-time.Hour)
+	setOffset(t, offset, -time.Hour)
 	gatewaytest.WaitFor(t, setBack.Expires.Add(3*time.Second), "the expiry with the wall clock set back", func() bool { return len(e.Status().Overrides) == 0 })
 	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusForbidden {
 		t.Fatal("grant used after its expiry with the wall clock set back")
 	}
 
 	// Set forward an hour: an override with ten minutes left is not used again.
-	setOffset(0)
+	setOffset(t, offset, 0)
 	forward := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 600), `"r1"`, "clock-forward-00001")
 	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusOK {
 		t.Fatal("grant not enforced")
 	}
-	setOffset(time.Hour)
+	setOffset(t, offset, time.Hour)
 	e.ResetReceivers()
 	if code := probe(e, "bob", http.MethodPost, "/a/item"); code == http.StatusOK {
 		t.Fatal("grant used after the wall clock passed its expiry")
@@ -66,7 +55,7 @@ func TestOverrideExpiryUnderClockChanges(t *testing.T) {
 	// time the monotonic clock implies: the override still ends after its own
 	// two seconds, not an hour later.
 	ahead := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 2), `"r1"`, "clock-ahead-000001")
-	setOffset(0)
+	setOffset(t, offset, 0)
 	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusOK {
 		t.Fatal("grant not enforced before its lifetime ended")
 	}
@@ -74,12 +63,12 @@ func TestOverrideExpiryUnderClockChanges(t *testing.T) {
 	if code := probe(e, "bob", http.MethodPost, "/a/item"); code != http.StatusForbidden {
 		t.Fatalf("grant still used after its lifetime: %d", code)
 	}
-	setOffset(time.Hour)
+	setOffset(t, offset, time.Hour)
 
 	// Startup with the wall clock behind the latest recorded time (written an
 	// hour ahead above) refuses to serve; with it restored it serves.
 	e.Stop()
-	setOffset(0)
+	setOffset(t, offset, 0)
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_WALL_OFFSET="+offset)
 	if health := e.Health(); health != "unavailable" || e.UnavailableReason() != "clock_regression" {
 		t.Fatalf("health %q after the clock moved back", health)
@@ -88,7 +77,7 @@ func TestOverrideExpiryUnderClockChanges(t *testing.T) {
 		t.Fatalf("data plane with the clock behind: %d", code)
 	}
 	e.Stop()
-	setOffset(time.Hour)
+	setOffset(t, offset, time.Hour)
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_WALL_OFFSET="+offset)
 	if health := e.Health(); health != store.ModeNormal {
 		t.Fatalf("health %q with the clock restored", health)

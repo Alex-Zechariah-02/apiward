@@ -188,7 +188,6 @@ func TestActivationAndConfirmation(t *testing.T) {
 
 	// Durable state: one activation, confirmed by the harness administrator
 	// under the confirmation's identity; the candidate is consumed.
-	e.Stop()
 	list := storedActivations(t, e.Database)
 	if len(list) != 1 || list[0].Revision != 2 || list[0].Candidate != candidate.ID || list[0].RollbackTarget != 1 ||
 		!list[0].Deadline.Equal(activated.Deadline) || list[0].Disposition != store.DispositionConfirmed ||

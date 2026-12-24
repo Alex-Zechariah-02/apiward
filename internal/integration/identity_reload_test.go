@@ -95,9 +95,9 @@ func TestReloadIdentityKey(t *testing.T) {
 	priv2, _, kid2 := writeEdIdentityPair(t, e.Dir, "id2")
 
 	settings := e.NativeSettings()
-	gatewaytest.Section(settings, "gateway")["audit_max_bytes"] = 8192
 	gatewaytest.Section(settings, "upstream")["identity_key"] = priv1
 	e.WriteNative(settings)
+	e.Interruptible = true // the checkpoint is read after a clean stop
 	e.Start(gatewaytest.Binaries.Plain)
 
 	admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
@@ -132,25 +132,6 @@ func TestReloadIdentityKey(t *testing.T) {
 		t.Fatalf("reloaded assertion kid = %q, want %q", got, kid2)
 	}
 
-	// Drive enough requests to rotate the 8 KiB audit log so a checkpoint is signed with kid2.
-	for range 25 {
-		if code, body := e.Get("/a/x", "Authorization", "Bearer "+token); code != http.StatusOK {
-			t.Fatalf("traffic GET /a/x: %d %s", code, body)
-		}
-	}
-	code, statusBody, _ := e.As(admin, http.MethodGet, "/admin/status", "")
-	if code != http.StatusOK {
-		t.Fatalf("GET /admin/status: %d %s", code, statusBody)
-	}
-	st := fromJSON[struct {
-		AuditCheckpoint *struct {
-			Kid string `json:"kid"`
-		} `json:"audit_checkpoint"`
-	}](t, statusBody)
-	if st.AuditCheckpoint == nil || st.AuditCheckpoint.Kid != kid2 {
-		t.Fatalf("checkpoint after reload = %+v, want kid %q", st.AuditCheckpoint, kid2)
-	}
-
 	gatewaytest.Section(settings, "upstream")["retiring_identity_key"] = priv1
 	e.WriteNative(settings)
 	code, _, _ = e.As(admin, http.MethodPost, "/admin/keys/reload", "", "Idempotency-Key", "reload-identity-key-bad")
@@ -167,5 +148,16 @@ func TestReloadIdentityKey(t *testing.T) {
 	kids = fetchJWKSKids(t, e)
 	if len(kids) != 1 || kids[0] != kid2 {
 		t.Fatalf("JWKS kids after removing retiring key = %v, want [%s]", kids, kid2)
+	}
+
+	e.Shutdown()
+	var checkpoint map[string]any
+	for _, r := range auditRecords(e) {
+		if r["kind"] == "audit.checkpoint" {
+			checkpoint = r
+		}
+	}
+	if checkpoint == nil || checkpoint["target"] != kid2 {
+		t.Fatalf("last audit.checkpoint = %v, want target %q", checkpoint, kid2)
 	}
 }

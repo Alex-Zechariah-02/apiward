@@ -35,7 +35,7 @@ func TestIncompleteRecordIsRecovered(t *testing.T) {
 	}
 	e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "request.forwarded") == 1 })
 	e.Stop()
-	complete := readAudit(t, e.AuditLog)
+	complete := gatewaytest.ReadAudit(t, e.AuditLog)
 
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-partial")
 	e.Status() // signs the harness in while the log still works
@@ -127,11 +127,7 @@ func TestTornWriteRecovered(t *testing.T) {
 	if marker["offset"] != float64(offset) {
 		t.Fatalf("recovery event %v, want offset %d", marker, offset)
 	}
-	data, err := os.ReadFile(e.AuditLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	data = audit.Content(data)
+	data := gatewaytest.ReadAudit(t, e.AuditLog)
 	if len(data) <= len(torn) {
 		t.Fatalf("recovered content is %d bytes, want more than the %d torn bytes", len(data), len(torn))
 	}
@@ -139,14 +135,4 @@ func TestTornWriteRecovered(t *testing.T) {
 		t.Fatal("recovery changed the complete records, left the record unterminated or kept zeros inside the content")
 	}
 	e.AssertReceipts(1, 0, 0)
-}
-
-// readAudit reads an audit file up to its logical end.
-func readAudit(t *testing.T, path string) []byte {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return audit.Content(data)
 }

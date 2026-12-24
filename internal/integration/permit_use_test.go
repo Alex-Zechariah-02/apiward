@@ -18,7 +18,6 @@ import (
 )
 
 type adviceReply struct {
-	Rules         string `json:"rules"`
 	UnusedPermits struct {
 		Requests    int     `json:"requests"`
 		Since       *string `json:"since"`
@@ -90,6 +89,15 @@ func TestPermitUseTracksAdmittedPairs(t *testing.T) {
 	}
 	if rep.UnusedPermits.Requests != 1 {
 		t.Fatalf("requests = %d, want 1 admitted request", rep.UnusedPermits.Requests)
+	}
+	if rep.UnusedPermits.MinMinutes != 60 {
+		t.Fatalf("min_minutes = %d, want 60", rep.UnusedPermits.MinMinutes)
+	}
+	if rep.UnusedPermits.MinRequests != 500 {
+		t.Fatalf("min_requests = %d, want 500", rep.UnusedPermits.MinRequests)
+	}
+	if rep.UnusedPermits.Since == nil {
+		t.Fatal("since = nil, want a timestamp")
 	}
 	up, ok := raw["unused_permits"].(map[string]any)
 	if !ok {

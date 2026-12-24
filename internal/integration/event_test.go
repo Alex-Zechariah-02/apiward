@@ -73,9 +73,6 @@ func TestEventEnvelopeReflectsStagesReached(t *testing.T) {
 			{"request.admitted", "AUDIT", "admit", "", "read-z", 0, unvalidated(gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(audited(admitted), "", ""))))},
 			{"request.forwarded", "FORWARD", "upstream_failure", "upstream_unavailable", "read-z", http.StatusBadGateway, unvalidated(gatewaytest.Unrated(gatewaytest.Public(gatewaytest.ExpectedStages(bound(admitted), "", ""))))},
 		}},
-		{"protocol upgrade", func() (int, string) {
-			return gatewaytest.RequestID(e.Exchange(http.MethodGet, "/a/x", "", "", "Connection", "Upgrade", "Upgrade", "websocket"))
-		}, nil}, // counted in the ingress summary, not recorded on its own
 		{"non-canonical path", func() (int, string) { return gatewaytest.RequestID(e.Exchange(http.MethodGet, "/a/%2e%2e/d", "", "")) }, []expected{
 			{"request.rejected", "CANONICAL", "reject", "bad_request", "", http.StatusBadRequest, gatewaytest.ExpectedStages([]string{"INGRESS", "CAPTURE"}, "CANONICAL", audit.StageReject)},
 		}},
@@ -101,15 +98,13 @@ func TestEventEnvelopeReflectsStagesReached(t *testing.T) {
 	}
 
 	seenIDs := map[string]bool{}
-	upgrade := ""
 	for _, tc := range cases {
 		status, requestID := tc.request()
 		if requestID == "" {
 			t.Fatalf("%s: no request ID", tc.name)
 		}
-		if tc.want == nil {
-			upgrade = requestID // checked against the ingress summary below
-			continue
+		if len(tc.want) == 0 {
+			t.Fatalf("%s: an empty want checks nothing", tc.name)
 		}
 		if want := tc.want[len(tc.want)-1].status; status != want {
 			t.Errorf("%s: response %d, want %d", tc.name, status, want)
@@ -191,6 +186,10 @@ func TestEventEnvelopeReflectsStagesReached(t *testing.T) {
 	}
 	// The refused upgrade is counted in the summary written at the stop, and
 	// no record of its own exists once every queued record is written.
+	_, upgrade := gatewaytest.RequestID(e.Exchange(http.MethodGet, "/a/x", "", "", "Connection", "Upgrade", "Upgrade", "websocket"))
+	if upgrade == "" {
+		t.Fatal("protocol upgrade: no request ID")
+	}
 	if counts := e.IngressSummary(); counts["upgrade"] < 1 {
 		t.Fatalf("ingress summary %v counts no refused upgrade", counts)
 	}

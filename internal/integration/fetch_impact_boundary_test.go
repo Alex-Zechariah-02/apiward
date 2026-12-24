@@ -23,9 +23,17 @@ func TestFetchImpactPreservesRequestTarget(t *testing.T) {
 	for _, tc := range []struct {
 		name, path string
 		status     int
+		change     func(*policy.Policy)
 	}{
-		{"long-path", truncated + "/tail", http.StatusOK},
-		{"encoded-separator", "/a/part%2Ftail", http.StatusBadRequest},
+		{"long-path", truncated + "/tail", http.StatusOK, func(draft *policy.Policy) {
+			// The displayed 256-byte path happens to be an exact target, but
+			// the actual longer request still belongs to the unchanged prefix.
+			draft.Operations = append(draft.Operations, policy.Operation{ID: "exact", API: "a", Method: "GET", Target: truncated, Access: "deny", Auth: "none"})
+		}},
+		{"encoded-separator", "/a/part%2Ftail", http.StatusBadRequest, func(draft *policy.Policy) {
+			// A fixed raw-target rejection cannot be lifted by a policy change.
+			draft.Operations[0].Access = "deny"
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
@@ -36,14 +44,7 @@ func TestFetchImpactPreservesRequestTarget(t *testing.T) {
 			if code, _ := e.Get(tc.path); code != tc.status {
 				t.Fatalf("original request: %d, want %d", code, tc.status)
 			}
-			if tc.name == "long-path" {
-				// The displayed 256-byte path happens to be an exact target, but
-				// the actual longer request still belongs to the unchanged prefix.
-				draft.Operations = append(draft.Operations, policy.Operation{ID: "exact", API: "a", Method: "GET", Target: truncated, Access: "deny", Auth: "none"})
-			} else {
-				// A fixed raw-target rejection cannot be lifted by a policy change.
-				draft.Operations[0].Access = "deny"
-			}
+			tc.change(&draft)
 			code, staged, body := e.Stage(admin, draft, `"r1"`, "impact-target-candidate")
 			if code != http.StatusCreated {
 				t.Fatalf("stage: %d %s", code, body)
