@@ -59,6 +59,11 @@ const (
 
 func (q *request) pass(stage int) { q.event.Stages[stage] = audit.StagePass }
 
+// elapsed is the request's duration so far, in milliseconds.
+func (q *request) elapsed() float64 {
+	return float64(time.Since(q.started)) / float64(time.Millisecond)
+}
+
 func (q *request) reject(stage int, status int, code compile.Code) {
 	q.refuse(stage, audit.StageReject, status, code.String(), code.String())
 }
@@ -113,7 +118,7 @@ func (q *request) settle(stage int, result string, status int, recorded string) 
 	q.event.Kind, q.event.Stage, q.event.Decision = audit.RequestRejected, audit.StageName(stage), "reject"
 	q.event.Stages[stage] = result
 	q.event.Status, q.event.Error = status, recorded
-	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
+	q.event.DurationMS = q.elapsed()
 }
 
 // lingerTime bounds how long a refusal discards an unread body before the
@@ -165,7 +170,7 @@ func (q *request) linger(control *http.ResponseController) {
 func (q *request) forwarded(status int, decision string, code compile.Code) {
 	q.event.Kind, q.event.Stage = audit.RequestForwarded, audit.StageName(audit.StageForward)
 	q.event.Decision, q.event.Status, q.event.Error = decision, status, code.String()
-	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
+	q.event.DurationMS = q.elapsed()
 	q.event.Time = q.audit.Record(q.event)
 	q.outcome = outcomeRecorded
 	q.observations.Record(q.event)
@@ -188,7 +193,7 @@ func (q *request) answerPreflight(allowed bool) {
 func (q *request) answered(decision string, code compile.Code, result string) {
 	q.event.Kind, q.event.Stage, q.event.Status = "request.preflight", audit.StageName(audit.StageRoute), http.StatusNoContent
 	q.event.Decision, q.event.Error, q.event.Stages[audit.StageRoute] = decision, code.String(), result
-	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
+	q.event.DurationMS = q.elapsed()
 	if result == audit.StageReject {
 		q.event.Time = q.audit.RecordRefusal(q.event)
 	} else {
@@ -220,7 +225,7 @@ func (q *request) recoverPanic() {
 	}
 	q.event.Kind, q.event.Decision = audit.RequestRejected, audit.DecisionFailed
 	q.event.Status, q.event.Error, q.event.Reason = http.StatusInternalServerError, compile.CodeInternal.String(), compile.CodeInternal.String()
-	q.event.DurationMS = float64(time.Since(q.started)) / float64(time.Millisecond)
+	q.event.DurationMS = q.elapsed()
 	q.event.Time = q.audit.Record(q.event)
 	q.observations.Record(q.event)
 	writeError(q.w, http.StatusInternalServerError, compile.CodeInternal.String(), q.event.RequestID)

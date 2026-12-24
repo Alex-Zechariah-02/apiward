@@ -83,7 +83,7 @@ func probeRegistry(t *testing.T) (*module.Registry, *probeLog) {
 	t.Helper()
 	log := &probeLog{}
 	var probes []module.Control
-	for _, p := range []module.Phase{module.Ingress, module.Identity, module.Authorise, module.Traffic, module.Validate} {
+	for p := module.Ingress; p <= module.Validate; p++ {
 		for _, suffix := range []string{"b", "a"} {
 			probes = append(probes, probe{info: module.Info{ID: p.String() + "_" + suffix, Phase: p, Version: "1.0.0"}, log: log})
 		}
