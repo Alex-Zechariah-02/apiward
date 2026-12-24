@@ -235,14 +235,17 @@ func TestMetricsSeriesCap(t *testing.T) {
 			t.Errorf("exposition lacks %s", want)
 		}
 	}
-	for _, tc := range []struct{ code, label, module string }{
-		{"forbidden", "forbidden", ""},
-		{"module geo: lookup \"down\"", "gateway_unavailable", "geo"},
-		{"module Bad Id: x", "gateway_unavailable", "unknown"},
-		{"Not A Code", "unknown", ""},
-		{"", "", ""},
+	for _, tc := range []struct {
+		code, label, module string
+		modules             map[string]string
+	}{
+		{"forbidden", "forbidden", "", nil},
+		{"module geo: lookup \"down\"", "gateway_unavailable", "geo", map[string]string{"geo": audit.StageFail}},
+		{"module Bad Id: x", "gateway_unavailable", "unknown", map[string]string{"Bad Id": audit.StageFail}},
+		{"Not A Code", "unknown", "", nil},
+		{"", "", "", nil},
 	} {
-		if label, module := codeLabel(tc.code); label != tc.label || module != tc.module {
+		if label, module := codeLabel(audit.Event{Error: tc.code, Modules: tc.modules}); label != tc.label || module != tc.module {
 			t.Errorf("%q: label %q module %q, want %q %q", tc.code, label, module, tc.label, tc.module)
 		}
 	}

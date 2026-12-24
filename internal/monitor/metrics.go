@@ -4,7 +4,6 @@
 package monitor
 
 import (
-	"strings"
 	"sync"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -87,7 +86,7 @@ func (m *requestMetrics) Record(event audit.Event) {
 	if operation == "" {
 		operation = policy.Unrouted
 	}
-	code, module := codeLabel(event.Error)
+	code, module := codeLabel(event)
 	labels := metricLabels{api, operation, decision(event.Decision), code, module}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -128,19 +127,21 @@ func (m *requestMetrics) Record(event audit.Event) {
 }
 
 // codeLabel keeps the code label to the gateway's outcome codes and module
-// refusal codes, all short tokens. A module failure's free-text reason
+// refusal codes, all short tokens. A module failure's recorded result
 // becomes gateway_unavailable, the code its client was answered, with the
 // module named; any other text becomes unknown.
-func codeLabel(code string) (label, moduleID string) {
-	if rest, ok := strings.CutPrefix(code, "module "); ok {
-		id, _, found := strings.Cut(rest, ": ")
-		if !found || !module.ValidID(id) {
+func codeLabel(event audit.Event) (label, moduleID string) {
+	if code := event.Error; code == "" || token(code) {
+		return code, ""
+	}
+	for id, result := range event.Modules {
+		if result != audit.StageFail {
+			continue
+		}
+		if !module.ValidID(id) {
 			id = policy.Unrouted
 		}
 		return compile.CodeUnavailable.String(), id
-	}
-	if code == "" || token(code) {
-		return code, ""
 	}
 	return policy.Unrouted, ""
 }
