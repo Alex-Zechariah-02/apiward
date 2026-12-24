@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test'
 import { administrator, adminURL, applicationDist, gatewayIdentity, raw, siteURL } from './env'
 import { dialogButton, enrol, go, moreDetail, nav, record, resolve, revisions, shot, signIn, stage, trial, trialStep } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
-import { admin, adminCall, adminContext, demo, enrolled, enrolmentSecret, finish, fontsInUse, handedOut, open, password, status, strip, uiPolicy } from './setup'
+import { admin, adminCall, adminContext, demo, enrolled, finish, fontsInUse, open, password, run, status, strip, uiPolicy } from './setup'
 
 // Cold start, sign-in and the first policy on a new installation.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
@@ -40,8 +40,9 @@ test.describe.serial('dashboard', () => {
     // first policy.
     const index = readFileSync(resolvePath(applicationDist, 'index.html'), 'utf8')
     const assets = [...index.matchAll(/(?:src|href)="\/assets\/([^"]+)"/g)].map((m) => m[1])
-    expect(assets.map((a) => a.split('.').pop()).sort()).toEqual(['css', 'js', 'svg'])
     const types: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml' }
+    // The page needs each type; how many files of one type the build makes is its own choice.
+    expect([...new Set(assets.map((a) => a.split('.').pop()))].sort()).toEqual(Object.keys(types).sort())
     const served = []
     for (const asset of assets) {
       const reply = await raw('GET', `${adminURL}/assets/${asset}`)
@@ -118,7 +119,7 @@ test.describe.serial('dashboard', () => {
     await admin.getByLabel('New Password', { exact: true }).fill(password)
     await admin.getByLabel('Repeat the New Password').fill(password)
     await admin.getByRole('button', { name: 'Enrol', exact: true }).click()
-    const enrolRefusal = admin.getByRole('alert').filter({ has: admin.locator('.more-details dd code', { hasText: /^401$/ }) })
+    const enrolRefusal = admin.getByRole('alert').filter({ has: admin.locator('dd code', { hasText: /^401$/ }) })
     await expect(enrolRefusal).toHaveClass(/tone-refused/)
     await expect(moreDetail(enrolRefusal, 'Error code')).toHaveText('unauthenticated')
     // A refused password shows the gateway's reason on its field, also a
@@ -134,7 +135,7 @@ test.describe.serial('dashboard', () => {
     await admin.getByLabel('Administrator Name').fill(administrator)
     await admin.getByLabel('Password', { exact: true }).fill('wrong password, long enough')
     await admin.getByRole('button', { name: 'Sign in', exact: true }).click()
-    const refusal = admin.getByRole('alert').filter({ has: admin.locator('.more-details dd code', { hasText: /^401$/ }) })
+    const refusal = admin.getByRole('alert').filter({ has: admin.locator('dd code', { hasText: /^401$/ }) })
     await expect(refusal).toHaveClass(/tone-refused/)
     await expect(moreDetail(refusal, 'Error code')).toHaveText('unauthenticated')
     await expect(refusal).toContainText('Not signed in')
@@ -142,7 +143,7 @@ test.describe.serial('dashboard', () => {
     await shot(admin, '02-sign-in-refused')
     expect((await adminContext.cookies(adminURL)).length).toBe(0)
 
-    await enrol(admin, administrator, enrolmentSecret, password)
+    await enrol(admin, administrator, run.enrolment, password)
     await signIn(admin, administrator, password)
 
     const cookies = await adminContext.cookies(adminURL)
@@ -150,7 +151,7 @@ test.describe.serial('dashboard', () => {
     const { name, httpOnly, secure, sameSite, path } = cookies[0]
     expect({ name, httpOnly, secure, sameSite, path }).toEqual({ name: '__Host-gateway-admin', httpOnly: true, secure: true, sameSite: 'Strict', path: '/' })
     expect(await admin.evaluate(() => document.cookie)).toBe('')
-    await expectLayoutOnlyStorage(admin, [password, ...handedOut, cookies[0].value, String((await adminCall('GET', '/admin/session')).body.csrf_token)])
+    await expectLayoutOnlyStorage(admin, [...demo.secrets, cookies[0].value, String((await adminCall('GET', '/admin/session')).body.csrf_token)])
     // The data-plane host never receives the administrator's cookie.
     expect((await adminContext.cookies(siteURL)).length).toBe(0)
 

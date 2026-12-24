@@ -8,7 +8,7 @@
 import { expect, test } from '@playwright/test'
 import type { Policy } from '../src/shared/api'
 import { api, applyJson, baseline, candidates, currentPolicy, designer, discard, finish, formItem, open, page, ready, restoreBaseline, stagedDraft, vary } from './designer'
-import { endTrial, startTrial } from './elsewhere'
+import { endTrial, keepChange, startTrial } from './elsewhere'
 import { gate, lose } from './held'
 import { activate, dialogButton, resolve, stage } from './pages'
 
@@ -225,8 +225,7 @@ test.describe.serial('Saved draft changes', () => {
     const dialog = page.getByRole('dialog').filter({ hasText: 'Make this endpoint public?' })
     await expect(dialog).toBeVisible()
     // Another administrator changes that endpoint and keeps the change while the confirmation is open.
-    await startTrial(flip(target), api)
-    await endTrial('confirm', api)
+    await keepChange(flip(target), api)
     await expect(dialog).toBeHidden({ timeout: 10_000 })
     await expect(page.getByText('This endpoint changed in a newer version while you were confirming', { exact: false })).toBeVisible()
     await page.getByRole('tab', { name: 'Canvas', exact: true }).click()
@@ -242,8 +241,7 @@ test.describe.serial('Saved draft changes', () => {
     const dialog = page.getByRole('dialog').filter({ hasText: 'Removes the box and its permissions' })
     await expect(dialog).toBeVisible()
     // Another administrator changes that endpoint and keeps the change while the confirmation is open.
-    await startTrial(flip(target), api)
-    await endTrial('confirm', api)
+    await keepChange(flip(target), api)
     await expect(dialog).toBeHidden({ timeout: 10_000 })
     await expect(page.getByText('so nothing was deleted', { exact: false })).toBeVisible()
     await page.getByRole('button', { name: 'Dismiss', exact: true }).click()

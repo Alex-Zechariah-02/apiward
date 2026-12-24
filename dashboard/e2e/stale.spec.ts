@@ -4,9 +4,9 @@
 // after an undo before any status read, the Designer's active version, a
 // Versions handoff and a replacement confirmed after a version was kept, the
 // Versions page on a version holding a number the browser cannot keep
-// exactly, and the Access Checker with more drafts than one page (last: the
-// many drafts it saves would push others off the Changes list's first page).
-// Each file starts its own gateway; setup.ts builds the state the tests read.
+// exactly, and the Access Checker with more drafts than one page, on a gateway
+// of its own: its drafts would push others off the Changes list's first page.
+// Each group starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test, type Page } from '@playwright/test'
 import { activate, advanced, go } from './pages'
@@ -139,6 +139,15 @@ test.describe.serial('pages after changes made elsewhere', () => {
     await go(admin, 'Versions')
     await expect(admin.getByRole('main').getByRole('button', { name: 'Start a Change from This', exact: true })).toBeDisabled()
   })
+})
+
+test.describe('more draft changes than one page', () => {
+  test.beforeAll(async ({ browser }) => {
+    await open(browser)
+    await ready()
+  })
+
+  test.afterAll(finish)
 
   test("the Access Checker's draft list offers a draft change past the gateway's first page", async () => {
     let newest = 0

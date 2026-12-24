@@ -57,6 +57,22 @@ export function deployment(): Demo {
 }
 
 export class Demo extends SharedDemo {
+  // Every token and one-time secret handed out, for the final secret scan (launch.ts).
+  readonly secrets: string[] = []
+
+  setup(): string {
+    return this.hand(super.setup())
+  }
+
+  token(subject: string): string {
+    return this.hand(super.token(subject))
+  }
+
+  private hand(secret: string): string {
+    this.secrets.push(secret)
+    return secret
+  }
+
   // enrol adds an administrator with the operator command, which needs the
   // gateway stopped, and returns the one-time secret.
   async enrol(name: string, permissions: string): Promise<string> {
@@ -67,8 +83,10 @@ export class Demo extends SharedDemo {
       { encoding: 'utf8' },
     )
     if (result.status !== 0) throw new Error(`enrol failed: ${result.stderr}`)
+    // Kept before the start, which can fail.
+    const secret = this.hand(enrolmentSecret(result.stdout))
     await this.start()
-    return enrolmentSecret(result.stdout)
+    return secret
   }
 }
 
@@ -130,7 +148,9 @@ export class ShortSessions {
     writeFileSync(this.config(), JSON.stringify(config, null, 2))
     const result = spawnSync(join(this.bin, 'apiward' + exe), ['install', '--config', this.config(), '--admin', 'admin'], { encoding: 'utf8' })
     if (result.status !== 0) throw new Error(`install failed: ${result.stderr}`)
-    return enrolmentSecret(result.stdout)
+    const secret = enrolmentSecret(result.stdout)
+    this.demo.secrets.push(secret)
+    return secret
   }
 
   async start(): Promise<void> {

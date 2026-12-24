@@ -4,7 +4,7 @@
 import { expect, test } from '@playwright/test'
 import { adminURL } from './env'
 import { drawer, drawerFact, openLink, send, type RequestRecord } from './drawer'
-import { go, nav, record, shot } from './pages'
+import { go, nav, record, searchUntil, shot } from './pages'
 import { admin, finish, open, ready } from './setup'
 import { full } from './times'
 
@@ -116,11 +116,7 @@ test.describe.serial('request drawer', () => {
 
     await go(admin, 'Security Log')
     await admin.getByRole('main').getByLabel('Account', { exact: true }).fill('cust-001')
-    // The log writer is asynchronous: search until the record is there.
-    await expect(async () => {
-      await admin.getByRole('button', { name: 'Search', exact: true }).click()
-      await expect(openLink(admin, refused.request_id)).toBeVisible({ timeout: 1000 })
-    }).toPass()
+    await searchUntil(admin, openLink(admin, refused.request_id))
     await openLink(admin, refused.request_id).click()
     expect(admin.url()).toBe(`${adminURL}/#/security-log?ref=${refused.request_id}`)
     await expect(drawerFact(admin, 'Response')).toContainText('Refused · 403')

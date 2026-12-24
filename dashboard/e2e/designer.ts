@@ -4,20 +4,19 @@
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import type { Candidate, Policy, Revision } from '../src/shared/api'
 import { ask } from './client'
-import { administrator, adminURL, deployment, type Demo } from './env'
+import { administrator, adminURL, type Demo } from './env'
+import { launch, type Launch } from './launch'
 import { activate, dialogButton, enrol, go, resolve, shot, signIn, stage, widths } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
 import { establish } from './setup'
 
 export const password = 'designer controlled local password 42'
+export let run: Launch
 export let demo: Demo
 export let context: BrowserContext
 export let page: Page
 export let baseline: Policy
-export let enrolment: string
 export let policyViolations: string[] = []
-export let browserMessages: string[] = []
-export let requests: string[] = []
 
 // pagePolicy is the content policy the Dashboard page was served with.
 let pagePolicy = ''
@@ -148,16 +147,13 @@ export function selected(target = page) {
 }
 
 // open starts a fresh deployment and a signed-in Designer tab that reports
-// content policy violations, console lines and requests.
+// content policy violations.
 export async function open(browser: Browser) {
   policyViolations = []
-  browserMessages = []
-  requests = []
-  demo = deployment()
-  enrolment = demo.setup()
+  run = await launch(password)
+  demo = run.demo
   baseline = JSON.parse(demo.file('baseline.json'))
-  await demo.start()
-  context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  context = await run.context(browser, { viewport: { width: 1440, height: 900 } })
   await context.exposeBinding('reportPolicyViolation', (_source, message: string) => {
     policyViolations.push(message)
   })
@@ -168,11 +164,9 @@ export async function open(browser: Browser) {
       )
     })
   })
-  context.on('console', (entry) => browserMessages.push(entry.text()))
-  context.on('request', (request) => requests.push(`${request.method()} ${request.url()}`))
   page = await context.newPage()
   pagePolicy = (await page.goto(adminURL + '/'))?.headers()['content-security-policy'] ?? ''
-  await enrol(page, administrator, enrolment, password)
+  await enrol(page, administrator, run.enrolment, password)
   await signIn(page, administrator, password)
 }
 
@@ -188,18 +182,15 @@ export async function ready() {
 export async function expectPolicyKept() {
   expect(pagePolicy).toMatch(/default-src 'none'.*script-src 'self'/)
   expect(policyViolations).toEqual([])
-  expect(
-    browserMessages.filter((line) => /Content Security Policy|Refused to (load|execute|apply|connect)|violates.*directive/i.test(line)),
-  ).toEqual([])
-  await expectLayoutOnlyStorage(page, [password, enrolment])
+  expect(run.violations()).toEqual([])
+  await expectLayoutOnlyStorage(page, run.demo.secrets)
 }
 
-// finish runs the content policy check on this file's deployment, then stops it.
+// finish runs the content policy check and the secret scan on this file's deployment, then stops it.
 export async function finish() {
   try {
     await expectPolicyKept()
   } finally {
-    await context?.close()
-    await demo?.stop()
+    await run?.end(page)
   }
 }

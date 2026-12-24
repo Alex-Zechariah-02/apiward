@@ -9,7 +9,7 @@ import { expect, test } from '@playwright/test'
 import { administrator, adminURL, raw, siteURL } from './env'
 import { fromOtherSite } from './othersite'
 import { advanced, dialogButton, enrol, go, moreDetail, record, shot, signIn, stage } from './pages'
-import { admin, adminCall, adminContext, adminRequests, admitted, auditEvents, call, demo, expectNoSecrets, finish, handedOut, open, password, ready, scriptDialogs, sessionCookie, status, strip, token } from './setup'
+import { admin, adminCall, adminContext, admitted, auditEvents, call, demo, finish, open, password, ready, run, sessionCookie, status, strip, token } from './setup'
 
 const runCommand = promisify(execFile)
 
@@ -229,7 +229,6 @@ test.describe.serial('dashboard', () => {
       await runCommand(program, args, { encoding: 'utf8', timeout: 30_000 })
     }
     const secret = await demo.enrol('recovery', 'read,read_history,manage_subjects,manage_policy')
-    handedOut.push(secret)
 
     await admin.reload()
     await expect(admin.locator('.entry-state')).toContainText('Gateway: Restored from a backup, waiting for a starting policy')
@@ -238,7 +237,7 @@ test.describe.serial('dashboard', () => {
     await admin.getByLabel('Administrator Name').fill(administrator)
     await admin.getByLabel('Password', { exact: true }).fill(password)
     await admin.getByRole('button', { name: 'Sign in', exact: true }).click()
-    await expect(admin.getByRole('alert').filter({ has: admin.locator('.more-details dd code', { hasText: /^401$/ }) })).toHaveClass(/tone-refused/)
+    await expect(admin.getByRole('alert').filter({ has: admin.locator('dd code', { hasText: /^401$/ }) })).toHaveClass(/tone-refused/)
     await enrol(admin, 'recovery', secret, password)
     await signIn(admin, 'recovery', password)
 
@@ -288,11 +287,13 @@ test.describe.serial('dashboard', () => {
   })
 
   test('no secret appears in browser storage, URLs, console output, built files, logs or evidence, and no content policy violation occurred', async () => {
-    if (adminRequests.length === 0) await go(admin, 'Overview')
-    expect(adminRequests.length).toBeGreaterThan(0)
-    const scan = await expectNoSecrets()
-    expect(scan.secrets).toBeGreaterThan(0)
+    if (run.requests.length === 0) await go(admin, 'Overview')
+    expect(run.requests.length).toBeGreaterThan(0)
+    // The session in use is among the secrets searched for.
+    const session = [(await sessionCookie()).replace(/^[^=]+=/, ''), String((await adminCall('GET', '/admin/session')).body.csrf_token)]
+    expect(demo.secrets).toEqual(expect.arrayContaining(session))
+    const scan = await run.scan(admin)
     expect(scan.built).toBeGreaterThan(0)
-    record('secret-scan', { secretsChecked: scan.secrets, builtFiles: scan.built, requests: adminRequests.length, consoleMessages: scan.consoleMessages, scriptDialogs })
+    record('secret-scan', { secretsChecked: scan.secrets, builtFiles: scan.built, requests: run.requests.length, consoleMessages: scan.consoleMessages, scriptDialogs: run.dialogs })
   })
 })

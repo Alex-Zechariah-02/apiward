@@ -117,7 +117,7 @@ test.describe.serial('dashboard', () => {
       await expect(main.getByRole('row').filter({ has: admin.getByText('Blocked', { exact: true }) })).toHaveCount(0)
       await otherMain.getByRole('button', { name: 'Unblock ops-01' }).click()
       await dialogButton(other.page, 'Unblock').click()
-      const stale = otherMain.getByRole('alert').filter({ has: other.page.locator('.more-details dd code', { hasText: /^404$/ }) })
+      const stale = otherMain.getByRole('alert').filter({ has: other.page.locator('dd code', { hasText: /^404$/ }) })
       await expect(stale).toBeVisible()
       await expect(stale).toHaveClass(/tone-refused/)
       staleText = await stale.textContent()

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { activate, advanced, dialogButton, go, moreDetail, nav, record, resolve, revisions, shot, stage, trial, trialStep, versionsPart } from './pages'
-import { admin, adminCall, admitted, demo, fact, finish, listAll, open, propose, ready, rowFor, scriptDialogs, status, summary } from './setup'
+import { admin, adminCall, admitted, demo, fact, finish, listAll, open, propose, ready, rowFor, run, status, summary } from './setup'
 
 // Draft changes, trials, keep and undo, earlier versions and refused drafts.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
@@ -26,8 +26,8 @@ test.describe.serial('dashboard', () => {
     await dialogButton(admin, 'Withdraw Change').click()
     await expect(admin.getByText(`Withdrawn: change ${id} can no longer be put on trial.`)).toBeVisible()
     expect((await adminCall('GET', `/admin/candidates/${id}`)).body.status).toBe('withdrawn')
-    expect(scriptDialogs).toBe(0)
-    record('markup-as-text', { candidate: id, scriptDialogs })
+    expect(run.dialogs).toBe(0)
+    record('markup-as-text', { candidate: id, scriptDialogs: run.dialogs })
   })
 
   test('a provisional change takes effect at once and a rollback removes it', async () => {

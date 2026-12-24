@@ -73,8 +73,8 @@ export async function endTrial(how: 'confirm' | 'rollback', call: Call = adminCa
 }
 
 // keepChange puts a change on trial and keeps it, and returns the kept version.
-export async function keepChange(): Promise<number> {
-  const revision = await startTrial()
-  await endTrial('confirm')
+export async function keepChange(change: (document: Policy) => void = dropPermit, call: Call = adminCall): Promise<number> {
+  const revision = await startTrial(change, call)
+  await endTrial('confirm', call)
   return revision
 }

@@ -1,14 +1,13 @@
-// Overview, APIs, Versions, Accounts and Team, the Security Log account search and page addresses.
+// Overview, APIs, Versions, Blocking and Team, the Security Log account search and page addresses.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
 import { list, object } from '../../../fetch/e2e/json'
-import { adminURL } from './env'
 import { go, record, revisions, shot, versionsPart } from './pages'
-import { rounds } from './rounds'
-import { admin, adminCall, adminContext, adminRequests, finish, open, ready, status, strip, summary } from './setup'
+import { admin, adminCall, finish, open, ready, run, status, strip, summary } from './setup'
 
-test.describe.serial('dashboard', () => {
+// Not serial: no test needs another, so one failure leaves the rest running.
+test.describe('dashboard', () => {
   test.beforeAll(async ({ browser }) => {
     await open(browser)
     await ready()
@@ -18,7 +17,7 @@ test.describe.serial('dashboard', () => {
 
   test.afterAll(finish)
 
-  test('the overview, policy revisions, accounts and team views show the controller state as the Admin API reports it, and only traffic figures and the status refresh by themselves', async () => {
+  test('the Overview shows the state the Admin API reports, and its guide can be hidden and shown again', async () => {
     await go(admin, 'Overview')
     const now = await status()
     const main = admin.getByRole('main')
@@ -60,7 +59,12 @@ test.describe.serial('dashboard', () => {
     await go(admin, 'My Account')
     await main.getByRole('button', { name: 'Show the Getting Started Guide' }).click()
     await expect(guide.locator('summary')).toHaveText('Getting Started · 3 of 3 done')
+    await shot(admin, '08-overview')
+    record('overview', { status: now })
+  })
 
+  test('the APIs and Versions pages show the policy document the gateway holds', async () => {
+    const main = admin.getByRole('main')
     // The policy revisions view shows the document the server holds.
     const confirmed = (await adminCall('GET', '/admin/policy')).body as {
       id: number
@@ -72,7 +76,6 @@ test.describe.serial('dashboard', () => {
       }
     }
     const doc = confirmed.document
-    await shot(admin, '08-overview')
 
     // The APIs view lists every operation of each API with its limit, from
     // the same document.
@@ -134,8 +137,11 @@ test.describe.serial('dashboard', () => {
     const apiRules = ordersApi.getByRole('region', { name: 'Request Rules of orders.create' })
     await expect(apiRules.getByRole('row')).toHaveCount(14)
     await expect(apiRules.getByRole('row', { name: /^items\s/ })).toContainText('1 to 20 items')
-    await expect(ordersApi.locator('.more-details dt', { hasText: 'Body Schema (JSON)' }).first()).toBeAttached()
+    await expect(ordersApi.locator('dt', { hasText: 'Body Schema (JSON)' }).first()).toBeAttached()
+  })
 
+  test('the Blocking and Team pages show the accounts, administrators and signing keys the Admin API reports', async () => {
+    const main = admin.getByRole('main')
     // Accounts: nothing is blocked yet, and the accounts seen in the latest
     // requests carry the roles their verified tokens held.
     expect((await adminCall('GET', '/admin/blocked-accounts')).body.items).toEqual([])
@@ -156,37 +162,6 @@ test.describe.serial('dashboard', () => {
     expect(keys.length).toBeGreaterThan(0)
     for (const k of keys) await expect(main.getByRole('row').filter({ hasText: k.kid })).toContainText(k.fingerprint)
     await shot(admin, '10-team')
-
-    // Every visible view rereads the gateway's status each second, so what
-    // it shows is never more than a second old. A policy view reads nothing
-    // else by itself.
-    const idleReads = async (view: string) => {
-      const page = await adminContext.newPage()
-      try {
-        await page.clock.install()
-        await page.goto(adminURL + '/#/overview')
-        await go(page, view)
-        return await rounds(page, 6)
-      } finally {
-        await page.close()
-      }
-    }
-    const changesIdle = await idleReads('Changes')
-    expect(changesIdle.filter((path) => path !== '/admin/status')).toEqual([])
-    expect(changesIdle).toHaveLength(6)
-    // The Overview also rereads its traffic figures and recent refusals each
-    // second, and its alerts and Policy Timeline every 5 seconds (each of
-    // those reads is a security-log record), and nothing more.
-    const idle = await idleReads('Overview')
-    expect(idle.filter((path) => path !== '/admin/traffic' && path !== '/admin/events' && path !== '/admin/status' && path !== '/admin/alerts' && path !== '/admin/history')).toEqual([])
-    for (const path of ['/admin/alerts', '/admin/history']) {
-      expect(idle.filter((p) => p === path).length, path).toBeGreaterThanOrEqual(1)
-      expect(idle.filter((p) => p === path).length, path).toBeLessThanOrEqual(2)
-    }
-    for (const path of ['/admin/traffic', '/admin/events', '/admin/status']) {
-      expect(idle.filter((p) => p === path), path).toHaveLength(6)
-    }
-    record('overview', { status: now, changesIdle: changesIdle.length, overviewIdle: idle.length, seconds: 6 })
   })
 
   test('the security log keeps an account search while moving between views without putting the account in the address, and a missing Ref says what was searched', async () => {
@@ -236,12 +211,12 @@ test.describe.serial('dashboard', () => {
       // A read the 1 s status poll began before the tab was hidden can be
       // reported a moment later; count only once it has been.
       await admin.waitForTimeout(500)
-      const start = adminRequests.length
+      const start = run.requests.length
       await admin.waitForTimeout(2000)
-      expect(adminRequests.slice(start)).toEqual([])
+      expect(run.requests.slice(start)).toEqual([])
       const shownAt = Date.now()
       await setVisibility('visible')
-      await expect.poll(() => adminRequests.slice(start).map((url) => new URL(url).pathname)).toContain('/admin/status')
+      await expect.poll(() => run.requests.slice(start).map(({ url }) => new URL(url).pathname)).toContain('/admin/status')
       const reread = Date.now() - shownAt
       expect(reread).toBeLessThan(2000)
       record('tab-return', { rereadMs: reread })
@@ -251,6 +226,7 @@ test.describe.serial('dashboard', () => {
   })
 
   test('policy timeline entries of kinds this Dashboard does not know are shown by the name the gateway sent', async () => {
+    // A display check only: the page asks for the kinds it knows, so the gateway's answer is altered here.
     await go(admin, 'Changes')
     await admin.route((url) => url.pathname === '/admin/history', async (route) => {
       const response = await route.fetch()

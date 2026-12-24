@@ -234,7 +234,7 @@ test.describe.serial('Connect an API on the native Gateway', () => {
     const saved = (await candidates()).length
     await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
     await dialogButton(page, 'Save Draft Change').click()
-    const refusal = page.getByRole('alert').filter({ has: page.locator('.more-details dd code', { hasText: /^400$/ }) })
+    const refusal = page.getByRole('alert').filter({ has: page.locator('dd code', { hasText: /^400$/ }) })
     await expect(refusal).toHaveClass(/tone-refused/)
     await expect(moreDetail(refusal, 'Field')).toHaveText(`operations[${index}].body.schema.type`)
     await expect(moreDetail(refusal, 'Error code')).toHaveText('INVALID_VALUE')

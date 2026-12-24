@@ -3,7 +3,8 @@
 
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { violations } from './axe'
-import { administrator, adminURL, deployment, type Demo } from './env'
+import { administrator, adminURL } from './env'
+import { launch, type Launch } from './launch'
 import { dialogButton, enrol, go, signIn, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
 import { compact, full } from './times'
@@ -28,8 +29,7 @@ const pages = [
   'my-account',
 ]
 
-let demo: Demo
-let context: BrowserContext
+let run: Launch
 let page: Page
 const pageErrors: string[] = []
 
@@ -43,7 +43,7 @@ function shown(iso: string, offset: number): string {
 }
 
 async function newPage(browser: Browser, init?: () => void): Promise<{ context: BrowserContext; page: Page }> {
-  const opened = await browser.newContext({ viewport: { width: 1280, height: 860 }, timezoneId: 'Asia/Kuching', locale: 'en-US' })
+  const opened = await run.context(browser, { viewport: { width: 1280, height: 860 }, timezoneId: 'Asia/Kuching', locale: 'en-US' })
   if (init) await opened.addInitScript(init)
   const tab = await opened.newPage()
   tab.on('pageerror', (error) => pageErrors.push(error.message))
@@ -66,25 +66,25 @@ function sessionEnd(target: Page) {
 
 test.describe.serial('One time format and the Time Zone setting', () => {
   test.beforeAll(async ({ browser }) => {
-    demo = deployment()
-    const enrolment = demo.setup()
-    await demo.start()
-    ;({ context, page } = await newPage(browser))
+    run = await launch(password)
+    page = (await newPage(browser)).page
     await page.goto(adminURL + '/')
-    await enrol(page, administrator, enrolment, password)
+    await enrol(page, administrator, run.enrolment, password)
     await signIn(page, administrator, password)
     // A first policy gives the Versions and History tables their rows.
-    await stage(page, { file: demo.path('deny-all.json') })
+    await stage(page, { file: run.demo.path('deny-all.json') })
     await page.getByRole('button', { name: 'Establish as the First Policy' }).click()
     await page.getByRole('dialog').getByLabel('Type deny all to confirm').fill('deny all')
     await dialogButton(page, 'Establish').click()
     await expect(page.getByText(/^Established: version 1 is the active policy\.$/)).toBeVisible()
   })
 
+  // Each test answers for its own page errors.
+  test.afterEach(() => expect(pageErrors.splice(0)).toEqual([]))
+
   test.afterAll(async () => {
-    const settled = await Promise.allSettled([context?.close(), demo?.stop()])
-    const failed = settled.find((entry) => entry.status === 'rejected')
-    if (failed?.status === 'rejected') throw failed.reason
+    await run?.end(page)
+    expect(pageErrors).toEqual([])
   })
 
   test('headers and table rows show 24-hour, day first, with the zone; no page shows AM or PM', async () => {
@@ -178,7 +178,6 @@ test.describe.serial('One time format and the Time Zone setting', () => {
     const end = sessionEnd(page)
     await expect(end).toHaveText(shown((await end.getAttribute('datetime'))!, 480))
     await page.evaluate(() => localStorage.removeItem('gateway.timezone'))
-    expect(pageErrors).toEqual([])
   })
 
   test('with browser storage blocked the page works and the choice lasts for the page', async ({ browser }) => {
@@ -197,7 +196,6 @@ test.describe.serial('One time format and the Time Zone setting', () => {
       await zoneSelect(blocked.page).selectOption('UTC')
       const end = sessionEnd(blocked.page)
       await expect(end).toHaveText(shown((await end.getAttribute('datetime'))!, 0))
-      expect(pageErrors).toEqual([])
     } finally {
       await blocked.context.close()
     }

@@ -5,7 +5,7 @@
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
-import { flow } from './designer'
+import { flow, node } from './designer'
 import { go, versionsPart } from './pages'
 import { admin, adminCall, finish, open, ready } from './setup'
 
@@ -41,8 +41,6 @@ test.describe.serial('policy state', () => {
 
   test.afterAll(finish)
 
-  // First in the file: the page has no Policy draft yet, so the Designer
-  // cannot take the request before the page is left.
   test('a Connect an API request left before the Policy page is ready does not open the flow on a later visit', async () => {
     await go(admin, 'APIs')
     await admin.route(/\/admin\/policy$/, () => new Promise<void>(() => {}))
@@ -53,8 +51,9 @@ test.describe.serial('policy state', () => {
     const read = admin.waitForResponse(/\/admin\/policy$/)
     await go(admin, 'Policy')
     await read
-    // The flow opened, when it did, as soon as the draft was made from that read.
-    await admin.waitForTimeout(1000)
+    // The flow would open together with the draft and its editing bar. An open dialog hides both from roles, not from CSS.
+    await expect(node('role:CUSTOMER', admin)).toBeVisible()
+    await expect(admin.locator('.designer-bar button', { hasText: 'Connect an API' })).toBeVisible()
     await expect(flow(admin)).toHaveCount(0)
   })
 

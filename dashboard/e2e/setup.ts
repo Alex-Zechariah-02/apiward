@@ -5,56 +5,32 @@
 // called with test tokens, the Fetch services' own receipts and state, and the
 // gateway's security events.
 
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, join } from 'node:path'
-import { gunzipSync } from 'node:zlib'
+import { readFileSync } from 'node:fs'
 import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { parseAudit } from './audit'
 import { ask, send } from './client'
-import { administrator, adminURL, applicationDist, controls, deployment, type Demo, type Receipt } from './env'
+import { administrator, adminURL, type Demo, type Receipt } from './env'
+import { launch, type Launch } from './launch'
 import { activate, dialogButton, enrol, resolve, revisions, signIn, stage } from './pages'
-import { expectLayoutOnlyStorage } from './storage'
 
 export const password = 'correct horse battery staple 42'
 // The content policy the gateway must send with the Dashboard: nothing inline, nothing external, no framing, no form post.
 export const uiPolicy =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
+export let run: Launch
 export let demo: Demo
-export let enrolmentSecret: string
 export let adminContext: BrowserContext
 export let admin: Page
 let tokens: Record<string, string> = {}
-// Every request the dashboard's pages made, every console line and whether a
-// script dialog ever opened.
-export let adminRequests: string[] = []
-let consoleLines: string[] = []
-export let scriptDialogs = 0
-// Every token and one-time secret handed out, for the final secret scan.
-export let handedOut: string[] = []
 
 export function token(subject: string): string {
-  if (!tokens[subject]) {
-    tokens[subject] = demo.token(subject)
-    handedOut.push(tokens[subject])
-  }
+  tokens[subject] ??= demo.token(subject)
   return tokens[subject]
 }
 
-function watch(context: BrowserContext) {
-  context.on('request', (r) => adminRequests.push(r.url()))
-  context.on('console', (m) => consoleLines.push(m.text()))
-  context.on('page', (page) =>
-    page.on('dialog', (dialog) => {
-      scriptDialogs++
-      dialog.dismiss()
-    }),
-  )
-}
-
-export async function newContext(browser: Browser): Promise<BrowserContext> {
-  const context = await browser.newContext()
-  watch(context)
-  return context
+export function newContext(browser: Browser): Promise<BrowserContext> {
+  return run.context(browser)
 }
 
 // adminCall reads or changes state through the Admin API directly, with the
@@ -135,11 +111,11 @@ export async function propose(page: Page, permit: { role: string; operation: str
   return stage(page, { text: JSON.stringify(document, null, 2) })
 }
 
-export async function signedInPage(browser: Browser, name: string, secret = password) {
+export async function signedInPage(browser: Browser, name: string) {
   const context = await newContext(browser)
   const page = await context.newPage()
   await page.goto(adminURL + '/')
-  await signIn(page, name, secret)
+  await signIn(page, name, password)
   return { context, page }
 }
 
@@ -150,20 +126,9 @@ export async function sessionCookie(context = adminContext): Promise<string> {
   return `${cookie.name}=${cookie.value}`
 }
 
-// auditEvents reads the gateway's audit file. After an interrupted write the
-// file holds one incomplete line, which the gateway terminates and names in an
-// audit.recovered event at its next start; that line is skipped here.
+// auditEvents reads the gateway's audit file.
 export function auditEvents(): Record<string, unknown>[] {
-  const events: Record<string, unknown>[] = []
-  for (const line of demo.file('audit.log').split('\n')) {
-    if (line.trim() === '') continue
-    try {
-      events.push(JSON.parse(line) as Record<string, unknown>)
-    } catch {
-      // the incomplete record
-    }
-  }
-  return events
+  return parseAudit(readFileSync(demo.path('audit.log')), 'audit.log')
 }
 
 export function fact(page: Page, label: string) {
@@ -196,14 +161,8 @@ export function rowFor(scope: Locator, id: number) {
 // the previous file's tokens and evidence.
 export async function open(browser: Browser) {
   tokens = {}
-  adminRequests = []
-  consoleLines = []
-  scriptDialogs = 0
-  handedOut = []
-  demo = deployment()
-  enrolmentSecret = demo.setup()
-  handedOut.push(enrolmentSecret)
-  await demo.start()
+  run = await launch(password)
+  demo = run.demo
   adminContext = await newContext(browser)
   admin = await adminContext.newPage()
 }
@@ -211,7 +170,7 @@ export async function open(browser: Browser) {
 // enrolled enrols the first administrator and signs in, as at a new installation.
 export async function enrolled() {
   await admin.goto(adminURL + '/')
-  await enrol(admin, administrator, enrolmentSecret, password)
+  await enrol(admin, administrator, run.enrolment, password)
   await signIn(admin, administrator, password)
 }
 
@@ -234,53 +193,7 @@ export async function ready() {
   await establish(admin, demo)
 }
 
-// expectNoSecrets checks that no secret reached browser storage, URLs,
-// console output, built files, logs or evidence, that no content policy
-// violation occurred and that no script dialog opened. It stops the
-// deployment first, so every queued audit record is in the files it scans.
-export async function expectNoSecrets() {
-  await demo.stop()
-  const walk = (dir: string): string[] =>
-    readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? walk(join(dir, name)) : [join(dir, name)]))
-  const written = walk(demo.dir)
-  // The files that hold a secret by design: the first line of data of each is searched for everywhere else.
-  const holder = /(-key\.pem|\.key|service\.secret)$/
-  const held = written.filter((file) => holder.test(file)).flatMap((file) => readFileSync(file, 'utf8').trim().split('\n').slice(0, 2).slice(-1))
-  const secrets = [password, ...handedOut, ...held]
-  const leaks: string[] = []
-  const check = (where: string, text: string) => {
-    for (const secret of secrets) if (text.includes(secret)) leaks.push(where)
-    if (/PRIVATE KEY/.test(text)) leaks.push(`${where}: private key marker`)
-  }
-
-  await expectLayoutOnlyStorage(admin, secrets)
-  for (const url of adminRequests) check(`request ${url}`, url)
-  check('console', consoleLines.join('\n'))
-
-  const built = [...walk(applicationDist), ...walk(join(demo.web, 'admin'))]
-  const scanned = written.filter((file) => !holder.test(file))
-  // The built files and the archived logs are gzip files: their packed bytes would hide a secret.
-  const textOf = (file: string) => (file.endsWith('.gz') ? gunzipSync(readFileSync(file)).toString('utf8') : readFileSync(file, 'utf8'))
-  for (const file of [...built, ...scanned]) check(file, textOf(file))
-  // A log that a program no longer writes under its name would leave that program's output unread.
-  const logs = ['audit', 'gateway', ...Object.keys(controls)].map((name) => `${name}.log`)
-  expect(scanned.map((file) => basename(file))).toEqual(expect.arrayContaining(['gateway.json', ...logs]))
-  if (process.env.E2E_EVIDENCE) check('evidence file', readFileSync(process.env.E2E_EVIDENCE, 'utf8'))
-
-  expect(leaks).toEqual([])
-  const violations = consoleLines.filter((line) => /Content Security Policy|Refused to (load|execute|apply|connect)/.test(line))
-  expect(violations).toEqual([])
-  const consoleMessages = [...new Set(consoleLines.map((line) => line.replace(/\d+/g, 'N')))]
-  expect(scriptDialogs).toBe(0)
-  return { secrets: secrets.length, built: built.length, consoleMessages }
-}
-
-// finish runs the scan on this file's deployment, then stops it.
+// finish runs the final scan on this file's deployment, then stops it.
 export async function finish() {
-  try {
-    await expectNoSecrets()
-  } finally {
-    await adminContext?.close()
-    await demo?.stop()
-  }
+  await run?.end(admin)
 }

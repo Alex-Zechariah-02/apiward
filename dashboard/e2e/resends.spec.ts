@@ -8,11 +8,11 @@
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
-import { administrator, adminURL } from './env'
+import { adminURL } from './env'
 import { advanced, dialogButton, enrol, go, signIn, startDraft } from './pages'
-import { admin, adminCall, demo, finish, handedOut, listAll, newContext, open, password, ready } from './setup'
+import { admin, adminCall, demo, finish, listAll, newContext, open, password, ready } from './setup'
 import { inexactPolicy, keepChange } from './elsewhere'
-import { gate } from './held'
+import { refusal, strand } from './held'
 
 // block blocks subject through the Admin API, as another administrator would.
 async function block(subject: string, reason: string) {
@@ -28,7 +28,6 @@ test.describe.serial('resends and refusals', () => {
     await open(browser)
     // Enrolling restarts the gateway, which ends every session: it comes before signing in.
     blockerSecret = await demo.enrol('blocker', 'read,manage_subjects')
-    handedOut.push(blockerSecret)
     await ready()
   })
 
@@ -70,7 +69,7 @@ test.describe.serial('resends and refusals', () => {
         await route.fetch()
         return route.abort('failed')
       }
-      if (keys.length === 2) return route.fulfill({ status: 503, json: { transition_id: `admin:${administrator}:${key}`, outcome: 'rejected', reason: 'UNAVAILABLE' } })
+      if (keys.length === 2) return route.fulfill({ status: 503, json: refusal(key, 'UNAVAILABLE') })
       return route.continue()
     })
     const save = main.getByRole('button', { name: 'Save Draft and Check', exact: true })
@@ -98,26 +97,7 @@ test.describe.serial('resends and refusals', () => {
     await startDraft(admin, 2)
     const main = admin.getByRole('main')
     const unresolved = admin.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found)$/ })
-    const history = gate()
-    const resend = gate()
-    // History answers only once the resend is on its way.
-    await admin.route('**/admin/history/admin*', async (route) => {
-      await history.wait
-      await route.continue()
-    })
-    let posts = 0
-    // First send: stored, answer lost. Second: held, then the gateway cannot read its record.
-    await admin.route('**/admin/candidates', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue()
-      posts++
-      if (posts === 1) {
-        await route.fetch()
-        return route.abort('failed')
-      }
-      await resend.wait
-      const key = route.request().headers()['idempotency-key']
-      return route.fulfill({ status: 503, json: { transition_id: `admin:${administrator}:${key}`, outcome: 'rejected', reason: 'STORE_ERROR' } })
-    })
+    const save = await strand(admin)
     try {
       const lookup = admin.waitForRequest((r) => r.url().includes('/admin/history/admin'))
       await main.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
@@ -126,22 +106,19 @@ test.describe.serial('resends and refusals', () => {
       const sent = admin.waitForRequest((r) => r.url().endsWith('/admin/candidates') && r.method() === 'POST')
       await main.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
       await sent
-      history.open()
+      save.find()
       await expect(unresolved).toContainText('Applied: the gateway recorded it')
       const answered = admin.waitForResponse((r) => r.url().endsWith('/admin/candidates') && r.status() === 503)
-      resend.open()
+      save.refuse()
       await answered
       await go(admin, 'Overview')
       await go(admin, 'Changes')
       await expect(unresolved.getByRole('heading')).toHaveText('Outcome found')
       await expect(unresolved).toContainText('Applied: the gateway recorded it')
     } finally {
-      history.open()
-      resend.open()
-      await admin.unroute('**/admin/candidates')
-      await admin.unroute('**/admin/history/admin*')
+      await save.end()
     }
-    expect(posts).toBe(2)
+    expect(save.keys).toHaveLength(2)
     await unresolved.getByRole('button', { name: /^Dismiss/ }).click()
   })
 

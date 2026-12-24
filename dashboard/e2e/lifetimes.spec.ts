@@ -9,7 +9,7 @@ import { administrator, adminURL } from './env'
 import { drawer, openLink, send } from './drawer'
 import { gate, lookups } from './held'
 import { advanced, enrol, go, signIn } from './pages'
-import { admin, adminContext, demo, finish, handedOut, newContext, open, password, ready } from './setup'
+import { admin, adminContext, demo, finish, newContext, open, password, ready, run } from './setup'
 
 // shift puts a block above the page's content, moving it down without a scroll or resize.
 async function shift(height: number) {
@@ -50,6 +50,7 @@ test.describe('lifetimes', () => {
     // The browser's cookie now names a new session with another CSRF token.
     const signin = await adminContext.request.post(adminURL + '/admin/session', { data: { name: administrator, password }, headers: { Origin: adminURL } })
     expect(signin.status()).toBe(201)
+    await run.keep(signin)
     let refused = false
     await admin.route('**/admin/status', (route) => {
       if (refused) return route.continue()
@@ -62,7 +63,6 @@ test.describe('lifetimes', () => {
 
   test('an outcome History found outlives a later resend that the gateway could not settle', async ({ browser }) => {
     const secret = await demo.enrol('saver', 'read,read_history,manage_policy')
-    handedOut.push(secret)
     const context = await newContext(browser)
     const page = await context.newPage()
     await page.goto(adminURL + '/')

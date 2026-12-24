@@ -34,8 +34,9 @@ test.describe.serial('monitor reads', () => {
       // go() waits for every read to finish, so the view is opened by hand.
       await nav(admin, 'Live Traffic').click()
       await first
-      // The page rereads its status and its traffic at the same pace, so two more
-      // status reads mean that at least one traffic refresh fell due meanwhile.
+      // The page rereads its status and its traffic at the same pace. The first status read can
+      // belong to opening the view, and the third shows that a refresh due with the second was sent.
+      await statusRead()
       await statusRead()
       await statusRead()
       expect(reads).toBe(1)

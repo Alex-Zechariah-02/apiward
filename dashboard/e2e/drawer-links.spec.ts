@@ -3,7 +3,7 @@ import { violations } from './axe'
 import { adminURL } from './env'
 import { drawer, drawerFact, openLink, send, type RequestRecord } from './drawer'
 import { enrol, go, record, shot, signIn, widths } from './pages'
-import { admin, adminCall, demo, finish, handedOut, newContext, open, password, ready } from './setup'
+import { admin, adminCall, demo, finish, newContext, open, password, ready } from './setup'
 
 // The request drawer's links to other pages, its Block action and who is
 // offered it, and its accessibility at three widths and by keyboard.
@@ -25,7 +25,6 @@ test.describe.serial('request drawer links', () => {
     await open(browser)
     // Enrolling restarts the gateway, so it comes before any sign-in or request.
     viewerSecret = await demo.enrol('viewer', 'read')
-    handedOut.push(viewerSecret)
     await ready()
     refused = await send('/reports/sales', 'cust-001')
     expect((await adminCall('PUT', '/admin/blocked-accounts/cust-002', { reason: 'Drawer check' }, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)

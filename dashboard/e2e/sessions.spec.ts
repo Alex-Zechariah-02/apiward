@@ -2,7 +2,7 @@ import { expect, test, type Request } from '@playwright/test'
 import { administrator, adminURL, raw, ShortSessions } from './env'
 import { gate } from './held'
 import { createOverride, enrol, go, record, revokeOverride, shot, signIn } from './pages'
-import { admin, adminCall, adminContext, demo, finish, handedOut, listAll, newContext, open, password, ready, sessionCookie } from './setup'
+import { admin, adminCall, adminContext, demo, finish, listAll, newContext, open, password, ready, sessionCookie } from './setup'
 
 // Signing out with answers pending, the inactivity pause and short sessions.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
@@ -227,7 +227,6 @@ test.describe.serial('dashboard', () => {
   test('an idle session and a session past its lifetime end, and the dashboard says so', async ({ browser }) => {
     const sessions = new ShortSessions(demo.bin, demo, 4, 12)
     const secret = sessions.install()
-    handedOut.push(secret)
     await sessions.start()
     try {
       await using context = await newContext(browser)

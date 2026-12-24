@@ -6,7 +6,7 @@ import { type Policy } from '../src/shared/api'
 import { signIn as template } from '../src/policy/designer/edits'
 import { administrator, adminURL, raw, siteURL } from './env'
 import { activate, createOverride, dialogButton, enrol, go, record, resolve, revokeOverride, signIn, stage } from './pages'
-import { api, applyJson, baseline, demo, candidates, capture, currentPolicy, designer, expandAll, node, page, password, requests, restoreBaseline, selected, stagedDraft, open, ready, finish } from './designer'
+import { api, applyJson, baseline, demo, candidates, capture, currentPolicy, designer, expandAll, node, page, password, run, restoreBaseline, selected, stagedDraft, open, ready, finish } from './designer'
 
 test.describe.serial('Policy Designer on the native Gateway', () => {
   test.beforeAll(async ({ browser }) => {
@@ -57,7 +57,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     const mine = structuredClone(baseline)
     mine.operations.find((operation) => operation.id === 'reports.summary')!.rate!.count = 2
     await applyJson(mine)
-    await using second = await browser.newContext()
+    await using second = await run.context(browser)
     const secondPage = await second.newPage()
     await secondPage.goto(adminURL + '/')
     await signIn(secondPage, administrator, password)
@@ -95,8 +95,8 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await expandAll()
     await expect(node('operation:inventory.stock.read')).toContainText('CUSTOMER allowed until')
     await capture('designer-temporary-permit')
-    const statusReads = () => requests.filter((request) => /GET .*\/admin\/status\b/.test(request)).length
-    const policyReads = () => requests.filter((request) => /GET .*\/admin\//.test(request) && !/\/admin\/status\b/.test(request)).length
+    const statusReads = () => run.requests.filter(({ method, url }) => method === 'GET' && /\/admin\/status\b/.test(url)).length
+    const policyReads = () => run.requests.filter(({ method, url }) => method === 'GET' && /\/admin\//.test(url) && !/\/admin\/status\b/.test(url)).length
     const beforeStatus = statusReads()
     const readCount = policyReads()
     await expect.poll(statusReads).toBeGreaterThanOrEqual(beforeStatus + 2)
@@ -121,7 +121,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
 
   test('trace explains the document with no requests and stops at the first refusal', async () => {
     // Apart from the status read each second, tracing sends nothing.
-    const sent = () => requests.filter((request) => !/\/admin\/status\b/.test(request)).length
+    const sent = () => run.requests.filter(({ url }) => !/\/admin\/status\b/.test(url)).length
     const start = sent()
     await page.getByRole('button', { name: 'Trace', exact: true }).click()
     await page.getByLabel('What', { exact: true }).selectOption('orders.all')
@@ -266,7 +266,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
 
   test('a read-only administrator has no editing controls and a crafted staging request is refused', async ({ browser }) => {
     const secret = await demo.enrol('reader', 'read')
-    await using reader = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    await using reader = await run.context(browser, { viewport: { width: 1440, height: 900 } })
     const readerPage = await reader.newPage()
     await readerPage.goto(adminURL + '/')
     await enrol(readerPage, 'reader', secret, password)

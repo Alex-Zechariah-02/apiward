@@ -1,8 +1,11 @@
 // Requests held before they reach the gateway, so only the page can end them:
 // held waits for the page itself to abort one. gate and lookups hold a test's
-// own requests until it releases them. lose stores a save and loses its answer.
+// own requests until it releases them. lose stores a save and loses its answer,
+// and strand also holds what the page does next to learn its outcome.
 
 import { expect, type Page } from '@playwright/test'
+import type { refusalReasons } from '../src/shared/contract'
+import { administrator } from './env'
 
 // held keeps every request matching pattern from reaching the gateway and has
 // the page send one. The function it returns waits until the page aborts one,
@@ -63,7 +66,38 @@ export async function lose(page: Page, keys: string[] = []) {
   })
 }
 
-// restore ends lose.
+// refusal is the gateway's answer to a change it refused under key.
+export function refusal(key: string | undefined, reason: (typeof refusalReasons)[number]) {
+  return { transition_id: `admin:${administrator}:${key}`, outcome: 'rejected', reason }
+}
+
+// strand stores the first draft save and loses its answer, holds the History
+// look-ups until find is called, and holds the resend until refuse is called:
+// the gateway then cannot read its record. end releases both and ends it.
+export async function strand(page: Page) {
+  const find = await lookups(page)
+  const resend = gate()
+  const keys: string[] = []
+  await page.route('**/admin/candidates', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    const key = route.request().headers()['idempotency-key'] ?? ''
+    keys.push(key)
+    if (keys.length === 1) {
+      await route.fetch()
+      return route.abort('failed')
+    }
+    await resend.wait
+    return route.fulfill({ status: 503, json: refusal(key, 'STORE_ERROR') })
+  })
+  const end = async () => {
+    find()
+    resend.open()
+    await restore(page)
+  }
+  return { keys, find, refuse: resend.open, end }
+}
+
+// restore ends lose and strand.
 export async function restore(page: Page) {
   await page.unroute('**/admin/candidates')
   await page.unroute('**/admin/history/admin*')

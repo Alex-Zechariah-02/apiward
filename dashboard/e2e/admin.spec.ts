@@ -7,7 +7,7 @@ import { list, text } from '../../../fetch/e2e/json'
 import { administrator, adminURL, raw } from './env'
 import { gate } from './held'
 import { createOverride, enrol, go, moreDetail, nav, record, revisions, revokeOverride, shot, signIn } from './pages'
-import { admin, adminCall, adminContext, auditEvents, demo, finish, handedOut, listAll, newContext, open, password, ready, sales, sessionCookie, signedInPage, status, strip } from './setup'
+import { admin, adminCall, adminContext, auditEvents, demo, finish, listAll, newContext, open, password, ready, sales, sessionCookie, signedInPage, status, strip } from './setup'
 
 test.describe.serial('dashboard', () => {
   test.beforeAll(async ({ browser }) => {
@@ -92,7 +92,7 @@ test.describe.serial('dashboard', () => {
     await expect(entry.getByText('Kind', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText(entries[0].kind)
     await shot(admin, '23-history-entry')
     const shown = await admin.locator('body').innerText()
-    for (const [index, secret] of [password, ...handedOut, demo.file('service.secret').trim()].entries()) expect(shown.includes(secret), `History shows secret ${index}`).toBe(false)
+    for (const [index, secret] of [...demo.secrets, demo.file('service.secret').trim()].entries()) expect(shown.includes(secret), `History shows secret ${index}`).toBe(false)
     await admin.getByLabel('Newest First').check()
     record('history', { entries: entries.length, kinds, overrides: overrides.length, rejected: rejected.length })
   })
@@ -138,7 +138,7 @@ test.describe.serial('dashboard', () => {
     await admin.getByLabel('Administrator Name').fill(administrator)
     await admin.getByLabel('Password', { exact: true }).fill(password)
     await admin.getByRole('button', { name: 'Sign in', exact: true }).click()
-    await expect(admin.getByRole('alert').filter({ has: admin.locator('.more-details dd code', { hasText: /^401$/ }) })).toHaveClass(/tone-refused/)
+    await expect(admin.getByRole('alert').filter({ has: admin.locator('dd code', { hasText: /^401$/ }) })).toHaveClass(/tone-refused/)
     await signIn(admin, administrator, changed)
     await admin.getByRole('navigation', { name: 'Administration' }).getByRole('link', { name: 'My Account' }).click()
     await admin.getByLabel('Current Password').fill(changed)
@@ -219,7 +219,6 @@ test.describe.serial('dashboard', () => {
     expect((await sales('ops-01')).status).toBe(200)
 
     const viewerSecret = await demo.enrol('viewer', 'read')
-    handedOut.push(viewerSecret)
     const viewerContext = await newContext(browser)
     const viewer = await viewerContext.newPage()
     await viewer.goto(adminURL + '/')

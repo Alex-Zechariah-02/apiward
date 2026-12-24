@@ -3,12 +3,12 @@
 
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { administrator, adminURL, deployment, raw, siteURL } from './env'
-import { dialogButton, enrol, go, nav, record, shot, signIn, stage } from './pages'
+import { adminURL, raw, siteURL } from './env'
+import { dialogButton, go, nav, record, searchUntil, shot, stage } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
 import { admin, adminCall, adjust, finish, listAll, open, password, propose, ready, sales, status, token } from './setup'
 
-test.describe.serial('dashboard', () => {
+test.describe('dashboard', () => {
   test.beforeAll(async ({ browser }) => {
     await open(browser)
     await ready()
@@ -16,8 +16,7 @@ test.describe.serial('dashboard', () => {
 
   test.afterAll(finish)
 
-  test('live traffic shows each request as it happens and holds new ones while paused; impact, key reload and export show what the gateway reports', async () => {
-    const before = await status()
+  test('live traffic shows each request as it happens and holds new ones while paused', async () => {
     const main = admin.getByRole('main')
     await go(admin, 'Live Traffic')
     const stream = main.getByRole('region', { name: /^Request Stream/ })
@@ -61,9 +60,14 @@ test.describe.serial('dashboard', () => {
     await expect(row(refusedEvent.request_id)).toHaveCount(0)
     await stream.getByRole('button', { name: 'All', exact: true }).click()
     await shot(admin, '23-live-traffic')
+    record('live-traffic', { allowedRef, refusedRef: refusedEvent.request_id })
+  })
 
-    // The impact preview replays recent requests against a staged change and
-    // shows what the gateway itself reports; nothing changes.
+  test('the impact preview replays recent requests against a draft change and changes nothing', async () => {
+    const refused = await sales('cust-001')
+    expect(refused.status).toBe(403)
+    const before = await status()
+    const main = admin.getByRole('main')
     const id = await propose(admin, { role: 'CUSTOMER', operation: 'reports.sales' })
     await main.getByRole('button', { name: 'Next: Preview Impact', exact: true }).click()
     const impact = main.getByRole('region', { name: 'Impact on Recent Traffic' })
@@ -85,9 +89,10 @@ test.describe.serial('dashboard', () => {
     await dialogButton(admin, 'Withdraw Change').click()
     await expect(admin.getByText(`Withdrawn: change ${id} can no longer be put on trial.`)).toBeVisible()
     expect(await status()).toEqual(before)
+    record('impact-preview', { impactWindow: direct.window, flip })
+  })
 
-    // Reloading the signing keys reads them again from the operator settings;
-    // tokens keep working.
+  test('reloading the signing keys reads them again from the operator settings, and tokens keep working', async () => {
     await go(admin, 'Team')
     const keys = (await adminCall('GET', '/admin/keys')).body.items as unknown[]
     await admin.getByRole('button', { name: 'Reload Keys from Settings' }).click()
@@ -97,8 +102,11 @@ test.describe.serial('dashboard', () => {
     await expect(admin.getByText('The same keys as before: nothing changed.')).toBeVisible()
     expect((await listAll<{ kind: string }>('/admin/history')).filter((h) => h.kind === 'keys.reload')).toHaveLength(1)
     expect((await sales('ops-01')).status).toBe(200)
+    record('key-reload', { keys: keys.length })
+  })
 
-    // The Policy page's JSON view shows and downloads exactly the active policy.
+  test("the Policy page's JSON view shows and downloads exactly the active policy and names the Admin API requests", async () => {
+    const main = admin.getByRole('main')
     const policy = (await adminCall('GET', '/admin/policy')).body as { id: number; document: unknown }
     await go(admin, 'Policy')
     await admin.getByLabel('Viewing').selectOption('confirmed')
@@ -114,8 +122,10 @@ test.describe.serial('dashboard', () => {
     await expect(requests).toContainText('POST /admin/candidates')
     await expect(requests).toContainText('If-Match: "r<active version>"')
     await expect(main).not.toContainText('go run')
-    // The sidebar starts wide and names the gateway by its admin address;
-    // the narrow strip keeps it for screen readers only.
+    record('policy-export', { exported: policy.id })
+  })
+
+  test('the sidebar starts wide and names the gateway by its admin address; the narrow strip keeps it for screen readers only', async () => {
     const host = admin.getByText(new URL(adminURL).host, { exact: true })
     await expect(host).toBeVisible()
     await admin.getByRole('button', { name: 'Collapse Sidebar' }).click()
@@ -123,7 +133,6 @@ test.describe.serial('dashboard', () => {
     await expect(host).toBeHidden()
     await admin.getByRole('button', { name: 'Expand Sidebar' }).click()
     await expect(host).toBeVisible()
-    record('monitor-pages', { allowedRef, refusedRef: refusedEvent.request_id, impactWindow: direct.window, flip, keys: keys.length, exported: policy.id })
   })
 
   test('the security log finds a request in the log files, the access checker answers with the gateway, limits show their use and keys show their use', async () => {
@@ -133,11 +142,7 @@ test.describe.serial('dashboard', () => {
 
     await go(admin, 'Security Log')
     await admin.getByLabel('Reference (Ref)').fill(ref)
-    // The log writer is asynchronous: search until the record is there.
-    await expect(async () => {
-      await admin.getByRole('button', { name: 'Search', exact: true }).click()
-      await expect(admin.getByRole('heading', { name: '1 request', exact: true })).toBeVisible({ timeout: 1000 })
-    }).toPass()
+    await searchUntil(admin, admin.getByRole('heading', { name: '1 request', exact: true }))
     await expect(admin.getByText(/This is everything the gateway still holds\./)).toBeVisible()
     await expect(admin.getByRole('link', { name: 'Export CSV' })).toHaveAttribute('href', new RegExp(`ref=${ref}.*format=csv`))
     await shot(admin, '44-security-log')
@@ -235,57 +240,4 @@ test.describe.serial('dashboard', () => {
     expect((await sent).postDataJSON()).toMatchObject({ roles: [], candidate: draft })
     await expect(admin.getByLabel('Role', { exact: true })).toHaveValue('')
   })
-})
-
-test('a live stream reconnect discloses the gap and still receives later requests', async ({ browser }) => {
-  const fresh = deployment()
-  const secret = fresh.setup()
-  const context = await browser.newContext()
-  let resume: () => void = () => {}
-  try {
-    await fresh.start()
-    const page = await context.newPage()
-    await page.goto(adminURL + '/')
-    await enrol(page, administrator, secret, password)
-    await signIn(page, administrator, password)
-    let connections = 0
-    let retryStarted: () => void = () => {}
-    const retrying = new Promise<void>((resolve) => { retryStarted = resolve })
-    const released = new Promise<void>((resolve) => { resume = resolve })
-    // A transport-only EOF triggers native EventSource auto-reconnect. No
-    // request event is fabricated; the retry goes to the real protected stream.
-    await page.route('**/admin/events/stream', async (route) => {
-      connections++
-      if (connections === 1) {
-        await route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'retry: 100\n: controlled EOF\n\n' })
-      } else {
-        retryStarted()
-        await released
-        await route.continue()
-      }
-    })
-    await go(page, 'Live Traffic')
-    const stream = page.getByRole('region', { name: /^Request Stream/ })
-    await expect(page.getByText(/events may have been missed/i)).toHaveCount(0)
-    await retrying
-    // This independent request occurs while the reconnect is held. No policy exists:
-    // this request is recorded, refused and absent from every service receipt.
-    const missed = await raw('GET', siteURL + '/orders')
-    const missedRef = String(missed.headers['x-request-id'])
-    expect(missed.status).toBe(503)
-    for (const count of Object.values(await fresh.counts())) expect(count).toBe(0)
-    resume()
-    await expect(stream.getByRole('status')).toHaveText('Live', { timeout: 20_000 })
-    const later = await raw('GET', siteURL + '/orders')
-    const laterRef = String(later.headers['x-request-id'])
-    await expect(stream.getByRole('row').filter({ hasText: laterRef.slice(0, 8) })).toBeVisible()
-    await expect(stream.getByRole('row').filter({ hasText: missedRef.slice(0, 8) })).toHaveCount(0)
-    await expect(page.getByText(/events may have been missed/i)).toBeVisible()
-    record('stream-reconnect-gap', { connections, missed: missedRef, later: laterRef })
-  } finally {
-    resume()
-    const settled = await Promise.allSettled([context.close(), fresh.stop()])
-    const failed = settled.find((entry) => entry.status === 'rejected')
-    if (failed?.status === 'rejected') throw failed.reason
-  }
 })

@@ -3,7 +3,7 @@
 // the document drops, the group of an endpoint whose API appears, a typed ID
 // after Discard, unapplied input when the tab closes, the template note after
 // a save, Copy after an edit, and TLS profiles still being read; and the
-// canvas's least height, the check list's focus and look, and a new body rule.
+// canvas's least height, a choice made while the cards open, the check list's focus and look, and a new body rule.
 // Each file starts its own gateway; designer.ts holds the shared steps.
 
 import { expect, test } from '@playwright/test'
@@ -11,7 +11,7 @@ import type { Policy } from '../src/shared/api'
 import { startBody } from '../src/policy/designer/model'
 import { held, lookups, lose } from './held'
 import { advanced, dialogButton, go } from './pages'
-import { applyJson, baseline, designer, discard, finish, flow, formItem, next, node, open, page, ready, selected, stagedDraft } from './designer'
+import { applyJson, baseline, designer, discard, finish, flow, formItem, next, node, open, page, ready, selected, stagedDraft, zoom } from './designer'
 
 function without(role: string): Policy {
   const document = structuredClone(baseline)
@@ -244,6 +244,31 @@ test.describe.serial('Designer state', () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     expect(wide).toBeGreaterThan(0)
     expect(narrow).toBe(wide)
+  })
+
+  test('an endpoint chosen while Expand All opens the cards comes into view at a readable size, even wider than the canvas', async () => {
+    await designer()
+    const original = page.viewportSize()
+    if (!original) throw new Error('expected page viewport size')
+    await page.setViewportSize({ width: 320, height: 900 })
+    try {
+      // Both clicks in one task: the choice comes before the cards have opened.
+      await page.getByRole('button', { name: 'Expand All', exact: true }).evaluate((button: HTMLElement) => {
+        button.click()
+        document.querySelector<HTMLElement>('[data-box="operation:inventory.stock.read"]')?.click()
+      })
+      await expect(selected()).toBeVisible()
+      // The cards open in a fraction of a second; a fit that came late would show by then.
+      await page.waitForTimeout(1_500)
+      expect(await zoom()).toBe(0.85)
+      await selected().getByRole('button', { name: 'Close', exact: true }).press('Enter')
+      await expect(selected()).toHaveCount(0)
+      const back = await zoom()
+      await page.getByRole('button', { name: 'Fit', exact: true }).press('Enter')
+      expect(await zoom()).toBe(back)
+    } finally {
+      await page.setViewportSize(original)
+    }
   })
 
   test('an endpoint\'s check rows lead to their controls, and a new body rule starts at the shared size', async () => {

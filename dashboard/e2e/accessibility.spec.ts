@@ -18,7 +18,8 @@ test.describe.serial('dashboard', () => {
   test('the main screens pass the automated accessibility rules, work by keyboard and fit narrow screens', async ({ browser }) => {
     const results: Record<string, string[]> = {}
     const scan = async (page: Page, name: string) => {
-      results[name] = await violations(page)
+      // The best practices too: each region needs a name of its own.
+      results[name] = await violations(page, { more: ['best-practice'] })
       expect(results[name], name).toEqual([])
     }
     const tabTo = async (page: Page, target: ReturnType<Page['getByLabel']>) => {
@@ -75,7 +76,10 @@ test.describe.serial('dashboard', () => {
     await expect(page.getByText('Review draft changes, preview their impact and activate one through a timed trial.')).toBeVisible()
     // The review panels: an inspected revision, and the history filtered.
     await revisions(page)
-    await scan(page, 'Versions')
+    for (const part of ['Roles', 'Endpoints', 'Service Addresses'] as const) {
+      await versionsPart(page, part)
+      await scan(page, `Versions, ${part}`)
+    }
     await versionsPart(page, 'Version History')
     await page.getByRole('button', { name: 'Inspect version 1', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Version 1', exact: true })).toBeFocused()

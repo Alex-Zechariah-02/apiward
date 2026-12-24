@@ -8,8 +8,7 @@
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
-import { administrator } from './env'
-import { gate } from './held'
+import { gate, refusal, strand } from './held'
 import { advanced, go, startDraft } from './pages'
 import { admin, finish, open, ready } from './setup'
 
@@ -69,26 +68,7 @@ test.describe.serial('settled draft saves', () => {
   test('a confirmed outcome dismissed while a resend waits stays found when the resend is left unknown', async () => {
     await startDraft(admin, 2)
     const main = admin.getByRole('main')
-    const history = gate()
-    const resend = gate()
-    // History answers only once the resend is on its way.
-    await admin.route('**/admin/history/admin*', async (route) => {
-      await history.wait
-      await route.continue()
-    })
-    let posts = 0
-    // First send: stored, answer lost. Second: held, then the gateway cannot read its record.
-    await admin.route('**/admin/candidates', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue()
-      posts++
-      if (posts === 1) {
-        await route.fetch()
-        return route.abort('failed')
-      }
-      await resend.wait
-      const key = route.request().headers()['idempotency-key']
-      return route.fulfill({ status: 503, json: { transition_id: `admin:${administrator}:${key}`, outcome: 'rejected', reason: 'STORE_ERROR' } })
-    })
+    const save = await strand(admin)
     const listed = admin.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found)$/ })
     try {
       const lookup = admin.waitForRequest((r) => r.url().includes('/admin/history/admin'))
@@ -98,22 +78,19 @@ test.describe.serial('settled draft saves', () => {
       const sent = admin.waitForRequest((r) => r.url().endsWith('/admin/candidates') && r.method() === 'POST')
       await main.getByRole('button', { name: 'Send the Identical Request Again', exact: true }).click()
       await sent
-      history.open()
+      save.find()
       await expect(listed).toContainText('Applied: the gateway recorded it')
       await listed.getByRole('button', { name: /^Dismiss/ }).click()
       await expect(listed).toHaveCount(0)
       const answered = admin.waitForResponse((r) => r.url().endsWith('/admin/candidates') && r.status() === 503)
-      resend.open()
+      save.refuse()
       await answered
       await expect(main.getByText('Outcome found:', { exact: true })).toBeVisible()
       await expect(listed).toHaveCount(0)
     } finally {
-      history.open()
-      resend.open()
-      await admin.unroute('**/admin/candidates')
-      await admin.unroute('**/admin/history/admin*')
+      await save.end()
     }
-    expect(posts).toBe(2)
+    expect(save.keys).toHaveLength(2)
   })
 
   test('late answers to two saves on one version keep their send times and name their draft changes', async () => {
@@ -170,7 +147,7 @@ test.describe.serial('settled draft saves', () => {
       if (posts === 1) return route.abort('failed')
       if (posts > 2) return route.continue()
       const key = route.request().headers()['idempotency-key']
-      return route.fulfill({ status: 409, json: { transition_id: `admin:${administrator}:${key}`, outcome: 'rejected', reason: 'STALE' } })
+      return route.fulfill({ status: 409, json: refusal(key, 'STALE') })
     })
     const save = main.getByRole('button', { name: 'Save Draft and Check', exact: true })
     try {

@@ -13,7 +13,7 @@ function escape(text: string): string {
 // label, such as 'Error code', 'HTTP status' or 'Field'. The value is in the
 // page even while More details is collapsed.
 export function moreDetail(notice: Locator, label: string): Locator {
-  return notice.locator('.more-details dt', { hasText: new RegExp(`^${escape(label)}$`) }).locator('xpath=following-sibling::dd[1]/code')
+  return notice.locator('dt', { hasText: new RegExp(`^${escape(label)}$`) }).locator('xpath=following-sibling::dd[1]/code')
 }
 
 // widths are a desktop, a tablet and a phone: every page must fit each of them.
@@ -31,6 +31,15 @@ export async function go(page: Page, name: string) {
   await nav(page, name).click()
   await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible()
   await expect(page.getByText(/^Reading/)).toHaveCount(0)
+}
+
+// searchUntil presses Search until found shows: the gateway writes its log
+// after it answers, so the record can come later than the search.
+export async function searchUntil(page: Page, found: Locator) {
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
+    await expect(found).toBeVisible({ timeout: 1000 })
+  }).toPass()
 }
 
 export async function revisions(page: Page) {
@@ -131,6 +140,9 @@ export async function activate(page: Page, seconds: number): Promise<number> {
   await trialStep(page)
   await page.getByLabel('Trial Length (Seconds)').fill(String(seconds))
   await page.getByRole('main').getByRole('button', { name: 'Put on Trial', exact: true }).click()
+  // The gateway counts a trial's requests from the whole second it starts in: one sent just before must not be among them.
+  const second = Math.floor(Date.now() / 1000)
+  await expect.poll(() => Math.floor(Date.now() / 1000), { intervals: [50] }).toBeGreaterThan(second)
   await dialogButton(page, 'Put on Trial').click()
   const done = page.getByText(/^Version \d+ is on trial and active/)
   await expect(done).toBeVisible()
@@ -143,18 +155,15 @@ export function trial(page: Page): Locator {
 }
 
 // confirmTrial opens the confirmation of the change on trial and sends it.
-// The dialog first reads the gateway again; when it finds a reason to look
-// twice (no request decided yet, an old reading, a change made elsewhere)
-// sending needs the review box ticked, which these flows do knowingly. The
-// guard itself is tested on its own.
+// These flows send no request during a trial, so the dialog always asks for a
+// review: a missing box fails them. trial.spec.ts tests the guard itself.
 export async function confirmTrial(page: Page): Promise<void> {
   await trial(page)
     .getByRole('button', { name: 'Keep Change', exact: true })
     .click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByText(/^Read again at /)).toBeVisible()
-  const reviewed = dialog.getByLabel('I have reviewed the current facts above')
-  if (await reviewed.count()) await reviewed.check()
+  await dialog.getByLabel('I have reviewed the current facts above').check()
   await dialogButton(page, 'Keep Change').click()
 }
 
@@ -173,10 +182,9 @@ export async function resolve(page: Page, action: 'confirm' | 'rollback'): Promi
 }
 
 export interface OverrideInput {
-  action: string
+  action: 'Allow Temporarily: Let a Role Call an Endpoint' | 'Restrict Temporarily: Stop a Role Calling an Endpoint'
   operation: string
-  role?: string
-  count?: number
+  role: string
   seconds: number
 }
 
@@ -189,8 +197,7 @@ export async function createOverride(page: Page, o: OverrideInput): Promise<numb
   await wizard.getByRole('radio', { name: o.action, exact: true }).check()
   await wizard.getByRole('button', { name: 'Next', exact: true }).click()
   await wizard.getByLabel('Endpoint', { exact: true }).selectOption(o.operation)
-  if (o.role) await wizard.getByLabel('Role', { exact: true }).selectOption(o.role)
-  if (o.count !== undefined) await wizard.getByLabel('Temporary Request Count per Window').fill(String(o.count))
+  await wizard.getByLabel('Role', { exact: true }).selectOption(o.role)
   await wizard.getByRole('button', { name: 'Next', exact: true }).click()
   await wizard.getByLabel('Lifetime (Seconds)').fill(String(o.seconds))
   await wizard.getByRole('button', { name: 'Next', exact: true }).click()

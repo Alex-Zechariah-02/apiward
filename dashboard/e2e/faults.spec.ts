@@ -11,7 +11,7 @@ import { expect, test } from '@playwright/test'
 import { activate, advanced, go, shot, trialStep } from './pages'
 import { admin, finish, listAll, open, ready } from './setup'
 import { endTrial, saveChange, saveInexact, tryOut } from './elsewhere'
-import { gate, lose, restore } from './held'
+import { gate, lose, refusal, restore } from './held'
 
 async function reviewChange(id: number) {
   // Opening Changes from another page reads its draft list again.
@@ -126,7 +126,7 @@ test.describe.serial('pages after failed reads and lost answers', () => {
         return route.abort('failed')
       }
       if (keys.length === 2) {
-        return route.fulfill({ status: 503, json: { transition_id: `admin:${key}`, outcome: 'rejected', reason: 'STORE_ERROR' } })
+        return route.fulfill({ status: 503, json: refusal(key, 'STORE_ERROR') })
       }
       if (keys.length === 3) return route.fulfill({ status: 503, json: { error: 'unavailable' } })
       return route.continue()

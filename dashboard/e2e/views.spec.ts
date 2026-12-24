@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test'
 import { type Policy } from '../src/shared/api'
 import { adminURL } from './env'
 import { dialogButton, moreDetail, record, shot } from './pages'
+import { arrowStep } from '../src/policy/designer/model'
 import { api, applyJson, baseline, candidates, capture, currentPolicy, designer, discard, expandAll, formItem, node, page, selected, stagedDraft, open, ready, finish, zoom } from './designer'
 import { gate } from './held'
 
@@ -81,7 +82,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     const response = page.waitForResponse((reply) => reply.request().method() === 'POST' && reply.url() === adminURL + '/admin/candidates')
     await dialogButton(page, 'Save Draft Change').click()
     expect((await response).status()).toBe(400)
-    const refusal = page.getByRole('alert').filter({ has: page.locator('.more-details dd code', { hasText: /^400$/ }) })
+    const refusal = page.getByRole('alert').filter({ has: page.locator('dd code', { hasText: /^400$/ }) })
     await expect(refusal).toHaveClass(/tone-refused/)
     await expect(moreDetail(refusal, 'Field')).toHaveText(`permits[${document.permits.length - 1}].role`)
     expect(await candidates()).toHaveLength(before)
@@ -251,7 +252,8 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
       await expect.poll(zoom).toBeGreaterThanOrEqual(0.85)
       const canvas = await page.locator('.designer-canvas').boundingBox()
       if (!canvas) throw new Error('expected designer canvas bounding box')
-      const cards = await page.locator('.react-flow__node').evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().toJSON() as DOMRect))
+      const cards = await page.getByRole('region', { name: 'Policy canvas', exact: true }).getByRole('region').evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().toJSON() as DOMRect))
+      expect(cards).toHaveLength(baseline.apis.length + 3)
       for (const [index, card] of cards.entries()) {
         expect(card.x >= canvas.x && card.right <= canvas.x + canvas.width && card.y >= canvas.y && card.bottom <= canvas.y + canvas.height, `card ${index} in view`).toBe(true)
         for (const other of cards.slice(index + 1))
@@ -287,7 +289,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
       await page.keyboard.press('ArrowLeft')
       await page.waitForFunction(() => Boolean((Reflect.get(window, 'sampler') as Sampler | undefined)?.done))
       const seen = await page.evaluate(() => (Reflect.get(window, 'sampler') as Sampler).seen)
-      const after = before + 32
+      const after = before + arrowStep
       expect(seen[0]).toBeCloseTo(before, 0)
       expect(seen[seen.length - 1]).toBeCloseTo(after, 0)
       expect(seen.filter((value) => Math.abs(value - before) > 0.5 && Math.abs(value - after) > 0.5)).toEqual([])

@@ -1,11 +1,11 @@
 // The Policy Designer canvas: first-policy guidance, groups, accessibility and the content policy. Each file starts its own gateway; designer.ts holds the shared steps.
 
-import AxeBuilder from '@axe-core/playwright'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
+import { violations } from './axe'
 import { administrator, adminURL } from './env'
 import { activate, dialogButton, go, record, resolve, shot, signIn, stage, widths } from './pages'
 import { expectLayoutOnlyStorage } from './storage'
-import { api, baseline, demo, browserMessages, capture, context, currentPolicy, designer, discard, enrolment, expandAll, expectPolicyKept, node, page, password, policyViolations, requests, selected, open, ready, finish, zoom } from './designer'
+import { api, baseline, demo, capture, context, currentPolicy, designer, discard, expandAll, expectPolicyKept, node, page, password, policyViolations, run, selected, open, ready, finish, zoom } from './designer'
 
 test.describe.serial('Policy Designer before the first policy', () => {
   test.beforeAll(async ({ browser }) => {
@@ -33,19 +33,21 @@ test.describe.serial('Policy Designer before the first policy', () => {
     // The canvas opens with every group in view and the endpoint lists
     // closed, joined by a few connections that each stand for many.
     const canvas = (await page.locator('.designer-canvas').boundingBox())!
-    const inView = async (selector: string) => {
-      const box = (await page.locator(selector).boundingBox())!
+    const inView = async (group: Locator) => {
+      const box = (await group.boundingBox())!
       return box.x >= canvas.x && box.x + box.width <= canvas.x + canvas.width && box.y >= canvas.y && box.y + box.height <= canvas.y + canvas.height
     }
     expect(await zoom()).toBeGreaterThanOrEqual(0.85)
-    for (const id of await page.locator('.react-flow__node').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-id')!)))
-      expect(await inView(`.react-flow__node[data-id="${id}"]`), `${id} in the opening view`).toBe(true)
+    const groups = page.getByRole('region', { name: 'Policy canvas', exact: true }).getByRole('region')
+    // Roles, APIs and service addresses, and one group of endpoints per API.
+    await expect(groups).toHaveCount(baseline.apis.length + 3)
+    for (const group of await groups.all()) expect(await inView(group), `${await group.getAttribute('aria-label')} in the opening view`).toBe(true)
     for (const api of baseline.apis)
       await expect(page.getByRole('button', { name: new RegExp(`^${api.id[0].toUpperCase()}${api.id.slice(1)} API Endpoints \\d`) })).toHaveAttribute('aria-expanded', 'false')
     const reached = baseline.apis.filter((api) =>
       baseline.operations.some((operation) => operation.api === api.id && baseline.permits.some((permit) => permit.operation === operation.id)),
     )
-    await expect(page.locator('.react-flow__edge')).toHaveCount(reached.length + baseline.apis.length + 1)
+    await expect(page.getByTestId('connection')).toHaveCount(reached.length + baseline.apis.length + 1)
     expect(reached.length + baseline.apis.length + 1).toBeLessThan(baseline.permits.length)
     await capture('designer-baseline-canvas')
     await expandAll()
@@ -171,7 +173,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await expect(page.locator('.designer-workspace')).not.toHaveClass(/is-expanded/)
     const cookie = (await context.cookies(adminURL)).find((entry) => entry.name === '__Host-gateway-admin')!
     const session = await api('GET', '/admin/session')
-    await expectLayoutOnlyStorage(page, [password, enrolment, cookie.value, String(session.body.csrf_token)])
+    await expectLayoutOnlyStorage(page, [password, run.enrolment, cookie.value, String(session.body.csrf_token)])
     expect(await page.evaluate(() => localStorage.getItem('eat40005.policy-designer.layout.v1'))).toBeNull()
     record('designer-groups', { collapsedByDefault: true, fullScreen: true, layoutStored: false })
   })
@@ -197,18 +199,15 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await node('role:CUSTOMER').click()
     await expect(page.getByRole('heading', { name: 'Role CUSTOMER', level: 2 })).toBeVisible()
     let axeScans = 0
-    let axeViolations = 0
+    const more = ['best-practice']
+    // The canvas shrinks its cards to fit; the Form view offers each of them at full size (WCAG 2.5.8, equivalent control).
+    const zoomed = { more, skip: ['target-size'] }
     for (const view of ['Canvas', 'Form', 'JSON']) {
       await page.getByRole('tab', { name: view, exact: true }).click()
       for (const width of widths) {
         await page.setViewportSize({ width, height: 900 })
-        const scan = await new AxeBuilder({ page }).analyze()
+        expect(await violations(page, view === 'Canvas' ? zoomed : { more }), `${view} ${width}`).toEqual([])
         axeScans++
-        axeViolations += scan.violations.length
-        expect(
-          scan.violations.map((violation) => ({ id: violation.id, nodes: violation.nodes.map((entry) => entry.target) })),
-          `${view} ${width}`,
-        ).toEqual([])
         await shot(page, `designer-axe-${view.toLowerCase()}-${width}`)
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       }
@@ -218,13 +217,8 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await page.getByRole('button', { name: 'Trace', exact: true }).click()
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 })
-      const scan = await new AxeBuilder({ page }).analyze()
+      expect(await violations(page, zoomed), `Trace ${width}`).toEqual([])
       axeScans++
-      axeViolations += scan.violations.length
-      expect(
-        scan.violations.map((violation) => ({ id: violation.id, nodes: violation.nodes.map((entry) => entry.target) })),
-        `Trace ${width}`,
-      ).toEqual([])
       await shot(page, `designer-axe-trace-${width}`)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     }
@@ -260,7 +254,7 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
       document.documentElement.style.fontSize = ''
     })
     await page.setViewportSize({ width: 1440, height: 900 })
-    record('designer-accessibility', { axeScans, violations: axeViolations, widths, keyboardStage: true, textResize: '200%' })
+    record('designer-accessibility', { axeScans, widths, keyboardStage: true, textResize: '200%' })
   })
 
   test('the boxes start just under the canvas toolbar, and only code and IDs use the mono font', async () => {
@@ -286,8 +280,8 @@ test.describe.serial('Policy Designer on the native Gateway', () => {
     await expectPolicyKept()
     record('designer-content-policy', {
       policyEvents: policyViolations.length,
-      requests: requests.length,
-      browserMessages: [...new Set(browserMessages.map((message) => message.replace(/\d+/g, 'N')))],
+      requests: run.requests.length,
+      browserMessages: [...new Set(run.lines.map((message) => message.replace(/\d+/g, 'N')))],
     })
   })
 })

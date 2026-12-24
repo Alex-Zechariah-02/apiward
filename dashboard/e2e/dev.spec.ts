@@ -3,31 +3,32 @@
 
 import { resolve } from 'node:path'
 import { createServer, type ViteDevServer } from 'vite'
-import { expect, test, type BrowserContext } from '@playwright/test'
-import { administrator, adminURL, deployment, type Demo } from './env'
+import { expect, test, type Page } from '@playwright/test'
+import { administrator, adminURL } from './env'
+import { launch, type Launch } from './launch'
 import { enrol, go, record, shot, signIn, stage } from './pages'
 
 test.describe.serial('Dashboard development server observation', () => {
-  let demo: Demo | undefined
+  let run: Launch
   let vite: ViteDevServer | undefined
-  let context: BrowserContext | undefined
+  let page: Page
   const password = 'controlled development observation 42'
 
   test.afterAll(async () => {
-    const settled = await Promise.allSettled([context?.close(), vite?.close(), demo?.stop()])
-    const failed = settled.find((entry) => entry.status === 'rejected')
-    if (failed?.status === 'rejected') throw failed.reason
+    try {
+      await vite?.close()
+    } finally {
+      await run?.end(page)
+    }
   })
 
   test('localhost sign-in keeps the Secure cookie and staging reaches the native Gateway', async ({ browser }) => {
-    demo = deployment()
-    const secret = demo.setup()
-    await demo.start()
-    const bootstrapContext = await browser.newContext()
+    run = await launch(password)
+    const bootstrapContext = await run.context(browser)
     try {
       const bootstrap = await bootstrapContext.newPage()
       await bootstrap.goto(adminURL + '/')
-      await enrol(bootstrap, administrator, secret, password)
+      await enrol(bootstrap, administrator, run.enrolment, password)
     } finally {
       await bootstrapContext.close()
     }
@@ -39,15 +40,15 @@ test.describe.serial('Dashboard development server observation', () => {
     expect(vite.config.server.port).toBe(Number(process.env.E2E_DEV_PORT ?? 5173))
     expect(vite.config.server.strictPort).toBe(true)
 
-    context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
-    const page = await context.newPage()
+    const context = await run.context(browser, { viewport: { width: 1440, height: 900 } })
+    page = await context.newPage()
     await page.goto(developmentURL + '/')
     await signIn(page, administrator, password)
     const cookie = (await context.cookies(developmentURL)).find((entry) => entry.name === '__Host-gateway-admin')
     const attributes = cookie && { domain: cookie.domain, secure: cookie.secure, httpOnly: cookie.httpOnly, sameSite: cookie.sameSite, path: cookie.path }
     expect(attributes).toEqual({ domain: 'localhost', secure: true, httpOnly: true, sameSite: 'Strict', path: '/' })
     expect((await context.cookies(adminURL)).length).toBe(0)
-    const candidate = await stage(page, { file: demo.path('deny-all.json') })
+    const candidate = await stage(page, { file: run.demo.path('deny-all.json') })
     const session = await context.request.get(developmentURL + '/admin/session')
     expect(session.status()).toBe(200)
     const stored = await context.request.get(`${developmentURL}/admin/candidates/${candidate}`)
