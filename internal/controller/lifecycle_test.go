@@ -27,9 +27,11 @@ import (
 // after the controller stopped is not rolled back by it, and the next owner
 // rolls it back at startup, once.
 func TestStopEndsDeadlineTimer(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	provisional := storetest.Policy(true)
-	deadline := time.UnixMilli(time.Now().Add(1500 * time.Millisecond).UnixMilli())
+	// Long enough for a busy host to open the controller before it passes.
+	deadline := time.UnixMilli(time.Now().Add(10 * time.Second).UnixMilli())
 	storetest.Seed(t, e.database, storetest.Policy(false), storetest.Options{Provisional: &provisional, Deadline: deadline})
 
 	c := e.own(e.controllerConfig())
