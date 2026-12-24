@@ -1,5 +1,6 @@
 // Read-only questions to the gateway: an Access Checker question asks about
-// the path typed for a prefix endpoint. Each question ends with what asked
+// the path typed for a prefix endpoint, which works by keyboard and on a
+// narrow screen. Each question ends with what asked
 // it: an Access Checker question when its form changes, a temporary-rule validation and an
 // impact preview when the page is left, and the keep dialog's check when it is
 // cancelled. Each is held before it reaches the gateway, so only the page can
@@ -7,6 +8,7 @@
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
+import { violations } from './axe'
 import { held } from './held'
 import { activate, dialogButton, go, trial } from './pages'
 import { admin, finish, open, propose, ready } from './setup'
@@ -45,6 +47,44 @@ test.describe.serial('questions', () => {
     await path.fill('/inventory/merchants/MER-001')
     await admin.getByRole('button', { name: 'Check Access' }).click()
     await expect(admin.getByText('This path reaches endpoint inventory.merchant first. Type a path that only the chosen endpoint matches.')).toBeVisible()
+  })
+
+  test('the Path field works by keyboard at 360 px, and its refusals are the gateway\'s own, tied to the field', async () => {
+    const original = admin.viewportSize()
+    if (!original) throw new Error('expected a page viewport size')
+    await go(admin, 'Access Checker')
+    await admin.setViewportSize({ width: 360, height: 800 })
+    try {
+      const endpoint = admin.getByLabel('Endpoint', { exact: true })
+      await endpoint.selectOption('inventory.item')
+      const path = admin.getByLabel('Path', { exact: true })
+      const ask = async (typed: string) => {
+        await path.press('ControlOrMeta+A')
+        await admin.keyboard.press('Delete')
+        await admin.keyboard.type(typed)
+        const sent = admin.waitForRequest((request) => new URL(request.url()).pathname === '/admin/access-check')
+        await admin.keyboard.press('Enter')
+        expect((await sent).postDataJSON()).toMatchObject({ path: typed, operation: 'inventory.item' })
+      }
+      await endpoint.focus()
+      await admin.keyboard.press('Tab')
+      await expect(path).toBeFocused()
+      // An empty path is sent too: the page judges no path itself.
+      for (const typed of ['', 'inventory/items/ITM-001']) {
+        await ask(typed)
+        await expect(path).toHaveAccessibleDescription(/The gateway does not accept this path\./)
+        await expect(path).toHaveAttribute('aria-invalid', 'true')
+      }
+      await ask('/inventory/merchants/MER-001')
+      await expect(path).toHaveAccessibleDescription(/This path reaches endpoint inventory\.merchant first\./)
+      expect(await violations(admin, { more: ['best-practice'] })).toEqual([])
+      expect(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await ask('/inventory/items/ITM-001')
+      await expect(admin.getByRole('region', { name: /^Allowed/ })).toBeVisible()
+      await expect(path).not.toHaveAttribute('aria-invalid')
+    } finally {
+      await admin.setViewportSize(original)
+    }
   })
 
   test('leaving the page aborts a temporary-rule validation still on its way', async () => {

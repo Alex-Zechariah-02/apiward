@@ -78,6 +78,8 @@ test.describe.serial('Policy document shapes', () => {
     const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/admin/candidates'))
     await dialogButton(page, 'Save Draft Change').click()
     expect(summary((await sent).postDataJSON().policy)).toMatchObject({ example_module: { units: 2 }, constructor: { units: 3 } })
+    // Discard waits for the save's answer, and discard() skips a button that is off.
+    await expect(page.getByRole('button', { name: 'Discard', exact: true })).toBeEnabled()
     await discard()
   })
 

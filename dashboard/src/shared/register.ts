@@ -41,7 +41,7 @@ export interface Unresolved {
   phase: Phase
 }
 
-// Found is a change listed because its view did not show its answer, with the definite result found for it since.
+// Found is a change with its definite result: one listed because its view did not show its answer, or a draft save answered in its view.
 export interface Found {
   request: MutationRequest
   result: Settled
@@ -69,10 +69,11 @@ export interface OutcomeRegister {
   forget(id: string): void
   // result is the definite result found for request's transition until sign-out, listed or dismissed.
   result(request: MutationRequest): Settled | undefined
-  // results lists each change once listed with no answer its view showed, whose request match picks and whose result
-  // is known, until sign-out, listed or dismissed, except a result that stored a draft change since read as withdrawn.
+  // results lists each change once listed with no answer its view showed, and each draft save whose view showed the
+  // draft change it stored, whose request match picks and whose result is known, until sign-out, listed or dismissed,
+  // except a result that stored a draft change since read as withdrawn, gone or used.
   results(match: (request: MutationRequest) => boolean): Found[]
-  // withdraw records a draft change read as withdrawn or gone, until sign-out: results no longer returns the result
+  // withdraw records a draft change read as withdrawn, gone or used, until sign-out: results no longer returns the result
   // that stored it, so no editor counts it as saved again.
   withdraw(candidate: number): void
 }

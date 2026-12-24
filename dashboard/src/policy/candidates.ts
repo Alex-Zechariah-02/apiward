@@ -1,7 +1,7 @@
 // Shared candidate helpers: validated draft queries, typed selection and save requests.
 
 import type { Candidate, MutationRequest, Page, Reply } from '../shared/api'
-import { decodeCandidate, decodePage } from '../shared/decode'
+import { decodeCandidate, decodePage, decodeProvisional } from '../shared/decode'
 import { canonical } from '../shared/diff'
 import { useResource } from '../shared/hooks'
 import { newKey, type Admin } from '../shared/http'
@@ -21,6 +21,17 @@ async function readCandidates(admin: Admin, signal: AbortSignal): Promise<Reply<
     if (reply.body.next === undefined) return { ...reply, body: { items } }
     after = reply.body.next
   }
+}
+
+// readStanding reads whether draft change id still stands: it can go on trial, or it is on trial now. The trial is
+// read after the change, so for an activated change no trial, or another one, means that its own has ended.
+export async function readStanding(admin: Admin, id: number, signal: AbortSignal): Promise<Reply<boolean>> {
+  const change = await admin.get(`/admin/candidates/${id}`, decodeCandidate, signal)
+  if (change.kind !== 'ok') return change
+  if (change.body.status !== 'established') return { ...change, body: change.body.status === 'validated' }
+  const trial = await admin.get('/admin/provisional', decodeProvisional, signal)
+  if (trial.kind === 'ok') return { ...trial, body: trial.body.activation.candidate === id }
+  return trial.kind === 'refused' && trial.status === 404 ? { ...change, body: false } : trial
 }
 
 // useValidatedCandidates lists the draft changes the gateway has validated,
@@ -82,8 +93,7 @@ export function outstandingPolicy(register: OutcomeRegister | null, policy: unkn
 }
 
 // committedPolicy lists the results that stored a draft change for the signed-in administrator's saves of policy on
-// base, from either editor, whose answer was lost or came after their view was left: each change holds policy, so a
-// new save would store a duplicate. A result found for a dismissed change still counts.
+// base, from either editor: each change holds policy, so a new save would store a duplicate. A result found for a dismissed change still counts.
 export function committedPolicy(register: OutcomeRegister | null, policy: unknown, base: string | undefined): Settled[] {
   const found = register?.results(savesPolicy(policy, base)) ?? []
   return found.map((item) => item.result).filter((result) => result.tone !== 'refused')

@@ -1,13 +1,13 @@
 // The Policy page's Designer: one draft policy shown as a canvas, a form or JSON.
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { committedAnyway, type Candidate, type MutationRequest, type Policy, type Reply, type Revision, type Staged } from '../../shared/api'
+import { committedAnyway, type MutationRequest, type Policy, type Reply, type Revision, type Staged } from '../../shared/api'
 import { decodeCandidate, decodeList, decodeOverrides, decodePage, decodeProvisional, decodeRevision, decodeStaged, decodeServiceProfile } from '../../shared/decode'
 import { useMutation, useRereadWhen, useResource } from '../../shared/hooks'
 import { useQuestion } from '../../shared/question'
 import { useGatewayState } from '../../shared/context'
 import { Outcomes } from '../../shared/register'
-import { committedPolicy, outstandingPolicy } from '../candidates'
+import { committedPolicy, outstandingPolicy, readStanding } from '../candidates'
 import { ViewMemory } from '../../shared/memory'
 import { sizeProblem, usePolicyLimit } from '../../shared/limits'
 import { jsonProblem } from '../../shared/json'
@@ -127,7 +127,8 @@ export function Designer({
   const actor = who.startsWith('role:') && !document?.roles.some((role) => role.id === who.slice(5)) ? 'none' : who
   // Changed means the canonical forms differ, so member order or spacing alone never counts as a change.
   const dirty = !!draft && canonical(draft.document) !== canonical(draft.base)
-  // The saved change is read back from the gateway: a withdrawal there, from any page or tab, ends the saved state.
+  // The saved change is read back from the gateway: a withdrawal there, from any page or tab, or the end of its trial
+  // ends the saved state.
   const save = draft?.save
   // stored is the draft change that holds exactly the draft's document, among those its saves stored.
   const stored = draft ? save?.stored.find((item) => canonical(item.document) === canonical(draft.document)) : undefined
@@ -155,14 +156,13 @@ export function Designer({
     if (!outcome || !tracked || key === undefined) return
     step(outcome.tone === 'refused' ? { kind: 'refuse', key } : { kind: 'store', key, document: tracked.document, id: outcome.candidate })
   }, [outcome, tracked, step])
-  const savedChange = useResource<Candidate>(
-    (signal) => (savedId !== undefined ? admin.get(`/admin/candidates/${savedId}`, decodeCandidate, signal) : Promise.resolve({ kind: 'aborted' })),
+  const standing = useResource<boolean>(
+    (signal) => (savedId !== undefined ? readStanding(admin, savedId, signal) : Promise.resolve({ kind: 'aborted' })),
     [savedId],
   )
   const savedGone =
-    (savedChange.reply?.kind === 'ok' && savedChange.reply.body.status === 'withdrawn') ||
-    (savedChange.reply?.kind === 'refused' && savedChange.reply.status === 404)
-  // A withdrawal or absence, once read, ends the saved state for good, so a later failed read cannot bring it back.
+    (standing.reply?.kind === 'ok' && !standing.reply.body) || (standing.reply?.kind === 'refused' && standing.reply.status === 404)
+  // A change that no longer stands, once read, ends the saved state for good, so a later failed read cannot bring it back.
   // The register keeps it until sign-out, so no later draft learns that change again.
   useEffect(() => {
     if (!savedGone || savedId === undefined) return
@@ -171,7 +171,7 @@ export function Designer({
   }, [savedGone, savedId, step, outcomes])
   // A status change made elsewhere can come with a withdrawal, so the saved change is read again too.
   useRereadWhen(state.version, () => {
-    if (savedId !== undefined) savedChange.refresh()
+    if (savedId !== undefined) standing.refresh()
   })
   // elsewhere is a save of this same draft on its base version with no definite answer that this draft did not send
   // (the Changes page, or an earlier draft): a new save would store a second draft change, so only that request is
@@ -184,9 +184,10 @@ export function Designer({
     if (!elsewhere || !draft) return
     step({ kind: 'watch', request: elsewhere.request, document: structuredClone(draft.document) })
   }, [elsewhere, draft, step])
-  // learned is a draft change that a save of this same draft on its base stored after its answer was lost, found by
-  // History or a resend while the Policy page was closed, its outcome perhaps dismissed since: the draft counts as
-  // saved. The register no longer returns a change read as withdrawn.
+  // learned is a draft change that a save of this same draft on its base stored, which this draft did not send or watch:
+  // a save answered on the Changes page or for an earlier draft, or a lost one found while the Policy page was closed,
+  // its outcome perhaps dismissed since. The draft counts as saved. The register no longer returns a change read as
+  // withdrawn.
   const learned =
     draft && save && stored === undefined
       ? committedPolicy(outcomes, draft.document, revision).find((result) => !save.stored.some((item) => item.id !== undefined && item.id === result.candidate))
@@ -216,7 +217,7 @@ export function Designer({
     overrides.refresh()
     provisional.refresh()
     if (pendingId !== undefined) provisionalDocument.refresh()
-    if (savedId !== undefined) savedChange.refresh()
+    if (savedId !== undefined) standing.refresh()
     state.refresh()
   }
   function onMutationSettled(reply: Reply<Staged>, request: MutationRequest) {

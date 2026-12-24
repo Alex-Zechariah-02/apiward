@@ -7,13 +7,15 @@
 // History, leaves the matching draft saved, also when it settles while the
 // Policy page is closed and its outcome is dismissed, and another document the
 // draft saved meanwhile stays saved. A learned change read as withdrawn is
-// never learned again, also by a new draft whose reads of it fail.
+// never learned again, also by a new draft whose reads of it fail. A save the
+// Changes page saw answered counts for the matching draft too, until the trial
+// of its draft change has ended.
 // Each file starts its own gateway; designer.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
 import { api, applyJson, baseline, candidates, designer, discard, finish, open, page, ready, stagedDraft, vary } from './designer'
 import { lose, restore } from './held'
-import { advanced, dialogButton, go } from './pages'
+import { activate, advanced, dialogButton, go, resolve, stage } from './pages'
 import type { Policy } from '../src/shared/api'
 
 // listed is the list of unknown outcomes at the top of the page.
@@ -213,6 +215,37 @@ test.describe.serial('Saves with lost answers across editors', () => {
     } finally {
       await page.unroute(read)
     }
+    await discard()
+  })
+
+  test('a save the Changes page saw answered leaves the same draft saved, also after a discard', async () => {
+    const document = structuredClone(baseline)
+    vary(document)
+    const before = (await candidates()).length
+    await stage(page, { text: JSON.stringify(document, null, 2) })
+    await designer()
+    for (let round = 0; round < 2; round++) {
+      await applyJson(document)
+      await expectDraftSaved(before + 1)
+      await discard()
+    }
+  })
+
+  test('a saved draft whose trial was undone can be saved again', async () => {
+    const document = structuredClone(baseline)
+    vary(document)
+    const before = (await candidates()).length
+    await stage(page, { text: JSON.stringify(document, null, 2) })
+    await activate(page, 300)
+    await designer()
+    await applyJson(document)
+    // On trial the draft change still stands.
+    await expectDraftSaved(before + 1)
+    await resolve(page, 'rollback')
+    await designer()
+    await applyJson(document)
+    await stagedDraft()
+    expect((await candidates()).length).toBe(before + 2)
     await discard()
   })
 

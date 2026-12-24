@@ -1,6 +1,6 @@
 // The outcome register's state: the changes listed until their outcome is
-// known, each result found, each listed request and each draft change read as
-// withdrawn kept until sign-out, and the words for a gateway answer.
+// known, each result found, the request of each listed change and of each answered
+// draft save, and each draft change read as withdrawn kept until sign-out, and the words for a gateway answer.
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { committedAnyway, describe, type MutationRequest, type Reply } from '../shared/api'
@@ -49,19 +49,20 @@ export function answered(phase: Phase): string | undefined {
 }
 
 // Ledger is the register's state: the listed changes, each result found in
-// this lifetime by transition, and the request of each transition listed with
-// no answer its view showed. A result outlives its dismissed entry, so a later
+// this lifetime by transition, and the requests an editor can match to its
+// document: each change listed with no answer its view showed, and each draft
+// save whose view showed the draft change it stored. A result outlives its dismissed entry, so a later
 // unknown answer to the same request never lists the change as open again, and
 // an editor can still learn what a dismissed change stored, unless that draft
 // change was read as withdrawn since.
 interface Ledger {
   items: Unresolved[]
   known: ReadonlyMap<string, Settled>
-  listed: ReadonlyMap<string, MutationRequest>
+  requests: ReadonlyMap<string, MutationRequest>
   withdrawn: ReadonlySet<number>
 }
 
-const blank: Ledger = { items: [], known: new Map(), listed: new Map(), withdrawn: new Set() }
+const blank: Ledger = { items: [], known: new Map(), requests: new Map(), withdrawn: new Set() }
 
 // learn adds result for id unless a result is already known: the first is final.
 function learn(known: ReadonlyMap<string, Settled>, id: string, result: Settled): ReadonlyMap<string, Settled> {
@@ -94,8 +95,8 @@ export function useOutcomeRegister(admin: string | null): OutcomeRegister & { cl
         if (state.known.has(id)) return state
         const sentAt = state.items.find((item) => item.id === id)?.sentAt ?? new Date()
         const items = [...state.items.filter((item) => item.id !== id), { id, admin, label: describe(request), request, sentAt, phase }]
-        const listed = phase.kind === 'sending' ? state.listed : new Map(state.listed).set(id, request)
-        return { ...state, items, known: phase.kind === 'settled' ? learn(state.known, id, phase.result) : state.known, listed }
+        const requests = phase.kind === 'sending' ? state.requests : new Map(state.requests).set(id, request)
+        return { ...state, items, known: phase.kind === 'settled' ? learn(state.known, id, phase.result) : state.known, requests }
       })
     },
     [admin],
@@ -134,6 +135,8 @@ export function useOutcomeRegister(admin: string | null): OutcomeRegister & { cl
   // A definite answer received in a view settles the change there, where the
   // answer is shown: it is no longer listed, and every view that waits on the
   // same request (the Designer after a resend from Changes) learns its result.
+  // The request of a save that stored a draft change is kept, so the Designer
+  // counts a draft of the same document as saved.
   const settle = useCallback(
     (request: MutationRequest, since: number, reply: Reply<unknown>) => {
       if (!admin || since !== lifetime.current) return
@@ -141,7 +144,9 @@ export function useOutcomeRegister(admin: string | null): OutcomeRegister & { cl
       setLedger((state) => {
         const items = state.items.filter((item) => item.id !== id)
         if (reply.kind !== 'ok' && reply.kind !== 'refused') return { ...state, items }
-        return { ...state, items, known: learn(state.known, id, settlement(reply)) }
+        const result = settlement(reply)
+        const requests = result.candidate === undefined ? state.requests : new Map(state.requests).set(id, request)
+        return { ...state, items, known: learn(state.known, id, result), requests }
       })
     },
     [admin],
@@ -153,14 +158,14 @@ export function useOutcomeRegister(admin: string | null): OutcomeRegister & { cl
   const results = useCallback(
     (match: (request: MutationRequest) => boolean) => {
       const found: Found[] = []
-      for (const [id, request] of ledger.listed) {
+      for (const [id, request] of ledger.requests) {
         const known = ledger.known.get(id)
         const gone = known?.candidate !== undefined && ledger.withdrawn.has(known.candidate)
         if (admin && known && !gone && id === transitionOf(admin, request) && match(request)) found.push({ request, result: known })
       }
       return found
     },
-    [admin, ledger.listed, ledger.known, ledger.withdrawn],
+    [admin, ledger.requests, ledger.known, ledger.withdrawn],
   )
   const withdraw = useCallback((candidate: number) => {
     setLedger((state) => (state.withdrawn.has(candidate) ? state : { ...state, withdrawn: new Set(state.withdrawn).add(candidate) }))

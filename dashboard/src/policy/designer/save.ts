@@ -24,8 +24,8 @@ export type Save =
   | { state: 'unknown'; request: MutationRequest; document: Policy; code?: string; stored: readonly Stored[] }
 
 // Step is what happens to a save: another editor's save of the draft's document is found, it is sent, its answer is
-// lost, it stores a change, it is refused, a stored change is withdrawn, or a change that a save of the draft's
-// document with a lost answer stored is learned after that save's result was found elsewhere.
+// lost, it stores a change, it is refused, a stored change is withdrawn, or a change that another
+// save of the draft's document stored is learned.
 export type Step =
   | { kind: 'watch'; request: MutationRequest; document: Policy }
   | { kind: 'send'; key: string }

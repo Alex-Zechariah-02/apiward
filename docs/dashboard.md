@@ -24,6 +24,11 @@ The administrator Dashboard: a React and TypeScript single-page application that
 - The **Search** box in every page header opens a full Ref the same way, opens the Security Log on an account or endpoint ID (never placed in the address), and finds a draft change ("change 12"), a temporary rule ("rule 3") or a version ("version 4").
 - **APIs:** each API's endpoints, who may call them, rate limits and bodies, traffic figures, and each endpoint's request rules in words with the exact schema under More Details.
 
+## Access
+
+- **Access Checker:** asks the gateway whether a role, and optionally an account, may call an endpoint, under the policy in force or a draft change, and shows the deciding check.
+- An endpoint that covers a prefix (`/x/*`) has a **Path** field, filled in with an example path. The path is sent as typed and the gateway decides: when another endpoint answers that path first, the page names it.
+
 ## Policy
 
 - **Policy:** the Policy Designer (below); "Versions and tables" opens the policy in force as tables and every version, each of which can start a draft change.
@@ -32,7 +37,7 @@ The administrator Dashboard: a React and TypeScript single-page application that
   - A draft starts on the Policy page or from the active version; pasting or loading a whole JSON document is under **Advanced**.
   - Saving a draft change runs the gateway's own compiler over the whole document.
   - The review lists the differences member by member.
-  - An impact preview replays recent requests to show which would now be decided differently. It counts apart the requests it leaves out: those whose sign-in was never checked, and those whose decision needs a host, a header or a preflight's question, which the gateway does not keep.
+  - An impact preview replays recent requests to show which would now be decided differently. It counts apart the requests it leaves out: those whose sign-in was never checked, and those whose decision needs a host, a header or a preflight's question, which the gateway does not keep. A preflight that was refused, such as by a rate limit, counts there too.
   - The change goes on trial with a deadline and is undone by itself unless someone keeps it.
   - Before a trial starts, its dialog says what the change adds, changes and removes.
   - A draft that denies every request or removes a whole API is confirmed by typing "deny all" or the API's ID; a first policy by typing "deny all".
@@ -86,10 +91,10 @@ The administrator Dashboard: a React and TypeScript single-page application that
 - **Connect an API** opens in a side drawer from the Policy page, its empty canvas, the APIs page or the Getting Started guide. Steps: service address, API, endpoints, roles, rate limits and, optionally, a JSON Schema for each write endpoint's request body; the review lists what the draft gains; **Add to the Draft** only edits the unsaved draft.
 - The gateway's compiler checks the result, schemas included, when the draft is saved.
 - The draft stays in the signed-in page's memory across pages and ends with the session.
-- **Save Draft Change** asks the gateway to check and store the whole document; the change continues on the Changes page. A save with no answer remains an unknown outcome; only an explicit identical resend reuses its request key. Once History, a resend from the list or a resend from the Changes page settles it, or settles the earlier save of the same document that the draft offers, the Designer counts the draft as saved after a commit, or lets it be saved again after a refusal; later edits stay. A listed save of the draft's document on the same version (its answer lost, or arriving after its page was left) that is committed also counts the draft as saved, even when it settles while the Policy page is closed and its outcome is dismissed, unless a read has shown that draft change withdrawn or gone since sign-in.
+- **Save Draft Change** asks the gateway to check and store the whole document; the change continues on the Changes page. A save with no answer remains an unknown outcome; only an explicit identical resend reuses its request key. Once History, a resend from the list or a resend from the Changes page settles it, or settles the earlier save of the same document that the draft offers, the Designer counts the draft as saved after a commit, or lets it be saved again after a refusal; later edits stay. Any committed save of the draft's document on the same version since sign-in also counts the draft as saved: one answered on the Changes page or before the draft was discarded, and one whose answer was lost or came after its page was left, even when it settles while the Policy page is closed and its outcome is dismissed. It no longer counts once a read has shown that draft change withdrawn, gone or used (its trial ended).
 - The in-force and on-trial modes are read-only. Live markers show temporary permissions, removals, rates, endpoint denial and changes on trial without rewriting the draft.
 - Trace explains the selected document and sends no request; it does not apply temporary rules or decide actual access. Its first step is the blocked-address check.
-- A saved draft shows "Saved as a draft change"; Save Changes is offered again only after a further edit, or once a read shows the draft change withdrawn or gone. A later failed read keeps it withdrawn.
+- A saved draft shows "Saved as a draft change"; Save Changes is offered again only after a further edit, or once a read shows the draft change withdrawn, gone or used (its trial was undone, so it cannot go on trial again). A later failed read does not bring it back.
 - The JSON tab keeps an endpoint's members that belong to compiled-in modules; the gateway checks them, and any misspelled endpoint member, when the draft is saved.
 - The Policy page's JSON tab and schema editors refuse JSON nested deeper than any policy the gateway accepts.
 - A new body rule starts at 4,096 bytes and an empty object, in the endpoint form and in Connect an API.

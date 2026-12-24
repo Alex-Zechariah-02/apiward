@@ -117,7 +117,9 @@ export function AccessCheckView({ admin }: ViewProps) {
     reply?.kind === 'refused' && reply.field === 'path'
       ? reply.reached
         ? `This path reaches endpoint ${reply.reached} first. Type a path that only the chosen endpoint matches.`
-        : 'This path reaches no endpoint. Type a path under the prefix.'
+        : reply.reached === null
+          ? 'This path reaches no endpoint. Type a path under the prefix.'
+          : 'The gateway does not accept this path. Type a path that starts with / and has no query.'
       : undefined
 
   async function check(event: FormEvent) {
@@ -213,7 +215,7 @@ export function AccessCheckView({ admin }: ViewProps) {
         </Field>
         {chosen?.target.endsWith('/*') ? (
           <Field id={`${id}-path`} label="Path" hint={`A path under ${chosen.target.slice(0, -1)}. The gateway answers only for a path that reaches this endpoint.`} error={pathError}>
-            <input id={`${id}-path`} className="input mono" value={form.path} onChange={(e) => setForm({ ...form, path: e.target.value })} aria-describedby={describedBy(`${id}-path`, 'hint', pathError)} spellCheck={false} autoComplete="off" required />
+            <input id={`${id}-path`} className="input mono" value={form.path} onChange={(e) => setForm({ ...form, path: e.target.value })} aria-invalid={pathError ? true : undefined} aria-describedby={describedBy(`${id}-path`, 'hint', pathError)} spellCheck={false} autoComplete="off" />
           </Field>
         ) : null}
         <Field id={`${id}-subject`} label="Account (optional)">

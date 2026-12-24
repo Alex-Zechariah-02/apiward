@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 // The shared helpers come from the Fetch repository checked out beside this one.
 import { buildApplication, fetchRoot, prepared, temporaryDir, offsetPort } from '../../../fetch/e2e/backend'
 import { Demo as SharedDemo, enrolmentSecret } from '../../../fetch/e2e/demo'
-import { field, text } from '../../../fetch/e2e/json'
+import { field, object, text } from '../../../fetch/e2e/json'
 import topology from '../../../fetch/e2e/topology.json' with { type: 'json' }
 export { administrator, type Receipt } from '../../../fetch/e2e/demo'
 export { adminURL, controls, gatewayIdentity, prepared, siteURL } from '../../../fetch/e2e/backend'
@@ -71,6 +71,15 @@ export class Demo extends SharedDemo {
   private hand(secret: string): string {
     this.secrets.push(secret)
     return secret
+  }
+
+  // configure changes settings of the gateway, which must be stopped, and has the demonstration accept them.
+  configure(change: Record<string, unknown>): void {
+    const settings: unknown = JSON.parse(this.file('gateway.json'))
+    const gateway = { ...object(field(settings, 'gateway')), ...change }
+    writeFileSync(this.path('gateway.json'), JSON.stringify({ ...object(settings), gateway }, null, 2))
+    const bound = spawnSync(join(this.bin, 'demo' + exe), ['rebind', '-dir', this.dir], { encoding: 'utf8' })
+    if (bound.status !== 0) throw new Error(`rebind failed: ${bound.stderr}`)
   }
 
   // enrol adds an administrator with the operator command, which needs the
