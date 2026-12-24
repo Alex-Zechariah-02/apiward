@@ -3,14 +3,19 @@
 import type { ReactNode } from 'react'
 import type { Operation, Policy } from '../../shared/api'
 import { isRecord } from '../../shared/decode'
-import { closedBodySchema, copy, openHeaderSchema, startRate, type BoxKey } from './model'
-import { methods } from '../../shared/contract'
+import { closedBodySchema, openHeaderSchema, startBody, startRate, type BoxKey } from './model'
+import { stages, type Check } from '../../shared/checks'
+import { methods, rateKeys, type RateKey, type Stage } from '../../shared/contract'
+import { usualKey } from '../../shared/rate'
 import { RequestRules } from '../request-rules'
 import { SchemaEditor } from './schema'
 
 // The form helpers ObjectForm lends to the endpoint fields.
 type Input = (name: string, label: string, value: string | number, update: (value: string) => void, hint?: string, type?: string) => ReactNode
 type Select = (name: string, label: string, value: string, values: string[], update: (value: string) => void) => ReactNode
+
+// keyLabels names each key a limit may count by, as a choice.
+const keyLabels: Record<RateKey, string> = { subject: 'Per Account', client_address: 'Per Client Address' }
 
 // OperationFields edits an endpoint: its route, API, access, token, rate limit,
 // and body and header rules.
@@ -49,7 +54,7 @@ export function OperationFields(props: {
         policy.apis.map((api) => api.id),
         (api) => patch({ api }),
       )}
-      <fieldset id={fieldId('Access')} className="designer-choice">
+      <fieldset id={fieldId('access')} className="designer-choice">
         <legend>Endpoint Access</legend>
         {(['allow', 'deny'] as const).map((access) => (
           <label key={access}>
@@ -65,7 +70,7 @@ export function OperationFields(props: {
           </label>
         ))}
       </fieldset>
-      <fieldset id={fieldId('Sign-in')} className="designer-choice">
+      <fieldset id={fieldId('token')} className="designer-choice">
         <legend>Token</legend>
         {(
           [
@@ -80,7 +85,7 @@ export function OperationFields(props: {
               checked={operation.auth === auth.value}
               disabled={!editable}
               onChange={() => {
-                const rateChanges = operation.rate && operation.rate.key !== 'client_address'
+                const rateChanges = operation.rate && operation.rate.key !== usualKey(auth.value)
                 if (auth.value === 'none' && (rateChanges || policy.permits.some((permit) => permit.operation === id)))
                   askPublic()
                 else patch({ auth: auth.value })
@@ -90,18 +95,17 @@ export function OperationFields(props: {
           </label>
         ))}
       </fieldset>
-      <div className="field field-wide" id={fieldId('Rate')}>
+      <div className="field field-wide" id={fieldId('rate')}>
         <label className="designer-option">
           <input
             type="checkbox"
             checked={!!operation.rate}
             disabled={!editable}
             onChange={(event) => {
-              const next = copy(policy)
+              const next = structuredClone(policy)
               const target = next.operations.find((entry) => entry.id === id)
               if (!target) return
-              const key = operation.auth === 'none' ? 'client_address' : 'subject'
-              if (event.target.checked) target.rate = { algorithm: 'sliding-window', key, ...startRate }
+              if (event.target.checked) target.rate = { algorithm: 'sliding-window', key: usualKey(operation.auth), ...startRate }
               else delete target.rate
               onChange(next)
             }}
@@ -114,22 +118,17 @@ export function OperationFields(props: {
         <>
           <fieldset id={fieldId('rate-key')} className="designer-choice">
             <legend>Count Requests</legend>
-            {(
-              [
-                { value: 'subject', label: 'Per Account' },
-                { value: 'client_address', label: 'Per Client Address' },
-              ] as const
-            ).map((key) => (
-              <label key={key.value}>
+            {rateKeys.map((key) => (
+              <label key={key}>
                 <input
                   type="radio"
                   name={fieldId('rate-key')}
-                  checked={rate.key === key.value}
-                  disabled={!editable || (key.value === 'subject' && operation.auth === 'none')}
-                  onChange={() => patch({ rate: { ...rate, key: key.value } })}
+                  checked={rate.key === key}
+                  disabled={!editable || (key === 'subject' && operation.auth === 'none')}
+                  onChange={() => patch({ rate: { ...rate, key } })}
                 />{' '}
-                {key.label}
-                {key.value === 'subject' && operation.auth === 'none' ? <span className="hint"> (needs a token)</span> : null}
+                {keyLabels[key]}
+                {key === 'subject' && operation.auth === 'none' ? <span className="hint"> (needs a token)</span> : null}
               </label>
             ))}
           </fieldset>
@@ -151,18 +150,18 @@ export function OperationFields(props: {
           )}
         </>
       ) : null}
-      <div className="field field-wide" id={fieldId('Body')}>
+      <div className="field field-wide" id={fieldId('validation')}>
         <label className="designer-option">
           <input
             type="checkbox"
             checked={!!body}
             disabled={!editable}
             onChange={(event) => {
-              const next = copy(policy)
+              const next = structuredClone(policy)
               const target = next.operations.find((entry) => entry.id === id)
               if (!target) return
-              // Starts closed: 1,024 bytes and an empty object, so nothing is accepted until members are declared.
-              if (event.target.checked) target.body = { max_bytes: 1024, schema: copy(closedBodySchema) }
+              // Starts closed: an empty object, so nothing is accepted until members are declared.
+              if (event.target.checked) target.body = { max_bytes: startBody, schema: structuredClone(closedBodySchema) }
               else delete target.body
               onChange(next)
             }}
@@ -201,11 +200,11 @@ export function OperationFields(props: {
             checked={operation.headers !== undefined}
             disabled={!editable}
             onChange={(event) => {
-              const next = copy(policy)
+              const next = structuredClone(policy)
               const target = next.operations.find((entry) => entry.id === id)
               if (!target) return
               // Starts open: a closed header schema would refuse every browser's request; declared headers are then checked.
-              if (event.target.checked) target.headers = copy(openHeaderSchema)
+              if (event.target.checked) target.headers = structuredClone(openHeaderSchema)
               else delete target.headers
               onChange(next)
             }}
@@ -255,30 +254,32 @@ function requestWords(operation: Operation): string {
   return headers ? `${body} + ${headers}` : body
 }
 
-// checks lists what the gateway checks on an endpoint, in its fixed order;
-// code marks a value that is a route or IDs.
-export function checks(policy: Policy, operation: Operation): { name: string; value: string; tone: 'neutral' | 'refused' | 'pending' | null; code?: boolean }[] {
+// CheckLine is one check as the endpoint's list shows it; code marks a value that is a route or IDs.
+interface CheckLine {
+  value: string
+  tone: 'neutral' | 'refused' | 'pending' | null
+  code?: boolean
+}
+
+// checks lists what the gateway checks on an endpoint, in its fixed order. The
+// blocked list is left out: it is kept apart from the policy.
+export function checks(policy: Policy, operation: Operation): (Pick<Check, 'id' | 'name'> & CheckLine)[] {
   const api = policy.apis.find((item) => item.id === operation.api)
-  return [
-    { name: 'Route', value: `${operation.method} ${operation.target}`, tone: 'neutral', code: true },
-    { name: 'Access', value: operation.access, tone: operation.access === 'deny' ? 'refused' : 'neutral' },
-    { name: 'Sign-In', value: operation.auth === 'none' ? 'public' : 'required', tone: operation.auth === 'none' ? 'pending' : 'neutral' },
-    {
-      name: 'Role',
+  const lines: Record<Exclude<Stage, 'blocked'>, CheckLine> = {
+    route: { value: `${operation.method} ${operation.target}`, tone: 'neutral', code: true },
+    access: { value: operation.access, tone: operation.access === 'deny' ? 'refused' : 'neutral' },
+    token: { value: operation.auth === 'none' ? 'public' : 'required', tone: operation.auth === 'none' ? 'pending' : 'neutral' },
+    permit: {
       value: operation.auth === 'none' ? 'n/a' : String(policy.permits.filter((permit) => permit.operation === operation.id).length),
       tone: 'neutral',
     },
-    {
-      name: 'Rate',
+    rate: {
       value: operation.rate ? `${operation.rate.count}/${operation.rate.window_seconds}s` : 'none',
       tone: operation.rate ? 'neutral' : null,
     },
-    {
-      name: 'Body',
-      value: requestWords(operation),
-      tone: operation.body || operation.headers ? 'neutral' : null,
-    },
-    { name: 'Record', value: 'always', tone: 'neutral' },
-    { name: 'Forward', value: `${operation.api} → ${api?.upstream ?? 'missing service address'}`, tone: 'neutral', code: api?.upstream !== undefined },
-  ]
+    validation: { value: requestWords(operation), tone: operation.body || operation.headers ? 'neutral' : null },
+    record: { value: 'always', tone: 'neutral' },
+    forward: { value: `${operation.api} → ${api?.upstream ?? 'missing service address'}`, tone: 'neutral', code: api?.upstream !== undefined },
+  }
+  return stages.flatMap(({ id, name }) => (id === 'blocked' ? [] : [{ id, name, ...lines[id] }]))
 }

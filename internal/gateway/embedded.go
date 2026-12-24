@@ -16,7 +16,6 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/admin"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
 
 type embedState uint8
@@ -103,7 +102,7 @@ func (e *Embedded) Start() error {
 // 503 before it reaches the pipeline, whose audit log is closing.
 func (e *Embedded) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !e.calls.enter() {
-		pipeline.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "gateway_unavailable"})
+		admin.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "gateway_unavailable"})
 		return
 	}
 	defer e.calls.leave()

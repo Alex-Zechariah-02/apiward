@@ -80,7 +80,7 @@ type archiver struct {
 	pause         time.Duration
 }
 
-func newArchiver(log *AuditLog, s Settings) *archiver {
+func newArchiver(log *AuditLog, s Storage) *archiver {
 	ctx, cancel := context.WithCancel(context.Background())
 	general, evict := securitylog.SplitReserve(s.Reserve)
 	r := &archiver{log: log, live: filepath.Dir(log.path), dir: s.Archive, budget: s.ArchiveBytes, plain: s.Plain,
@@ -205,11 +205,28 @@ func (r *archiver) archive(f securitylog.File) error {
 		return err
 	}
 	fault.CrashPoint("audit-archive-before-delete")
-	if err := os.Remove(f.Path()); err != nil {
+	if err := r.remove(f); err != nil {
 		return err
 	}
 	r.log.liveChanged()
 	return securitylog.SyncDir(r.live)
+}
+
+// remove deletes a rotated file once no Snapshot needs it to stay.
+func (r *archiver) remove(f securitylog.File) error {
+	r.log.removal.Lock()
+	defer r.log.removal.Unlock()
+	return os.Remove(f.Path())
+}
+
+// reclaim is remove for a file whose space the disk needs: every reader first
+// closes the files it can do without. The lock is held across both, so no
+// reader moves on to the file or opens it between them.
+func (r *archiver) reclaim(f securitylog.File) error {
+	r.log.removal.Lock()
+	defer r.log.removal.Unlock()
+	r.log.holders.release()
+	return os.Remove(f.Path())
 }
 
 // record writes e through the writer and waits until it is synced. The

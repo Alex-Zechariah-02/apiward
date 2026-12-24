@@ -1,9 +1,15 @@
+// The truth catalogue: its embedded file, its decoded form and the check of
+// a reply against a scenario.
+
 package testfixture
 
 import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
+	"errors"
+	"io"
+	"reflect"
 )
 
 // catalogueJSON is the expected behaviour of the three fixtures: their
@@ -63,6 +69,27 @@ type Scenario struct {
 	ChangesState  bool            `json:"changes_state"`
 	Effect        string          `json:"effect,omitempty"`
 	Response      json.RawMessage `json:"response,omitempty"`
+}
+
+// Matches reports whether body is the JSON value of s.Response, whatever its
+// layout and member order. Numbers compare as written, so no digit is lost.
+func (s Scenario) Matches(body []byte) bool {
+	got, gotErr := decodeExact(body)
+	want, wantErr := decodeExact(s.Response)
+	return gotErr == nil && wantErr == nil && reflect.DeepEqual(got, want)
+}
+
+func decodeExact(data []byte) (any, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("data after the JSON value")
+	}
+	return value, nil
 }
 
 // LoadCatalogue decodes the embedded catalogue, rejecting unknown fields.

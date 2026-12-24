@@ -47,7 +47,6 @@ func TestUpstreamSlotBeforeAssertion(t *testing.T) {
 		Audit:        log,
 		Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs),
 		Limiter:      NewLimiter(policy.DefaultRateCounters),
-		Clock:        NewClock(),
 		AuditTimeout: time.Second,
 		Limits:       Limits{MaxPerUpstream: 1},
 		Forward: func(w http.ResponseWriter, r *http.Request) error {

@@ -41,6 +41,7 @@ type fetchStack struct {
 	topology gatewaytest.DemoTopology
 	e        *gatewaytest.Env
 	dir      string
+	offset   string // the file that moves the gateway's wall clock (setOffset)
 	secret   []byte // the services' control secret
 	password string // the enrolled administrator's
 	root     gatewaytest.AdminSession
@@ -74,10 +75,10 @@ func startFetchStack(t *testing.T) *fetchStack {
 	if code != 0 {
 		t.Fatal("Fetch setup failed")
 	}
-	s := &fetchStack{t: t, topology: gatewaytest.ReadTopology(t), dir: dir, password: testPassword()}
+	s := &fetchStack{t: t, topology: gatewaytest.ReadTopology(t), dir: dir, password: testPassword(), offset: filepath.Join(parent, "wall-offset")}
 	var output *gatewaytest.LogBuffer
-	_, s.input, s.exited, output = gatewaytest.StartDemo(t, dir, web)
-	e := &gatewaytest.Env{T: t, Dir: dir, Database: filepath.Join(dir, s.topology.Database), AuditLog: filepath.Join(dir, s.topology.Audit), DataAddr: s.topology.Data, Admin: s.topology.Admin, Output: output}
+	_, s.input, s.exited, output = gatewaytest.StartDemo(t, dir, web, gatewaytest.Binaries.Fault, "GATEWAY_WALL_OFFSET="+s.offset)
+	e := &gatewaytest.Env{T: t, Dir: dir, Database: filepath.Join(dir, s.topology.Database), AuditLog: filepath.Join(dir, s.topology.Audit), Config: filepath.Join(dir, "gateway.json"), DataAddr: s.topology.Data, Admin: s.topology.Admin, Output: output}
 	s.e = e
 	if code, body := enrol(e, "root", gatewaytest.EnrolmentSecret(t, install), s.password); code != http.StatusCreated {
 		t.Fatalf("enrol: %d %s", code, body)

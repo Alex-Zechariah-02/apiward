@@ -26,7 +26,7 @@ func TestRotationFailureAfterRenameKeepsTheRotatedFile(t *testing.T) {
 		}
 		return os.OpenFile(name, flag, perm)
 	}
-	a := openAuditWith(path, Settings{MaxBytes: 600, MaxFiles: 8, Append: true}, withOpener(opener))
+	a := openWith(path, Settings{MaxBytes: 600, MaxFiles: 8, Append: true}, opener)
 	t.Cleanup(func() { a.Close(context.Background()) })
 	if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "first"}); err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestRotationFailureCountsTheUnwaitedEventsOfItsBatch(t *testing.T) {
 		}
 		return os.OpenFile(name, flag, perm)
 	}
-	a := openAuditWith(path, Settings{MaxBytes: 600, MaxFiles: 8, Append: true}, withOpener(opener))
+	a := openWith(path, Settings{MaxBytes: 600, MaxFiles: 8, Append: true}, opener)
 	t.Cleanup(func() { a.Close(context.Background()) })
 	if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "first"}); err != nil {
 		t.Fatal(err)

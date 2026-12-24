@@ -10,7 +10,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -39,7 +38,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request, who calle
 		return
 	}
 	items, next := lookahead(rows, limit, func(e store.HistoryEntry) int64 { return e.Seq })
-	pipeline.WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
+	WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
 }
 
 // maxHistoryKinds bounds the kinds one history listing may select.
@@ -103,6 +102,6 @@ func (s *Server) handleHistoryEntry(w http.ResponseWriter, r *http.Request, who 
 	case !found:
 		adminError(w, http.StatusNotFound, "not_found", "")
 	default:
-		pipeline.WriteJSON(w, http.StatusOK, entry)
+		WriteJSON(w, http.StatusOK, entry)
 	}
 }

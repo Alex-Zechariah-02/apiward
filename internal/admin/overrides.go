@@ -9,7 +9,6 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
@@ -89,7 +88,7 @@ func (s *Server) handleOverrides(w http.ResponseWriter, r *http.Request, who cal
 		view["generation_overrides"] = append([]int64{}, g.Overrides()...)
 	}
 	w.Header().Set("ETag", policyETag(a.Confirmed))
-	pipeline.WriteJSON(w, http.StatusOK, view)
+	WriteJSON(w, http.StatusOK, view)
 }
 
 func (s *Server) handleOverride(w http.ResponseWriter, r *http.Request, who caller) {
@@ -104,7 +103,7 @@ func (s *Server) handleOverride(w http.ResponseWriter, r *http.Request, who call
 	case !found:
 		adminError(w, http.StatusNotFound, "not_found", "")
 	default:
-		pipeline.WriteJSON(w, http.StatusOK, overrideOf(o))
+		WriteJSON(w, http.StatusOK, overrideOf(o))
 	}
 }
 
@@ -128,7 +127,7 @@ func (s *Server) handleOverrideHistory(w http.ResponseWriter, r *http.Request, w
 	for _, o := range records {
 		items = append(items, overrideOf(o))
 	}
-	pipeline.WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
+	WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
 }
 
 // handleValidateOverride answers whether a proposed override would be
@@ -143,7 +142,7 @@ func (s *Server) handleValidateOverride(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	outcome, status := s.control.ValidateOverride(r.Context(), who.admin.Name, expected.Int64, request)
-	pipeline.WriteJSON(w, status, outcome)
+	WriteJSON(w, status, outcome)
 }
 
 // handleCreateOverride creates a temporary override of the confirmed base.
@@ -176,7 +175,7 @@ func (s *Server) handleCreateOverride(w http.ResponseWriter, r *http.Request, wh
 			return
 		}
 	}
-	pipeline.WriteJSON(w, status, outcome)
+	WriteJSON(w, status, outcome)
 }
 
 // handleRevokeOverride ends one active override.
@@ -194,5 +193,5 @@ func (s *Server) handleRevokeOverride(w http.ResponseWriter, r *http.Request, wh
 		return
 	}
 	outcome, status := s.control.RevokeOverride(r.Context(), t, id)
-	pipeline.WriteJSON(w, status, outcome)
+	WriteJSON(w, status, outcome)
 }

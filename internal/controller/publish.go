@@ -128,7 +128,7 @@ func (c *Controller) publish(ctx context.Context, t store.TransitionRecord, poli
 	if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: t.Actor}); err != nil {
 		return auditUnavailable(t.ID)
 	}
-	fault.CrashPoint("before-commit")
+	fault.CrashPoint(fault.BeforeCommit)
 
 	document, err := json.Marshal(policy)
 	if err != nil {
@@ -140,16 +140,16 @@ func (c *Controller) publish(ctx context.Context, t store.TransitionRecord, poli
 	if err != nil {
 		return c.commitFailure(ctx, t.ID, err)
 	}
-	fault.CrashPoint("after-commit")
+	fault.CrashPoint(fault.AfterCommit)
 
 	g := unlabelled.Relabel(revision, unlabelled.Overrides())
 	c.publishGeneration(g)
 	c.scheduleDeadline(g)
 	c.warn(g)
-	fault.CrashPoint("after-swap")
+	fault.CrashPoint(fault.AfterSwap)
 
 	c.markPublished(ctx, t.ID, now)
-	fault.CrashPoint("after-receipt")
+	fault.CrashPoint(fault.AfterReceipt)
 
 	t.Revision, t.Candidate = revision, change.Candidate
 	var activation *store.ActivationRecord
@@ -177,7 +177,7 @@ func (c *Controller) finish(ctx context.Context, result Outcome, event audit.Eve
 	if err := c.store.MarkAudited(context.WithoutCancel(ctx), result.Transition, c.clock.Now()); err != nil {
 		c.logger.Error("recording audit receipt", "error", err)
 	}
-	fault.CrashPoint("after-outcome")
+	fault.CrashPoint(fault.AfterOutcome)
 	return result, http.StatusOK
 }
 

@@ -16,7 +16,7 @@ function Change({ now, before, span }: { now: number; before: number | undefined
   const difference = now - before
   if (difference === 0) return <span className="figure-change">Same as the previous {span}</span>
   return (
-    <span className={`figure-change ${difference > 0 ? 'is-up' : 'is-down'}`}>
+    <span className="figure-change">
       {difference > 0 ? '▲' : '▼'} {Math.abs(difference).toLocaleString()} vs previous {span}
     </span>
   )

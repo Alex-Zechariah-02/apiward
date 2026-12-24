@@ -124,7 +124,7 @@ jobs:
             grep -v '/internal/integration$' "$RUNNER_TEMP/packages.txt" > "$RUNNER_TEMP/unit.txt"
             mapfile -t packages < "$RUNNER_TEMP/unit.txt"
             go test "${packages[@]}" -count=1
-            go test -tags faultinject ./internal/audit -count=1
+            go test -tags faultinject ./internal/audit ./internal/controller -count=1
           fi
 
   go-race:

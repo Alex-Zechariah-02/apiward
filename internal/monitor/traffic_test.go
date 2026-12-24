@@ -4,7 +4,6 @@ package monitor
 
 import (
 	"net/http"
-	"slices"
 	"testing"
 )
 
@@ -15,10 +14,9 @@ func TestSettleCopiesDurations(t *testing.T) {
 		group.Add(&Entry{DurationMS: duration, Decision: Allowed, Status: http.StatusOK})
 	}
 	settled := group.Settle()
-	for i := range group.durations {
-		group.durations[i] = 100 + float64(i)
-	}
-	if !slices.Equal(settled.durations, []float64{1, 2, 3}) {
-		t.Fatalf("settled durations %v, want [1 2 3]", settled.durations)
+	group.Add(&Entry{DurationMS: 0, Decision: Allowed, Status: http.StatusOK})
+	group.Settle()
+	if again := settled.Settle(); again.P50 != 2 || again.P95 != 3 {
+		t.Fatalf("settled percentiles %v and %v after a later request, want 2 and 3", again.P50, again.P95)
 	}
 }

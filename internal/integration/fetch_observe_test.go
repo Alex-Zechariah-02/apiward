@@ -25,8 +25,8 @@ func TestFetchStreamSessionLifetime(t *testing.T) {
 			gatewaytest.Seed(t, e.Database, e.Policy(e.A, true), gatewaytest.SeedOptions{})
 			settings := e.NativeSettings()
 			if !logout {
-				// 2 s covers the sign-in and the stream's start on a loaded host.
-				gatewaytest.Section(settings, "gateway")["admin_session_lifetime"] = "2s"
+				// The stream ends by the real clock: 10 s covers the sign-in and its start on a loaded host.
+				gatewaytest.Section(settings, "gateway")["admin_session_lifetime"] = "10s"
 			}
 			e.WriteNative(settings)
 			e.Start(gatewaytest.Binaries.Plain)
@@ -35,12 +35,11 @@ func TestFetchStreamSessionLifetime(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			header := admin.Headers(e)
-			for i := 0; i < len(header); i += 2 {
-				request.Header.Set(header[i], header[i+1])
+			for _, pair := range gatewaytest.Pairs(t, admin.Headers(e)) {
+				request.Header.Set(pair[0], pair[1])
 			}
 			request.Header.Set("Accept", "text/event-stream")
-			client := &http.Client{Timeout: 5 * time.Second}
+			client := &http.Client{Timeout: 30 * time.Second}
 			response, err := client.Do(request)
 			if err != nil {
 				t.Fatal(err)

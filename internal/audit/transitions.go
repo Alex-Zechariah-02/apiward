@@ -10,78 +10,125 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // TransitionMatch selects an event for a transition. A nonempty Reason
-// distinguishes a stored refusal from other refusals using the same ID.
+// distinguishes a stored refusal from other refusals using the same ID. No
+// matching event is older than Since; the zero Since is unknown.
 type TransitionMatch struct {
 	Kind   string
 	Reason string
+	Since  time.Time
 }
+
+// Trace is what FindTransitions learned about one transition's event.
+type Trace uint8
+
+const (
+	// TraceAbsent: no retained file holds the event.
+	TraceAbsent Trace = iota
+	// TraceFound: a retained file holds it.
+	TraceFound
+	// TraceUnknown: no file read holds it, but the archive folder may be
+	// away with a file that does.
+	TraceUnknown
+)
 
 type transitionScan struct {
 	wanted map[string]TransitionMatch
 	found  map[string]bool
 	ends   map[string]int64
+	heads  map[string]fileHead // by plain name
 }
 
-// FindTransitions reports which requested IDs have a matching event in the
-// synced active log or a retained rotation, including compressed archives.
-func (a *AuditLog) FindTransitions(ctx context.Context, wanted map[string]TransitionMatch) (map[string]bool, error) {
+// fileHead is the time of a file's first record and the file it names as
+// rotated before it.
+type fileHead struct {
+	at       time.Time
+	previous string
+}
+
+// FindTransitions looks for each requested ID's event in the synced active
+// log and the retained rotations, including compressed archives. The files are
+// those of one Snapshot, so the archiver removes none before they are read and
+// the writer goes on.
+func (a *AuditLog) FindTransitions(ctx context.Context, wanted map[string]TransitionMatch) (traces map[string]Trace, err error) {
 	if len(wanted) == 0 {
 		return nil, nil
 	}
-	scan := transitionScan{wanted: wanted, found: make(map[string]bool, len(wanted)), ends: map[string]int64{}}
-	if err := a.scanActive(ctx, &scan); err != nil {
-		return nil, fmt.Errorf("reading active audit log: %w", err)
-	}
-	if len(scan.found) == len(wanted) {
-		return scan.found, nil
-	}
-	archive := ""
-	if a.archive != nil {
-		archive = a.archive.dir
-	}
-	files, err := RotatedFiles(a.path, archive)
-	if err != nil {
-		return nil, err
-	}
-	for _, file := range slices.Backward(files) {
-		if err := scan.rotated(ctx, file); err != nil {
-			return nil, fmt.Errorf("reading audit rotation %s: %w", file.Name, err)
+	err = a.Snapshot(func(s Snapshot) (err error) {
+		if s.Active == nil {
+			return errors.New("the active audit file is absent")
 		}
-		if len(scan.found) == len(wanted) {
-			break
+		defer func() { err = errors.Join(err, s.Active.Close()) }()
+		if a.currentHealth() == healthDown {
+			return errDown
 		}
-	}
-	return scan.found, nil
+		scan := transitionScan{wanted: wanted, found: make(map[string]bool, len(wanted)), ends: map[string]int64{}, heads: map[string]fileHead{}}
+		if err := scan.files(ctx, s); err != nil {
+			return err
+		}
+		from := time.Time{}
+		if a.archive.hidden(s.Files) {
+			from = scan.reach(filepath.Base(a.path))
+		}
+		traces = scan.traces(from)
+		return nil
+	})
+	return traces, err
 }
 
-func (a *AuditLog) scanActive(ctx context.Context, scan *transitionScan) (err error) {
-	if a.currentHealth() == healthDown {
-		return errDown
+// files reads the files of snapshot, newest first, until every event is found.
+func (s *transitionScan) files(ctx context.Context, snapshot Snapshot) error {
+	active := io.NewSectionReader(snapshot.Active, 0, snapshot.Synced)
+	if err := s.read(ctx, active, filepath.Base(snapshot.Path)); err != nil {
+		return fmt.Errorf("reading active audit log: %w", err)
 	}
-	file, info, err := filecheck.OpenRegular(a.path)
-	if err != nil {
-		return err
+	for _, file := range slices.Backward(snapshot.Files) {
+		if len(s.found) == len(s.wanted) {
+			return nil
+		}
+		if err := s.rotated(ctx, file); err != nil {
+			return fmt.Errorf("reading audit rotation %s: %w", file.Name, err)
+		}
 	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	end := min(info.Size(), a.snapshot().active)
-	current, err := filecheck.Regular(a.path)
-	if err != nil {
-		return err
+	return nil
+}
+
+// reach is the time from which the files read hold every record: that of the
+// oldest first record in the unbroken run of files that ends at the active
+// file, or a time after every record when the active file has none.
+func (s *transitionScan) reach(active string) time.Time {
+	from := time.Unix(1<<40, 0)
+	for name := active; !s.heads[name].at.IsZero(); {
+		head := s.heads[name]
+		delete(s.heads, name) // a marker that names a newer file ends the run
+		from, name = head.at, head.previous
 	}
-	// The writer publishes the synced length separately from the file name.
-	if !os.SameFile(current, info) || a.currentHealth() == healthDown {
-		return errors.New("active audit log changed while it was opened")
+	return from
+}
+
+// traces gives each requested ID its Trace; an event not found that may be
+// older than from is unknown.
+func (s *transitionScan) traces(from time.Time) map[string]Trace {
+	traces := make(map[string]Trace, len(s.wanted))
+	for id, match := range s.wanted {
+		switch {
+		case s.found[id]:
+			traces[id] = TraceFound
+		case match.Since.Before(from):
+			traces[id] = TraceUnknown
+		default:
+			traces[id] = TraceAbsent
+		}
 	}
-	return scan.read(ctx, io.NewSectionReader(file, 0, end), filepath.Base(a.path))
+	return traces
 }
 
 func (s *transitionScan) rotated(ctx context.Context, rotation securitylog.File) (err error) {
@@ -131,6 +178,10 @@ func (s *transitionScan) read(ctx context.Context, input io.Reader, name string)
 		case err != nil:
 			return err
 		}
+		if start == 0 && offset == int64(len(line)) {
+			at, _ := recordTime(line)
+			s.heads[name] = fileHead{at: at, previous: rotatedBefore(line)}
+		}
 		var record transitionLine
 		complete := offset-start == int64(len(line)) && (!replaced || offset <= end)
 		if complete && (bytes.Contains(line, []byte(`"transition"`)) || bytes.Contains(line, []byte(`"audit.recovered"`))) {
@@ -145,12 +196,13 @@ func (s *transitionScan) read(ctx context.Context, input io.Reader, name string)
 }
 
 func (s *transitionScan) accept(record transitionLine, pending string, offset int64) string {
-	torn := record.Kind == KindRecovered && record.File != "" && record.Reason == "" && record.Offset == offset
+	form := recoveryOf(record.Kind, record.File, record.Reason)
+	torn := form == recoveryTorn && record.Offset == offset
 	if pending != "" && !torn {
 		s.found[pending] = true
 	}
 	// Replacement leaves an unsynced tail in the rotated file it names.
-	if record.Kind == KindRecovered && record.File != "" && record.Reason != "" {
+	if form == recoveryReplaced {
 		s.ends[record.File] = record.Offset
 	}
 	match, wanted := s.wanted[record.Transition]

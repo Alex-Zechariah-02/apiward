@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
@@ -42,9 +43,9 @@ func TestAdmittedRequestReachesOnlyBoundUpstream(t *testing.T) {
 	e.AssertReceipts(1, 0, 0)
 
 	events := e.EventsWhen(func(events []map[string]any) bool {
-		return gatewaytest.CountKind(events, "request.rejected") >= 2 && gatewaytest.CountKind(events, "request.admitted") >= 1
+		return gatewaytest.CountKind(events, audit.RequestRejected) >= 2 && gatewaytest.CountKind(events, audit.RequestAdmitted) >= 1
 	})
-	admitted, rejected := gatewaytest.CountKind(events, "request.admitted"), gatewaytest.CountKind(events, "request.rejected")
+	admitted, rejected := gatewaytest.CountKind(events, audit.RequestAdmitted), gatewaytest.CountKind(events, audit.RequestRejected)
 	if admitted != 1 || rejected != 2 {
 		t.Fatalf("audit admitted=%d rejected=%d, want 1 and 2", admitted, rejected)
 	}
@@ -162,9 +163,9 @@ func TestInFlightRequestKeepsCapturedGeneration(t *testing.T) {
 	// The events agree with the receipts: each request was matched, bound
 	// and recorded under the generation it captured.
 	held, later := e.A.Receipts()[0].RequestID, e.B.Receipts()[0].RequestID
-	events := e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "request.forwarded") == 2 })
+	events := e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, audit.RequestForwarded) == 2 })
 	for _, want := range []struct{ id, generation, upstream string }{{held, first, "A"}, {later, outcome.Generation, "B"}} {
-		ev := gatewaytest.FindEvent(events, "request.forwarded", want.id)
+		ev := gatewaytest.FindEvent(events, audit.RequestForwarded, want.id)
 		if ev == nil || ev["generation"] != want.generation || ev["upstream"] != want.upstream || ev["operation"] != "write-a" {
 			t.Fatalf("event %v, want generation %s upstream %s", ev, want.generation, want.upstream)
 		}

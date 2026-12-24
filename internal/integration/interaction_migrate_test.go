@@ -42,7 +42,7 @@ func TestMigrateFromVersionTwo(t *testing.T) {
 		t.Fatalf("rollback: %d %s", code, body)
 	}
 	e.MustOverride(harness, gatewaytest.OperationContainment("read-b", 60), `"r1"`, "migrated-create-02")
-	if probe(e, "bob", http.MethodGet, "/b/x") != http.StatusForbidden {
+	if read(e, "bob", "/b/x") != http.StatusForbidden {
 		t.Fatal("override after migration not enforced")
 	}
 }
@@ -127,13 +127,13 @@ func TestMigrateKeepsLiveOverride(t *testing.T) {
 	if s := e.Status(); !slices.Equal(s.Overrides, []int64{4}) {
 		t.Fatalf("status after migration %+v", s)
 	}
-	if code := probe(e, "bob", http.MethodPost, "/a/item"); code != http.StatusOK {
+	if code := write(e, "bob"); code != http.StatusOK {
 		t.Fatalf("active override after migration: %d", code)
 	}
 	if code, ended, body := revokeOverride(e, harness, 4, "version4-revoke-0001"); code != http.StatusOK || ended.Disposition != store.OverrideRevoked {
 		t.Fatalf("revocation after migration: %d %s", code, body)
 	}
-	if code := probe(e, "bob", http.MethodPost, "/a/item"); code != http.StatusForbidden {
+	if code := write(e, "bob"); code != http.StatusForbidden {
 		t.Fatalf("revoked override after migration: %d", code)
 	}
 	e.Stop()

@@ -67,7 +67,7 @@ func TestAuditRotationAndRetention(t *testing.T) {
 	}
 	e.Stop()
 
-	rotated := gatewaytest.RotatedAudit(t, e.AuditLog)
+	rotated := e.RotatedAudit()
 	if len(rotated) != 2 {
 		t.Fatalf("rotated files %v", rotated)
 	}
@@ -93,7 +93,7 @@ func TestAuditRotationAndRetention(t *testing.T) {
 	records := auditRecords(e)
 	seen := map[string]int{}
 	for _, r := range records {
-		if r["kind"] == "request.admitted" {
+		if r["kind"] == audit.RequestAdmitted {
 			requestID, ok := r["request_id"].(string)
 			if !ok {
 				t.Fatalf("admission request_id %v is %T, want string", r["request_id"], r["request_id"])
@@ -166,7 +166,7 @@ func TestCrashDuringRotation(t *testing.T) {
 	if len(forwarded) == 0 {
 		t.Fatal("no request was forwarded before the rotation")
 	}
-	if renamed := gatewaytest.RotatedAudit(t, e.AuditLog); len(renamed) != 1 {
+	if renamed := e.RotatedAudit(); len(renamed) != 1 {
 		t.Fatalf("renamed files: %v", renamed)
 	}
 	e.Start(gatewaytest.Binaries.Plain)
@@ -178,7 +178,7 @@ func TestCrashDuringRotation(t *testing.T) {
 	records := auditRecords(e)
 	admitted := map[string]bool{}
 	for _, r := range records {
-		if r["kind"] == "request.admitted" {
+		if r["kind"] == audit.RequestAdmitted {
 			requestID, ok := r["request_id"].(string)
 			if !ok {
 				t.Fatalf("admission request_id %v is %T, want string", r["request_id"], r["request_id"])

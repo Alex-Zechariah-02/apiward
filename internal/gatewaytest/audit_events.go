@@ -6,6 +6,7 @@ package gatewaytest
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -111,7 +112,7 @@ func SummaryRefusals(t testing.TB, events []map[string]any) int {
 	t.Helper()
 	total := 0
 	for reason, n := range SummaryCounts(t, events) {
-		if strings.Contains(reason, "/") {
+		if stage, _, keyed := strings.Cut(reason, audit.KeySeparator); keyed && slices.Contains(audit.StageNames(), stage) {
 			total += n
 		}
 	}

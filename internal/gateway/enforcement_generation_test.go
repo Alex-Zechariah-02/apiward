@@ -117,7 +117,7 @@ func TestEnforcementWithoutUsableGeneration(t *testing.T) {
 			t.Fatal(err)
 		}
 		f := serveAuthority(e, c, fixedAuthority{Controller: c, generation: stale})
-		resp, body := e.Exchange(http.MethodGet, "/a/x", "", "", "")
+		resp, body := e.Exchange(http.MethodGet, "/a/x", "", "")
 		_, id := gatewaytest.RequestID(resp, body)
 		if resp.StatusCode != http.StatusServiceUnavailable || len(f.handed()) != 0 {
 			t.Fatalf("expired generation: %d %s", resp.StatusCode, body)

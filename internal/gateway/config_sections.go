@@ -131,9 +131,11 @@ func (f nativeFile) checkDurations(cfg *nativeConfig) error {
 	if cfg.readHeaderTimeout > cfg.readTimeout {
 		return refuseCause("data.read_header_timeout", errTimeoutOrder, errors.New("data.read_header_timeout must not exceed data.read_timeout"))
 	}
-	// A request lives at most from its header to the end of its write
-	// limit: the window the log reconciles after an unclean stop.
-	cfg.controller.AuditOutcomeWindow = cfg.readHeaderTimeout + cfg.writeTimeout
+	// The longest a request can live, which is the window the log reconciles
+	// after an unclean stop: the server's write limit ends a request at its next
+	// write, so a wait on the upstream that began before the limit still ends
+	// by its own bounds.
+	cfg.controller.AuditOutcomeWindow = cfg.readHeaderTimeout + cfg.writeTimeout + cfg.upstream.Longest()
 	cfg.limits.ModuleTimeout = cfg.writeTimeout
 
 	return nil

@@ -38,6 +38,13 @@ func TestFetchStackScenarios(t *testing.T) {
 		}
 		seedHashes[service.Name] = state.SHA256
 	}
+	// pass moves the gateway's clock just past end, and sends a request, which
+	// ends what that clock has passed.
+	pass := func(end time.Time) {
+		t.Helper()
+		setOffset(t, s.offset, time.Until(end)+10*time.Millisecond)
+		e.Get("/")
+	}
 	cli := func(credential bool, args ...string) string {
 		t.Helper()
 		command := exec.Command(gatewaytest.Binaries.Demo, args...)
@@ -112,11 +119,12 @@ func TestFetchStackScenarios(t *testing.T) {
 	if receiptCount("inventory") != before {
 		t.Fatal("unpermitted stock read reached Inventory")
 	}
-	e.MustOverride(root, permitOverride(store.OverrideException, "CUSTOMER", "inventory.stock.read", 1), gatewaytest.RevisionTag(revision), "fetch-stack-stock-grant")
+	grant := e.MustOverride(root, permitOverride(store.OverrideException, "CUSTOMER", "inventory.stock.read", 60), gatewaytest.RevisionTag(revision), "fetch-stack-stock-grant")
 	call("GET", "/inventory/stock/ITM-501", "", customer, http.StatusOK)
 	if receiptCount("inventory") != before+1 {
 		t.Fatal("temporary stock grant did not reach Inventory exactly once")
 	}
+	pass(grant.Expires)
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "temporary stock grant expiry", func() bool {
 		response, _ := e.Exchange("GET", "/inventory/stock/ITM-501", "", "", "Authorization", "Bearer "+customer)
 		return response.StatusCode == http.StatusForbidden
@@ -132,7 +140,7 @@ func TestFetchStackScenarios(t *testing.T) {
 		t.Fatal("unpermitted report reached Reports")
 	}
 	for i, operation := range reportOperations {
-		e.MustOverride(root, permitOverride(store.OverrideException, "CUSTOMER", operation.id, 5), gatewaytest.RevisionTag(revision), fmt.Sprintf("fetch-report-grant-%d", i))
+		grant = e.MustOverride(root, permitOverride(store.OverrideException, "CUSTOMER", operation.id, 60), gatewaytest.RevisionTag(revision), fmt.Sprintf("fetch-report-grant-%d", i))
 	}
 	for _, operation := range reportOperations {
 		call("GET", operation.path, "", customer, http.StatusOK)
@@ -140,7 +148,8 @@ func TestFetchStackScenarios(t *testing.T) {
 	if receiptCount("reports") != before+3 {
 		t.Fatal("gateway report grants did not forward each request exactly once")
 	}
-	gatewaytest.WaitFor(t, time.Now().Add(8*time.Second), "report grant expiry", func() bool {
+	pass(grant.Expires)
+	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "report grant expiry", func() bool {
 		view := activeOverrides(e, root)
 		return view.Generation != "" && len(view.GenerationOverrides) == 0
 	})
@@ -182,9 +191,10 @@ func TestFetchStackScenarios(t *testing.T) {
 	}
 
 	t.Log("containment applies, then expires")
-	e.MustOverride(root, gatewaytest.OperationContainment("orders.create", 1), gatewaytest.RevisionTag(revision), "fetch-stack-contain")
+	contained := e.MustOverride(root, gatewaytest.OperationContainment("orders.create", 60), gatewaytest.RevisionTag(revision), "fetch-stack-contain")
 	refused("orders", "POST", "/orders", checkout, customer, http.StatusForbidden)
 	refused("orders", "POST", "/orders", checkout, floodCustomer, http.StatusForbidden)
+	pass(contained.Expires)
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "containment expiry", func() bool {
 		code, _ := e.Get("/orders/wallet", "Authorization", "Bearer "+customer)
 		view := activeOverrides(e, root)
@@ -214,10 +224,12 @@ func TestFetchStackScenarios(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(impact, `"operation":"orders.jobs"`) || !strings.Contains(impact, `"after":"refused"`) {
 		t.Fatalf("impact missed real rider flip: %d %s", code, impact)
 	}
-	if code, _, body = e.Activate(root, staged.Candidate, 1, gatewaytest.RevisionTag(revision), "fetch-stack-bad-activate"); code != http.StatusOK {
+	code, activated, body := e.Activate(root, staged.Candidate, 60, gatewaytest.RevisionTag(revision), "fetch-stack-bad-activate")
+	if code != http.StatusOK {
 		t.Fatalf("bad activation: %d %s", code, body)
 	}
 	refused("orders", "GET", "/orders/jobs", "", rider, http.StatusForbidden)
+	pass(activated.Deadline)
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "automatic rollback", func() bool {
 		code, _ := e.Get("/orders/jobs", "Authorization", "Bearer "+rider)
 		return code == http.StatusOK

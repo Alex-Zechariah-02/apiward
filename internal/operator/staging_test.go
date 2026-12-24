@@ -8,8 +8,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"modernc.org/sqlite"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -80,9 +83,50 @@ func TestRestorePreservesUnverifiedStage(t *testing.T) {
 	assertFile(t, staging, content)
 }
 
-// A restore canceled before its cutover replaces nothing: the live database
-// and the staged copy stay as they were.
+// A restore canceled once its staged copy is marked replaces nothing and
+// records the failure.
+// Serial: the SQLite driver connection hook is process-wide.
 func TestRestoreAbortsBeforeCutoverWhenCanceled(t *testing.T) {
+	o := testOperator(t)
+	flags := restoreFixture(t, o)
+	before, _, _, err := fileDigest(o.config.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	o.ctx = ctx
+	prefix := store.DatabaseURI(o.config.Database + restoreSuffix)
+	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, dsn string) error {
+		if !strings.HasPrefix(dsn, prefix) {
+			return nil
+		}
+		hooks, ok := conn.(sqlite.HookRegisterer)
+		if !ok {
+			return errors.New("sqlite hook registration unavailable")
+		}
+		written := false
+		hooks.RegisterPreUpdateHook(func(sqlite.SQLitePreUpdateData) { written = true })
+		hooks.RegisterCommitHook(func() int32 {
+			if written {
+				cancel()
+			}
+			return 0
+		})
+		return nil
+	})
+	if code, err := runRestore(o, flags); code != 1 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("pre-cutover cancel: exit %d, %v", code, err)
+	}
+	if digest, _, _, err := fileDigest(o.config.Database); err != nil || digest != before {
+		t.Fatalf("live database changed: %v", err)
+	}
+	assertFailed(t, o, string(store.IDRestore), filepath.Base(flags["backup"]))
+}
+
+// A canceled promotion replaces nothing: the live database and the staged
+// copy stay as they were.
+func TestPromoteStopsWhenCanceled(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	live, staging := filepath.Join(dir, "live.db"), filepath.Join(dir, "live.db"+restoreSuffix)

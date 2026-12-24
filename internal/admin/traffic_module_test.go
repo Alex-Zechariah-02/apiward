@@ -18,7 +18,7 @@ func TestTrafficNamesTheRefusingModule(t *testing.T) {
 	s := testServer(openController(t))
 	now := time.Now().UTC()
 	refused := func(id, subject string, modules map[string]string, status int, text string) {
-		s.observations.Record(audit.Event{RequestID: id, Time: now, Decision: "rejected", Status: status, Error: text, Subject: subject, Modules: modules})
+		s.observations.Record(audit.Event{RequestID: id, Time: now, Decision: audit.DecisionReject, Status: status, Error: text, Subject: subject, Modules: modules})
 	}
 	refused("gateway-1", "cust-001", nil, http.StatusTooManyRequests, "overloaded")
 	refused("gateway-2", "cust-001", map[string]string{"quota": audit.StagePass}, http.StatusTooManyRequests, "overloaded")
@@ -58,7 +58,7 @@ func TestTrafficTakesTheLatestRefusal(t *testing.T) {
 	s := testServer(openController(t))
 	now := time.Now().UTC()
 	refused := func(id, code string, at time.Time, modules map[string]string) {
-		s.observations.Record(audit.Event{RequestID: id, Time: at, Decision: "rejected", Status: http.StatusTooManyRequests, Error: code, Subject: "cust-003", Modules: modules})
+		s.observations.Record(audit.Event{RequestID: id, Time: at, Decision: audit.DecisionReject, Status: http.StatusTooManyRequests, Error: code, Subject: "cust-003", Modules: modules})
 	}
 	refused("first", "rate_limited", now, nil)
 	refused("earlier", "overloaded", now.Add(-time.Second), map[string]string{"quota": audit.StageReject})

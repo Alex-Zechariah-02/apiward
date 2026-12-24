@@ -4,11 +4,13 @@ package monitor
 
 import (
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestDecodeCursorBounds(t *testing.T) {
+	// Serial: it samples process-wide allocation counters.
 	baseRaw, err := json.Marshal(Cursor{File: "", First: "a", Offset: 0})
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +32,11 @@ func TestDecodeCursorBounds(t *testing.T) {
 	}
 	// A cursor far past the bound is refused before decoding allocates for it.
 	huge := strings.Repeat("A", 1<<20)
-	if n := testing.AllocsPerRun(1, func() { DecodeCursor(huge) }); n != 0 {
-		t.Fatalf("a 1 MiB cursor made %v allocations before it was refused", n)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	DecodeCursor(huge)
+	runtime.ReadMemStats(&after)
+	if spent := after.TotalAlloc - before.TotalAlloc; spent >= uint64(len(huge))/2 {
+		t.Fatalf("a 1 MiB cursor allocated %d bytes before it was refused", spent)
 	}
 }

@@ -1,16 +1,12 @@
-// Security log queries, cursors and results, and the files a search reads.
+// Security log queries, cursors and results.
 
 package monitor
 
 import (
 	"encoding/json"
-	"errors"
-	"os"
-	"slices"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
-	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 const (
@@ -61,8 +57,9 @@ type Result struct {
 	// hold files that Missing does not name.
 	Unlisted   bool
 	Unreadable int
-	// Read is how many bytes of the files the search read.
-	Read int64
+	// Stale is why the files could not be read again after the scan: Next may
+	// then name a file that is gone, and Missing may lack one.
+	Stale error
 }
 
 const (
@@ -128,94 +125,4 @@ func (q Query) matches(view RequestView) bool {
 	return q.Match(view.RequestID, text(view.Subject), text(view.Operation), view.Decision) &&
 		(q.from.IsZero() || !view.Time.Before(q.from)) &&
 		(q.to.IsZero() || view.Time.Before(q.to))
-}
-
-// LogFiles lists the audit files by path, newest first: the active file,
-// then the rotated files of the active and archive ("" for none) folders
-// from the newest down. missing names rotated files no longer present: each
-// file starts with an audit.rotated record naming the file rotated before
-// it, and a named file in neither folder, under either name, is missing
-// unless a tombstone says it was evicted. An absent predecessor of the
-// oldest file repeats the listing and is never named missing — the oldest
-// files are evicted, or moved away by an operator — unless an archive
-// folder cannot be listed, which makes it missing: its own files may be
-// there. A file gone since it was listed is skipped; any other failure to
-// read a first record is returned, except the oldest file's, which the
-// scan reports. The list stays bounded by the files present.
-// With an archive folder that cannot be listed, the oldest file's evicted
-// predecessor is named missing too: a tombstone exists only while older
-// files stay, and they may be in that archive.
-// unlisted reports such an archive folder at the last listing: a damaged
-// first record names no predecessor, so an empty missing proves nothing then.
-// A listing that changes while it is checked is taken again, up to
-// maxListings times: a log still moving fails the search with errRotating
-// rather than naming a present file as missing.
-func LogFiles(active, archive string) (files, missing []string, unlisted bool, err error) {
-	return logFiles(active, func() (audit.Listing, error) {
-		return audit.ListFiles(active, archive)
-	})
-}
-
-// maxListings bounds how often logFiles relists the audit files while they
-// keep moving.
-const maxListings = 8
-
-// errRotating ends a search whose audit files moved at every listing.
-var errRotating = errors.New("security log files moved during every listing")
-
-func logFiles(active string, list func() (audit.Listing, error)) (files, missing []string, unlisted bool, err error) {
-	var rotated []securitylog.File
-	for attempt := range maxListings {
-		found, err := list()
-		if err != nil {
-			return nil, nil, false, err
-		}
-		unlisted = found.Unlisted != nil
-		if attempt > 0 && slices.Equal(rotated, found.Files) {
-			return files, missing, unlisted, nil
-		}
-		rotated = found.Files
-		evicted, err := audit.Tombstones(active)
-		if err != nil {
-			return nil, nil, false, err
-		}
-		present := map[string]bool{}
-		files = []string{active}
-		for _, r := range slices.Backward(rotated) {
-			files = append(files, r.Path())
-			present[r.Plain()] = true
-		}
-		missing = []string{}
-		recheck := false
-		for i, path := range files {
-			oldest := i > 0 && i == len(files)-1
-			head, err := firstRecord(path)
-			// The scan reports an unreadable oldest file when the scan reaches the file.
-			if errors.Is(err, os.ErrNotExist) || err != nil && oldest {
-				recheck = true
-				continue
-			}
-			if err != nil {
-				return nil, nil, false, err
-			}
-			if i == 0 && head.Kind == "" {
-				recheck = true // rotation can expose an empty active file before its marker
-			}
-			if head.Kind != audit.KindRotated || head.File == "" || present[head.File] {
-				continue
-			}
-			// A tombstone exists only while older files stay in the archive.
-			if evicted[head.File] && (i < len(files)-1 || !unlisted) {
-				continue
-			}
-			recheck = true
-			if i < len(files)-1 || unlisted {
-				missing = append(missing, head.File)
-			}
-		}
-		if !recheck {
-			return files, missing, unlisted, nil
-		}
-	}
-	return nil, nil, false, errRotating
 }

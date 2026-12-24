@@ -58,7 +58,7 @@ func BenchmarkSpike(b *testing.B) {
 	fillObservations(o, policy.DefaultWindow, time.Now())
 	b.ReportAllocs()
 	for b.Loop() {
-		benchSpike(o, time.Now())
+		RefusalSpike(o, time.Now())
 	}
 }
 
@@ -141,10 +141,8 @@ func BenchmarkSearchExport(b *testing.B) {
 	query, _ := ParseQuery(map[string][]string{"ref": {"absent"}})
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := Search(context.Background(), []string{path}, nil, query, ExportRows, ExportScan); err != nil {
+		if _, err := searchPaths(context.Background(), []string{path}, nil, query, ExportRows, ExportScan); err != nil {
 			b.Fatal(err)
 		}
 	}
 }
-
-func benchSpike(o *Observations, now time.Time) *Finding { return RefusalSpike(o, now) }

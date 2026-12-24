@@ -22,13 +22,13 @@ func TestNewArchiverProbesBeforePublishingUsable(t *testing.T) {
 	}
 	log := &AuditLog{path: filepath.Join(dir, "audit.log"), opener: os.OpenFile}
 
-	blocked := newArchiver(log, Settings{Storage: Storage{Archive: filepath.Join(blocker, "archive")}})
+	blocked := newArchiver(log, Storage{Archive: filepath.Join(blocker, "archive")})
 	t.Cleanup(blocked.cancel)
 	if blocked.usable.Load() {
 		t.Fatal("an archive folder under a regular file probed usable")
 	}
 
-	creatable := newArchiver(log, Settings{Storage: Storage{Archive: filepath.Join(dir, "archive")}})
+	creatable := newArchiver(log, Storage{Archive: filepath.Join(dir, "archive")})
 	t.Cleanup(creatable.cancel)
 	if !creatable.usable.Load() {
 		t.Fatal("a creatable archive folder probed unusable")
@@ -57,7 +57,7 @@ func TestReleasedReserveFloorAppliesInSamePass(t *testing.T) {
 		}
 	})
 	log.archive.halt(context.Background())
-	r := newArchiver(log, settings)
+	r := newArchiver(log, settings.Storage)
 	t.Cleanup(r.cancel)
 	r.keepReserve()
 	if err := os.Remove(log.reservePath); err != nil {
@@ -80,11 +80,8 @@ func TestReleasedReserveFloorAppliesInSamePass(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r.minFree = 0
-	r.reserve = 1 << 50
-	r.generalReserve = 1 << 50
+	holdHugeReserve(r)
 	r.pause = time.Hour
-	r.held.Store(r.reserve)
 	released := time.Now()
 	r.released.Store(&released)
 	r.pass()

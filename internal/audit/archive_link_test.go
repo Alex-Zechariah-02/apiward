@@ -37,7 +37,7 @@ func TestArchiveLinkParentKeepsRotatedFile(t *testing.T) {
 	if err := os.Symlink(sub, filepath.Join(live, "link")); err != nil {
 		t.Fatal(err)
 	}
-	r := newArchiver(log, Settings{Storage: Storage{Archive: filepath.Join(live, "link") + string(filepath.Separator) + "..", Plain: true}})
+	r := newArchiver(log, Storage{Archive: filepath.Join(live, "link") + string(filepath.Separator) + "..", Plain: true})
 	t.Cleanup(r.cancel)
 	name := "audit-2026-11-20T01-00-00.000.log"
 	content := []byte(`{"time":"2026-11-20T01:00:00Z","kind":"request.forwarded"}` + "\n")

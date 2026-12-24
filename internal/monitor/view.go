@@ -126,23 +126,23 @@ func newEntry(event audit.Event) Entry {
 			entryStage = stageForward
 		}
 	}
-	stored := event.Truncated || len(event.Path) > audit.MaxLoggedPath || len(event.ForwardedPath) > audit.MaxLoggedPath
+	path := event.Path
+	// Bound as the record will be, so a live view answers as the record does.
+	event.Bound()
 	checks, hasChecks := checksFrom(event)
 	version, overrides := policyFrom(event)
 	e := Entry{
 		Time: event.Time, DurationMS: event.DurationMS, RequestID: event.RequestID, Method: method(event.Method),
-		Path: strings.Clone(audit.Cut(event.Path, keptPath)), Operation: event.Operation, API: event.API,
+		Path: strings.Clone(audit.Cut(path, keptPath)), Operation: event.Operation, API: event.API,
 		Subject: event.Subject, ClientAddress: event.ClientAddress, Code: event.Error, Generation: event.Generation,
 		Upstream: event.Upstream, Decision: entryDecision, Stage: entryStage, Status: event.Status,
 		verified: len(event.Roles), modules: event.Modules, identityKnown: event.IdentityKnown(),
 		canonical: event.Stages[audit.StageCanonical] == audit.StagePass,
 		checks:    checks, hasChecks: hasChecks, version: version, overrides: overrides,
-		// stored is the record's truncation flag; applying the read-back rule
-		// to it makes a live view answer as its record will.
-		truncated: len(event.Path) > audit.MaxLoggedPath || (stored && len(event.Path) >= audit.MaxLoggedPath),
+		truncated: event.PathCut(),
 	}
 	if event.ForwardedPath != "" {
-		e.ForwardedPath = strings.Clone(audit.Cut(event.ForwardedPath, audit.MaxLoggedPath))
+		e.ForwardedPath = strings.Clone(event.ForwardedPath)
 	}
 	if n := len(event.Roles) + len(event.IgnoredRoles); n > 0 {
 		e.roles = append(append(make([]string, 0, n), event.Roles...), event.IgnoredRoles...)
@@ -169,10 +169,10 @@ func decision(recorded string) string {
 		return UpstreamFailed
 	case audit.DecisionFailed:
 		return Failed
-	case audit.DecisionUnknown:
-		return Unknown
-	default:
+	case audit.DecisionReject, audit.DecisionRefused:
 		return Refused
+	default: // audit.DecisionUnknown, and a decision this gateway does not know
+		return Unknown
 	}
 }
 

@@ -26,7 +26,7 @@ func TestOperatorSecretOutputFailureFails(t *testing.T) {
 		defer output.Close()
 		var diagnostics bytes.Buffer
 		cmd := exec.Command(gatewaytest.Binaries.Plain, append([]string{command, "--config", e.Config}, args...)...)
-		cmd.Env = append(os.Environ(), "GATEWAY_FAULT=")
+		cmd.Env = gatewaytest.ChildEnv()
 		cmd.Stdout, cmd.Stderr = output, &diagnostics
 		err = cmd.Run()
 		exit, failed := errors.AsType[*exec.ExitError](err)

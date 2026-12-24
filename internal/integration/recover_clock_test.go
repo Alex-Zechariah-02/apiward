@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
@@ -136,7 +137,7 @@ func TestRecoverClockEndsTimedAuthority(t *testing.T) {
 			continue
 		}
 		switch ev["kind"] {
-		case "transition.intent":
+		case audit.TransitionIntent:
 			intents++
 		case "operator.clock_reset":
 			resets++

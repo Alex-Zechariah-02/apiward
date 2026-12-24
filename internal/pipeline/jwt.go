@@ -109,8 +109,7 @@ func (v *Verifier) verify(token string, now time.Time) (verifiedToken, string) {
 	}
 	verified, reason := v.checkClaims(payload, now)
 	if reason == "" {
-		entry.use.seen(now.UnixNano())
-		entry.use.verified.Add(1)
+		entry.use.record(now.UnixNano())
 	}
 	return verified, reason
 }

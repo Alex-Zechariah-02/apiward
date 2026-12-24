@@ -138,8 +138,9 @@ function members(before: Item, after: Item, path = '', depth = 0): string[] {
   const names = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()
   const lines: string[] = []
   for (const name of names) {
-    const old = before[name]
-    const now = after[name]
+    // Only own members: a module or schema member may be called constructor, which every object inherits.
+    const old = Object.hasOwn(before, name) ? before[name] : undefined
+    const now = Object.hasOwn(after, name) ? after[name] : undefined
     if (canonical(old) === canonical(now)) continue
     const where = `${path}${name}`
     // Four levels reach a schema's members; deeper changes show as one changed value.

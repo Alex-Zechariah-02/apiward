@@ -107,8 +107,58 @@ func TestAdoptUses(t *testing.T) {
 	same, replaced := load(first), load(other)
 	same.AdoptUses(previous)
 	replaced.AdoptUses(previous)
-	if same.Use("test-a").Count() != 1 || replaced.Use("test-a").Count() != 0 {
-		t.Fatalf("counts: same key %d, new key under the same ID %d", same.Use("test-a").Count(), replaced.Use("test-a").Count())
+	kept, _ := same.Use("test-a").Read()
+	fresh, _ := replaced.Use("test-a").Read()
+	if kept != 1 || fresh != 0 {
+		t.Fatalf("counts: same key %d, new key under the same ID %d", kept, fresh)
+	}
+}
+
+// fixedPublicKey is a public key whose private half was never kept, and
+// fixedFingerprint identifies it as key "a": the hex SHA-256 of "a:sha256:", the
+// hex SHA-256 of the key's DER bytes and a line feed, computed outside the gateway.
+const fixedPublicKey = `-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAn1SvH7EJpgI3wReqkRy5
+HsGl5T8jSZU4zE2hjy21lShJ8Gli6iClNSpkDYFMawzxK7f3GKai/7VaV2KzMdqR
+nWTLOe/Kplkf/OSO4NZx19+wK6N0MkvbcGlLnFKzH9jxN3x9Fc1ar5IGrOPZbs2b
+shOI5ZLhUgyfbe870ScqxtQNzB4BXKwGizJdF9taSuSzY87XbKirXQw0unYWM3fg
+zoiGdmPbrCHilaYB6mR0ue7M9IKJkqA9gIRvILk4KiyaBrLmZLc/o3m6vQaf1qix
+tunxNJwt/kz77Gis4R9t/KIJ/BNykO0T3+lxvKF6XrPnT2NkPT399e15mIIWdmp8
+eQIDAQAB
+-----END PUBLIC KEY-----
+`
+
+const fixedFingerprint = "3e13fff68a1d4053fa34204ceffd567cf7645e81ebc22c52916900c34e8f6adb"
+
+// The fingerprint identifies the set of key IDs and keys, in whatever order the
+// configuration lists them.
+func TestFingerprintNamesTheKeySet(t *testing.T) {
+	t.Parallel()
+	first, second := keyFile(t, issuer), keyFile(t, issuertest.New(2048))
+	identify := func(keys ...VerificationKey) string {
+		v, err := LoadVerifier(TrustConfig{Issuer: issuertest.Name, Audience: issuertest.Audience, Keys: keys})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Fingerprint()
+	}
+	fixed := filepath.Join(t.TempDir(), "fixed.pem")
+	if err := os.WriteFile(fixed, []byte(fixedPublicKey), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Another value for the same key would report a change of keys after an upgrade.
+	if got := identify(VerificationKey{Kid: "a", PublicKeyFile: fixed}); got != fixedFingerprint {
+		t.Errorf("the fixed key: %s, want %s", got, fixedFingerprint)
+	}
+	want := identify(VerificationKey{Kid: "a", PublicKeyFile: first}, VerificationKey{Kid: "b", PublicKeyFile: second})
+	if got := identify(VerificationKey{Kid: "b", PublicKeyFile: second}, VerificationKey{Kid: "a", PublicKeyFile: first}); got != want {
+		t.Errorf("the same keys in another order: %s, want %s", got, want)
+	}
+	if got := identify(VerificationKey{Kid: "a", PublicKeyFile: first}, VerificationKey{Kid: "c", PublicKeyFile: second}); got == want {
+		t.Error("another key ID has the same fingerprint")
+	}
+	if got := identify(VerificationKey{Kid: "a", PublicKeyFile: first}, VerificationKey{Kid: "b", PublicKeyFile: first}); got == want {
+		t.Error("another key has the same fingerprint")
 	}
 }
 
@@ -153,7 +203,7 @@ func TestKeyLastUseOnlyMovesForward(t *testing.T) {
 			t.Fatal(reason)
 		}
 	}
-	if got := v.Use("test-a").Last(); got != later.UnixNano() {
+	if _, got := v.Use("test-a").Read(); got != later.UnixNano() {
 		t.Fatalf("last use %d, want %d", got, later.UnixNano())
 	}
 }

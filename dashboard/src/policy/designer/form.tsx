@@ -2,8 +2,6 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { Operation, Policy } from '../../shared/api'
 import {
   boxKinds,
-  capital,
-  copy,
   kindNames,
   sections,
   splitKey,
@@ -14,6 +12,7 @@ import {
 } from './model'
 import { CaretDown, CaretRight } from '@phosphor-icons/react'
 import { ActionMenu } from '../../shared/overlays'
+import { capital } from '../../shared/rules'
 import { TableScroll } from '../../shared/ui'
 import { type FormProps, ObjectForm } from './object'
 
@@ -98,7 +97,7 @@ function Permits(props: FormProps) {
                       disabled={!props.editable}
                       checked={props.policy.permits.some((permit) => permit.role === role.id && permit.operation === operation.id)}
                       onChange={(event) => {
-                        const next = copy(props.policy)
+                        const next = structuredClone(props.policy)
                         next.permits = next.permits.filter((permit) => permit.role !== role.id || permit.operation !== operation.id)
                         if (event.target.checked) next.permits.push({ role: role.id, operation: operation.id })
                         props.onChange(next)

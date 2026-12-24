@@ -1,90 +1,51 @@
-// Security log searches started again while audited files move under them.
+// Security log searches: the files of one moment, then the scan.
 
 package monitor
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
 
-	"github.com/Alex-Zechariah-02/apiward/securitylog"
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 )
 
-// SearchLog searches the security log files as Search does, from a listing
-// of the active and archive paths. When the active file rotates between the
-// listing and the scan, or a listed file is gone when the scan opens it,
-// records are in no list and the answer would look complete, so the search
-// starts again. Every round shares the one scan budget. Files still moving
-// after maxListings tries end the search with errRotating.
-func SearchLog(ctx context.Context, active, archive string, start *Cursor, query Query, limit int, scan int64) (Result, error) {
-	return searchLog(ctx, active, func() (files, missing []string, unlisted bool, err error) {
-		return LogFiles(active, archive)
-	}, start, query, limit, scan)
-}
-
-// plainName is the name of a log file without the suffix of its compressed form.
-func plainName(path string) string {
-	return strings.TrimSuffix(filepath.Base(path), securitylog.PackedSuffix)
-}
-
-// searchLog repeats list and Search while the active file's first-record ID
-// changes during a round or a listed file is gone when the scan opens it. The
-// rounds share the scan bytes, and no round starts without any left. A name
-// that vanished and that the last listing does not hold is missing. An absent
-// active file starts no new round and is missing too. A repeated round whose
-// cursor did not move ends the search with errRotating.
-func searchLog(ctx context.Context, active string, list func() (files, missing []string, unlisted bool, err error), start *Cursor, query Query, limit int, scan int64) (Result, error) {
-	// An active file not yet created compares as the empty ID.
-	id := func() (string, error) {
-		head, err := firstRecord(active)
-		if errors.Is(err, os.ErrNotExist) {
-			return "", nil
+// SearchLog reads the files of log newest first from start, at most scan
+// bytes of at most maxHeld files, until limit records match. The files are
+// those of one snapshot, held open, so the log may rotate, archive and evict
+// during the scan. When the log evicts for disk pressure, the search closes
+// the files it has not reached and stops before the next one. The cursor names
+// a file that is still there, and Missing the files that identify finds gone,
+// before the scan or after it; Result.Stale says when neither could be checked
+// after the scan. Only the final record of each request (request.rejected,
+// request.forwarded or request.outcome_unknown) is read, as the live views do.
+// A line still being written at the end of the active file is skipped.
+// The search stops with ctx's error when ctx ends, such as when the client
+// that asked has gone.
+func SearchLog(ctx context.Context, log *audit.AuditLog, start *Cursor, query Query, limit int, scan int64) (result Result, err error) {
+	h := &held{}
+	stop := func() {}
+	var missing []string
+	var unlisted bool
+	if err := log.Snapshot(func(s audit.Snapshot) (err error) {
+		unlisted = s.Unlisted != nil
+		h.files, missing, err = hold(s, start, scan)
+		h.listed = s.Files
+		if err == nil {
+			stop = s.OnPressure(h.release)
 		}
-		return head.ID, err
+		return err
+	}); err != nil {
+		return Result{}, err
 	}
-	var gone []string
-	for round := range maxListings {
-		before, err := id()
-		if err != nil {
-			return Result{}, err
-		}
-		files, missing, unlisted, err := list()
-		if err != nil {
-			return Result{}, err
-		}
-		result, err := Search(ctx, files, start, query, limit, scan)
-		scan -= result.Read
-		if ctx.Err() != nil {
-			// A damaged file is reported even when the client has gone.
-			return result, cmp.Or(err, ctx.Err())
-		}
-		after, readErr := id()
-		if readErr != nil {
-			return Result{}, readErr
-		}
-		if before != after || slices.ContainsFunc(result.Missing, func(name string) bool { return name != filepath.Base(active) }) {
-			if scan <= 0 {
-				return Result{}, errRotating
-			}
-			gone = append(gone, result.Missing...)
-			continue
-		}
-		if round > 0 && start != nil && result.Next != nil && start.First == result.Next.First && start.Offset == result.Next.Offset {
-			return Result{}, errRotating
-		}
-		for _, name := range gone {
-			listed := slices.ContainsFunc(files, func(path string) bool { return plainName(path) == plainName(name) })
-			if !listed && !slices.Contains(missing, plainName(name)) {
-				missing = append(missing, plainName(name))
-			}
-		}
-		result.Missing = append(missing, result.Missing...)
-		result.Unlisted = unlisted
+	defer func() {
+		stop()
+		err = errors.Join(err, h.err, closeFiles(h.files))
+	}()
+	result, err = search(ctx, h, start, query, limit, scan)
+	result.Missing, result.Unlisted = missing, unlisted
+	if err != nil || result.Next == nil {
 		return result, err
 	}
-	return Result{}, errRotating
+	result.Stale = h.renewed(log, &result)
+	return result, nil
 }

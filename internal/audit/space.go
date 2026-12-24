@@ -111,16 +111,16 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 	if a.currentHealth() != healthNoSpace {
 		return errAuditFailed
 	}
-	if a.needsNewline {
+	if a.repair != nil {
 		if err := a.flushStartup(); err != nil {
 			return err
 		}
 	}
 	mark := a.seq
 	buffer := a.encode(a.encoded[:0], 0, []*auditEntry{entry})
-	buffer, head := a.chain(buffer, a.head)
-	if err := a.persist(buffer); err != nil {
-		a.seq = mark
+	// The reserve for ordinary records stays: only its own was released.
+	keep := func() bool { return false }
+	if err := a.extend(buffer, mark, keep); err != nil {
 		if !spaceError(err) {
 			return a.failWrite(err, reasonSync)
 		}
@@ -129,7 +129,6 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 		}
 		return err
 	}
-	a.finishBatch(buffer, head)
 	return nil
 }
 

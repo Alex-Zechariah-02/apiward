@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
@@ -26,7 +27,7 @@ func TestRateOverrideKeepsCounters(t *testing.T) {
 		p := e.ProtectedPolicy()
 		p.Roles = append(p.Roles, policy.Role{ID: "TRIAL"})
 		p.Permits = append(p.Permits, policy.Permit{Role: "TRIAL", Operation: "read-a"})
-		p.Operations[0].Rate = storetest.Rate(4, 10) // read-a: 4 per 10 s per subject
+		gatewaytest.Operation(&p, "read-a").Rate = storetest.Rate(4, 10) // 4 per 10 s per subject
 		return p
 	}
 	e, clock := newRateEnv(t, ratePolicy, base)
@@ -154,7 +155,7 @@ func TestRateOverrideKeepsCounters(t *testing.T) {
 	events := e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "tpo.revoked") >= 2 })
 	refusals := 0
 	for _, ev := range events {
-		if ev["kind"] != "request.rejected" || ev["stage"] != "RATE" {
+		if ev["kind"] != audit.RequestRejected || ev["stage"] != "RATE" {
 			continue
 		}
 		refusals++

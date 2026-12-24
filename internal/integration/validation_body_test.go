@@ -90,7 +90,7 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 					if status != http.StatusRequestEntityTooLarge || id == "" {
 						t.Errorf("%s: status %d with request ID %q (%s), want 413 at INGRESS", name, status, id, reply)
 					}
-				} else if events := e.RequestEvents(id, 1); status != http.StatusRequestEntityTooLarge || len(events) != 1 || events[0]["kind"] != "request.rejected" ||
+				} else if events := e.RequestEvents(id, 1); status != http.StatusRequestEntityTooLarge || len(events) != 1 || events[0]["kind"] != audit.RequestRejected ||
 					events[0]["stage"] != stage || events[0]["status"] != float64(http.StatusRequestEntityTooLarge) || events[0]["error"] != "payload_too_large" ||
 					!gatewaytest.SameStages(events[0]["stages"], want) {
 					t.Errorf("%s: status %d (%s), events %v, want 413 at %s", name, status, reply, events, stage)

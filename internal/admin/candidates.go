@@ -13,7 +13,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -61,7 +60,7 @@ func (s *Server) handleCandidates(w http.ResponseWriter, r *http.Request, who ca
 	for _, record := range records {
 		items = append(items, view(record, nil))
 	}
-	pipeline.WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
+	WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
 }
 
 func (s *Server) handleCandidate(w http.ResponseWriter, r *http.Request, who caller) {
@@ -76,7 +75,7 @@ func (s *Server) handleCandidate(w http.ResponseWriter, r *http.Request, who cal
 	case !found:
 		adminError(w, http.StatusNotFound, "not_found", "")
 	default:
-		pipeline.WriteJSON(w, http.StatusOK, view(record, record.Document))
+		WriteJSON(w, http.StatusOK, view(record, record.Document))
 	}
 }
 
@@ -108,7 +107,7 @@ func (s *Server) handlePostCandidate(w http.ResponseWriter, r *http.Request, who
 	}
 	outcome, status := s.control.StageCandidate(r.Context(), t, body.Policy)
 	if status != http.StatusOK {
-		pipeline.WriteJSON(w, status, outcome)
+		WriteJSON(w, status, outcome)
 		return
 	}
 	// The candidate is committed: a failed or empty re-read (a newer draft
@@ -125,7 +124,7 @@ func (s *Server) handlePostCandidate(w http.ResponseWriter, r *http.Request, who
 		read := view(record, nil)
 		candidate = &read
 	}
-	pipeline.WriteJSON(w, http.StatusCreated, map[string]any{"receipt": outcome, "candidate": candidate})
+	WriteJSON(w, http.StatusCreated, map[string]any{"receipt": outcome, "candidate": candidate})
 }
 
 func (s *Server) handleWithdrawCandidate(w http.ResponseWriter, r *http.Request, who caller) {
@@ -142,7 +141,7 @@ func (s *Server) handleWithdrawCandidate(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	outcome, status := s.control.WithdrawCandidate(r.Context(), t, id)
-	pipeline.WriteJSON(w, status, outcome)
+	WriteJSON(w, status, outcome)
 }
 
 // handleEstablish confirms a deny-all candidate as the first base (genesis)
@@ -158,7 +157,7 @@ func (s *Server) handleEstablish(kind controller.BaseKind) adminHandler {
 			return
 		}
 		outcome, status := s.control.EstablishBase(r.Context(), kind, who.admin.Name, body.Candidate, body.Checksum)
-		pipeline.WriteJSON(w, status, outcome)
+		WriteJSON(w, status, outcome)
 	}
 }
 
@@ -256,7 +255,7 @@ func (s *Server) handleProvisional(w http.ResponseWriter, r *http.Request, who c
 	if g := s.control.Current(); g != nil && g.Revision() == a.Provisional {
 		view["generation"] = g.ID()
 	}
-	pipeline.WriteJSON(w, http.StatusOK, view)
+	WriteJSON(w, http.StatusOK, view)
 }
 
 // handleActivations lists every provisional base with its final disposition.
@@ -275,5 +274,5 @@ func (s *Server) handleActivations(w http.ResponseWriter, r *http.Request, who c
 		return
 	}
 	items, next := lookahead(rows, limit, func(a store.ActivationRecord) int64 { return a.Revision })
-	pipeline.WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
+	WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
 }

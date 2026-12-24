@@ -9,4 +9,4 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
-func TestMain(m *testing.M) { gatewaytest.Main(m, 20000, 23999) }
+func TestMain(m *testing.M) { gatewaytest.Main(m, gatewaytest.GatewayPorts) }

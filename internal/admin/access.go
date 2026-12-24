@@ -8,7 +8,6 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
@@ -107,10 +106,10 @@ func (s *Server) handleAccessCheck(w http.ResponseWriter, r *http.Request, who c
 		return found
 	})
 	if check.Operation != nil && decision.Operation != *check.Operation {
-		pipeline.WriteJSON(w, http.StatusBadRequest, mismatchAnswer(decision.Operation))
+		WriteJSON(w, http.StatusBadRequest, mismatchAnswer(decision.Operation))
 		return
 	}
-	pipeline.WriteJSON(w, http.StatusOK, newAccessAnswer(decision, g.ID(), check.Candidate))
+	WriteJSON(w, http.StatusOK, newAccessAnswer(decision, g.ID(), check.Candidate))
 }
 
 // mismatchAnswer is the bad_request body for a path that reaches another

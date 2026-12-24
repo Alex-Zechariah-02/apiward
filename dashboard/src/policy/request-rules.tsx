@@ -1,4 +1,5 @@
 import type { Operation } from '../shared/api'
+import type { SchemaKeyword } from '../shared/contract'
 import { TableScroll } from '../shared/ui'
 
 // An endpoint's body and header rules, stated in words.
@@ -25,21 +26,37 @@ function isSchema(value: unknown): value is Schema {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-// limitsText states a schema node's constraints in words. The gateway accepts
-// only these keywords, so nothing in a node goes unstated.
+// span words a lower and an upper limit, either of which may be missing.
+function span(min: unknown, max: unknown, unit: string): string {
+  if (min !== undefined && max !== undefined) return `${min} to ${max}${unit}`
+  if (min !== undefined) return `at least ${min}${unit}`
+  return max === undefined ? '' : `at most ${max}${unit}`
+}
+
+// limits says how the Constraints column states each keyword the gateway
+// accepts, in the column's order; null marks one stated elsewhere in the table.
+// A keyword the gateway gains does not compile here until it is stated.
+const limits: Record<SchemaKeyword, ((node: Schema) => string) | null> = {
+  type: null, // the Type column
+  properties: null, // a row for each member
+  required: null, // the Required column
+  items: null, // a row for the elements
+  enum: (node) => (Array.isArray(node.enum) ? `one of ${node.enum.map((v) => JSON.stringify(v)).join(', ')}` : ''),
+  minLength: (node) => span(node.minLength, node.maxLength, ' characters'),
+  maxLength: null, // with minLength
+  minimum: (node) => span(node.minimum, node.maximum, ''),
+  maximum: null, // with minimum
+  minItems: (node) => span(node.minItems, node.maxItems, ' items'),
+  maxItems: null, // with minItems
+  additionalProperties: (node) => (hasType(node, 'object') && node.additionalProperties === false ? 'no other members' : ''),
+}
+
+// limitsText states a schema node's constraints in words.
 function limitsText(node: Schema): string {
-  const limits: string[] = []
-  if (Array.isArray(node.enum)) limits.push(`one of ${node.enum.map((v) => JSON.stringify(v)).join(', ')}`)
-  const range = (min: unknown, max: unknown, unit: string) => {
-    if (min !== undefined && max !== undefined) limits.push(`${min} to ${max}${unit}`)
-    else if (min !== undefined) limits.push(`at least ${min}${unit}`)
-    else if (max !== undefined) limits.push(`at most ${max}${unit}`)
-  }
-  range(node.minLength, node.maxLength, ' characters')
-  range(node.minimum, node.maximum, '')
-  range(node.minItems, node.maxItems, ' items')
-  if (hasType(node, 'object') && node.additionalProperties === false) limits.push('no other members')
-  return limits.join('; ')
+  return Object.values(limits)
+    .map((state) => state?.(node))
+    .filter(Boolean)
+    .join('; ')
 }
 
 function typeText(node: Schema): string {
@@ -68,7 +85,7 @@ function rules(schema: unknown, place: Rule['place'], prefix = ''): Rule[] {
 
 // within lists what a member's own schema declares: its object members and,
 // when it may be an array, its elements, which may be arrays in turn.
-// No depth cap: the schema comes from the gateway, which refuses one nested more than 32 levels (policy.MaxSchemaDepth).
+// No depth cap: the gateway bounds a stored schema, and jsonProblem refuses a deeper typed one before the draft takes it.
 function within(node: Schema, place: Rule['place'], field: string): Rule[] {
   const list = rules(node, place, `${field}.`)
   if (hasType(node, 'array') && isSchema(node.items)) {

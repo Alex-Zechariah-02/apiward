@@ -5,15 +5,14 @@ package audit
 
 import "log/slog"
 
-// encode appends the pending rotation marker, the loss record for lost and
-// the events of batch to buffer, numbering each.
+// encode appends the pending rotation marker, the pending repair, the loss
+// record for lost and the events of batch to buffer, numbering each.
 func (a *AuditLog) encode(buffer []byte, lost uint64, batch []*auditEntry) []byte {
 	if a.marker != "" {
 		buffer = a.appendEvent(buffer, a.stamp(Event{Kind: KindRotated, File: a.marker}))
 	}
-	if a.needsNewline {
-		buffer = a.appendEvent(buffer, batch[0].event)
-		batch = batch[1:]
+	if a.repair != nil {
+		buffer = a.appendEvent(buffer, a.repair.event)
 	}
 	if lost > 0 {
 		buffer = a.appendEvent(buffer, a.stamp(Event{Kind: "audit.loss", Lost: lost}))

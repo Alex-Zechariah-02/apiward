@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
 
 // handleAdvice answers the configuration warnings and unused permissions for
@@ -49,7 +48,7 @@ func (s *Server) handleAdvice(w http.ResponseWriter, r *http.Request, who caller
 		warnings = append(warnings, monitor.HostTransport())
 		monitor.SortFindings(warnings)
 	}
-	pipeline.WriteJSON(w, http.StatusOK, map[string]any{
+	WriteJSON(w, http.StatusOK, map[string]any{
 		"rules":          monitor.AdviceRules,
 		"generation":     g.ID(),
 		"candidate":      candidate,
@@ -100,7 +99,7 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request, who caller
 		items = append(items, monitor.Finding{ID: alertCounters, Severity: monitor.SeverityMedium, Object: "rate_counters", Message: "Rate limit counters are nearly full. When they run out, requests that need a new counter are refused."})
 	}
 	monitor.SortFindings(items)
-	pipeline.WriteJSON(w, http.StatusOK, map[string]any{"rules": monitor.AdviceRules, "evaluated_at": now.UTC(), "alerts": items})
+	WriteJSON(w, http.StatusOK, map[string]any{"rules": monitor.AdviceRules, "evaluated_at": now.UTC(), "alerts": items})
 }
 
 // writeRate is the active audit file's recent write rate in bytes per second,

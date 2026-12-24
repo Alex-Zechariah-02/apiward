@@ -42,7 +42,7 @@ func (a *AuditLog) run() {
 				if e, ok := a.checkpoint(a.head); ok {
 					stop = append(stop, &auditEntry{event: e})
 				}
-				stop = append(stop, &auditEntry{event: a.stamp(Event{Kind: closedKind})})
+				stop = append(stop, &auditEntry{event: a.stamp(Event{Kind: KindClosed})})
 				a.fileErr = a.write(stop, internalBatch)
 				if a.file != nil {
 					a.fileErr = errors.Join(a.fileErr, a.closeFile())
@@ -93,6 +93,12 @@ func (a *AuditLog) take(batch []*auditEntry, entry *auditEntry) []*auditEntry {
 	return append(batch, entry)
 }
 
+// refusal reports whether err refused a batch that the log may take later:
+// write has then counted its events that nobody waits for as lost.
+func refusal(err error) bool {
+	return errors.Is(err, errStorageFull) || errors.Is(err, errNoSpace) || errors.Is(err, errDown)
+}
+
 // settle counts a written batch and acknowledges its waiting entries with
 // err. A batch refused for want of room (files or space) is no longer
 // accepted, as at a full queue; write counted those nobody waits for as lost.
@@ -100,7 +106,7 @@ func (a *AuditLog) settle(batch []*auditEntry, err error) {
 	switch {
 	case err == nil:
 		a.written.Add(uint64(len(batch)))
-	case errors.Is(err, errStorageFull), errors.Is(err, errNoSpace), errors.Is(err, errDown):
+	case refusal(err):
 		a.accepted.Add(-uint64(len(batch)))
 	}
 	for _, entry := range batch {
@@ -157,7 +163,7 @@ func (a *AuditLog) writeSummary() {
 	}
 	summary := []*auditEntry{{event: a.stamp(e)}}
 	err := a.write(summary, countedBatch)
-	if err != nil && !errors.Is(err, errStorageFull) && !errors.Is(err, errNoSpace) && !errors.Is(err, errDown) {
+	if err != nil && !refusal(err) {
 		a.lost.Add(unacknowledged(summary))
 	}
 }
@@ -229,11 +235,13 @@ func unacknowledged(batch []*auditEntry) uint64 {
 		if entry.done != nil {
 			continue
 		}
-		counted := uint64(0)
-		for _, count := range entry.event.Counts {
-			counted += count
+		if entry.event.Kind != summaryKind {
+			n++
+			continue
 		}
-		n += max(counted, 1)
+		for _, count := range entry.event.Counts {
+			n += count
+		}
 	}
 	return n
 }

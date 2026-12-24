@@ -10,8 +10,9 @@ import (
 // inventoryVersion identifies the inventory seed data and business rules.
 const inventoryVersion = "inventory-v1"
 
-// A small bound keeps the fixture rule easy to state in a test.
-const maxStockAdjustment = 100
+// MaxAdjustment is the largest stock change of one request, either way. A
+// small bound keeps the fixture rule easy to state in a test.
+const MaxAdjustment = 100
 
 type item struct {
 	ID    string `json:"id"`
@@ -78,7 +79,7 @@ func (d *inventory) adjustStock(id string, r *http.Request, body []byte) result 
 	if found == nil {
 		return result{status: http.StatusNotFound, body: errorBody("item_not_found")}
 	}
-	if request.Delta == 0 || request.Delta < -maxStockAdjustment || request.Delta > maxStockAdjustment {
+	if request.Delta == 0 || request.Delta < -MaxAdjustment || request.Delta > MaxAdjustment {
 		return result{status: http.StatusUnprocessableEntity, body: errorBody("invalid_delta")}
 	}
 	if found.Stock+request.Delta < 0 {

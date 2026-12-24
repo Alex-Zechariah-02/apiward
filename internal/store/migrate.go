@@ -177,7 +177,7 @@ func (s *DB) Migrate(ctx context.Context, from int, t TransitionRecord, now time
 	if err := insertCommitted(ctx, tx, t, now); err != nil {
 		return err
 	}
-	fault.CrashPoint("migrate-before-commit")
+	fault.CrashPoint("migrate-" + fault.BeforeCommit)
 	if err := tx.Commit(); err != nil {
 		return err
 	}

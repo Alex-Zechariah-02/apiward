@@ -19,7 +19,6 @@ import {
   add,
   boxKey,
   changes,
-  copy,
   fieldBox,
   findBox,
   localIssues,
@@ -183,7 +182,7 @@ export function Designer({
   const elsewhere = outstanding && save && ready(save) ? outstanding : undefined
   useEffect(() => {
     if (!elsewhere || !draft) return
-    step({ kind: 'watch', request: elsewhere.request, document: copy(draft.document) })
+    step({ kind: 'watch', request: elsewhere.request, document: structuredClone(draft.document) })
   }, [elsewhere, draft, step])
   // learned is a draft change that a save of this same draft on its base stored after its answer was lost, found by
   // History or a resend while the Policy page was closed, its outcome perhaps dismissed since: the draft counts as
@@ -194,7 +193,7 @@ export function Designer({
       : undefined
   useEffect(() => {
     if (!learned || !draft) return
-    step({ kind: 'learn', document: copy(draft.document), id: learned.candidate })
+    step({ kind: 'learn', document: structuredClone(draft.document), id: learned.candidate })
   }, [learned, draft, step])
   // saved: the draft differs from the active version but is exactly what a draft change that stands holds.
   const saved = dirty && stored !== undefined && !savedGone
@@ -261,8 +260,8 @@ export function Designer({
     if (!draft && current?.document) {
       const etag = policy.reply?.kind === 'ok' ? policy.reply.etag : null
       setDraft({
-        document: copy(current.document),
-        base: copy(current.document),
+        document: structuredClone(current.document),
+        base: structuredClone(current.document),
         // The ETag "r<n>" names the version the draft is based on; the version's own id is the same number.
         baseRevision: Number(etag?.match(/^"r(\d+)"$/)?.[1] ?? current.id),
         save: { state: 'idle', stored: [] },
@@ -289,7 +288,7 @@ export function Designer({
     if (!draft || !current?.document || draft.baseRevision === current.id || unapplied || buffered) return
     const document = canonical(draft.document)
     if (document === canonical(draft.base) || document === canonical(current.document)) {
-      setDraft({ document: copy(current.document), base: copy(current.document), baseRevision: current.id, save: { state: 'idle', stored: [] } })
+      setDraft({ document: structuredClone(current.document), base: structuredClone(current.document), baseRevision: current.id, save: { state: 'idle', stored: [] } })
     }
   }, [draft, current, setDraft, unapplied, buffered])
   useEffect(() => {
@@ -494,7 +493,7 @@ export function Designer({
   function adopt() {
     if (!elsewhere || !draft) return
     const request = elsewhere.request
-    const document = copy(draft.document)
+    const document = structuredClone(draft.document)
     begin(document, request.key ?? '')
     void mutation.run(request).then((reply) => {
       if (reply?.kind === 'unknown') lost(request, document, reply.code)

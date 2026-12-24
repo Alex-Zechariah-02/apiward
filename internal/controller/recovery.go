@@ -77,7 +77,9 @@ func (c *Controller) reconcile(now time.Time) {
 }
 
 // reconcileAudit restores missing outcome records and their receipts from
-// the database's authoritative disposition.
+// the database's authoritative disposition. An outcome that an archived file
+// may hold while the archive folder is away stays pending, so it is never
+// recorded twice.
 func (c *Controller) reconcileAudit(ctx context.Context, now time.Time) error {
 	ids, err := c.store.Unaudited(ctx)
 	if err != nil {
@@ -93,9 +95,9 @@ func (c *Controller) reconcileAudit(ctx context.Context, now time.Time) error {
 		if !found {
 			return fmt.Errorf("transition %s is listed as unaudited but not stored", id)
 		}
-		match := audit.TransitionMatch{Kind: outcomeKind(t)}
+		match := audit.TransitionMatch{Kind: outcomeKind(t), Since: t.Committed}
 		if t.Outcome == store.OutcomeRejected {
-			match = audit.TransitionMatch{Kind: rejectionKind(t.Kind), Reason: t.Reason}
+			match.Kind, match.Reason = rejectionKind(t.Kind), t.Reason
 		}
 		wanted[id] = match
 		records = append(records, t)
@@ -105,10 +107,15 @@ func (c *Controller) reconcileAudit(ctx context.Context, now time.Time) error {
 		return err
 	}
 	for _, t := range records {
-		if !found[t.ID] {
+		switch found[t.ID] {
+		case audit.TraceUnknown:
+			c.logger.Warn("the archive folder that may hold this outcome lists no files; the outcome stays pending until a start with the archive back", "transition", t.ID)
+			continue
+		case audit.TraceAbsent:
 			if err := c.backfillAudit(ctx, t); err != nil {
 				return err
 			}
+		case audit.TraceFound:
 		}
 		if err := c.store.MarkAudited(ctx, t.ID, now); err != nil {
 			return err

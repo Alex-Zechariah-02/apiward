@@ -78,13 +78,20 @@ func (q *request) fail(stage int, reason string) {
 // refuse records the stage result and the refusal, then answers with code.
 func (q *request) refuse(stage int, result string, status int, code, recorded string) {
 	q.settle(stage, result, status, recorded)
-	if budgetedRefusal(stage, status) {
+	q.record(budgetedRefusal(stage, status))
+	q.answer(status, code)
+}
+
+// record writes the request's outcome, from the client address's refusal
+// budget when budgeted, and shows it to monitoring at the record's own time.
+func (q *request) record(budgeted bool) {
+	if budgeted {
 		q.event.Time = q.audit.RecordRefusal(q.event)
 	} else {
 		q.event.Time = q.audit.Record(q.event)
 	}
 	q.outcome = outcomeRecorded
-	q.answer(status, code)
+	q.observations.Record(q.event)
 }
 
 func budgetedRefusal(stage, status int) bool {
@@ -110,12 +117,13 @@ func (q *request) summarise(reason string, status int, code compile.Code) {
 	q.audit.Summarise(reason, q.event.ClientAddress)
 	q.event.Time = time.Now().UTC()
 	q.outcome = outcomeRecorded
+	q.observations.Record(q.event)
 	q.answer(status, code.String())
 }
 
 // settle completes the event of a refused request.
 func (q *request) settle(stage int, result string, status int, recorded string) {
-	q.event.Kind, q.event.Stage, q.event.Decision = audit.RequestRejected, audit.StageName(stage), "reject"
+	q.event.Kind, q.event.Stage, q.event.Decision = audit.RequestRejected, audit.StageName(stage), audit.DecisionReject
 	q.event.Stages[stage] = result
 	q.event.Status, q.event.Error = status, recorded
 	q.event.DurationMS = q.elapsed()
@@ -127,9 +135,8 @@ func (q *request) settle(stage int, result string, status int, recorded string) 
 // and nginx reads on while lingering_close lasts.
 const lingerTime = 500 * time.Millisecond
 
-// answer reports a refused request to monitoring and writes its error.
+// answer writes a refused request's error.
 func (q *request) answer(status int, code string) {
-	q.observations.Record(q.event)
 	if q.unread == nil {
 		writeError(q.w, status, code, q.event.RequestID)
 		return
@@ -171,16 +178,14 @@ func (q *request) forwarded(status int, decision string, code compile.Code) {
 	q.event.Kind, q.event.Stage = audit.RequestForwarded, audit.StageName(audit.StageForward)
 	q.event.Decision, q.event.Status, q.event.Error = decision, status, code.String()
 	q.event.DurationMS = q.elapsed()
-	q.event.Time = q.audit.Record(q.event)
-	q.outcome = outcomeRecorded
-	q.observations.Record(q.event)
+	q.record(false)
 }
 
 // answerPreflight records and answers a CORS preflight: 204, with whatever
 // CORS headers the caller set. It is never forwarded.
 func (q *request) answerPreflight(allowed bool) {
 	if !allowed {
-		q.answered("refused", compile.CodeCORS, audit.StageReject)
+		q.answered(audit.DecisionRefused, compile.CodeCORS, audit.StageReject)
 		return
 	}
 	q.answered(audit.DecisionAllowed, compile.CodePreflight, audit.StagePass)
@@ -191,16 +196,10 @@ func (q *request) answerPreflight(allowed bool) {
 // one whose Max-Forwards is 0. It is never forwarded. A refused preflight
 // takes its record from the client address's refusal budget.
 func (q *request) answered(decision string, code compile.Code, result string) {
-	q.event.Kind, q.event.Stage, q.event.Status = "request.preflight", audit.StageName(audit.StageRoute), http.StatusNoContent
+	q.event.Kind, q.event.Stage, q.event.Status = audit.RequestPreflight, audit.StageName(audit.StageRoute), http.StatusNoContent
 	q.event.Decision, q.event.Error, q.event.Stages[audit.StageRoute] = decision, code.String(), result
 	q.event.DurationMS = q.elapsed()
-	if result == audit.StageReject {
-		q.event.Time = q.audit.RecordRefusal(q.event)
-	} else {
-		q.event.Time = q.audit.Record(q.event)
-	}
-	q.outcome = outcomeRecorded
-	q.observations.Record(q.event)
+	q.record(result == audit.StageReject)
 	q.w.WriteHeader(http.StatusNoContent)
 }
 
@@ -226,7 +225,6 @@ func (q *request) recoverPanic() {
 	q.event.Kind, q.event.Decision = audit.RequestRejected, audit.DecisionFailed
 	q.event.Status, q.event.Error, q.event.Reason = http.StatusInternalServerError, compile.CodeInternal.String(), compile.CodeInternal.String()
 	q.event.DurationMS = q.elapsed()
-	q.event.Time = q.audit.Record(q.event)
-	q.observations.Record(q.event)
+	q.record(false)
 	writeError(q.w, http.StatusInternalServerError, compile.CodeInternal.String(), q.event.RequestID)
 }

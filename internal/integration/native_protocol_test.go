@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
@@ -237,8 +238,8 @@ func TestNativeResponseStallAndCancellation(t *testing.T) {
 	}
 	id := e.A.Receipts()[0].RequestID
 	if outcome := gatewaytest.FindEvent(e.EventsWhen(func(events []map[string]any) bool {
-		return gatewaytest.FindEvent(events, "request.forwarded", id) != nil
-	}), "request.forwarded", id); outcome == nil || outcome["error"] != "upstream_incomplete" {
+		return gatewaytest.FindEvent(events, audit.RequestForwarded, id) != nil
+	}), audit.RequestForwarded, id); outcome == nil || outcome["error"] != "upstream_incomplete" {
 		t.Fatalf("stall outcome %v", outcome)
 	}
 
@@ -261,8 +262,8 @@ func TestNativeResponseStallAndCancellation(t *testing.T) {
 	}
 	id = e.B.Receipts()[0].RequestID
 	outcome := gatewaytest.FindEvent(e.EventsWhen(func(events []map[string]any) bool {
-		return gatewaytest.FindEvent(events, "request.forwarded", id) != nil
-	}), "request.forwarded", id)
+		return gatewaytest.FindEvent(events, audit.RequestForwarded, id) != nil
+	}), audit.RequestForwarded, id)
 	if outcome == nil || outcome["reason"] != "client_cancelled" || outcome["decision"] != "upstream_failure" {
 		t.Fatalf("cancellation outcome %v", outcome)
 	}

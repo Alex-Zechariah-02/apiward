@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
@@ -151,7 +152,7 @@ func TestRestoreSurvivesCrash(t *testing.T) {
 					if !ok {
 						t.Fatalf("transition is %T, want string", value)
 					}
-					return ev["kind"] == "transition.committed" && ev["reason"] == "reconciled" && strings.HasPrefix(id, "operator:restore:")
+					return ev["kind"] == audit.TransitionCommitted && ev["reason"] == "reconciled" && strings.HasPrefix(id, "operator:restore:")
 				}
 				events := e.EventsWhen(func(events []map[string]any) bool {
 					return gatewaytest.CountKind(events, "controller.unavailable") > 0 && slices.ContainsFunc(events, restore)
@@ -212,7 +213,7 @@ func TestRestoreReceiptRecordedOnce(t *testing.T) {
 	e.Stop()
 	var outcomes []any
 	for _, ev := range events {
-		if ev["transition"] == id && ev["kind"] != "transition.intent" {
+		if ev["transition"] == id && ev["kind"] != audit.TransitionIntent {
 			outcomes = append(outcomes, ev)
 		}
 	}

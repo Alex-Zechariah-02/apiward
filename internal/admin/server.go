@@ -208,7 +208,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if state == "unavailable" {
 		status = http.StatusServiceUnavailable
 	}
-	pipeline.WriteJSON(w, status, map[string]string{"state": state})
+	WriteJSON(w, status, map[string]string{"state": state})
 }
 
 // policyBody bounds a request body that carries a whole policy.

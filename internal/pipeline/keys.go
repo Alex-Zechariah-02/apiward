@@ -228,33 +228,31 @@ func (v *Verifier) Issuer() string { return v.issuer }
 
 func (v *Verifier) Audience() string { return v.audience }
 
-// Count returns the tokens the key verified since the gateway started.
-func (u *KeyUse) Count() uint64 {
-	if u == nil {
-		return 0
-	}
-	return u.verified.Load()
-}
-
-// last returns when the key last verified a token, in Unix nanoseconds; zero
-// means never. verify stores the time before the count, so a time is
-// reported only with a count: a reader never sees one without the other.
-func (u *KeyUse) Last() int64 {
+// Read returns how many tokens the key verified since the gateway started and
+// when it last did, in Unix nanoseconds: both zero before the first. record
+// stores the time before the count, and Read loads the count first, so a count
+// always comes with a time.
+func (u *KeyUse) Read() (count uint64, last int64) {
 	// A key ID the verifier does not hold has no use.
-	if u == nil || u.verified.Load() == 0 {
-		return 0
+	if u == nil {
+		return 0, 0
 	}
-	return u.lastNano.Load()
+	count = u.verified.Load()
+	if count == 0 {
+		return 0, 0
+	}
+	return count, u.lastNano.Load()
 }
 
-// seen records a verification at nano, keeping the latest time when
+// record counts a verification at nano and keeps the latest time when
 // verifications finish out of order. A retry happens only when another
 // verification stored a time meanwhile.
-func (u *KeyUse) seen(nano int64) {
+func (u *KeyUse) record(nano int64) {
 	for {
 		last := u.lastNano.Load()
 		if nano <= last || u.lastNano.CompareAndSwap(last, nano) {
-			return
+			break
 		}
 	}
+	u.verified.Add(1)
 }

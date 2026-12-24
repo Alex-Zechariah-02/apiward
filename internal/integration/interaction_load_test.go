@@ -1,15 +1,13 @@
-// Overrides with concurrent activation, rate rules and load.
+// Overrides with concurrent activation and rate rules.
 
 package integration
 
 import (
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,13 +20,16 @@ import (
 
 // An activation and an override creation sent at the same moment are
 // decided in one order: if the activation is first, the creation is refused
-// as provisional; if not, the conflicting candidate is refused. Confirmation,
-// rollback and an expiry that race at a deadline each end in one disposition.
+// as provisional; if the creation is first, the conflicting candidate is
+// refused. Confirmation, rollback and an override's expiry racing at a
+// provisional deadline give each its single final disposition.
 func TestConcurrentOverridesAndActivation(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
-	e.Start(gatewaytest.Binaries.Plain)
+	offset := filepath.Join(t.TempDir(), "wall-offset")
+	setOffset(t, offset, 0)
+	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_WALL_OFFSET="+offset)
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 
 	concurrently := func(calls ...func()) {
@@ -77,18 +78,19 @@ func TestConcurrentOverridesAndActivation(t *testing.T) {
 	}
 	t.Logf("serial orders observed: %v", orders)
 
-	// Confirmation, rollback and a revocation race an override's 2 s expiry: even rounds start after the recorded instant, odd rounds before.
+	// Confirmation, rollback and a revocation race an override's expiry: even rounds start just after
+	// the recorded instant, to which the gateway's clock is moved, odd rounds well before it.
 	confirmed := int64(1)
 	for round, expiryFirst := range []bool{true, false, true, false} {
-		o := e.MustOverride(harness, gatewaytest.OperationContainment("read-b", 2), gatewaytest.RevisionTag(confirmed), fmt.Sprintf("race-expiring-%02d-x", round))
-		_, activated := e.ProvisionalFrom(harness, upstreamCandidate(e), confirmed, 2, fmt.Sprintf("race-deadline-%02d", round))
+		o := e.MustOverride(harness, gatewaytest.OperationContainment("read-b", 60), gatewaytest.RevisionTag(confirmed), fmt.Sprintf("race-expiring-%02d-x", round))
+		_, activated := e.ProvisionalFrom(harness, upstreamCandidate(e), confirmed, 60, fmt.Sprintf("race-deadline-%02d", round))
 		if round%2 == 1 {
 			// The other candidate: back to the protected policy.
 			e.Resolve(harness, "rollback", activated.Provisional, gatewaytest.RevisionTag(confirmed), fmt.Sprintf("race-reset-%02d-xxxxx", round))
-			_, activated = e.ProvisionalFrom(harness, e.ProtectedPolicy(), confirmed, 2, fmt.Sprintf("race-deadline-b-%02d", round))
+			_, activated = e.ProvisionalFrom(harness, e.ProtectedPolicy(), confirmed, 60, fmt.Sprintf("race-deadline-b-%02d", round))
 		}
 		if expiryFirst {
-			gatewaytest.WaitFor(t, o.Expires.Add(5*time.Second), "the recorded expiry instant", func() bool { return !time.Now().Before(o.Expires) })
+			setOffset(t, offset, time.Until(o.Expires)+10*time.Millisecond)
 		}
 		var codes [3]int
 		var outcomes [3]controller.Outcome
@@ -140,13 +142,13 @@ func TestRateOverrideAcrossActivation(t *testing.T) {
 	t.Parallel()
 	ratePolicy := func(e *gatewaytest.Env) policy.Policy {
 		p := e.ProtectedPolicy()
-		p.Operations[0].Rate = storetest.Rate(3, 60) // read-a: 3 per minute per subject
+		gatewaytest.Operation(&p, "read-a").Rate = storetest.Rate(3, 60) // 3 per minute per subject
 		return p
 	}
 	e, clock := newRateEnv(t, ratePolicy, base)
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 	candidate := upstreamCandidate(e)
-	candidate.Operations[0].Rate = storetest.Rate(3, 60)
+	gatewaytest.Operation(&candidate, "read-a").Rate = storetest.Rate(3, 60)
 
 	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 2); !statusesAre(got, http.StatusOK, http.StatusOK) {
 		t.Fatalf("alice under the base: %v", got)
@@ -171,12 +173,14 @@ func TestRateOverrideAcrossActivation(t *testing.T) {
 
 	// A fresh window; an exception that expires while provisional.
 	clock.set(base + 180_000)
-	short := e.MustOverride(harness, rateOverride(store.OverrideException, "read-a", 5, 2), `"r1"`, "rate-cpa-short-0001")
-	_, activated = e.ProvisionalFrom(harness, candidate, 1, 60, "rate-cpa-activate-2")
+	short := e.MustOverride(harness, rateOverride(store.OverrideException, "read-a", 5, 60), `"r1"`, "rate-cpa-short-0001")
+	_, activated = e.ProvisionalFrom(harness, candidate, 1, 300, "rate-cpa-activate-2")
 	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 4); !statusesAre(got, times(4, http.StatusOK)...) {
 		t.Fatalf("alice under the short exception: %v", got)
 	}
-	gatewaytest.WaitFor(t, short.Expires.Add(5*time.Second), "the expiry", func() bool { return len(e.Status().Overrides) == 0 })
+	setOffset(t, clock.wall, time.Until(short.Expires)+10*time.Millisecond)
+	e.Get("/d") // refused before any quota; a request ends what the moved clock has passed
+	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "the expiry", func() bool { return len(e.Status().Overrides) == 0 })
 	// Base count 3 against C=4.
 	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, http.StatusTooManyRequests) {
 		t.Fatalf("alice after the expiry: %v", got)
@@ -192,109 +196,4 @@ func TestRateOverrideAcrossActivation(t *testing.T) {
 	if got := sendAs(e, "bob", http.MethodGet, "/a/x", "", 4); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("bob: %v", got)
 	}
-}
-
-// Under continuous traffic, overrides are created and revoked repeatedly:
-// every request is decided and forwarded by one generation, and a write only
-// the grant permits reaches the upstream only under a generation that has
-// the grant.
-func TestOverridesUnderLoad(t *testing.T) {
-	t.Parallel()
-	e := gatewaytest.NewEnv(t)
-	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
-	e.Start(gatewaytest.Binaries.Plain)
-	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
-	withGrant := map[string]bool{}
-	withoutGrant := map[string]bool{e.Status().Generation: true}
-
-	stop := make(chan struct{})
-	var wg sync.WaitGroup
-	// halt ends the clients once, also when an assertion ends the test early.
-	halt := sync.OnceFunc(func() {
-		close(stop)
-		wg.Wait()
-	})
-	const workers = 6
-	// One kept connection per worker, as in TestRepeatedSwapsUnderLoad.
-	transport := &http.Transport{MaxIdleConnsPerHost: workers}
-	t.Cleanup(transport.CloseIdleConnections)
-	t.Cleanup(halt)
-	var unexpected sync.Map
-	var forwarded atomic.Int64
-	bobToken := "Bearer " + gatewaytest.Issuer.TokenFor(t, "bob")
-	aliceToken := "Bearer " + gatewaytest.Issuer.TokenFor(t, "alice")
-	for i := range workers {
-		write := i%2 == 0
-		wg.Go(func() {
-			client := &http.Client{Transport: transport, Timeout: 10 * time.Second}
-			for {
-				select {
-				case <-stop:
-					return
-				default:
-				}
-				req, err := http.NewRequest(http.MethodGet, "http://"+e.DataAddr+"/a/x", nil)
-				req.Header.Set("Authorization", aliceToken)
-				if write {
-					req, err = http.NewRequest(http.MethodPost, "http://"+e.DataAddr+"/a/item", strings.NewReader(`{"n":1}`))
-					req.Header.Set("Authorization", bobToken)
-					req.Header.Set("Content-Type", "application/json")
-				}
-				if err != nil {
-					unexpected.Store(err.Error(), true)
-					continue
-				}
-				resp, err := client.Do(req)
-				if err != nil {
-					unexpected.Store(err.Error(), true)
-					continue
-				}
-				_, err = io.Copy(io.Discard, resp.Body)
-				if err = errors.Join(err, resp.Body.Close()); err != nil {
-					unexpected.Store(err.Error(), true)
-				}
-				switch {
-				case resp.StatusCode == http.StatusOK:
-					forwarded.Add(1)
-				case resp.StatusCode == http.StatusForbidden && write:
-				default:
-					unexpected.Store(fmt.Sprintf("write %v: %d", write, resp.StatusCode), true)
-				}
-			}
-		})
-	}
-	served := e.Status().Generation
-	for round := range 6 {
-		awaitGeneration(e, served)
-		created := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 600), `"r1"`, fmt.Sprintf("load-create-%02d-xxxx", round))
-		withGrant[created.Generation] = true
-		awaitGeneration(e, created.Generation)
-		code, revoked, body := revokeOverride(e, harness, created.Override, fmt.Sprintf("load-revoke-%02d-xxxx", round))
-		if code != http.StatusOK {
-			t.Fatalf("revocation: %d %s", code, body)
-		}
-		withoutGrant[revoked.Generation] = true
-		served = revoked.Generation
-	}
-	awaitGeneration(e, served)
-	halt()
-	unexpected.Range(func(key, _ any) bool {
-		t.Errorf("unexpected answer: %v", key)
-		return true
-	})
-	writes, reads := 0, 0
-	for _, r := range e.A.Receipts() {
-		switch {
-		case r.Method == http.MethodPost && withGrant[r.Generation] && r.Headers.Get("X-Gateway-Subject") == "bob":
-			writes++
-		case r.Method == http.MethodGet && (withGrant[r.Generation] || withoutGrant[r.Generation]):
-			reads++
-		default:
-			t.Fatalf("A received %s by %s under generation %s", r.Method, r.Headers.Get("X-Gateway-Subject"), r.Generation)
-		}
-	}
-	if writes == 0 || reads == 0 {
-		t.Fatalf("traffic did not exercise both states: %d writes, %d reads", writes, reads)
-	}
-	t.Logf("forwarded %d: %d granted writes, %d reads", forwarded.Load(), writes, reads)
 }

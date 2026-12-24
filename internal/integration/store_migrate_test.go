@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
@@ -41,7 +42,7 @@ func TestMigrateFromVersionOne(t *testing.T) {
 	schema := `SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name`
 	beforeSchema := gatewaytest.QueryRows(t, e.Database, schema)
 	transitions := gatewaytest.QueryInt(t, e.Database, `SELECT COUNT(*) FROM transition`)
-	if out, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=migrate-before-commit"}, "migrate"); code != fault.ExitCode {
+	if out, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=migrate-" + fault.BeforeCommit}, "migrate"); code != fault.ExitCode {
 		t.Fatalf("interrupted migrate exited %d: %s", code, out)
 	}
 	if n := gatewaytest.QueryInt(t, e.Database, `PRAGMA user_version`); n != 1 {
@@ -79,8 +80,10 @@ func TestMigrateFromVersionOne(t *testing.T) {
 	if code, _, body := e.Resolve(harness, "rollback", 2, `"r1"`, "after-migration-rollback"); code != http.StatusOK {
 		t.Fatalf("rollback after migration: %d %s", code, body)
 	}
-	events := e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "transition.committed") > 0 })
-	if findTransition(events, "transition.committed", queryLatestMigration(t, e)) == nil {
+	events := e.EventsWhen(func(events []map[string]any) bool {
+		return gatewaytest.CountKind(events, audit.TransitionCommitted) > 0
+	})
+	if findTransition(events, audit.TransitionCommitted, queryLatestMigration(t, e)) == nil {
 		t.Fatal("no committed migration event")
 	}
 

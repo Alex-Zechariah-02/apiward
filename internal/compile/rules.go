@@ -4,6 +4,7 @@ package compile
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,11 @@ const (
 	ForwardedForHeader = "X-Forwarded-For"
 )
 
+// RateKeys lists what a rate rule may count requests by.
+func RateKeys() []string {
+	return []string{RateKeySubject, RateKeyAddress}
+}
+
 // RateCountValid reports whether count is inside the accepted rate count range.
 func RateCountValid(count int64) bool {
 	return count >= 1 && count <= MaxRateCount
@@ -52,7 +58,7 @@ func CompileRate(rule policy.RateRule, field string) (*RateRule, error) {
 	if rule.Algorithm != RateAlgorithm {
 		return nil, policy.Invalid(policy.CodeUnsupported, "%s.algorithm", field)
 	}
-	if rule.Key != RateKeySubject && rule.Key != RateKeyAddress {
+	if !slices.Contains(RateKeys(), rule.Key) {
 		return nil, policy.Invalid(policy.CodeUnsupported, "%s.key", field)
 	}
 	if !RateCountValid(rule.Count) {

@@ -98,7 +98,7 @@ func TestRollbackRestoresConfirmedBase(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	base := e.ProtectedPolicy()
-	base.Operations[0].Rate = storetest.Rate(3, 60) // read-a: three per minute per subject
+	gatewaytest.Operation(&base, "read-a").Rate = storetest.Rate(3, 60) // three per minute per subject
 	gatewaytest.Seed(t, e.Database, base, gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
@@ -113,7 +113,7 @@ func TestRollbackRestoresConfirmedBase(t *testing.T) {
 	}
 
 	candidate := e.CpaCandidate()
-	candidate.Operations[0].Rate = storetest.Rate(5, 60) // the candidate allows five
+	gatewaytest.Operation(&candidate, "read-a").Rate = storetest.Rate(5, 60) // the candidate allows five
 	_, activated := e.ProvisionalFrom(harness, candidate, 1, 60, "rollback-path-01")
 	// Under the provisional rule two of five are used: three more.
 	for i := range 4 {

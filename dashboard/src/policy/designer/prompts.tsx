@@ -4,10 +4,11 @@ import { useState, type Dispatch, type SetStateAction } from 'react'
 import { canonical } from '../../shared/diff'
 import type { MutationRequest, Policy, Revision } from '../../shared/api'
 import type { Mutation } from '../../shared/hooks'
-import { changes, copy, remove, splitKey, type BoxKey, type DesignerDraft } from './model'
+import { changes, remove, splitKey, type BoxKey, type DesignerDraft } from './model'
 import { Confirm } from '../../shared/dialogs'
 import { candidateSaveRequest } from '../candidates'
 import type { Staged } from '../../shared/api'
+import { usualKey } from '../../shared/rate'
 import { controlWords } from '../../shared/checks'
 
 // SaveDialog confirms saving the draft as a draft change, listing what it changes.
@@ -34,7 +35,7 @@ export function SaveDialog(props: {
         setStageConfirm(false)
         if (!canStage) return
         const request = candidateSaveRequest(JSON.stringify(draft.document), `"r${draft.baseRevision}"`)
-        const document = copy(draft.document)
+        const document = structuredClone(draft.document)
         onSubmit(document, request.key ?? '')
         // The note said nothing was saved yet; the save's own answer replaces it.
         setTemplateNote('')
@@ -82,12 +83,12 @@ export function PublicDialog(props: {
         confirmLabel="Make Public"
         onCancel={() => setAsked(null)}
         onConfirm={() => {
-          const next = copy(policy)
+          const next = structuredClone(policy)
           const target = next.operations.find((entry) => entry.id === id)
           if (!target) return
           target.auth = 'none'
           // A public operation keeps its limit, counted per client address.
-          if (target.rate) target.rate.key = 'client_address'
+          if (target.rate) target.rate.key = usualKey('none')
           next.permits = next.permits.filter((permit) => permit.operation !== id)
           onChange(next)
           setAsked(null)
@@ -127,7 +128,7 @@ export function DiscardDialog(props: {
       onConfirm={() => {
         setDiscardConfirm(false)
         if (!confirmed) return
-        setDraft({ document: copy(confirmed), base: copy(confirmed), baseRevision: current.id, save: { state: 'idle', stored: [] } })
+        setDraft({ document: structuredClone(confirmed), base: structuredClone(confirmed), baseRevision: current.id, save: { state: 'idle', stored: [] } })
         setJson(JSON.stringify(confirmed, null, 2))
         setJsonError('')
         dropBuffers()

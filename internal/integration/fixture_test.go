@@ -13,7 +13,7 @@ import (
 
 func resetFixture(f *gatewaytest.FixtureProcess) fixture.State {
 	f.T.Helper()
-	return f.DecodeState(f.Call(http.MethodPost, "/reset", f.Secret))
+	return f.DecodeState(f.Call(http.MethodPost, fixture.ResetPath, f.Secret))
 }
 
 // newFixtureEnv starts the three fixtures and a gateway serving

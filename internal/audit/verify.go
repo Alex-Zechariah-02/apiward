@@ -26,9 +26,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
-// VerifyUsage is the synopsis of the command that runs VerifyChain.
-const VerifyUsage = "apiward audit verify --jwks <key set file> <audit file>... (oldest first; rotated files sort by name)"
-
 // ChainReport is what VerifyChain found.
 type ChainReport struct {
 	Records     int      `json:"records"`

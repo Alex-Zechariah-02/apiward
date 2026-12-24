@@ -73,38 +73,23 @@ type Storage struct {
 	Reserve      int64
 }
 
-type auditConfig struct {
-	reservePause time.Duration
-	opener       func(string, int, os.FileMode) (*os.File, error)
-}
-
-type auditOption func(*auditConfig)
-
-func withReservePause(d time.Duration) auditOption {
-	return func(c *auditConfig) { c.reservePause = d }
-}
-
-func withOpener(fn func(string, int, os.FileMode) (*os.File, error)) auditOption {
-	return func(c *auditConfig) { c.opener = fn }
-}
-
 // OpenAudit never fails: an unusable file yields a log in the failed state,
 // which refuses every acknowledgement and therefore every admission.
 func OpenAudit(path string, s Settings) *AuditLog {
-	return openAuditWith(path, s)
+	a := newLog(path, s)
+	a.start(s)
+	return a
 }
 
-func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
-	cfg := auditConfig{reservePause: defaultReservePause, opener: os.OpenFile}
-	for _, opt := range opts {
-		opt(&cfg)
-	}
-	a := &AuditLog{
+// newLog is the log of path under s, its file not yet open.
+func newLog(path string, s Settings) *AuditLog {
+	return &AuditLog{
 		boot:          NewRequestID()[:16],
 		path:          path,
 		maxBytes:      s.MaxBytes,
 		maxFiles:      s.MaxFiles,
-		opener:        cfg.opener,
+		opener:        os.OpenFile,
+		lister:        ListFiles,
 		evict:         s.WhenFull == FullEvict && s.Archive != "" && !s.Passive,
 		window:        s.Window,
 		prefill:       prefillSupported && !s.Append,
@@ -116,10 +101,15 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		moved:         make(chan struct{}, 1),
 		done:          make(chan struct{}),
 	}
+}
+
+// start opens the file, recovers what an earlier run left and starts the
+// archiver and the writer; a failure leaves the log in the failed state.
+func (a *AuditLog) start(s Settings) {
 	incomplete, err := a.open()
 	var files, history []securitylog.File
 	if err == nil && (a.size == 0 || a.outcomeWindow > 0) {
-		files, history, err = startFiles(path, s.Archive)
+		files, history, err = startFiles(a.path, s.Archive)
 	}
 	if err != nil {
 		if a.file != nil {
@@ -129,21 +119,20 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		a.openErr = err
 		a.Fail(fmt.Errorf("opening audit log: %w", err))
 		close(a.done)
-		return a
+		return
 	}
 	if a.size == 0 && len(files) > 0 {
 		a.marker = files[len(files)-1].Plain()
 		a.fresh = true
 	}
 	if s.Reserve > 0 {
-		a.reservePath = reserveName(path)
-		a.evictReservePath = evictReserveName(path)
+		a.reservePath = reserveName(a.path)
+		a.evictReservePath = evictReserveName(a.path)
 	}
 	if s.Archive != "" && !s.Passive {
-		a.archive = newArchiver(a, s)
-		a.archive.pause = cfg.reservePause
+		a.archive = newArchiver(a, s.Storage)
 	}
-	if err := a.reconcile(incomplete, history...); err != nil && !errors.Is(err, errNoSpace) && !errors.Is(err, errDown) && !errors.Is(err, errStorageFull) {
+	if err := a.reconcile(incomplete, history...); err != nil && !refusal(err) {
 		a.openErr = err
 		a.Fail(fmt.Errorf("reconciling the audit log: %w", err))
 	}
@@ -151,7 +140,6 @@ func openAuditWith(path string, s Settings, opts ...auditOption) *AuditLog {
 		go a.archive.run()
 	}
 	go a.run()
-	return a
 }
 
 func (a *AuditLog) openFile(name string, flag int, perm os.FileMode) (*os.File, error) {
@@ -220,7 +208,6 @@ func (a *AuditLog) open() (int64, error) {
 		return -1, err
 	}
 	a.size, a.filled = end, end
-	a.needsNewline = incomplete >= 0
 	a.publishUsage()
 	return incomplete, nil
 }
@@ -248,6 +235,8 @@ func incompleteRecord(file io.ReaderAt, end int64) (int64, error) {
 // and the trim is synced before the rename, so a rotated file never carries
 // a zero tail.
 func (a *AuditLog) rotate() error {
+	a.turn.Lock()
+	defer a.turn.Unlock()
 	closed := a.size
 	if err := a.trim(closed); err != nil {
 		return err

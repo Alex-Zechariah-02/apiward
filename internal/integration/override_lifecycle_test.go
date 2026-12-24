@@ -35,11 +35,11 @@ func TestOverrideLifecycle(t *testing.T) {
 		t.Helper()
 		e.ResetReceivers()
 		got := map[string]int{
-			"bob POST /a/item":   probe(e, "bob", http.MethodPost, "/a/item"),
-			"bob GET /a/x":       probe(e, "bob", http.MethodGet, "/a/x"),
-			"bob GET /b/x":       probe(e, "bob", http.MethodGet, "/b/x"),
-			"alice GET /a/x":     probe(e, "alice", http.MethodGet, "/a/x"),
-			"alice POST /a/item": probe(e, "alice", http.MethodPost, "/a/item"),
+			"bob POST /a/item":   write(e, "bob"),
+			"bob GET /a/x":       read(e, "bob", "/a/x"),
+			"bob GET /b/x":       read(e, "bob", "/b/x"),
+			"alice GET /a/x":     read(e, "alice", "/a/x"),
+			"alice POST /a/item": write(e, "alice"),
 		}
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Fatalf("enforcement %v, want %v", got, want)
@@ -111,7 +111,7 @@ func TestOverrideLifecycle(t *testing.T) {
 		t.Fatalf("status after the membership change %+v", s)
 	}
 	expect(map[string]int{"bob POST /a/item": http.StatusOK, "bob GET /a/x": http.StatusOK, "bob GET /b/x": http.StatusForbidden, "alice GET /a/x": http.StatusForbidden, "alice POST /a/item": http.StatusOK}, [3]int{3, 0, 0})
-	if code := probe(e, "carol", http.MethodGet, "/a/x"); code != http.StatusOK {
+	if code := read(e, "carol", "/a/x"); code != http.StatusOK {
 		t.Fatalf("new TRIAL permit applies independently of WRITER containment: %d", code)
 	}
 
@@ -123,7 +123,7 @@ func TestOverrideLifecycle(t *testing.T) {
 		t.Fatalf("revocation: %d %s", code, body)
 	}
 	expect(map[string]int{"bob POST /a/item": http.StatusForbidden, "bob GET /a/x": http.StatusOK, "bob GET /b/x": http.StatusForbidden, "alice GET /a/x": http.StatusForbidden, "alice POST /a/item": http.StatusOK}, [3]int{2, 0, 0})
-	if code := probe(e, "carol", http.MethodGet, "/a/x"); code != http.StatusOK {
+	if code := read(e, "carol", "/a/x"); code != http.StatusOK {
 		t.Fatalf("carol after the revocation: %d", code)
 	}
 	// Retries and stale revocations.

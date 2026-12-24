@@ -27,7 +27,7 @@ What the gateway records, when a record is waited for, and how to read the log. 
 - An admission whose record is not on disk within `gateway.audit_timeout` is answered `503` and recorded as `request.rejected` at `AUDIT` with reason `audit_timeout`. If the writer had not yet taken the admission record, it is withdrawn and never written; otherwise the rejection follows it and supersedes it (same `request_id`).
 - `request.forwarded` also holds `upstream_ms`: the time from sending the request upstream to its response headers (monotonic clock). `duration_ms` minus `upstream_ms` is the gateway's own share.
 - A request record holds the request ID, method, path, client address, policy version, operation, API, account, roles, the result of each check, status, error code and duration.
-- A recorded method is cut at 32 bytes and a path at 256 (`path_truncated` marks the path).
+- A recorded method is cut at 32 bytes and a path at 256 (`path_truncated` marks the path; no member marks the method, so a stored method of exactly 32 bytes may be a cut one).
 - A request whose identity assertion would exceed 4,096 bytes (a very long path or many roles) is refused `400` at `BIND` with reason `assertion_too_large`, since upstreams may refuse a longer header.
 - A failure inside the gateway while forwarding is recorded as `request.forwarded` with decision `failed` and code `internal_error`, answered `500` when nothing was sent yet.
 - Refusals before any policy applies (overload, oversized or malformed requests, tunnels, upgrades) write no request record; they are counted per reason and address in `audit.ingress_summary` once a minute.
@@ -64,8 +64,9 @@ What the gateway records, when a record is waited for, and how to read the log. 
 
 - Temporary rules and a trial whose times run out by the same check end together: each keeps its own `transition.intent` and outcome record (`tpo.expired`, `cpa.timed_out`), and every outcome names the one policy generation published for them all.
 - At startup, the controller checks the retained audit files for outcomes whose database receipt is missing. It records the receipt for an existing event or writes the missing event under its own kind. A backfilled commit uses reason `reconciled`, and a backfilled rejection keeps its stored reason.
-- When startup settles an overdue override or policy trial, it reuses a retained intent for the same automatic transition ID.
-- So a `transition.intent` without an outcome record means the change was not committed: every committed change has its outcome record once the gateway has started again.
+- While the archive folder is away (it cannot be listed, or it is an empty mount point) and may hold an outcome's record, that outcome stays pending and the gateway starts; the first start with the archive back settles it. An outcome newer than the oldest file left in the log folder is written at once.
+- When startup settles an overdue override or policy trial, it reuses a retained intent for the same automatic transition ID. An intent in an archive that is away is written again.
+- So a `transition.intent` without an outcome record means the change was not committed: every committed change has its outcome record once the gateway has started again with its archive folder in place.
 - The state codes of `controller.unavailable`, also the `state` of `GET /admin/status`: `store_unavailable`, `audit_reconcile_failed` (the audit log refused a record the controller needs; retried until it is recorded), `clock_regression` (reset offline with `apiward recover-clock --config <file>` after fixing the host clock), `rollback_target_invalid`, `deadline_mismatch`, `transition_incomplete`, `policy_invalid`, or the stored mode that serves no policy. The detail stays in the log and the gateway's own output.
 
 ## Gateway and operator records
@@ -83,11 +84,11 @@ What the gateway records, when a record is waited for, and how to read the log. 
 | `audit.archived` | A rotated file was compressed and moved (`file`, `bytes` and `sha256` of the uncompressed file, `archived_bytes`, `first_record`, `last_record`, `target` `archive` or `live`) | Before the original is deleted |
 | `audit.evicted` | The oldest file was deleted (`file`, `bytes` and `sha256` as stored, `first_record`, `last_record`, `reason` `archive_budget`, `log_budget` or `disk_pressure`, `target`); uses `<file>.evict.reserve` when the log has no space | Before the deletion |
 | `audit.loss` | Records were dropped for lack of room since the last batch | With its batch |
-| `audit.recovered` | At start, the last record of the active file had been cut off (`file`, `offset`); with reason `storage_space`, writing resumed after the file system had no space (`duration_ms` how long, `lost` the records counted meanwhile); with reason `sync_failed` or `rotation_failed`, the active file was replaced (`file` the suspect file, `offset` the end of its last synced batch) | Queued |
+| `audit.recovered` | At start, the last record of the active file had been cut off (`file`, `offset`; an absent `offset` is 0); with reason `storage_space`, writing resumed after the file system had no space (`duration_ms` how long, `lost` the records counted meanwhile); with reason `sync_failed` or `rotation_failed`, the active file was replaced (`file` the suspect file, `offset` the end of its last synced batch) | Queued |
 | `audit.chain` | Every written batch: `sha256` is the chain head after the batch | Ends its batch |
 | `audit.checkpoint` | Once a minute, at each rotation and at a clean stop: `sha256` the chain head, `target` the identity key ID, `signature` its signature | With its batch |
 | `audit.closed` | A clean stop; nothing follows it but its chain record | Last |
-| `request.outcome_unknown` | At a start after an unclean stop, once per admission without an outcome in the last `data.read_header_timeout` + `data.write_timeout` before the stop (`reason` `unclean_stop`) | Queued |
+| `request.outcome_unknown` | At a start after an unclean stop, once per admission without an outcome in the time before the stop that [settings.md](settings.md#timeouts) states (`reason` `unclean_stop`) | Queued |
 | `audit.reconciled` | After the `request.outcome_unknown` records, with their count in `counts.outcome_unknown`, and in `counts.unreadable` the scanned lines that did not decode (only when there are any) | Queued |
 | `audit.unwritable` | A record would exceed 64 KiB; it stands in for that record | In its place |
 | `audit.ingress_summary` | Refusals before any policy applied were counted | Once a minute |
@@ -106,14 +107,18 @@ What the gateway records, when a record is waited for, and how to read the log. 
 ## Reading the log
 
 - The files are plain JSON lines: `jq` or any log shipper reads them.
-- `GET /admin/security-log` (permission `read_history`) searches the request records of the active, rotated and archived files, newest first, by request ID, account, operation, decision and time, 50 rows a page unless `limit` (1 to 100) says otherwise; a repeated or empty filter, `limit` or `after` is refused.
+- `GET /admin/security-log` (permission `read_history`) searches the final record of each request, preflights that the gateway answered itself included, in the active, rotated and archived files, newest first, by request ID, account, operation, decision and time, 50 rows a page unless `limit` (1 to 100) says otherwise; a repeated or empty filter, `limit` or `after` is refused.
 - `format=csv` or `format=json` exports up to 10,000 rows within 256 MiB of reading, so an export refuses `limit`; the CSV escapes values a spreadsheet would run as formulas.
 - Searches and exports read the files one at a time and stop when the client leaves.
+- A search reads the files as they were when it began, so a rotation, a move to the archive or an eviction meanwhile neither fails it nor hides a record; an evicted file's disk space is free once the search has read past it or ended.
+- When the log evicts a file for disk pressure, a running search or export closes the files it has not reached, finishes the one it reads and names where to go on in `next`; at most that one file keeps its space meanwhile.
+- `next` names a file that is still there when the answer is made, and is `null` when no older file is left. A file moved away during the search is in `files_missing` under the rule for every search ([settings.md](settings.md#security-log)); a file that the gateway evicted is not. If the files cannot be read again after the search, the answer keeps the requests found and its `next` and is not `complete`; the gateway logs the cause and counts it in `gateway_admin_failures_total{reason="log"}`.
+- A page or an export opens at most 256 files, then stops and names where to go on in `next`, as it does at its byte limit.
 - An answer is `complete` when no page follows, `files_missing` is empty and the gateway could list the archive folder.
 - While the archive folder cannot be listed, `files_missing` names the newest file that the search could not reach, also when that file was evicted; it stays empty when no readable record names one.
 - `GET /admin/alerts` reads the active file's last 1 MiB for its write rate (a damaged record there gives no rate and counts as a `log` failure); `GET /admin/advice` reads tracked permission use from the database instead of scanning log files.
 - The Dashboard's Security Log page uses these endpoints; its live views read the gateway's memory, not the files.
 - `gateway_audit_bytes` and `gateway_audit_budget_bytes` on the metrics listener show how full the log is.
 - `gateway_key_reload_failures_total` counts key reloads refused because the keys or the settings beside them were invalid.
-- `gateway_admin_failures_total{reason}` counts Admin API requests the gateway could not answer itself: `store`, `audit`, `busy`, `log`, `streams` (every live-view slot in use).
+- `gateway_admin_failures_total{reason}` counts Admin API requests the gateway could not answer itself, or not fully: `store`, `audit`, `busy`, `log`, `streams` (every live-view slot in use).
 - `/readyz` answers `503` while the log refuses records: it has failed, has no space, is replacing its file, or is full under `refuse`.

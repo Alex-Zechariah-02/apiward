@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -182,17 +183,21 @@ func TestAuditCloseWritesLossCountedWhileClosing(t *testing.T) {
 // close the file under the writer. When the writer continues it writes
 // everything and closes the file itself; a later close reports that.
 func TestAuditCloseTimeout(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, closeAtBound)
+}
+
+func closeAtBound(t *testing.T) {
 	a, release := heldAudit(t)
 	for i := range 50 {
 		a.Record(Event{Kind: "request.rejected", RequestID: strconv.Itoa(i)})
 	}
-	// The bound runs from the context's creation, so the clock starts first.
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	err := a.Close(ctx)
-	if elapsed := time.Since(started); elapsed < 300*time.Millisecond || elapsed > 2*time.Second {
-		t.Fatalf("close returned after %s", elapsed)
+	if elapsed := time.Since(started); elapsed != 300*time.Millisecond {
+		t.Fatalf("close returned after %s, want its 300ms bound", elapsed)
 	}
 	var timeout *drainTimeout
 	if !errors.As(err, &timeout) || timeout.accepted != 50 || timeout.refused != 0 {

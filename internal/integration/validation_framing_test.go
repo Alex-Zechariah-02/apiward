@@ -177,6 +177,12 @@ func TestInterruptedBodiesAreNeverForwarded(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
+	const readTimeout = 2 * time.Second
+	settings := e.NativeSettings()
+	data := gatewaytest.Section(settings, "data")
+	data["read_header_timeout"] = "1s"
+	data["read_timeout"] = readTimeout.String()
+	e.WriteNative(settings)
 	e.Interruptible = true
 	e.Start(gatewaytest.Binaries.Plain)
 
@@ -206,8 +212,8 @@ func TestInterruptedBodiesAreNeverForwarded(t *testing.T) {
 		t.Errorf("chunked body without its end: %d, want 400", status)
 	}
 
-	// The stalled request ends at the server's 10 s read timeout.
-	if err := stalled.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
+	// The margin is for a loaded host; the default read timeout is longer than both.
+	if err := stalled.SetReadDeadline(time.Now().Add(readTimeout + 5*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if resp, err := http.ReadResponse(bufio.NewReader(stalled), nil); err != nil || resp.StatusCode != http.StatusBadRequest {

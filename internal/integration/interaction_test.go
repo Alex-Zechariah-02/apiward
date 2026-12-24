@@ -40,14 +40,14 @@ func TestCandidateAgainstActiveOverrides(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	basePolicy := e.ProtectedPolicy()
-	basePolicy.Operations[0].Rate = storetest.Rate(4, 60) // read-a
+	gatewaytest.Operation(&basePolicy, "read-a").Rate = storetest.Rate(4, 60)
 	gatewaytest.Seed(t, e.Database, basePolicy, gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 
 	// Staged before any override exists: grants READER the write permanently.
 	grantCandidate := e.CpaCandidate()
-	grantCandidate.Operations[0].Rate = storetest.Rate(4, 60)
+	gatewaytest.Operation(&grantCandidate, "read-a").Rate = storetest.Rate(4, 60)
 	code, early, body := e.Stage(harness, grantCandidate, `"r1"`, "stage-before-override")
 	if code != http.StatusCreated {
 		t.Fatalf("staging: %d %s", code, body)
@@ -66,13 +66,13 @@ func TestCandidateAgainstActiveOverrides(t *testing.T) {
 		holder int64
 	}{grantCandidate, grant.Override}
 	newCount := e.ProtectedPolicy()
-	newCount.Operations[0].Rate = storetest.Rate(6, 60)
+	gatewaytest.Operation(&newCount, "read-a").Rate = storetest.Rate(6, 60)
 	refused["rate count of an overridden rule"] = struct {
 		policy policy.Policy
 		holder int64
 	}{newCount, raise.Override}
 	noReader := e.ProtectedPolicy()
-	noReader.Operations[0].Rate = storetest.Rate(4, 60)
+	gatewaytest.Operation(&noReader, "read-a").Rate = storetest.Rate(4, 60)
 	noReader.Roles = []policy.Role{{ID: "WRITER"}}
 	noReader.Permits = slices.DeleteFunc(noReader.Permits, func(p policy.Permit) bool { return p.Role == "READER" })
 	refused["role an override grants removed"] = struct {
@@ -80,15 +80,15 @@ func TestCandidateAgainstActiveOverrides(t *testing.T) {
 		holder int64
 	}{noReader, grant.Override}
 	narrower := e.ProtectedPolicy()
-	narrower.Operations[0].Rate = storetest.Rate(4, 60)
+	gatewaytest.Operation(&narrower, "read-a").Rate = storetest.Rate(4, 60)
 	narrower.Operations = append(narrower.Operations, policy.Operation{ID: "special-a", API: "a", Method: "GET", Target: "/a/special", Access: "allow", Auth: "none"})
 	refused["more specific route inside an overridden prefix"] = struct {
 		policy policy.Policy
 		holder int64
 	}{narrower, raise.Override}
 	reRouted := e.ProtectedPolicy()
-	reRouted.Operations[0].Rate = storetest.Rate(4, 60)
-	reRouted.Operations[3].Target = "/bee/*"
+	gatewaytest.Operation(&reRouted, "read-a").Rate = storetest.Rate(4, 60)
+	gatewaytest.Operation(&reRouted, "read-b").Target = "/bee/*"
 	refused["contained operation moved"] = struct {
 		policy policy.Policy
 		holder int64
@@ -129,7 +129,7 @@ func TestCandidateAgainstActiveOverrides(t *testing.T) {
 	// Enforcement is the candidate (bob writes /a, served by C) with the
 	// remaining overrides (/b closed; reads of /a limited to 8, not 4).
 	e.ResetReceivers()
-	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusOK || probe(e, "bob", http.MethodGet, "/b/x") != http.StatusForbidden {
+	if write(e, "bob") != http.StatusOK || read(e, "bob", "/b/x") != http.StatusForbidden {
 		t.Fatal("provisional enforcement")
 	}
 	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 9); !statusesAre(got, append(times(8, http.StatusOK), http.StatusTooManyRequests)...) {
@@ -147,7 +147,7 @@ func TestCandidateAgainstActiveOverrides(t *testing.T) {
 		t.Fatalf("overrides after the confirmation %+v", view)
 	}
 	e.ResetReceivers()
-	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusOK || probe(e, "bob", http.MethodGet, "/b/x") != http.StatusForbidden {
+	if write(e, "bob") != http.StatusOK || read(e, "bob", "/b/x") != http.StatusForbidden {
 		t.Fatal("enforcement after the confirmation")
 	}
 	e.AssertReceipts(0, 0, 1)
@@ -187,8 +187,8 @@ func TestProvisionalRestrictsOverrides(t *testing.T) {
 		t.Fatalf("provisional generation %s", activated.Generation)
 	}
 	e.ResetReceivers()
-	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusOK || probe(e, "bob", http.MethodGet, "/b/x") != http.StatusForbidden ||
-		probe(e, "alice", http.MethodGet, "/a/x") != http.StatusForbidden {
+	if write(e, "bob") != http.StatusOK || read(e, "bob", "/b/x") != http.StatusForbidden ||
+		read(e, "alice", "/a/x") != http.StatusForbidden {
 		t.Fatal("provisional enforcement with overrides")
 	}
 	e.AssertReceipts(0, 0, 1)
@@ -217,7 +217,7 @@ func TestProvisionalRestrictsOverrides(t *testing.T) {
 		t.Fatalf("status after the expiry %+v", s)
 	}
 	earlierGenerations[s.Generation] = true
-	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusForbidden {
+	if write(e, "bob") != http.StatusForbidden {
 		t.Fatal("expired grant still enforced while provisional")
 	}
 	// A revocation while provisional.
@@ -229,7 +229,7 @@ func TestProvisionalRestrictsOverrides(t *testing.T) {
 		t.Fatalf("the revocation ended the provisional base: %+v", s)
 	}
 	e.ResetReceivers()
-	if probe(e, "bob", http.MethodGet, "/b/x") != http.StatusOK {
+	if read(e, "bob", "/b/x") != http.StatusOK {
 		t.Fatal("revoked containment still enforced")
 	}
 	e.AssertReceipts(0, 1, 0)
@@ -241,8 +241,8 @@ func TestProvisionalRestrictsOverrides(t *testing.T) {
 		t.Fatalf("rollback: %d %s (earlier generations %v)", code, body, earlierGenerations)
 	}
 	e.ResetReceivers()
-	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusForbidden || probe(e, "bob", http.MethodGet, "/b/x") != http.StatusOK ||
-		probe(e, "alice", http.MethodGet, "/a/x") != http.StatusForbidden || probe(e, "bob", http.MethodGet, "/a/x") != http.StatusOK {
+	if write(e, "bob") != http.StatusForbidden || read(e, "bob", "/b/x") != http.StatusOK ||
+		read(e, "alice", "/a/x") != http.StatusForbidden || read(e, "bob", "/a/x") != http.StatusOK {
 		t.Fatal("enforcement after the rollback")
 	}
 	e.AssertReceipts(1, 1, 0)
@@ -256,7 +256,7 @@ func TestProvisionalRestrictsOverrides(t *testing.T) {
 		t.Fatalf("status after the timeout %+v", s)
 	}
 	e.ResetReceivers()
-	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusForbidden {
+	if write(e, "bob") != http.StatusForbidden {
 		t.Fatal("an expired grant was revived by the timeout")
 	}
 	e.AssertReceipts(0, 0, 0)

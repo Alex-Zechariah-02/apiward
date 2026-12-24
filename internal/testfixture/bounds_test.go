@@ -15,7 +15,7 @@ import (
 func TestControlEmptySecret(t *testing.T) {
 	control := service(t, "orders").Control(nil)
 	for _, header := range []string{"", "Bearer ", "Bearer x"} {
-		req := httptest.NewRequest(http.MethodPost, "/reset", nil)
+		req := httptest.NewRequest(http.MethodPost, ResetPath, nil)
 		if header != "" {
 			req.Header.Set("Authorization", header)
 		}

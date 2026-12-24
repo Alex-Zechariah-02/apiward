@@ -32,7 +32,7 @@ func TestStartupRecoversAfterRetryableWriteFailure(t *testing.T) {
 		}
 		return os.OpenFile(name, flag, mode)
 	}
-	a := openAuditWith(path, Settings{MaxBytes: DefaultAuditBytes, MaxFiles: DefaultAuditFiles, Append: true, OutcomeWindow: time.Minute}, withOpener(opener))
+	a := openWith(path, Settings{MaxBytes: DefaultAuditBytes, MaxFiles: DefaultAuditFiles, Append: true, OutcomeWindow: time.Minute}, opener)
 	t.Cleanup(func() {
 		writable.Store(true)
 		if err := a.Close(context.Background()); err != nil {

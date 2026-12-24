@@ -17,7 +17,7 @@ func TestRotationPublishesOnlyOneCopyOfTheRotatedBytes(t *testing.T) {
 	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	log := &AuditLog{path: path, opener: os.OpenFile, maxBytes: int64(len(content)), maxFiles: 1}
+	log := newLog(path, Settings{MaxBytes: int64(len(content)), MaxFiles: 1, Append: true})
 	if _, err := log.open(); err != nil {
 		t.Fatal(err)
 	}

@@ -4,7 +4,7 @@
 import { createContext, useContext } from 'react'
 import type { Permission, Status } from './api'
 import type { Resource } from './hooks'
-import type { Handoff, View } from '../app/views'
+import type { Open } from '../app/views'
 
 // Gateway is the gateway's status as read by the signed-in shell. It is
 // reread on sign-in, on every change of view, after each change a view
@@ -29,7 +29,7 @@ export function useGatewayState(): Gateway {
 
 // Navigate opens a view from a part of the page that is not a view itself,
 // such as the header's search.
-export const Navigate = createContext<((view: View, handoff?: Handoff) => void) | null>(null)
+export const Navigate = createContext<Open | null>(null)
 
 // Can gives parts of the page that are not views, such as the header's search
 // and account links, the signed-in administrator's permissions. Like a view's

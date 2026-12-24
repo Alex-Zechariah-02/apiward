@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -50,23 +51,11 @@ const programs = "github.com/Alex-Zechariah-02/apiward/cmd/"
 // fetchFolder is the Fetch checkout beside this repository, as in CI.
 var fetchFolder = filepath.Join("..", "fetch")
 
-const (
-	// MinPort is the lower bound of the shared test listener namespace.
-	MinPort = 20000
-	// MaxPort is the upper bound of the shared test listener namespace.
-	MaxPort = 29999
-	// EmbedStart separates embedding tests from integration test listeners.
-	EmbedStart = 29000
-)
-
 // Main builds the binaries, runs the tests and removes the binaries.
-// Each test package's TestMain calls it with its own block of test ports,
-// first-last within 20000-29999, apart from every other package's block;
+// Each test package's TestMain calls it with its own block of test ports;
 // the process draws from one share of it (claimPorts).
-func Main(m *testing.M, first, last int) {
-	if first < MinPort || first > last || last > MaxPort {
-		panic(fmt.Sprintf("test port block %d-%d is not within %d-%d", first, last, MinPort, MaxPort))
-	}
+func Main(m *testing.M, block Block) {
+	first, last := block.ports()
 	if err := checkEphemeral(first, last, dynamicPorts); err != nil {
 		panic(err)
 	}
@@ -223,21 +212,15 @@ func (e *Env) WaitOutput(text string) {
 	})
 }
 
-// faultEnv clears the fault-injection variables a gateway or fixture process
-// may inherit; extraEnv may set one again for the child.
-func faultEnv() []string {
-	return []string{
-		"GATEWAY_FAULT=",
-		"GATEWAY_FAULT_ARMED=",
-		"GATEWAY_HOLD_PATH=",
-		"GATEWAY_HOLD_FILE=",
-		"GATEWAY_HOLD_RELEASE=",
-		"GATEWAY_RATE_CLOCK=",
-		"GATEWAY_WALL_OFFSET=",
-		"GATEWAY_AUDIT_HOLD=",
-		"GATEWAY_SYNC_HOLD=",
-		"FIXTURE_FAULT=",
-	}
+// ChildEnv is this process's environment without the settings of the fault
+// builds, which all start with GATEWAY_ or FIXTURE_, so a child process has
+// only those its test sets.
+func ChildEnv() []string {
+	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		// Windows ignores the case of a variable's name.
+		name := strings.ToUpper(entry)
+		return strings.HasPrefix(name, "GATEWAY_") || strings.HasPrefix(name, "FIXTURE_")
+	})
 }
 
 // Launch stops any running gateway and starts binary with args, clearing the
@@ -246,7 +229,7 @@ func (e *Env) Launch(binary string, args []string, extraEnv ...string) {
 	e.T.Helper()
 	e.Stop()
 	cmd := exec.Command(binary, args...)
-	cmd.Env = append(os.Environ(), faultEnv()...)
+	cmd.Env = ChildEnv()
 	if Binaries.race {
 		// Stop at the first race so it cannot be lost when the test later
 		// kills the process; checkRaces reports it.

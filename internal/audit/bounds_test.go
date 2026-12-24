@@ -9,9 +9,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
@@ -19,69 +18,37 @@ import (
 // A batch whose records bring the active file to exactly its size bound
 // stays in it; rotation waits for a batch that would pass the bound. The
 // chain record written after each batch is not counted against the bound.
-// Record lengths vary with their time and sequence, so each batch aims at
-// the bound with the last record's length.
 func TestRotationAtSizeBound(t *testing.T) {
-	for range 20 {
-		dir := t.TempDir()
-		path := filepath.Join(dir, "audit.log")
-		seed := OpenAudit(path, Settings{MaxBytes: 1 << 20, MaxFiles: 64})
-		if commitN(seed, 1) != 1 {
-			t.Fatal("the first commit was refused")
-		}
-		if err := seed.Close(context.Background()); err != nil {
+	t.Parallel()
+	a := recoveryLog(t)
+	recoverySeed(t, a)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC)
+	for _, tc := range []struct {
+		past int64
+		want int
+	}{{0, 0}, {1, 1}} {
+		batch := []*auditEntry{{event: a.stampAt(Event{Kind: RequestAdmitted}, at)}}
+		mark := a.seq
+		length := int64(len(a.encode(nil, 0, batch)))
+		a.seq = mark
+		a.maxBytes = a.size + length - tc.past
+		if err := a.writeBatch(batch, internalBatch); err != nil {
 			t.Fatal(err)
 		}
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		record := lastRecordBytes(t, path)
-		a := OpenAudit(path, Settings{MaxBytes: info.Size() + record, MaxFiles: 64})
-		if commitN(a, 1) != 1 {
-			if err := a.Close(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			t.Fatal("a commit was refused")
-		}
-		rotations := len(rotated(t, path))
-		written := lastRecordBytes(t, path)
-		if err := a.Close(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		if rotations == 0 && written == record {
-			return
+		if got := len(rotated(t, a.path)); got != tc.want {
+			t.Errorf("a batch ending %d bytes past the bound left %d rotated files, want %d", tc.past, got, tc.want)
 		}
 	}
-	t.Fatal("no batch ended exactly at the bound in 20 tries")
 }
 
 func TestOpenAuditOpenerErrorFails(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
-	a := openAuditWith(path, Settings{MaxBytes: 1 << 20, MaxFiles: 4}, withOpener(func(string, int, os.FileMode) (*os.File, error) {
+	a := openWith(path, Settings{MaxBytes: 1 << 20, MaxFiles: 4}, func(string, int, os.FileMode) (*os.File, error) {
 		return nil, os.ErrPermission
-	}))
+	})
 	if !a.Failed() || a.OpenErr() == nil {
 		t.Fatalf("failed=%v openErr=%v, want failed log", a.Failed(), a.OpenErr())
 	}
-}
-
-// lastRecordBytes is the length, newline included, of the active file's
-// last request record (skipping chain and close bookkeeping records).
-func lastRecordBytes(t *testing.T, path string) int64 {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimRight(string(Content(data)), "\n"), "\n")
-	for _, line := range slices.Backward(lines) {
-		if !strings.Contains(line, `"kind":"audit.chain"`) && !strings.Contains(line, `"kind":"audit.closed"`) {
-			return int64(len(line) + 1)
-		}
-	}
-	t.Fatal("no record in the active file")
-	return 0
 }
 
 // A log whose bound is smaller than its first batch writes that batch to the
@@ -110,11 +77,15 @@ func TestFirstBatchOverBoundStaysInEmptyFile(t *testing.T) {
 // the bound alone are over it once the active file is added.
 func TestLiveBoundCountsActiveFile(t *testing.T) {
 	dir := t.TempDir()
-	r := &archiver{live: dir, log: &AuditLog{maxBytes: 50, maxFiles: 2}}
-	r.log.usage.Store(&usageState{active: 30})
-	files := []securitylog.File{{Name: "a", Dir: dir, Bytes: 40}, {Name: "b", Dir: dir, Bytes: 40}}
+	a := recoveryLog(t)
+	recoverySeed(t, a)
+	// The rotated files alone fill the bound of two files exactly.
+	size := a.snapshot().active
+	a.maxBytes, a.maxFiles = size, 2
+	r := &archiver{live: dir, log: a}
+	files := []securitylog.File{{Name: "a", Dir: dir, Bytes: size}, {Name: "b", Dir: dir, Bytes: size}}
 	if got := r.overLive(files, 0, 0); got != securitylog.Take(0, 0) {
-		t.Fatalf("80 rotated bytes beside a 30-byte active file under a 100-byte bound: picked %+v, want %+v", got, securitylog.Take(0, 0))
+		t.Fatalf("three files of %d bytes, one active, under a bound of two: picked %+v, want %+v", size, got, securitylog.Take(0, 0))
 	}
 }
 
@@ -122,9 +93,9 @@ func TestLiveBoundCountsActiveFile(t *testing.T) {
 // a fully held reserve sets no such floor.
 func TestPressureFloorWhileReserveReleased(t *testing.T) {
 	dir := t.TempDir()
-	r := &archiver{live: dir, dir: t.TempDir(), reserve: 1 << 50, log: &AuditLog{}}
+	r := &archiver{live: dir, dir: t.TempDir(), log: &AuditLog{}}
 	files := []securitylog.File{{Name: "a", Dir: dir, Bytes: 1}}
-	r.held.Store(r.reserve)
+	holdHugeReserve(r)
 	if got := r.underPressure(files, 0); got != (securitylog.Choice{}) {
 		t.Fatalf("held reserve: picked %+v, want none", got)
 	}

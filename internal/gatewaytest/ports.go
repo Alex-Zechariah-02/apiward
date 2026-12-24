@@ -17,6 +17,30 @@ import (
 	"time"
 )
 
+// MinPort and MaxPort bound the ports of every test listener.
+const (
+	MinPort = 20000
+	MaxPort = 29999
+)
+
+// Block is one test package's part of MinPort-MaxPort. Test packages run at
+// the same time, so each has its own.
+type Block int
+
+const (
+	GatewayPorts Block = iota
+	IntegrationPorts
+	EmbedPorts
+	blockCount
+)
+
+// ports returns the first and the last port of b. A block ends where the
+// next one starts, so no two share a port.
+func (b Block) ports() (first, last int) {
+	starts := [...]int{GatewayPorts: MinPort, IntegrationPorts: 24000, EmbedPorts: 29000, blockCount: MaxPort + 1}
+	return starts[b], starts[b+1] - 1
+}
+
 // issuedPorts are the ports FreeAddr has returned to tests of this process
 // that have not ended, from the block first-last that the package's TestMain
 // gave Main.

@@ -41,8 +41,9 @@ type AuditLog struct {
 	maxBytes int64
 	maxFiles int
 	opener   func(string, int, os.FileMode) (*os.File, error)
-	file     *os.File // used only by the writer, which closes it as it ends
-	size     int64    // logical size of the active file; used only by the writer
+	lister   func(active, archive string) (Listing, error) // lists a Snapshot's files; never changes
+	file     *os.File                                      // used only by the writer, which closes it as it ends
+	size     int64                                         // logical size of the active file; used only by the writer
 	// prefill zero-fills the active file ahead of the writer up to filled,
 	// its physical size (see fill.go); used only by the writer.
 	prefill bool
@@ -79,9 +80,10 @@ type AuditLog struct {
 	places atomic.Int64
 	// startup retains unsynced recovery work across storage outages.
 	startup []*auditEntry
-	// needsNewline keeps the torn line's terminator pending until its recovery record is synced.
-	needsNewline bool
-	evictCh      chan *auditEntry
+	// repair records the torn last line of an earlier run, nil once synced:
+	// until then the next batch starts with the line's terminator and it.
+	repair  *auditEntry
+	evictCh chan *auditEntry
 	// moved tells the writer a rotated file left the active folder.
 	moved  chan struct{}
 	health atomic.Int32 // logHealth: writing, full, down, noSpace, or terminal failed
@@ -103,7 +105,7 @@ type AuditLog struct {
 	fresh    bool
 	replaced time.Time
 	// lastName is the time in the last rotated name, which only rises;
-	// used only by the writer.
+	// written only by the writer, under turn.
 	lastName time.Time
 	// reservePath is the general reserve file ("" for none); evictReservePath
 	// is the eviction reserve file used only by commitEviction under noSpace.
@@ -129,6 +131,17 @@ type AuditLog struct {
 	// closing and closes the queue. Neither blocks while holding it.
 	mu      sync.RWMutex
 	closing bool
+	// Lock order: removal, then turn. The writer takes turn alone, and
+	// nothing lists a folder under turn, so no listing delays a record.
+	//
+	// removal is held to remove a rotated file, and by a Snapshot while its
+	// files must stay.
+	removal sync.Mutex
+	// turn is held while the active file is renamed and replaced, and by a
+	// Snapshot while it opens that file.
+	turn sync.Mutex
+	// holders close their files when disk pressure evicts one.
+	holders holders
 	done    chan struct{} // closed when the writer has ended
 	fileErr error         // the result of closing the file; set by the writer before done
 }

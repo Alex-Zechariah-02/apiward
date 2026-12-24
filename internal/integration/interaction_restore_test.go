@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
@@ -32,7 +33,7 @@ func TestHistoricalRestoreQuarantinesOverrides(t *testing.T) {
 	// Ordinary restart: the current database keeps the eligible override.
 	e.Stop()
 	e.Start(gatewaytest.Binaries.Plain)
-	if code := probe(e, "bob", http.MethodPost, "/a/item"); code != http.StatusOK {
+	if code := write(e, "bob"); code != http.StatusOK {
 		t.Fatalf("grant after an ordinary restart: %d", code)
 	}
 
@@ -52,7 +53,7 @@ func TestHistoricalRestoreQuarantinesOverrides(t *testing.T) {
 		t.Fatalf("interrupted restore exited %d: %s", code, out)
 	}
 	e.Start(gatewaytest.Binaries.Plain)
-	if code := probe(e, "bob", http.MethodPost, "/a/item"); code != http.StatusForbidden {
+	if code := write(e, "bob"); code != http.StatusForbidden {
 		t.Fatalf("after an interrupted restore: %d", code)
 	}
 	e.Stop()
@@ -160,10 +161,10 @@ func TestHistoricalRestoreQuarantinesSeveralOverrides(t *testing.T) {
 			if health := e.Health(); health != store.ModeNormal {
 				t.Fatalf("health %q after the interrupted restore", health)
 			}
-			if a, b := probe(e, "bob", http.MethodPost, "/a/item"), probe(e, "bob", http.MethodGet, "/b/x"); a != http.StatusForbidden || b != http.StatusForbidden {
+			if a, b := write(e, "bob"), read(e, "bob", "/b/x"); a != http.StatusForbidden || b != http.StatusForbidden {
 				t.Fatalf("revoked grant and active containment after the interrupted restore: %d %d", a, b)
 			}
-			if code := probe(e, "alice", http.MethodGet, "/a/x"); code != http.StatusOK {
+			if code := read(e, "alice", "/a/x"); code != http.StatusOK {
 				t.Fatalf("live base after the interrupted restore: %d", code)
 			}
 			e.Stop()
@@ -272,7 +273,7 @@ func TestHistoricalRestoreQuarantinesSeveralOverrides(t *testing.T) {
 			}
 			restores := 0
 			for _, ev := range e.AuditEvents() {
-				if ev["kind"] != "transition.committed" {
+				if ev["kind"] != audit.TransitionCommitted {
 					continue
 				}
 				id, ok := ev["transition"].(string)

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -162,10 +163,10 @@ func TestMembershipChangesUnderLoad(t *testing.T) {
 	e.Stop()
 	forwarded, refused := 0, 0
 	for _, event := range e.AuditEvents() {
-		if event["kind"] == "request.forwarded" {
+		if event["kind"] == audit.RequestForwarded {
 			forwarded++
 		}
-		if event["kind"] == "request.rejected" {
+		if event["kind"] == audit.RequestRejected {
 			refused++
 			if event["error"] != "account_blocked" || event["reason"] != "account_blocked" {
 				t.Fatalf("unexpected refusal %v", event)

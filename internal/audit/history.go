@@ -24,18 +24,24 @@ type recordTail struct {
 	unreadable int
 }
 
-// unfinished stops at the outcome window or the last clean stop, whichever comes first.
-func unfinished(path string, end int64, window time.Duration, files ...securitylog.File) ([]scanned, int, bool, error) {
+// unfinished reads the first end bytes of active, the file at path, then files
+// from the newest. It stops at the outcome window or the last clean stop,
+// whichever comes first.
+func unfinished(active io.ReaderAt, path string, end int64, window time.Duration, files ...securitylog.File) ([]scanned, int, bool, error) {
 	var newest, cutoff time.Time
 	var pending []scanned
 	unreadable := 0
 	seen := map[string]bool{}
 	for i := len(files); i >= 0; i-- {
-		name, limit := path, end
+		name := path
+		var tail recordTail
+		var err error
 		if i < len(files) {
-			name, limit = files[i].Path(), -1
+			name = files[i].Path()
+			tail, err = scanTail(name, cutoff)
+		} else {
+			tail, err = scanPlain(active, end, cutoff)
 		}
-		tail, err := scanTail(name, limit, cutoff)
 		if err != nil {
 			return nil, 0, false, fmt.Errorf("reading audit history %s: %w", name, err)
 		}
@@ -44,12 +50,12 @@ func unfinished(path string, end int64, window time.Duration, files ...securityl
 			continue
 		}
 		if newest.IsZero() {
-			if tail.kind == closedKind {
+			if tail.kind == KindClosed {
 				return nil, unreadable + tail.unreadable, true, nil
 			}
 			newest = tail.last
 			cutoff = newest.Add(-window)
-		} else if tail.last.Before(cutoff) || tail.kind == closedKind {
+		} else if tail.last.Before(cutoff) || tail.kind == KindClosed {
 			break
 		}
 
@@ -63,7 +69,7 @@ func unfinished(path string, end int64, window time.Duration, files ...securityl
 				pending = append(pending, record)
 			}
 		}
-		if len(tail.records) > 0 && tail.records[0].Kind == closedKind {
+		if len(tail.records) > 0 && tail.records[0].Kind == KindClosed {
 			break
 		}
 	}
@@ -71,8 +77,9 @@ func unfinished(path string, end int64, window time.Duration, files ...securityl
 	return pending, unreadable, newest.IsZero(), nil
 }
 
-func scanTail(path string, end int64, cutoff time.Time) (tail recordTail, err error) {
-	if end < 0 && strings.HasSuffix(path, securitylog.PackedSuffix) {
+// scanTail scans the rotated file at path.
+func scanTail(path string, cutoff time.Time) (tail recordTail, err error) {
+	if strings.HasSuffix(path, securitylog.PackedSuffix) {
 		damage, err := readPacked(path, func(input io.Reader) error {
 			var scanErr error
 			tail, scanErr = scanRecords(input, cutoff)
@@ -80,33 +87,34 @@ func scanTail(path string, end int64, cutoff time.Time) (tail recordTail, err er
 		})
 		return tail, errors.Join(damage, err)
 	}
-	if end == 0 {
-		return tail, nil
-	}
 	file, _, err := filecheck.OpenRegular(path)
 	if err != nil {
 		return tail, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	if end < 0 {
-		end, err = End(file)
-		if err != nil {
-			return tail, err
-		}
-		if end > MaxAuditBytes {
-			return tail, fmt.Errorf("audit history exceeds %d bytes", MaxAuditBytes)
-		}
+	end, err := End(file)
+	if err != nil {
+		return tail, err
 	}
+	if end > MaxAuditBytes {
+		return tail, fmt.Errorf("audit history exceeds %d bytes", MaxAuditBytes)
+	}
+	return scanPlain(file, end, cutoff)
+}
+
+// scanPlain scans the first end bytes of file. Without a cutoff it reads only
+// the tail of a file that ends with a clean stop.
+func scanPlain(file io.ReaderAt, end int64, cutoff time.Time) (tail recordTail, err error) {
 	if cutoff.IsZero() {
 		closed, err := closedTail(file, end)
 		if err != nil {
 			return tail, err
 		}
 		if closed && end > 0 {
-			return recordTail{kind: closedKind}, nil
+			return recordTail{kind: KindClosed}, nil
 		}
 	}
-	return scanRecords(io.LimitReader(file, end), cutoff)
+	return scanRecords(io.NewSectionReader(file, 0, end), cutoff)
 }
 
 func scanRecords(input io.Reader, cutoff time.Time) (recordTail, error) {
@@ -140,7 +148,7 @@ func (tail *recordTail) add(record scanned, cutoff time.Time) {
 		tail.kind = record.Kind
 	}
 	switch record.Kind {
-	case closedKind:
+	case KindClosed:
 		clear(tail.records)
 		tail.records = append(tail.records[:0], record)
 		tail.unreadable = 0

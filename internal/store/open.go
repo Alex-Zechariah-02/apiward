@@ -176,7 +176,7 @@ func CreateStore(ctx context.Context, path, installation string, first Enrolment
 		err = insertCommitted(ctx, tx, install, now)
 	}
 	if err == nil {
-		fault.CrashPoint("install-before-commit")
+		fault.CrashPoint("install-" + fault.BeforeCommit)
 		err = tx.Commit()
 	}
 	if err == nil {

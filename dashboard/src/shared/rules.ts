@@ -27,12 +27,17 @@ export interface Forward {
   add_prefix?: string
 }
 
+// capital starts a text with a capital letter.
+export function capital(text: string): string {
+  return text.slice(0, 1).toUpperCase() + text.slice(1)
+}
+
 // forwardRule describes a forward rule in words, or null when the path is
 // forwarded unchanged. The gateway alone applies the rule.
 export function forwardRule(forward: Forward | undefined): string | null {
   const parts = [forward?.strip_prefix ? `removes ${forward.strip_prefix}` : '', forward?.add_prefix ? `adds ${forward.add_prefix} in front` : '']
   const text = parts.filter(Boolean).join(', then ')
-  return text ? text[0].toUpperCase() + text.slice(1) : null
+  return text ? capital(text) : null
 }
 
 // Cors is an API's browser access: the gateway answers browsers'

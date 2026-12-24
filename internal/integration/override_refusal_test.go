@@ -25,7 +25,7 @@ func TestOverrideRefusals(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	e.Interruptible = true // assertAbsent stops it gracefully
 	p := e.ProtectedPolicy()
-	p.Operations[0].Rate = storetest.Rate(4, 60) // read-a
+	gatewaytest.Operation(&p, "read-a").Rate = storetest.Rate(4, 60)
 	gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 	_, readerPassword := addAdmin(e, gatewaytest.Binaries.Plain, "reader", "read,read_history")
@@ -139,12 +139,7 @@ func TestOverrideRefusals(t *testing.T) {
 	}
 	// The gateway listens only on its own data, admin and metrics ports, so
 	// no native administration endpoint exists.
-	own := map[string]bool{gatewaytest.Port(e.DataAddr): true, gatewaytest.Port(e.Admin): true, gatewaytest.Port(e.Metrics): true}
-	for _, port := range gatewaytest.ListeningPorts(t, e.Process.Process.Pid) {
-		if !own[port] {
-			t.Errorf("the gateway listens on port %s besides its own", port)
-		}
-	}
+	assertListeners(e)
 
 	// Validation answers without creating anything.
 	code, body, _ := e.As(harness, http.MethodPost, "/admin/overrides/validate", good, "If-Match", `"r1"`)
@@ -178,7 +173,7 @@ func TestOverrideRefusals(t *testing.T) {
 		t.Fatalf("status after the refusals %+v, before %+v", after, before)
 	}
 	e.ResetReceivers()
-	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusForbidden || probe(e, "bob", http.MethodGet, "/b/x") != http.StatusOK {
+	if write(e, "bob") != http.StatusForbidden || read(e, "bob", "/b/x") != http.StatusOK {
 		t.Fatal("enforcement changed")
 	}
 	e.AssertReceipts(0, 1, 0)

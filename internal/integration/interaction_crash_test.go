@@ -27,8 +27,8 @@ func TestOverrideTransitionsSurviveCrash(t *testing.T) {
 		committed bool
 	}
 	creation := []point{
-		{"tpo-create-before-commit", false}, {"tpo-commit-partway", false}, {"tpo-create-after-commit", true},
-		{"tpo-create-after-swap", true}, {"tpo-create-after-receipt", true}, {"after-outcome", true},
+		{"tpo-create-" + fault.BeforeCommit, false}, {"tpo-" + fault.CommitPartway, false}, {"tpo-create-" + fault.AfterCommit, true},
+		{"tpo-create-" + fault.AfterSwap, true}, {"tpo-create-" + fault.AfterReceipt, true}, {fault.AfterOutcome, true},
 	}
 	for _, p := range creation {
 		t.Run("create/"+p.name, func(t *testing.T) {
@@ -50,7 +50,7 @@ func TestOverrideTransitionsSurviveCrash(t *testing.T) {
 			if p.committed {
 				wantWrite = http.StatusOK
 			}
-			if code := probe(e, "bob", http.MethodPost, "/a/item"); code != wantWrite {
+			if code := write(e, "bob"); code != wantWrite {
 				t.Fatalf("after restart: bob write %d, want %d", code, wantWrite)
 			}
 			// The retry returns the committed receipt, or applies now.
@@ -73,7 +73,7 @@ func TestOverrideTransitionsSurviveCrash(t *testing.T) {
 		})
 	}
 
-	ending := []point{{"tpo-revoke-before-commit", false}, {"tpo-revoke-after-commit", true}, {"tpo-revoke-after-swap", true}, {"tpo-revoke-after-receipt", true}}
+	ending := []point{{"tpo-revoke-" + fault.BeforeCommit, false}, {"tpo-revoke-" + fault.AfterCommit, true}, {"tpo-revoke-" + fault.AfterSwap, true}, {"tpo-revoke-" + fault.AfterReceipt, true}}
 	for _, p := range ending {
 		t.Run("revoke/"+p.name, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
@@ -96,14 +96,14 @@ func TestOverrideTransitionsSurviveCrash(t *testing.T) {
 			if p.committed {
 				wantWrite = http.StatusForbidden
 			}
-			if code := probe(e, "bob", http.MethodPost, "/a/item"); code != wantWrite {
+			if code := write(e, "bob"); code != wantWrite {
 				t.Fatalf("after restart: bob write %d, want %d", code, wantWrite)
 			}
 			code, outcome, body := revokeOverride(e, harness, o.Override, "crash-revoke-0000001")
 			if code != http.StatusOK || outcome.Disposition != store.OverrideRevoked {
 				t.Fatalf("retry: %d %s", code, body)
 			}
-			if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusForbidden {
+			if write(e, "bob") != http.StatusForbidden {
 				t.Fatal("revoked grant enforced after the retry")
 			}
 			events := e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "tpo.revoked") >= 1 })
@@ -113,7 +113,7 @@ func TestOverrideTransitionsSurviveCrash(t *testing.T) {
 		})
 	}
 
-	for _, p := range []point{{"tpo-expire-before-commit", false}, {"tpo-expire-after-commit", true}, {"tpo-expire-after-swap", true}} {
+	for _, p := range []point{{"tpo-expire-" + fault.BeforeCommit, false}, {"tpo-expire-" + fault.AfterCommit, true}, {"tpo-expire-" + fault.AfterSwap, true}} {
 		t.Run("expire/"+p.name, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
 			gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
@@ -127,7 +127,7 @@ func TestOverrideTransitionsSurviveCrash(t *testing.T) {
 			e.Start(gatewaytest.Binaries.Plain)
 			harness = e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 			e.ResetReceivers()
-			if code := probe(e, "bob", http.MethodPost, "/a/item"); code != http.StatusForbidden {
+			if code := write(e, "bob"); code != http.StatusForbidden {
 				t.Fatalf("first write after restarting past the expiry: %d", code)
 			}
 			e.AssertReceipts(0, 0, 0)
@@ -172,7 +172,7 @@ func TestRestartWithOverrides(t *testing.T) {
 	if len(view.Overrides) != 1 || !view.Overrides[0].ExpiresAt.Equal(kept.Expires) || view.Generation != kept.Generation {
 		t.Fatalf("after restart %+v, created %+v", view, kept)
 	}
-	if probe(e, "bob", http.MethodGet, "/b/x") != http.StatusForbidden {
+	if read(e, "bob", "/b/x") != http.StatusForbidden {
 		t.Fatal("override not enforced after restart")
 	}
 
@@ -184,7 +184,7 @@ func TestRestartWithOverrides(t *testing.T) {
 	// override before the first request.
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=no-deadline-timer", "GATEWAY_WALL_OFFSET="+offset)
 	e.ResetReceivers()
-	if code := probe(e, "bob", http.MethodPost, "/a/item"); code != http.StatusForbidden {
+	if code := write(e, "bob"); code != http.StatusForbidden {
 		t.Fatalf("first write after restarting past the expiry: %d", code)
 	}
 	e.AssertReceipts(0, 0, 0)
@@ -206,7 +206,7 @@ func TestRestartWithOverrides(t *testing.T) {
 	}
 	// Crash after the rollback is committed, once the containment expired.
 	e.Stop()
-	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=rollback-after-commit", "GATEWAY_WALL_OFFSET="+offset)
+	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=rollback-"+fault.AfterCommit, "GATEWAY_WALL_OFFSET="+offset)
 	harness = e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 	gatewaytest.WaitFor(t, expiring.Expires.Add(5*time.Second), "the expiry", func() bool { return len(e.Status().Overrides) == 1 })
 	if code, _, body := e.Resolve(harness, "rollback", activated.Provisional, `"r1"`, "restart-rollback-crash"); code != 0 {
@@ -222,7 +222,7 @@ func TestRestartWithOverrides(t *testing.T) {
 		t.Fatalf("status after the crashed rollback %+v", s)
 	}
 	e.ResetReceivers()
-	if probe(e, "alice", http.MethodGet, "/a/x") != http.StatusOK || probe(e, "bob", http.MethodGet, "/b/x") != http.StatusForbidden {
+	if read(e, "alice", "/a/x") != http.StatusOK || read(e, "bob", "/b/x") != http.StatusForbidden {
 		t.Fatal("enforcement after the crashed rollback")
 	}
 	e.AssertReceipts(1, 0, 0)

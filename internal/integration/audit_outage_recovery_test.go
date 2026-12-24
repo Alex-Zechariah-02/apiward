@@ -45,7 +45,7 @@ func TestOutcomeAuditFailureRecoversWithoutRestart(t *testing.T) {
 	if s := e.Status(); s.State != "audit_reconcile_failed" {
 		t.Fatalf("status after outcome failure: %+v", s)
 	}
-	if got := probe(e, "bob", http.MethodGet, "/a/x"); got != http.StatusServiceUnavailable {
+	if got := read(e, "bob", "/a/x"); got != http.StatusServiceUnavailable {
 		t.Fatalf("protected request during outage: %d, want 503", got)
 	}
 
@@ -53,7 +53,7 @@ func TestOutcomeAuditFailureRecoversWithoutRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "admission to resume without restart", func() bool {
-		return e.Status().State == store.ModeNormal && probe(e, "bob", http.MethodGet, "/a/x") == http.StatusOK
+		return e.Status().State == store.ModeNormal && read(e, "bob", "/a/x") == http.StatusOK
 	})
 	count := 0
 	for _, ev := range e.AuditEvents() {
@@ -86,7 +86,7 @@ func TestExpiryDuringAuditOutageRecovers(t *testing.T) {
 	gatewaytest.WaitFor(t, o.Expires.Add(5*time.Second), "audit_reconcile_failed on expiry", func() bool {
 		return e.Status().State == "audit_reconcile_failed"
 	})
-	if got := probe(e, "bob", http.MethodGet, "/a/x"); got != http.StatusServiceUnavailable {
+	if got := read(e, "bob", "/a/x"); got != http.StatusServiceUnavailable {
 		t.Fatalf("protected request during expiry outage: %d, want 503", got)
 	}
 
@@ -94,9 +94,9 @@ func TestExpiryDuringAuditOutageRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "admission to resume after expiry recovery", func() bool {
-		return e.Status().State == store.ModeNormal && probe(e, "bob", http.MethodGet, "/a/x") == http.StatusOK
+		return e.Status().State == store.ModeNormal && read(e, "bob", "/a/x") == http.StatusOK
 	})
-	if got := probe(e, "bob", http.MethodPost, "/a/item"); got != http.StatusForbidden {
+	if got := write(e, "bob"); got != http.StatusForbidden {
 		t.Fatalf("expired override request after recovery: %d, want 403", got)
 	}
 	wantID := fmt.Sprintf("auto-expire:%d", o.Override)
@@ -130,7 +130,7 @@ func TestRevocationDuringAuditOutageStaysIncomplete(t *testing.T) {
 	if s := e.Status(); s.State != "transition_incomplete" {
 		t.Fatalf("status after failed revocation: %+v", s)
 	}
-	if got := probe(e, "bob", http.MethodGet, "/a/x"); got != http.StatusServiceUnavailable {
+	if got := read(e, "bob", "/a/x"); got != http.StatusServiceUnavailable {
 		t.Fatalf("protected request after failed revocation: %d, want 503", got)
 	}
 
@@ -143,7 +143,7 @@ func TestRevocationDuringAuditOutageStaysIncomplete(t *testing.T) {
 	if s := e.Status(); s.State != "transition_incomplete" {
 		t.Fatalf("status after audit recovery: %+v, want transition_incomplete", s)
 	}
-	if got := probe(e, "bob", http.MethodGet, "/a/x"); got != http.StatusServiceUnavailable {
+	if got := read(e, "bob", "/a/x"); got != http.StatusServiceUnavailable {
 		t.Fatalf("protected request after audit recovery: %d, want 503", got)
 	}
 }
@@ -171,7 +171,7 @@ func TestExpiryOutcomeFailureAtStartRecovers(t *testing.T) {
 	if s := e.Status(); s.State != "audit_reconcile_failed" {
 		t.Fatalf("status after the expiry outcome failed at start: %+v", s)
 	}
-	if got := probe(e, "bob", http.MethodGet, "/a/x"); got != http.StatusServiceUnavailable {
+	if got := read(e, "bob", "/a/x"); got != http.StatusServiceUnavailable {
 		t.Fatalf("protected request while the expiry outcome is unrecorded: %d, want 503", got)
 	}
 
@@ -179,7 +179,7 @@ func TestExpiryOutcomeFailureAtStartRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "admission to resume once the outcome is recorded", func() bool {
-		return e.Status().State == store.ModeNormal && probe(e, "bob", http.MethodGet, "/a/x") == http.StatusOK
+		return e.Status().State == store.ModeNormal && read(e, "bob", "/a/x") == http.StatusOK
 	})
 	wantID := fmt.Sprintf("auto-expire:%d", o.Override)
 	count := 0

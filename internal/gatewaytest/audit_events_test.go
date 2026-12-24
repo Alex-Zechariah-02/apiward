@@ -17,6 +17,21 @@ func TestPublicKeepsTheRateStage(t *testing.T) {
 	}
 }
 
+// Only the policy refusals of a summary count, not the ingress refusals, even
+// when an ingress reason holds the key separator.
+func TestSummaryRefusalsCountsPolicyKeys(t *testing.T) {
+	t.Parallel()
+	events := []map[string]any{{"kind": "audit.ingress_summary", "counts": map[string]any{
+		"JWT/invalid_signature/list-orders": 2.0,
+		"RATE/limited/list-orders":          4.0,
+		"a/b":                               8.0,
+		"connect":                           16.0,
+	}}}
+	if got := SummaryRefusals(t, events); got != 6 {
+		t.Fatalf("%d policy refusals, want 6", got)
+	}
+}
+
 func TestSameStagesRejectsUnencodableValues(t *testing.T) {
 	t.Parallel()
 	valid := map[string]any{"step": "pass"}

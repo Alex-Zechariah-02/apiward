@@ -32,7 +32,7 @@ The administrator Dashboard: a React and TypeScript single-page application that
   - A draft starts on the Policy page or from the active version; pasting or loading a whole JSON document is under **Advanced**.
   - Saving a draft change runs the gateway's own compiler over the whole document.
   - The review lists the differences member by member.
-  - An impact preview replays recent requests to show which would now be decided differently.
+  - An impact preview replays recent requests to show which would now be decided differently. It counts apart the requests it leaves out: those whose sign-in was never checked, and those whose decision needs a host, a header or a preflight's question, which the gateway does not keep.
   - The change goes on trial with a deadline and is undone by itself unless someone keeps it.
   - Before a trial starts, its dialog says what the change adds, changes and removes.
   - A draft that denies every request or removes a whole API is confirmed by typing "deny all" or the API's ID; a first policy by typing "deny all".
@@ -90,6 +90,9 @@ The administrator Dashboard: a React and TypeScript single-page application that
 - The in-force and on-trial modes are read-only. Live markers show temporary permissions, removals, rates, endpoint denial and changes on trial without rewriting the draft.
 - Trace explains the selected document and sends no request; it does not apply temporary rules or decide actual access. Its first step is the blocked-address check.
 - A saved draft shows "Saved as a draft change"; Save Changes is offered again only after a further edit, or once a read shows the draft change withdrawn or gone. A later failed read keeps it withdrawn.
+- The JSON tab keeps an endpoint's members that belong to compiled-in modules; the gateway checks them, and any misspelled endpoint member, when the draft is saved.
+- The Policy page's JSON tab and schema editors refuse JSON nested deeper than any policy the gateway accepts.
+- A new body rule starts at 4,096 bytes and an empty object, in the endpoint form and in Connect an API.
 - The policy size limit shown on the Changes page and the JSON tab is the gateway's own (`limits.policy_bytes`); the Limits page lists it with the active policy's size.
 
 ## Serving

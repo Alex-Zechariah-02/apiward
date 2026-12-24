@@ -1,0 +1,100 @@
+// Restarts while the archive folder that may hold an outcome record is away.
+
+package controller
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
+)
+
+// An outcome recorded in an archived file but not yet settled is not recorded
+// again while the archive is away: the start serves, the transition stays
+// pending, and the first start with the archive back settles it. An outcome
+// that no file away can hold is recorded at once.
+func TestRestartWhileArchiveIsAway(t *testing.T) {
+	t.Parallel()
+	for name, listable := range map[string]bool{"unlisted": false, "empty mount point": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			storetest.Seed(t, e.database, storetest.Protected(), storetest.Options{})
+			cfg := e.controllerConfig()
+			c := e.own(cfg)
+			now := time.Now()
+			archived := store.TransitionRecord{ID: "archived", Kind: store.KindPublish, Actor: "admin", Target: "policy", Digest: "archived", Reason: reasonStale}
+			if err := c.store.RecordRejection(t.Context(), archived, now); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.audit.Commit(t.Context(), rejectionEvent(archived)); err != nil {
+				t.Fatal(err)
+			}
+			stopController(t, c)
+			archive := filepath.Join(e.dir, "archive")
+			cfg.AuditStorage.Archive = archive
+			packOutcomeLog(t, cfg, now)
+			// The next active file starts with the marker that names the archived one.
+			log := audit.OpenAudit(cfg.AuditLog, audit.Settings{MaxBytes: audit.DefaultAuditBytes, MaxFiles: audit.DefaultAuditFiles, Append: true, Storage: cfg.AuditStorage})
+			if err := log.Commit(t.Context(), audit.Event{Kind: "gateway.started"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := log.Close(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			unrecorded := archived
+			unrecorded.ID = "unrecorded"
+			db, err := store.OpenStore(t.Context(), e.database)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := db.RecordRejection(t.Context(), unrecorded, time.Now().Add(time.Millisecond)); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			aside := archive + "-aside"
+			if err := os.Rename(archive, aside); err != nil {
+				t.Fatal(err)
+			}
+			if listable {
+				err = os.Mkdir(archive, 0o700)
+			} else {
+				err = os.WriteFile(archive, nil, 0o600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			away := e.own(cfg)
+			if away.State() != store.ModeNormal || away.Current() == nil {
+				t.Fatalf("state %q while the archive is away, want a served policy", away.State())
+			}
+			if record, found, err := away.store.Transition(t.Context(), archived.ID); err != nil || !found || record.Audited {
+				t.Errorf("the archived outcome: %+v, found %t, %v; want it pending", record, found, err)
+			}
+			assertAudited(t, away, unrecorded.ID, store.OutcomeRejected)
+			stopController(t, away)
+
+			if err := os.Remove(archive); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(aside, archive); err != nil {
+				t.Fatal(err)
+			}
+			back := e.own(cfg)
+			assertAudited(t, back, archived.ID, store.OutcomeRejected)
+			stopController(t, back)
+			for _, id := range []string{archived.ID, unrecorded.ID} {
+				if got := eventsFor(t, cfg, id, audit.TransitionRejected); len(got) != 1 {
+					t.Errorf("rejections of %s: %d, want 1", id, len(got))
+				}
+			}
+		})
+	}
+}

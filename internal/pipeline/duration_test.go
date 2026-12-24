@@ -59,7 +59,7 @@ func TestDurationMeasuresTheRequest(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "audit.log")
 		log := audit.OpenAudit(path, audit.Settings{MaxBytes: 1 << 20, MaxFiles: 2})
 		authority := &waitingAuthority{fixedAuthority: fixedAuthority{g}}
-		h, err := New(Deps{Authority: authority, Audit: log, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), Clock: NewClock(), AuditTimeout: time.Second,
+		h, err := New(Deps{Authority: authority, Audit: log, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), AuditTimeout: time.Second,
 			Forward: func(w http.ResponseWriter, _ *http.Request) error {
 				w.WriteHeader(http.StatusOK)
 				return nil

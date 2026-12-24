@@ -23,7 +23,7 @@ func fillObservations(o *Observations, n int, end time.Time) {
 	for i := range n {
 		decision := "forwarded"
 		if i%3 == 0 {
-			decision = "rejected"
+			decision = audit.DecisionReject
 		}
 		o.Record(audit.Event{RequestID: fmt.Sprintf("req-%05d", i), Time: end.Add(time.Duration(i-n+1) * time.Second),
 			Method: "GET", Path: "/a/x", Operation: "a.read", API: "a", Subject: fmt.Sprintf("user-%d", i%7),

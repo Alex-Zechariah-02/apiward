@@ -99,7 +99,6 @@ func TestDecideMatchesHandler(t *testing.T) {
 				Audit:        log,
 				Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs),
 				Limiter:      NewLimiter(policy.DefaultRateCounters),
-				Clock:        NewClock(),
 				AuditTimeout: time.Second,
 				Forward: func(w http.ResponseWriter, r *http.Request) error {
 					if d, ok := forward.Bound(r.Context()); ok {

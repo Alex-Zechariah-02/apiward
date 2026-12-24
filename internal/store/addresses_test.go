@@ -85,6 +85,33 @@ func TestBlockedAddressesKeepExpiry(t *testing.T) {
 	}
 }
 
+// With, Without and Active return changed copies: the published set they start
+// from keeps every entry, since requests read it at the same time.
+func TestBlockedAddressesChangeCopies(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	ended := store.BlockedAddress{Prefix: netip.MustParsePrefix("192.0.2.0/24"), ExpiresAt: new(now.Add(-time.Minute))}
+	kept := store.BlockedAddress{Prefix: netip.MustParsePrefix("198.51.100.0/24")}
+	list := store.BlockedAddresses{}.With(ended).With(kept)
+	for name, changed := range map[string]store.BlockedAddresses{
+		"With":    list.With(store.BlockedAddress{Prefix: netip.MustParsePrefix("203.0.113.0/24")}),
+		"Without": list.Without(kept.Prefix.String()),
+		"Active":  list.Active(now),
+	} {
+		if changed.Len() == 2 {
+			t.Errorf("%s changed nothing", name)
+		}
+	}
+	for _, entry := range []store.BlockedAddress{ended, kept} {
+		if _, found := list.Find(entry.Prefix.String()); !found {
+			t.Errorf("the source set lost %s", entry.Prefix)
+		}
+	}
+	if list.Len() != 2 {
+		t.Errorf("the source set holds %d entries, want 2", list.Len())
+	}
+}
+
 func BenchmarkBlocks(b *testing.B) {
 	list := fullList()
 	index := store.NewAddressIndex(list)

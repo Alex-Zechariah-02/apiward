@@ -104,7 +104,7 @@ func writeNew(files [2]newFile) error {
 		if failure != nil {
 			break
 		}
-		err := os.Link(temporary, files[i].path)
+		err := filecheck.Link(temporary, files[i].path)
 		if errors.Is(err, fs.ErrExist) {
 			if i == 0 {
 				orphan, ok, statErr := unfinished(files[i], files[1].path)

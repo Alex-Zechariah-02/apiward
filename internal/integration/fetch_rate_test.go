@@ -18,7 +18,7 @@ func TestFetchClientAddressQuota(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	p := e.Policy(e.A, false)
-	p.Operations[0].Rate = &policy.RateRule{Algorithm: "sliding-window", Count: 2, WindowSeconds: 60, Key: "client_address"}
+	gatewaytest.Operation(&p, "read-a").Rate = &policy.RateRule{Algorithm: "sliding-window", Count: 2, WindowSeconds: 60, Key: "client_address"}
 	gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 	for _, tc := range []struct {

@@ -19,7 +19,9 @@ import (
 func TestSplitReserve(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ budget, general, evict int64 }{
-		{0, 0, 0}, {-1, 0, 0}, {3, 2, 1}, {1 << 20, 1 << 19, 1 << 19}, {64 << 20, 63 << 20, 1 << 20},
+		{0, 0, 0}, {-1, 0, 0}, {3, 2, 1}, {1 << 20, 1 << 19, 1 << 19},
+		{1<<20 + 1, 1<<19 + 1, 1 << 19}, {2<<20 - 1, 1 << 20, 1<<20 - 1}, {2 << 20, 1 << 20, 1 << 20}, {2<<20 + 1, 1<<20 + 1, 1 << 20},
+		{64 << 20, 63 << 20, 1 << 20},
 	} {
 		if general, evict := securitylog.SplitReserve(tc.budget); general != tc.general || evict != tc.evict {
 			t.Errorf("SplitReserve(%d) = %d, %d, want %d, %d", tc.budget, general, evict, tc.general, tc.evict)

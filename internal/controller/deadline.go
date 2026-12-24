@@ -142,20 +142,20 @@ func (c *Controller) endProvisional(ctx context.Context, t store.TransitionRecor
 		result, status := auditUnavailable(t.ID)
 		return failed("audit unavailable", result, status)
 	}
-	fault.CrashPoint(stage + "-before-commit")
+	fault.CrashPoint(stage + "-" + fault.BeforeCommit)
 	t.Revision = target
 	if err := c.store.CommitResolution(ctx, t, a, now); err != nil {
 		result, status := c.commitFailure(ctx, t.ID, err)
 		return failed("commit failed", result, status)
 	}
-	fault.CrashPoint(stage + "-after-commit")
+	fault.CrashPoint(stage + "-" + fault.AfterCommit)
 
 	c.publishGeneration(g)
 	c.scheduleDeadline(g)
 	c.warn(g)
-	fault.CrashPoint(stage + "-after-swap")
+	fault.CrashPoint(stage + "-" + fault.AfterSwap)
 	c.markPublished(ctx, t.ID, now)
-	fault.CrashPoint(stage + "-after-receipt")
+	fault.CrashPoint(stage + "-" + fault.AfterReceipt)
 
 	c.generations.record(t.ID, g.ID())
 	t.Candidate = a.Candidate

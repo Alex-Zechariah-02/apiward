@@ -32,7 +32,7 @@ func TestFetchImpactPreservesRequestTarget(t *testing.T) {
 		}},
 		{"encoded-separator", "/a/part%2Ftail", http.StatusBadRequest, func(draft *policy.Policy) {
 			// A fixed raw-target rejection cannot be lifted by a policy change.
-			draft.Operations[0].Access = "deny"
+			gatewaytest.Operation(draft, "read-a").Access = "deny"
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -134,14 +134,14 @@ func TestFetchImpactAccessGrantHasKnownOutcome(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	p := e.ProtectedPolicy()
-	p.Operations[0].Access = "deny"
+	gatewaytest.Operation(&p, "read-a").Access = "deny"
 	gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 	admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 	if code, _ := e.Get("/a/access-preview", gatewaytest.Bearer(t, "alice")...); code != http.StatusForbidden {
 		t.Fatalf("denied baseline: %d", code)
 	}
-	p.Operations[0].Access = "allow"
+	gatewaytest.Operation(&p, "read-a").Access = "allow"
 	code, staged, body := e.Stage(admin, p, `"r1"`, "impact-access-candidate")
 	if code != http.StatusCreated {
 		t.Fatalf("stage: %d %s", code, body)
@@ -195,7 +195,7 @@ func TestFetchImpactIdentityCoverage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
 			draft := e.ProtectedPolicy()
-			draft.Operations[0].Auth, draft.Operations[0].Access = tc.auth, tc.access
+			gatewaytest.Operation(&draft, "read-a").Auth, gatewaytest.Operation(&draft, "read-a").Access = tc.auth, tc.access
 			if tc.auth == "none" {
 				draft.Permits = slices.DeleteFunc(draft.Permits, func(p policy.Permit) bool { return p.Operation == "read-a" })
 			}
@@ -210,7 +210,7 @@ func TestFetchImpactIdentityCoverage(t *testing.T) {
 			}
 			e.Get("/a/identity-coverage", headers...)
 			candidate := e.ProtectedPolicy()
-			candidate.Operations[0].Auth = tc.afterAuth
+			gatewaytest.Operation(&candidate, "read-a").Auth = tc.afterAuth
 			if tc.afterAuth == "none" {
 				candidate.Permits = slices.DeleteFunc(candidate.Permits, func(p policy.Permit) bool { return p.Operation == "read-a" })
 			}

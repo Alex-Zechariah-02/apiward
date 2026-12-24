@@ -34,3 +34,26 @@ func TestViewPathCutFlagMatchesStoredRecord(t *testing.T) {
 		t.Fatalf("path_truncated live %v, stored %v; want both true", liveView.Truncated, storedView.Truncated)
 	}
 }
+
+// A live view and the stored record's view name the same cut, also when the
+// bound falls inside a character and the cut path ends below it.
+func TestViewCutFlagAcrossCharacter(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("x", audit.MaxLoggedPath-2) + "é" // its last byte is past the bound
+	for name, tc := range map[string]struct {
+		event audit.Event
+		cut   bool
+	}{
+		"path":                {audit.Event{Path: "/" + long}, true},
+		"forwarded path only": {audit.Event{Path: "/a", ForwardedPath: "/" + long}, false},
+		"path and forwarded":  {audit.Event{Path: "/" + long, ForwardedPath: "/a"}, true},
+		"neither":             {audit.Event{Path: "/a", ForwardedPath: "/b"}, false},
+	} {
+		stored := tc.event
+		stored.Bound()
+		live, read := View(tc.event), View(stored)
+		if live.Truncated != tc.cut || read.Truncated != tc.cut || live.Path != read.Path {
+			t.Errorf("%s: cut live %t, stored %t, want %t; paths %q and %q", name, live.Truncated, read.Truncated, tc.cut, live.Path, read.Path)
+		}
+	}
+}

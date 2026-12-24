@@ -83,7 +83,7 @@ func TestCrashInsideCommit(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
-	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=commit-partway")
+	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT="+fault.CommitPartway)
 	if code, body, _ := e.HarnessCall("PUT", "/admin/blocked-accounts/alice", `{"reason":"contain"}`, "Idempotency-Key", "crash-inside-commit"); code != 0 {
 		t.Fatalf("mutation answered %d: %s", code, body)
 	}
@@ -180,11 +180,11 @@ func TestMembershipChangeSurvivesCrash(t *testing.T) {
 		committed   bool
 		publishedBy string
 	}{
-		{"before-commit", false, "publisher"},
-		{"after-commit", true, "reconciliation"},
-		{"after-swap", true, "reconciliation"},
-		{"after-receipt", true, "publisher"},
-		{"after-outcome", true, "publisher"},
+		{fault.BeforeCommit, false, "publisher"},
+		{fault.AfterCommit, true, "reconciliation"},
+		{fault.AfterSwap, true, "reconciliation"},
+		{fault.AfterReceipt, true, "publisher"},
+		{fault.AfterOutcome, true, "publisher"},
 	} {
 		t.Run(tc.point, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)

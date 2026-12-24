@@ -4,6 +4,7 @@
 
 import { decisions, stages } from './contract'
 import type { Decision, Stage } from './checks'
+import { capital } from './rules'
 import { bad, bool, decodeArray, isRecord, nullableStr, num, ok, optStr, str, strArray, type Decoded, type Decoder } from './decode'
 
 // Request events as the gateway records them.
@@ -230,5 +231,5 @@ export const decodeTraffic: Decoder<Traffic> = (raw) => {
 // under "unknown".
 export function apiName(id: string): string {
   if (id === 'unknown') return 'No route matched'
-  return id.slice(0, 1).toUpperCase() + id.slice(1)
+  return capital(id)
 }

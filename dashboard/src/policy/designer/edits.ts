@@ -1,5 +1,5 @@
 import type { Policy, Upstream } from '../../shared/api'
-import { copy } from './model'
+import { usualKey } from '../../shared/rate'
 import { upstreamFrom } from './inputs'
 
 // Prepared Designer edits: the templates and the step-by-step wizards' changes.
@@ -15,7 +15,7 @@ export type TemplateResult = { document: Policy; summary: string } | { problem: 
 export const signIn = { count: 5, window_seconds: 60 }
 
 export function limitSignIn(policy: Policy): TemplateResult {
-  const next = copy(policy)
+  const next = structuredClone(policy)
   const login = next.operations.find((operation) => operation.id === 'accounts.login')
   if (!login) return { problem: 'This policy has no accounts.login endpoint.' }
   // The template never loosens: a limit already at least as strict (requests per second) is kept.
@@ -28,7 +28,7 @@ export function limitSignIn(policy: Policy): TemplateResult {
 }
 
 export function readOnlyAccess(policy: Policy, role: string, api: string): TemplateResult {
-  const next = copy(policy)
+  const next = structuredClone(policy)
   const reads = next.operations.filter((operation) => operation.api === api && operation.method === 'GET' && operation.auth !== 'none')
   if (reads.length === 0) return { problem: `API ${api} has no read endpoint that needs a sign-in.` }
   const missing = reads.filter((operation) => !next.permits.some((permit) => permit.role === role && permit.operation === operation.id))
@@ -37,7 +37,7 @@ export function readOnlyAccess(policy: Policy, role: string, api: string): Templ
 }
 
 export function removeApiAccess(policy: Policy, role: string, api: string): TemplateResult {
-  const next = copy(policy)
+  const next = structuredClone(policy)
   const endpoints = new Set(next.operations.filter((operation) => operation.api === api).map((operation) => operation.id))
   const kept = next.permits.filter((permit) => !(permit.role === role && endpoints.has(permit.operation)))
   const removed = next.permits.length - kept.length
@@ -47,7 +47,7 @@ export function removeApiAccess(policy: Policy, role: string, api: string): Temp
 }
 
 export function tightenRate(policy: Policy, endpoint: string, count: number): TemplateResult {
-  const next = copy(policy)
+  const next = structuredClone(policy)
   const operation = next.operations.find((item) => item.id === endpoint)
   if (!operation) return { problem: `This policy has no endpoint ${endpoint}.` }
   // A limit of 0 would refuse every request; closing an endpoint is Access: Deny. A number that is not lower is
@@ -55,9 +55,8 @@ export function tightenRate(policy: Policy, endpoint: string, count: number): Te
   if (!Number.isInteger(count) || count < 1) return { problem: 'Enter a whole number of requests, at least 1.' }
   if (operation.rate && count >= operation.rate.count)
     return { problem: `${endpoint} already allows ${operation.rate.count} per window; enter a lower number.` }
-  // A new limit counts per minute, the window the endpoint form also starts with, and per account where callers sign
-  // in, per client address where they do not (the only key a public endpoint may use).
-  const key = operation.auth === 'none' ? 'client_address' : 'subject'
+  // A new limit counts per minute, the window the endpoint form also starts with.
+  const key = usualKey(operation.auth)
   operation.rate = operation.rate ? { ...operation.rate, count } : { algorithm: 'sliding-window', count, window_seconds: 60, key }
   return { document: next, summary: `${endpoint} limited to ${count} requests per ${operation.rate.window_seconds} s.` }
 }
@@ -66,18 +65,17 @@ export function tightenRate(policy: Policy, endpoint: string, count: number): Te
 // document and leaves the one being edited untouched; the gateway still checks
 // the result when the draft is saved.
 export function grantAccess(policy: Policy, role: string, endpoints: string[]): Policy {
-  const next = copy(policy)
+  const next = structuredClone(policy)
   for (const operation of endpoints)
     if (!next.permits.some((permit) => permit.role === role && permit.operation === operation)) next.permits.push({ role, operation })
   return next
 }
 
 export function setRate(policy: Policy, endpoint: string, count: number, windowSeconds: number): Policy {
-  const next = copy(policy)
+  const next = structuredClone(policy)
   const operation = next.operations.find((item) => item.id === endpoint)
   if (!operation) return next
-  // The same default key as the templates: per account with a sign-in, per client address without.
-  const key = operation.rate?.key ?? (operation.auth === 'none' ? 'client_address' : 'subject')
+  const key = operation.rate?.key ?? usualKey(operation.auth)
   operation.rate = { algorithm: 'sliding-window', count, window_seconds: windowSeconds, key }
   return next
 }
@@ -95,20 +93,21 @@ export interface NewEndpoint {
 }
 
 export function addEndpoint(policy: Policy, endpoint: NewEndpoint): Policy {
-  const next = copy(policy)
+  const next = structuredClone(policy)
+  // A new endpoint needs a sign-in unless the wizard's open switch is set: public is always a deliberate choice.
+  const auth = endpoint.open ? 'none' : 'required'
   next.operations.push({
     id: endpoint.id,
     api: endpoint.api,
     method: endpoint.method,
     target: endpoint.target,
     access: 'allow',
-    // A new endpoint needs a sign-in unless the wizard's open switch is set: public is always a deliberate choice.
-    auth: endpoint.open ? 'none' : 'required',
+    auth,
     rate: {
       algorithm: 'sliding-window',
       count: endpoint.count,
       window_seconds: endpoint.windowSeconds,
-      key: endpoint.open ? 'client_address' : 'subject',
+      key: usualKey(auth),
     },
     ...(endpoint.body ? { body: endpoint.body } : {}),
   })
@@ -119,7 +118,7 @@ export function addEndpoint(policy: Policy, endpoint: NewEndpoint): Policy {
 // connectApi adds an API with its endpoints, forwarding to an existing service
 // address (only its ID given) or to a new one.
 export function connectApi(policy: Policy, upstream: Upstream, api: string, endpoints: NewEndpoint[]): Policy {
-  let next = copy(policy)
+  let next = structuredClone(policy)
   if (upstream.dial !== undefined || upstream.url !== undefined) next = withUpstreamSchema(next, [...next.upstreams, upstream])
   next.apis.push({ id: api, upstream: upstream.id })
   for (const endpoint of endpoints) next = addEndpoint(next, endpoint)
@@ -130,7 +129,7 @@ export function connectApi(policy: Policy, upstream: Upstream, api: string, endp
 // the methods of its endpoints; no origins leaves the policy unchanged.
 export function withBrowserAccess(policy: Policy, api: string, origins: string[]): Policy {
   if (!origins.length) return policy
-  const next = copy(policy)
+  const next = structuredClone(policy)
   const endpoints = next.operations.filter((operation) => operation.api === api)
   // Browsers must be allowed to send Content-Type for JSON bodies, and Authorization where an endpoint needs a token.
   const headers = endpoints.some((operation) => operation.auth === 'required') ? ['Authorization', 'Content-Type'] : ['Content-Type']
@@ -150,5 +149,5 @@ export function withUpstreamSchema(policy: Policy, upstreams: Upstream[]): Polic
 // settings unless new ones are given; TLS settings apply only to https.
 export function withAddress(policy: Policy, id: string, address: string, transport?: Pick<Upstream, 'tls' | 'host'>): Policy {
   const upstreams = policy.upstreams.map((upstream) => (upstream.id === id ? upstreamFrom(id, address, transport ?? upstream) : upstream))
-  return withUpstreamSchema(copy(policy), upstreams)
+  return withUpstreamSchema(structuredClone(policy), upstreams)
 }

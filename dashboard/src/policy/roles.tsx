@@ -2,14 +2,22 @@
 
 import { useState } from 'react'
 import type { Override, Policy } from '../shared/api'
-import { capital } from './designer/model'
-import { Badge, ListToolbar, matches, TableScroll } from '../shared/ui'
+import { limitWords, sharedLimit } from '../shared/rate'
+import { ListToolbar, matches, TableScroll } from '../shared/ui'
 import { Time } from '../shared/time'
 import { XRef } from '../shared/links'
-import { limitWords, publicTab, recentRequests, sharedLimit, type RoleTab } from './policy'
 import { PermitMatrix } from './revision'
 import type { RequestEvent } from '../shared/wire'
-import { overrideChange } from '../shared/rules'
+import { capital, overrideChange } from '../shared/rules'
+
+// The latest recorded requests read for the accounts seen with each role:
+// one page of the gateway's recent events.
+export const recentRequests = 100
+
+// The tab of the endpoints anyone may call. A symbol, so no role ID string can
+// ever equal it, whatever IDs the gateway accepts.
+const publicTab = Symbol('public')
+export type RoleTab = string | typeof publicTab
 
 // RolesSection shows what one role may call under the active policy, chosen
 // from tabs: its endpoints grouped by API in one table, the rate limit said
@@ -177,12 +185,6 @@ export function RolesSection(props: { policy: Policy; active: Override[]; recent
                             <code>
                               <span className="method">{operation.method}</span> {operation.target}
                             </code>
-                            {operation.access === 'deny' ? (
-                              <>
-                                {' '}
-                                <Badge tone="refused">Access: Deny</Badge>
-                              </>
-                            ) : null}
                           </td>
                           <td>
                             <XRef view="policy" focus={{ select: `operation:${operation.id}` }}>

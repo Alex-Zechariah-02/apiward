@@ -133,7 +133,7 @@ func TestInFlightReleased(t *testing.T) {
 
 func TestSettingBounds(t *testing.T) {
 	forward := func(http.ResponseWriter, *http.Request) error { return nil }
-	full := Deps{Authority: noAuthority{}, Audit: &audit.AuditLog{}, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(16), Clock: NewClock(), AuditTimeout: time.Second, Forward: forward}
+	full := Deps{Authority: noAuthority{}, Audit: &audit.AuditLog{}, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(16), AuditTimeout: time.Second, Forward: forward}
 	for name, drop := range map[string]func(*Deps){
 		"authority": func(d *Deps) { d.Authority = nil }, "audit": func(d *Deps) { d.Audit = nil },
 		"observations": func(d *Deps) { d.Observations = nil }, "limiter": func(d *Deps) { d.Limiter = nil },

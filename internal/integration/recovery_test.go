@@ -19,10 +19,10 @@ func TestCrashDuringPublication(t *testing.T) {
 		committed bool   // whether the transition survives the crash
 		receipt   string // publication receipt recorded after restart
 	}{
-		{"before-commit", false, ""},
-		{"after-commit", true, "reconciliation"},
-		{"after-swap", true, "reconciliation"},
-		{"after-receipt", true, "publisher"},
+		{fault.BeforeCommit, false, ""},
+		{fault.AfterCommit, true, "reconciliation"},
+		{fault.AfterSwap, true, "reconciliation"},
+		{fault.AfterReceipt, true, "publisher"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.point, func(t *testing.T) {
@@ -97,23 +97,24 @@ func TestLifecycleSurvivesCrash(t *testing.T) {
 		action    string // activate, confirm or rollback
 		point     string
 		committed bool
+		receipt   string // who records the publication
 	}{
-		{"activate", "before-commit", false},
-		{"activate", "commit-partway", false},
-		{"activate", "after-commit", true},
-		{"activate", "after-swap", true},
-		{"activate", "after-receipt", true},
-		{"activate", "after-outcome", true},
-		{"confirm", "confirm-before-commit", false},
-		{"confirm", "confirm-after-commit", true},
-		{"confirm", "confirm-after-swap", true},
-		{"confirm", "confirm-after-receipt", true},
-		{"confirm", "after-outcome", true},
-		{"rollback", "rollback-before-commit", false},
-		{"rollback", "rollback-after-commit", true},
-		{"rollback", "rollback-after-swap", true},
-		{"rollback", "rollback-after-receipt", true},
-		{"rollback", "after-outcome", true},
+		{"activate", fault.BeforeCommit, false, "publisher"},
+		{"activate", fault.CommitPartway, false, "publisher"},
+		{"activate", fault.AfterCommit, true, "reconciliation"},
+		{"activate", fault.AfterSwap, true, "reconciliation"},
+		{"activate", fault.AfterReceipt, true, "publisher"},
+		{"activate", fault.AfterOutcome, true, "publisher"},
+		{"confirm", "confirm-" + fault.BeforeCommit, false, "publisher"},
+		{"confirm", "confirm-" + fault.AfterCommit, true, "reconciliation"},
+		{"confirm", "confirm-" + fault.AfterSwap, true, "reconciliation"},
+		{"confirm", "confirm-" + fault.AfterReceipt, true, "publisher"},
+		{"confirm", fault.AfterOutcome, true, "publisher"},
+		{"rollback", "rollback-" + fault.BeforeCommit, false, "publisher"},
+		{"rollback", "rollback-" + fault.AfterCommit, true, "reconciliation"},
+		{"rollback", "rollback-" + fault.AfterSwap, true, "reconciliation"},
+		{"rollback", "rollback-" + fault.AfterReceipt, true, "publisher"},
+		{"rollback", fault.AfterOutcome, true, "publisher"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.action+" "+tc.point, func(t *testing.T) {
@@ -187,13 +188,8 @@ func TestLifecycleSurvivesCrash(t *testing.T) {
 				AND published_at IS NOT NULL AND audited_at IS NOT NULL`, id); n != 1 {
 				t.Fatalf("%d complete records of %s", n, id)
 			}
-			receipt := "publisher"
-			if tc.point == "after-commit" || tc.point == "after-swap" || tc.point == "confirm-after-commit" ||
-				tc.point == "confirm-after-swap" || tc.point == "rollback-after-commit" || tc.point == "rollback-after-swap" {
-				receipt = "reconciliation"
-			}
-			if by := gatewaytest.QueryString(t, e.Database, `SELECT published_by FROM transition WHERE id = ?`, id); by != receipt {
-				t.Fatalf("publication receipt by %q, want %q", by, receipt)
+			if by := gatewaytest.QueryString(t, e.Database, `SELECT published_by FROM transition WHERE id = ?`, id); by != tc.receipt {
+				t.Fatalf("publication receipt by %q, want %q", by, tc.receipt)
 			}
 			kind := map[string]string{"activate": "cpa.activated", "confirm": "cpa.confirmed", "rollback": "cpa.rolled_back"}[tc.action]
 			outcomes := 0
@@ -217,7 +213,7 @@ func TestLifecycleSurvivesCrash(t *testing.T) {
 // recovered at the next start, before anything is served, with one timeout.
 func TestTimeoutSurvivesCrash(t *testing.T) {
 	t.Parallel()
-	for _, point := range []string{"timeout-before-commit", "timeout-after-commit", "timeout-after-swap", "timeout-after-receipt"} {
+	for _, point := range []string{fault.Timeout + "-" + fault.BeforeCommit, fault.Timeout + "-" + fault.AfterCommit, fault.Timeout + "-" + fault.AfterSwap, fault.Timeout + "-" + fault.AfterReceipt} {
 		t.Run(point, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
 			gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})

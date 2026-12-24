@@ -1,11 +1,11 @@
 // Connect an API's input: one endpoint row and the checks of each field's form.
 // Whether the policy is valid stays the gateway compiler's answer on saving.
 
-import { maxIDChars } from '../../shared/contract'
+import { idPattern, maxIDChars } from '../../shared/contract'
 import type { Policy, Upstream } from '../../shared/api'
 import { jsonProblem } from '../../shared/json'
 import type { NewEndpoint } from './edits'
-import { closedBodySchema, startRate, withBody } from './model'
+import { closedBodySchema, startBody, startRate, withBody } from './model'
 
 export function wholeNumber(text: string): number | null {
   // At least 1, as a count or window of 0 makes no limit; the gateway checks the upper bounds on save.
@@ -31,11 +31,11 @@ export interface Row {
 // A body schema starts closed: an empty object, so nothing is accepted until members are declared.
 const starter = JSON.stringify(closedBodySchema, null, 2)
 
-// A new row starts like an endpoint added elsewhere: GET, sign-in required, the start rate; 4 KiB for a body.
+// A new row starts like an endpoint added elsewhere: GET, sign-in required, the start rate and body size.
 export function blank(key: number): Row {
   const count = String(startRate.count)
   const seconds = String(startRate.window_seconds)
-  return { key, method: 'GET', target: '', id: null, open: false, roles: [], count, seconds, checked: false, bytes: '4096', schema: starter }
+  return { key, method: 'GET', target: '', id: null, open: false, roles: [], count, seconds, checked: false, bytes: String(startBody), schema: starter }
 }
 
 export function suggestedId(api: string, target: string): string {
@@ -55,8 +55,8 @@ export function writes(row: Row): boolean {
   return withBody.has(row.method)
 }
 
-// Policy IDs are letters and digits, with dots, hyphens and underscores after the first.
-const idForm = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+// The gateway's own form of a policy ID.
+const idForm = new RegExp(idPattern)
 
 export function idProblem(id: string, taken: string | undefined): string | undefined {
   if (!id) return 'Enter an ID.'

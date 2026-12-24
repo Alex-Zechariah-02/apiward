@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
@@ -47,10 +48,10 @@ func TestAdmissionWaitsForDurableAudit(t *testing.T) {
 			t.Fatal(err)
 		}
 		events := e.RequestEvents(id, 2)
-		if len(events) != 2 || events[0]["kind"] != "request.admitted" || events[1]["kind"] != "request.rejected" || events[1]["stage"] != "AUDIT" || events[1]["reason"] != "audit_timeout" {
+		if len(events) != 2 || events[0]["kind"] != audit.RequestAdmitted || events[1]["kind"] != audit.RequestRejected || events[1]["stage"] != "AUDIT" || events[1]["reason"] != "audit_timeout" {
 			t.Fatalf("events %v", events)
 		}
-		if gatewaytest.FindEvent(e.AuditEvents(), "request.forwarded", id) != nil {
+		if gatewaytest.FindEvent(e.AuditEvents(), audit.RequestForwarded, id) != nil {
 			t.Fatal("an unacknowledged admission has a forwarded outcome")
 		}
 	})
@@ -81,10 +82,10 @@ func TestAdmissionWaitsForDurableAudit(t *testing.T) {
 		}
 		// request.forwarded is written asynchronously after the HTTP response.
 		e.EventsWhen(func(events []map[string]any) bool {
-			return gatewaytest.CountKind(events, "request.forwarded") >= 1
+			return gatewaytest.CountKind(events, audit.RequestForwarded) >= 1
 		})
 		records := auditRecords(e)
-		admitted, forwarded := gatewaytest.CountKind(records, "request.admitted"), gatewaytest.CountKind(records, "request.forwarded")
+		admitted, forwarded := gatewaytest.CountKind(records, audit.RequestAdmitted), gatewaytest.CountKind(records, audit.RequestForwarded)
 		if admitted != 2 || forwarded != 1 {
 			t.Fatalf("after the crash and one forwarded request: %d admitted, %d forwarded records", admitted, forwarded)
 		}
@@ -132,7 +133,7 @@ func TestOutcomeFailureStopsLaterAdmissions(t *testing.T) {
 		t.Errorf("a refusal stays a refusal: %d", code)
 	}
 	events := e.AuditEvents()
-	if gatewaytest.FindEvent(events, "request.admitted", id) != nil || gatewaytest.FindEvent(events, "request.forwarded", id) != nil {
+	if gatewaytest.FindEvent(events, audit.RequestAdmitted, id) != nil || gatewaytest.FindEvent(events, audit.RequestForwarded, id) != nil {
 		t.Fatalf("the new file holds records of %s", id)
 	}
 	recovered, lost := false, 0.0
@@ -152,13 +153,13 @@ func TestOutcomeFailureStopsLaterAdmissions(t *testing.T) {
 	// The archiver moves rotated files while the gateway runs; stopped, they stay put.
 	e.Stop()
 	var admitted bool
-	for _, file := range gatewaytest.RotatedAudit(t, e.AuditLog) {
+	for _, file := range e.RotatedAudit() {
 		found, err := gatewaytest.ParseAudit(gatewaytest.ReadAudit(t, file), filepath.Base(file))
 		if err != nil {
 			t.Fatalf("%s: %v", file, err)
 		}
-		if gatewaytest.FindEvent(found, "request.admitted", id) != nil {
-			admitted = gatewaytest.FindEvent(found, "request.forwarded", id) == nil
+		if gatewaytest.FindEvent(found, audit.RequestAdmitted, id) != nil {
+			admitted = gatewaytest.FindEvent(found, audit.RequestForwarded, id) == nil
 		}
 	}
 	if !admitted {

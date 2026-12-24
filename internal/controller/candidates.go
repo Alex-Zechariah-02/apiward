@@ -67,7 +67,7 @@ func (c *Controller) StageCandidate(ctx context.Context, t store.TransitionRecor
 	if err != nil {
 		return c.commitFailure(ctx, t.ID, err)
 	}
-	fault.CrashPoint("candidate-after-commit")
+	fault.CrashPoint("candidate-" + fault.AfterCommit)
 	t.Candidate = id
 	result := committedReceipt(t, nil, nil, "")
 	return c.finish(ctx, result, audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: t.Actor})

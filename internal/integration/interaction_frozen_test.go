@@ -94,7 +94,7 @@ func TestMigrateFromVersionThree(t *testing.T) {
 	}
 	held.Close()
 	expectVersion3("after a refused migration")
-	if out, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=migrate-before-commit"}, "migrate"); code != fault.ExitCode {
+	if out, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=migrate-" + fault.BeforeCommit}, "migrate"); code != fault.ExitCode {
 		t.Fatalf("interrupted migrate exited %d: %s", code, out)
 	}
 	expectVersion3("after an interrupted migration")

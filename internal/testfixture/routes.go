@@ -56,7 +56,7 @@ func (s *Service) route(r *http.Request, body []byte, readErr error) result {
 		Seq:           len(s.receipts) + 1,
 		Time:          time.Now().UTC(),
 		RequestID:     r.Header.Get("X-Request-Id"),
-		Generation:    r.Header.Get("X-Gateway-Generation"),
+		Generation:    r.Header.Get(generationHeader),
 		Method:        r.Method,
 		Target:        r.RequestURI,
 		Status:        res.status,

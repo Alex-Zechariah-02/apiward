@@ -126,7 +126,7 @@ func writeNewFile(path string, value any) (err error) {
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}
-	if err := os.Link(tmp, path); err != nil {
+	if err := filecheck.Place(tmp, path); err != nil {
 		return err
 	}
 	return filecheck.SyncDir(dir)

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
@@ -112,7 +113,7 @@ func TestRoleSwapsUnderLoad(t *testing.T) {
 	events := e.AuditEvents()
 	refused := gatewaytest.SummaryRefusals(t, events)
 	for _, ev := range events {
-		if ev["kind"] != "request.rejected" {
+		if ev["kind"] != audit.RequestRejected {
 			continue
 		}
 		generation, ok := ev["generation"].(string)

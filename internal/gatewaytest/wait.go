@@ -5,6 +5,8 @@ package gatewaytest
 
 import (
 	"bytes"
+	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -47,6 +49,21 @@ func (b *LogBuffer) Write(p []byte) (int, error) {
 	close(b.changed)
 	b.changed = make(chan struct{})
 	return n, err
+}
+
+// Logged returns the first log line whose message is message, or nil when the
+// output holds none.
+func (b *LogBuffer) Logged(message string) map[string]any {
+	for line := range strings.Lines(b.String()) {
+		var fields map[string]any
+		if err := json.Unmarshal([]byte(line), &fields); err != nil {
+			continue // plain text: a crash, a race report or a command's own output
+		}
+		if fields["msg"] == message {
+			return fields
+		}
+	}
+	return nil
 }
 
 // snapshot is the output so far and the channel the next write closes.

@@ -6,7 +6,10 @@ package pipeline
 import (
 	"math/big"
 	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
@@ -165,5 +168,20 @@ func TestClockMovementNeverGrantsExtraQuota(t *testing.T) {
 		{6000, false},                                           // d=0: E = 1 + 3; refused
 		{5999, false},                                           // backwards before bucket 6: d taken as 0, E = 4
 		{9000, true}, {9000, true}, {9000, true}, {9000, false}, // a forward jump past two buckets: fresh
+	})
+}
+
+// A rate refusal says when to retry.
+func TestRetryAfter(t *testing.T) {
+	op := public("GET", "/a/x")
+	op.Rate = &policy.RateRule{Algorithm: compile.RateAlgorithm, Count: 2, WindowSeconds: 60, Key: compile.RateKeyAddress}
+	r := func() *http.Request { return httptest.NewRequest(http.MethodGet, "/a/x", nil) }
+	synctest.Test(t, func(t *testing.T) {
+		rec, _, _ := exchange(t, setup{ops: []policy.Operation{op}}, r(), r(), r())
+		// The bubble's time starts on a whole minute. Two requests count in it:
+		// the next is admitted once that minute is the previous one and half faded.
+		if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "90" {
+			t.Fatalf("answer %d, Retry-After %q, want 90", rec.Code, rec.Header().Get("Retry-After"))
+		}
 	})
 }

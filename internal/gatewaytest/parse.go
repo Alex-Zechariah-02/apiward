@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 )
 
 // ParseAudit decodes the records of the audit file named file. The gateway
@@ -31,25 +33,20 @@ func ParseAudit(data []byte, file string) ([]map[string]any, error) {
 			if !ok || kind == "" {
 				return nil, fmt.Errorf("audit record kind is missing or not a string: %q", line)
 			}
-			if kind == "audit.recovered" && ev["file"] == file {
+			if kind == audit.KindRecovered && ev["file"] == file {
 				// ev decodes numbers as float64, so the offset is decoded
-				// integrally on its own: int() truncation could name another record.
+				// integrally on its own: int() truncation could name another
+				// record. A record leaves offset 0 out.
 				var rec struct {
-					Offset json.Number `json:"offset"`
+					Offset int64 `json:"offset"`
 				}
 				if err := json.Unmarshal(line, &rec); err != nil {
-					return nil, fmt.Errorf("audit.recovered offset is not a number: %w", err)
+					return nil, fmt.Errorf("audit.recovered offset is not an integer: %w", err)
 				}
-				if rec.Offset != "" {
-					at, err := rec.Offset.Int64()
-					if err != nil {
-						return nil, fmt.Errorf("audit.recovered offset %q is not an integer", rec.Offset)
-					}
-					if at < 0 || at >= int64(len(data)) {
-						return nil, fmt.Errorf("audit.recovered offset %d is not within %s", at, file)
-					}
-					recovered[int(at)] = true
+				if rec.Offset < 0 || rec.Offset >= int64(len(data)) {
+					return nil, fmt.Errorf("audit.recovered offset %d is not within %s", rec.Offset, file)
 				}
+				recovered[int(rec.Offset)] = true
 			}
 			if !LogOwn(kind) {
 				events = append(events, ev)

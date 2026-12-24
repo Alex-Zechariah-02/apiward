@@ -12,10 +12,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 )
 
-// waitingLimit is how many rotated files may wait for the archiver: one is
-// normal right after a rotation, more means it is falling behind.
-const waitingLimit = 2
-
 // storageAlerts lists A3's storage conditions; none without an archiver.
 func storageAlerts(state audit.ArchiveState, archives bool) []monitor.Finding {
 	if !archives {
@@ -42,7 +38,7 @@ func storageAlerts(state audit.ArchiveState, archives bool) []monitor.Finding {
 				fmt.Sprintf("The security log's %s disk has %s free, below its threshold; the oldest log files are being evicted early.", space.name, size(space.free))))
 		}
 	}
-	if state.Waiting > waitingLimit {
+	if state.Waiting > monitor.WaitingFiles {
 		items = append(items, storageAlert(monitor.SeverityMedium,
 			fmt.Sprintf("%d rotated security log files are waiting to be archived; the archiver is falling behind or failing.", state.Waiting)))
 	}

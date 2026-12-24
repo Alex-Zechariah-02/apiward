@@ -185,10 +185,10 @@ func TestRejectedMutationsAreRecorded(t *testing.T) {
 		return ev["kind"] == "admin.denied" && ev["actor"] == "reader" && ev["reason"] == "permission"
 	}
 	events := e.EventsWhen(func(events []map[string]any) bool {
-		return gatewaytest.CountKind(events, "transition.rejected") >= 2 && slices.ContainsFunc(events, readerDenied)
+		return gatewaytest.CountKind(events, audit.TransitionRejected) >= 2 && slices.ContainsFunc(events, readerDenied)
 	})
 	for _, ev := range events {
-		if ev["kind"] == "transition.rejected" && ev["actor"] != gatewaytest.HarnessAdmin {
+		if ev["kind"] == audit.TransitionRejected && ev["actor"] != gatewaytest.HarnessAdmin {
 			t.Errorf("rejection event %v", ev)
 		}
 	}

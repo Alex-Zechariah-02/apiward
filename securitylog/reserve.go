@@ -17,23 +17,20 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 )
 
-// evictCap is the eviction reserve taken from a reserve budget above 1 MiB.
+// evictCap is the most that the eviction reserve takes from a reserve budget.
 const evictCap = 1 << 20
 
 // fillStep bounds the zero buffer that MakeReserve writes from.
 const fillStep = 1 << 20
 
 // SplitReserve divides budget between the general reserve and the eviction
-// reserve, which takes 1 MiB, or half of a budget at or below 1 MiB.
+// reserve, which takes half of it, at most 1 MiB.
 func SplitReserve(budget int64) (general, evict int64) {
 	if budget <= 0 {
 		return 0, 0
 	}
-	if budget <= evictCap {
-		evict = budget / 2
-		return budget - evict, evict
-	}
-	return budget - evictCap, evictCap
+	evict = min(budget/2, evictCap)
+	return budget - evict, evict
 }
 
 // MakeReserve writes size zero bytes to path, synced, through a new

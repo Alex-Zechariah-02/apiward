@@ -39,8 +39,8 @@ func operatorSettings(t *testing.T, archive string) nativeConfig {
 func TestOperatorConfigCarriesOutcomeWindow(t *testing.T) {
 	t.Parallel()
 	cfg := operatorSettings(t, filepath.Join(t.TempDir(), "archive"))
-	if got := operatorConfig(cfg).AuditOutcomeWindow; got != 7*time.Second {
-		t.Fatalf("operator outcome window %v, want 7s", got)
+	if got := operatorConfig(cfg).AuditOutcomeWindow; got != 24*time.Second {
+		t.Fatalf("operator outcome window %v, want 24s", got)
 	}
 }
 

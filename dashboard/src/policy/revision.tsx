@@ -7,6 +7,7 @@ import { differences } from '../shared/diff'
 import { useResource } from '../shared/hooks'
 import { Badge, CodeBlock, Glyph, TableScroll } from '../shared/ui'
 import { ChangeList } from '../shared/review'
+import { keyText } from '../shared/rate'
 import { ReplyView } from '../shared/replies'
 import { Time } from '../shared/time'
 import { XRef } from '../shared/links'
@@ -171,7 +172,7 @@ export function PolicyTables({ policy: p, part }: { policy: Policy; part: 'endpo
                     <td>{o.access === 'allow' ? 'allow' : <Badge tone="refused">{o.access}</Badge>}</td>
                     <td>{o.auth === 'none' ? <Badge tone="neutral">Public</Badge> : o.auth}</td>
                     <td>{checksText(o)}</td>
-                    <td className="num">{o.rate ? `${o.rate.count} per ${o.rate.window_seconds} s per ${o.rate.key === 'client_address' ? 'client address' : 'account'}` : 'none'}</td>
+                    <td className="num">{o.rate ? `${o.rate.count} per ${o.rate.window_seconds} s per ${keyText(o.rate.key)}` : 'none'}</td>
                   </tr>
                 ))}
               </tbody>

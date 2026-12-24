@@ -165,7 +165,7 @@ function CanvasGraph(props: CanvasProps) {
       <div
         ref={area}
         className="designer-canvas"
-        style={height ? { height } : undefined}
+        style={height === undefined ? undefined : { height }}
         role="region"
         aria-label="Policy canvas"
         tabIndex={0}

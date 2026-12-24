@@ -33,6 +33,17 @@ type UpstreamTimeouts struct {
 	ReadIdle time.Duration
 }
 
+// Longest is how long an exchange can wait on its upstream when no part of
+// the response reaches the client: for a connection, twice for
+// ResponseHeader, and for one part of the body. ResponseHeader counts twice
+// because it bounds the write of the request as well as the wait for the
+// answer, and a request resent on a new connection waits for a second
+// answer. An upstream that takes a large request body in many slow parts can
+// exceed Longest, as each part has its own limit.
+func (t UpstreamTimeouts) Longest() time.Duration {
+	return t.Dial + 2*t.ResponseHeader + t.ReadIdle
+}
+
 // Delivery of a request whose exchange failed before any response, recorded
 // as the reason of its outcome. Only a request that never had a connection is
 // known not to have reached the upstream; once it had one, the upstream may

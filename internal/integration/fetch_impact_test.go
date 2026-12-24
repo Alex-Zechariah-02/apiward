@@ -55,7 +55,7 @@ func TestFetchImpact(t *testing.T) {
 	for range 3 {
 		e.Get("/a/impact", "Authorization", "Bearer "+gatewaytest.Issuer.TokenFor(t, "alice"))
 	}
-	p.Operations[0].Access = "deny"
+	gatewaytest.Operation(&p, "read-a").Access = "deny"
 	stageCode, candidate, stageBody := e.Stage(admin, p, `"r1"`, "fetch-impact-candidate")
 	if stageCode != http.StatusCreated {
 		t.Fatalf("stage: %d %s", stageCode, stageBody)

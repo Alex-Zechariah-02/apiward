@@ -188,8 +188,8 @@ func TestGenesisSurvivesCrash(t *testing.T) {
 		publishedBy string
 		reconciled  bool
 	}{
-		{"after-commit", "reconciliation", true},
-		{"after-outcome", "publisher", false},
+		{fault.AfterCommit, "reconciliation", true},
+		{fault.AfterOutcome, "publisher", false},
 	} {
 		t.Run(tc.point, func(t *testing.T) {
 			e, password, denyAll := bootstrapped(t, gatewaytest.Binaries.Plain)

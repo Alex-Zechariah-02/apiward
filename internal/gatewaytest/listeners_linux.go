@@ -17,9 +17,14 @@ func ListeningPorts(t *testing.T, pid int) []string {
 	if err != nil {
 		t.Fatalf("ss: %v", err)
 	}
+	return ownedPorts(string(out), pid)
+}
+
+// ownedPorts reads the ports of pid from the output of ss, in both address families.
+func ownedPorts(listing string, pid int) []string {
 	owner := "pid=" + strconv.Itoa(pid) + ","
 	var ports []string
-	for line := range strings.SplitSeq(string(out), "\n") {
+	for line := range strings.SplitSeq(listing, "\n") {
 		fields := strings.Fields(line)
 		// ss -H prints six fields: state, two queues, local and peer addresses, then the owner.
 		if len(fields) >= 6 && fields[0] == "LISTEN" && strings.Contains(fields[5], owner) {

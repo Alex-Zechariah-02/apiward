@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
@@ -78,12 +79,12 @@ func TestRoleChangeAppliesToNewRequestsOnly(t *testing.T) {
 	}
 
 	events := e.EventsWhen(func(events []map[string]any) bool {
-		return gatewaytest.CountKind(events, "request.forwarded") == 2 && gatewaytest.FindEvent(events, "request.rejected", refusedID) != nil
+		return gatewaytest.CountKind(events, audit.RequestForwarded) == 2 && gatewaytest.FindEvent(events, audit.RequestRejected, refusedID) != nil
 	})
-	if ev := gatewaytest.FindEvent(events, "request.forwarded", held.RequestID); ev == nil || ev["generation"] != first || ev["subject"] != "alice" {
+	if ev := gatewaytest.FindEvent(events, audit.RequestForwarded, held.RequestID); ev == nil || ev["generation"] != first || ev["subject"] != "alice" {
 		t.Fatalf("in-flight event %v", ev)
 	}
-	if ev := gatewaytest.FindEvent(events, "request.rejected", refusedID); ev == nil || ev["generation"] != outcome.Generation || ev["reason"] != "no_permit" {
+	if ev := gatewaytest.FindEvent(events, audit.RequestRejected, refusedID); ev == nil || ev["generation"] != outcome.Generation || ev["reason"] != "no_permit" {
 		t.Fatalf("refusal event %v", ev)
 	}
 }
@@ -144,9 +145,9 @@ func TestRoleChangeSurvivesCrash(t *testing.T) {
 		point     string
 		committed bool
 	}{
-		{"before-commit", false},
-		{"after-commit", true},
-		{"after-swap", true},
+		{fault.BeforeCommit, false},
+		{fault.AfterCommit, true},
+		{fault.AfterSwap, true},
 	} {
 		t.Run(tc.point, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)

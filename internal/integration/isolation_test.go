@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,6 +24,19 @@ func nativeAdminPaths() []string {
 	return []string{"/config/", "/load", "/stop", "/id/x", "/debug/pprof/", "/reverse_proxy/upstreams", "/adapt", "/pki/ca/local", "/metrics"}
 }
 
+// assertListeners checks that the running gateway listens on its data, admin
+// and metrics ports and on no other.
+func assertListeners(e *gatewaytest.Env) {
+	e.T.Helper()
+	ports := gatewaytest.ListeningPorts(e.T, e.Process.Process.Pid)
+	want := []string{gatewaytest.Port(e.DataAddr), gatewaytest.Port(e.Admin), gatewaytest.Port(e.Metrics)}
+	slices.Sort(ports)
+	slices.Sort(want)
+	if !slices.Equal(ports, want) {
+		e.T.Fatalf("listening ports %v, want exactly the data, admin and metrics ports %v", ports, want)
+	}
+}
+
 func TestNativeAdministrationIsAbsent(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
@@ -30,16 +45,7 @@ func TestNativeAdministrationIsAbsent(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Plain, "CADDY_ADMIN="+overrideAdmin)
 	before := e.Status()
 
-	ports := gatewaytest.ListeningPorts(t, e.Process.Process.Pid)
-	want := map[string]bool{gatewaytest.Port(e.DataAddr): true, gatewaytest.Port(e.Admin): true, gatewaytest.Port(e.Metrics): true}
-	for _, p := range ports {
-		if !want[p] {
-			t.Fatalf("unexpected listener on port %s (listeners %v)", p, ports)
-		}
-	}
-	if len(ports) != len(want) {
-		t.Fatalf("listeners %v, want exactly the data, admin and metrics ports", ports)
-	}
+	assertListeners(e)
 
 	for _, addr := range []string{"127.0.0.1:2019", overrideAdmin} {
 		if gatewaytest.Dialable(addr) {
@@ -108,7 +114,16 @@ func TestFaultInjectionOnlyInFaultBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"GATEWAY_FAULT", "GATEWAY_HOLD_PATH", "GATEWAY_HOLD_FILE", "GATEWAY_HOLD_RELEASE", "GATEWAY_RATE_CLOCK", "GATEWAY_WALL_OFFSET", "GATEWAY_AUDIT_HOLD", "GATEWAY_SYNC_HOLD"} {
+	source, err := os.ReadFile(filepath.Join("..", "fault", "fault.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := regexp.MustCompile(`"GATEWAY_[A-Z_]+"`).FindAllString(string(source), -1)
+	if !slices.Contains(names, `"GATEWAY_FAULT_ARMED"`) {
+		t.Fatalf("the settings read from the fault package are %v, without GATEWAY_FAULT_ARMED", names)
+	}
+	for _, quoted := range names {
+		name := strings.Trim(quoted, `"`)
 		if bytes.Contains(plain, []byte(name)) {
 			t.Errorf("the production binary contains %s", name)
 		}

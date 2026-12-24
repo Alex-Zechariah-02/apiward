@@ -32,7 +32,7 @@ func WhenCollide(a, b *policy.When) bool {
 }
 
 func shareWindows(base *Rule, variants []*Rule) {
-	for _, keyType := range [2]string{RateKeySubject, RateKeyAddress} {
+	for _, keyType := range RateKeys() {
 		var windows []int64
 		add := func(r *Rule) {
 			if r.permitted && r.rate != nil && r.rateKey == keyType && !slices.Contains(windows, r.rate.window) {

@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
@@ -216,6 +218,10 @@ func TestProvisionalAndImpactWithModules(t *testing.T) {
 		t.Errorf("provisional: %d %s", provisionalReply.Code, provisionalReply.Body)
 	}
 
+	// An event does not keep what a preflight asked about.
+	preflight := audit.Event{RequestID: "preflight", Time: time.Now(), Method: http.MethodOptions, Path: "/a", Decision: audit.DecisionAllowed, Error: compile.CodePreflight.String()}
+	preflight.Stages[audit.StageCanonical] = audit.StagePass
+	s.observations.Record(preflight)
 	id := strconv.FormatInt(staged.Receipt.Candidate, 10)
 	impactReq := httptest.NewRequest(http.MethodPost, "/admin/candidates/"+id+"/impact", nil)
 	impactReq.SetPathValue("id", id)
@@ -223,5 +229,20 @@ func TestProvisionalAndImpactWithModules(t *testing.T) {
 	s.handleImpact(impactReply, impactReq, who)
 	if impactReply.Code != http.StatusOK {
 		t.Errorf("impact: %d %s", impactReply.Code, impactReply.Body)
+	}
+	var impact struct {
+		Window struct {
+			Requests, Previewed int
+			IdentityUnknown     int `json:"identity_unknown"`
+			RequestUnknown      int `json:"request_unknown"`
+		} `json:"window"`
+		NotPreviewed []string `json:"not_previewed"`
+	}
+	if err := json.Unmarshal(impactReply.Body.Bytes(), &impact); err != nil {
+		t.Fatal(err)
+	}
+	if w := impact.Window; w.Requests != 1 || w.Previewed != 0 || w.IdentityUnknown != 0 || w.RequestUnknown != 1 ||
+		!slices.Equal(impact.NotPreviewed, []string{"rate", "body", "unrecorded_request"}) {
+		t.Errorf("impact of a preflight: %s", impactReply.Body)
 	}
 }

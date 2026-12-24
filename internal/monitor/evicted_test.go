@@ -4,6 +4,7 @@
 package monitor
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -25,58 +26,54 @@ func TestLogFilesNamesAnEvictedFileOfAnUnlistedArchive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, missing, _, err := LogFiles(active, archive); err != nil || !slices.Equal(missing, []string{"audit.log.2"}) {
+	if _, missing, err := listLog(active, archive); err != nil || !slices.Equal(missing, []string{"audit.log.2"}) {
 		t.Errorf("unlisted archive: missing %v, error %v", missing, err)
 	}
-	if _, missing, _, err := LogFiles(active, ""); err != nil || len(missing) != 0 {
+	if _, missing, err := listLog(active, ""); err != nil || len(missing) != 0 {
 		t.Errorf("no archive: missing %v, error %v", missing, err)
 	}
 }
 
-// The answer rests on the last listing, so that one says whether the archive
-// folder was listed.
-func TestLastListingReportsTheArchive(t *testing.T) {
+// A search of a log whose archive folder cannot be listed says so, and one
+// after the folder is back does not.
+func TestSearchLogReportsTheArchive(t *testing.T) {
 	t.Parallel()
-	failed := errors.New("archive folder not listed")
-	for _, tc := range []struct {
-		name        string
-		first, last error
-	}{
-		{name: "lost", last: failed},
-		{name: "restored", first: failed},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			active := filepath.Join(t.TempDir(), "audit.log")
-			// An empty active file makes logFiles list again.
-			if err := os.WriteFile(active, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			want := tc.last != nil
-			listings := 0
-			_, _, unlisted, err := logFiles(active, func() (audit.Listing, error) {
-				listings++
-				if listings == 1 {
-					return audit.Listing{Unlisted: tc.first}, nil
-				}
-				return audit.Listing{Unlisted: tc.last}, nil
-			})
-			if err != nil || unlisted != want || listings != 2 {
-				t.Errorf("listing: unlisted %t after %d listings, error %v; want %t after 2", unlisted, listings, err, want)
-			}
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "archive")
+	if err := os.WriteFile(archive, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := audit.OpenAudit(filepath.Join(dir, "audit.log"), audit.Settings{MaxBytes: 1 << 20, MaxFiles: 4, Append: true, Storage: audit.Storage{Archive: archive}})
+	t.Cleanup(func() {
+		if err := log.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	check := func(away bool) {
+		t.Helper()
+		result, err := SearchLog(t.Context(), log, nil, Query{}, 100, PageScan)
+		if err != nil || result.Unlisted != away {
+			t.Errorf("unlisted %t, error %v; want %t", result.Unlisted, err, away)
+		}
+	}
+	check(true)
+	if err := errors.Join(os.Remove(archive), os.MkdirAll(archive, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}
 
-			rounds := 0
-			result, err := searchLog(t.Context(), active, func() ([]string, []string, bool, error) {
-				rounds++
-				if rounds == 1 {
-					// The rotation discards this round.
-					return []string{active}, nil, tc.first != nil, rotate(active, 1)
-				}
-				return []string{active, active + ".1"}, nil, tc.last != nil, nil
-			}, nil, Query{}, 100, PageScan)
-			if err != nil || result.Unlisted != want || rounds != 2 {
-				t.Errorf("search: unlisted %t after %d rounds, error %v; want %t after 2", result.Unlisted, rounds, err, want)
-			}
-		})
+// A damaged file between two others fails the listing: skipping it would hide
+// its requests.
+func TestLogFilesReportsADamagedMiddleFile(t *testing.T) {
+	t.Parallel()
+	active := filepath.Join(t.TempDir(), "audit.log")
+	writeAuditFile(t, active+".1", 1, 2, "")
+	writeAuditFile(t, active, 5, 6, "")
+	if err := os.WriteFile(active+".2.gz", []byte("not gzip"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if paths, _, err := listLog(active, ""); err == nil {
+		t.Errorf("listed %v, want the damaged file's error", paths)
 	}
 }

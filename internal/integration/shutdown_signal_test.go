@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
@@ -25,7 +27,7 @@ func TestNativeKillMakesNoDrainClaim(t *testing.T) {
 	ids := append([]string{held}, refuse(e, 20)...)
 	e.Stop()
 	output := e.Output.String()
-	for _, claim := range []string{"draining", `"msg":"stopped"`, "stop incomplete"} {
+	for _, claim := range []string{controller.DrainMessage, `"msg":"stopped"`, "stop incomplete"} {
 		if strings.Contains(output, claim) {
 			t.Fatalf("a killed process reported %q\n%s", claim, output)
 		}
@@ -80,7 +82,7 @@ func TestInterruptStopsGatewayGracefully(t *testing.T) {
 		t.Fatal("the audit file does not end with a complete record")
 	}
 	events := e.AuditEvents()
-	for kind, want := range map[string]int{"request.admitted": 3, "request.forwarded": 3, "request.rejected": 3} {
+	for kind, want := range map[string]int{audit.RequestAdmitted: 3, audit.RequestForwarded: 3, audit.RequestRejected: 3} {
 		if n := gatewaytest.CountKind(events, kind); n != want {
 			t.Fatalf("%d %s records in the audit file, want %d", n, kind, want)
 		}

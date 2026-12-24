@@ -7,9 +7,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -159,16 +159,13 @@ func TestEmptyStartupDoesNotClearFullStorage(t *testing.T) {
 func TestUncleanStopMarksUnknownOutcomes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
 	now := time.Now().UTC()
-	line := func(kind, id string, at time.Time) string {
-		return `{"schema":8,"time":"` + at.Format(time.RFC3339Nano) + `","seq":1,"kind":"` + kind + `","request_id":"` + id + `","operation":"read"}` + "\n"
+	event := func(kind, id string, at time.Time) Event {
+		return Event{Kind: kind, RequestID: id, Time: at, Operation: "read"}
 	}
 	// a: admitted and forwarded; b: admitted only; c: admitted then refused
 	// at AUDIT; d: admitted only, but long before the window.
-	crashed := line("request.admitted", "d", now.Add(-time.Hour)) + line("request.admitted", "a", now) + line("request.forwarded", "a", now) +
-		line("request.admitted", "b", now) + line("request.admitted", "c", now) + line("request.rejected", "c", now)
-	if err := os.WriteFile(path, []byte(crashed), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	seedEvents(t, path, event(RequestAdmitted, "d", now.Add(-time.Hour)), event(RequestAdmitted, "a", now), event(RequestForwarded, "a", now),
+		event(RequestAdmitted, "b", now), event(RequestAdmitted, "c", now), event(RequestRejected, "c", now))
 	a := OpenAudit(path, Settings{MaxBytes: 1 << 20, MaxFiles: 2, Append: true, OutcomeWindow: time.Minute})
 	if err := a.Close(context.Background()); err != nil {
 		t.Fatal(err)
@@ -214,7 +211,7 @@ func TestUncleanStopMarksUnknownOutcomes(t *testing.T) {
 // A clean-stopped active file ending in audit.closed (and its audit.chain)
 // skips decoding the whole file at startup.
 func TestCleanStopSkipsFullDecode(t *testing.T) {
-	// Serial: it samples process-wide allocation counters.
+	t.Parallel()
 	dir := t.TempDir()
 	seed := filepath.Join(dir, "seed.log")
 	a := OpenAudit(seed, Settings{MaxBytes: 1 << 20, MaxFiles: 4, Append: true})
@@ -253,15 +250,33 @@ func TestCleanStopSkipsFullDecode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	runtime.GC()
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	pending, _, closed, err := unfinished(path, size, time.Minute)
-	runtime.ReadMemStats(&after)
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := file.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	counted := &countedReader{ReaderAt: file}
+	pending, _, closed, err := unfinished(counted, path, size, time.Minute)
 	if err != nil || !closed || len(pending) != 0 {
 		t.Fatalf("unfinished: pending %d closed %v err %v", len(pending), closed, err)
 	}
-	if got := after.TotalAlloc - before.TotalAlloc; got >= 1<<20 {
-		t.Fatalf("clean stop decoded the file: allocated %d bytes for %d MiB file; want < 1 MiB", got, size>>20)
+	if counted.bytes > 2*MaxRecordBytes {
+		t.Fatalf("a clean stop read %d bytes of a %d MiB file, want at most %d", counted.bytes, size>>20, 2*MaxRecordBytes)
 	}
+}
+
+// countedReader counts the bytes read from a file.
+type countedReader struct {
+	io.ReaderAt
+	bytes int64
+}
+
+func (r *countedReader) ReadAt(p []byte, off int64) (int, error) {
+	n, err := r.ReaderAt.ReadAt(p, off)
+	r.bytes += int64(n)
+	return n, err
 }

@@ -11,8 +11,18 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
+// SchemaKeywords lists the supported JSON Schema subset. A keyword missing
+// here is refused, so the Dashboard, which states each one, learns of it.
+func SchemaKeywords() []string {
+	return []string{"type", "enum", "properties", "required", "additionalProperties",
+		"minLength", "maxLength", "minimum", "maximum", "items", "minItems", "maxItems"}
+}
+
 // keywordTypes returns the types keyword applies to in the supported subset.
 func keywordTypes(keyword string) ([]string, bool) {
+	if !SchemaKeyword(keyword) {
+		return nil, false
+	}
 	switch keyword {
 	case "type", "enum":
 		return []string{typeObject, typeArray, typeString, typeInteger, typeNumber, typeBoolean, typeNull}, true
@@ -30,8 +40,7 @@ func keywordTypes(keyword string) ([]string, bool) {
 
 // SchemaKeyword reports whether keyword belongs to the supported JSON Schema subset.
 func SchemaKeyword(keyword string) bool {
-	_, ok := keywordTypes(keyword)
-	return ok
+	return slices.Contains(SchemaKeywords(), keyword)
 }
 
 func checkArrayKeywords(schema map[string]any, field string) error {

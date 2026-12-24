@@ -262,7 +262,6 @@ func newHandler(c *controller.Controller, limiter *pipeline.Limiter, limits pipe
 		AuditTimeout: c.Settings().AuditTimeout,
 		Limiter:      limiter,
 		Modules:      c.Settings().Modules,
-		Clock:        pipeline.NewClock(),
 		Limits:       limits,
 		Forward:      forward,
 	})

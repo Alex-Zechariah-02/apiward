@@ -76,7 +76,7 @@ func TestSecurityLogSearch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	files, missing, _, err := LogFiles(active, "")
+	files, missing, err := listLog(active, "")
 	if err != nil || !slices.Equal(files, []string{active, active + ".3", active + ".2"}) || !slices.Equal(missing, []string{"audit.log.4"}) {
 		t.Fatalf("files %v, missing %v (%v)", files, missing, err)
 	}
@@ -84,13 +84,13 @@ func TestSecurityLogSearch(t *testing.T) {
 	if err := os.WriteFile(active+".4.evicted", nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, missing, _, err := LogFiles(active, ""); err != nil || len(missing) != 0 {
+	if _, missing, err := listLog(active, ""); err != nil || len(missing) != 0 {
 		t.Fatalf("an evicted file listed as missing: %v", missing)
 	}
 
 	// Newest first across files; administrator records and the incomplete
 	// line are not request results.
-	all, err := Search(t.Context(), files, nil, Query{}, 100, PageScan)
+	all, err := searchPaths(t.Context(), files, nil, Query{}, 100, PageScan)
 	want := []string{"c", "b", "a", "9", "8", "7", "6", "5", "4", "3", "2", "1"}
 	if err != nil || !slices.Equal(refsOf(all.Items), want) || all.Next != nil || all.Unreadable != 0 {
 		t.Fatalf("all: %v next %v unreadable %d (%v)", refsOf(all.Items), all.Next, all.Unreadable, err)
@@ -107,7 +107,7 @@ func TestSecurityLogSearch(t *testing.T) {
 		got := []string{}
 		var cursor *Cursor
 		for range 50 {
-			result, err := Search(t.Context(), files, cursor, Query{}, tc.limit, tc.scan)
+			result, err := searchPaths(t.Context(), files, cursor, Query{}, tc.limit, tc.scan)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -133,7 +133,7 @@ func TestSecurityLogSearch(t *testing.T) {
 		{Query{from: time.Date(2026, 11, 2, 9, 0, 5, 0, time.UTC), to: time.Date(2026, 11, 2, 9, 0, 8, 0, time.UTC)}, []string{"7", "6", "5"}},
 		{Query{Filter: Filter{operation: "other"}}, []string{}},
 	} {
-		result, err := Search(t.Context(), files, nil, tc.query, 100, PageScan)
+		result, err := searchPaths(t.Context(), files, nil, tc.query, 100, PageScan)
 		if err != nil || !slices.Equal(refsOf(result.Items), tc.want) {
 			t.Errorf("%+v: %v (%v)", tc.query, refsOf(result.Items), err)
 		}
@@ -141,7 +141,7 @@ func TestSecurityLogSearch(t *testing.T) {
 
 	// A page that stopped in the active file resumes after a rotation renamed
 	// it: the cursor finds the file by its first record.
-	first, err := Search(t.Context(), files, nil, Query{}, 2, PageScan)
+	first, err := searchPaths(t.Context(), files, nil, Query{}, 2, PageScan)
 	if err != nil || first.Next == nil || first.Next.File != "audit.log" {
 		t.Fatalf("first page: %+v (%v)", first.Next, err)
 	}
@@ -149,10 +149,10 @@ func TestSecurityLogSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeAuditFile(t, active, 20, 21, "")
-	if files, _, _, err = LogFiles(active, ""); err != nil {
+	if files, _, err = listLog(active, ""); err != nil {
 		t.Fatal(err)
 	}
-	rest, err := Search(t.Context(), files, first.Next, Query{}, 100, PageScan)
+	rest, err := searchPaths(t.Context(), files, first.Next, Query{}, 100, PageScan)
 	if err != nil || !slices.Equal(refsOf(rest.Items), want[2:]) {
 		t.Errorf("after rotation: %v (%v)", refsOf(rest.Items), err)
 	}
@@ -160,17 +160,17 @@ func TestSecurityLogSearch(t *testing.T) {
 	if err := os.Remove(active + ".4"); err != nil {
 		t.Fatal(err)
 	}
-	if files, _, _, err = LogFiles(active, ""); err != nil {
+	if files, _, err = listLog(active, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Search(t.Context(), files, first.Next, Query{}, 100, PageScan); !errors.Is(err, ErrCursorGone) {
+	if _, err := searchPaths(t.Context(), files, first.Next, Query{}, 100, PageScan); !errors.Is(err, ErrCursorGone) {
 		t.Errorf("archived cursor: %v", err)
 	}
 
 	if err := os.WriteFile(active, []byte(`{"event_id":"x","kind":"request.rejected","time":"not a time"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if result, err := Search(t.Context(), []string{filepath.Join(dir, "audit.log")}, nil, Query{}, 100, PageScan); err != nil || result.Unreadable != 1 || len(result.Items) != 0 {
+	if result, err := searchPaths(t.Context(), []string{filepath.Join(dir, "audit.log")}, nil, Query{}, 100, PageScan); err != nil || result.Unreadable != 1 || len(result.Items) != 0 {
 		t.Errorf("damaged record: %+v", result)
 	}
 
@@ -183,7 +183,7 @@ func TestSecurityLogSearch(t *testing.T) {
 		if err := os.WriteFile(active, append(line, '\n'), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		result, err := Search(t.Context(), []string{filepath.Join(dir, "audit.log")}, nil, Query{}, 100, PageScan)
+		result, err := searchPaths(t.Context(), []string{filepath.Join(dir, "audit.log")}, nil, Query{}, 100, PageScan)
 		if err != nil || len(result.Items) != 1 || result.Items[0].Truncated != cut {
 			t.Errorf("path cut %v read back as %+v (%v)", cut, result.Items, err)
 		}
@@ -201,7 +201,7 @@ func TestSearchReportsVanishedFile(t *testing.T) {
 	active := filepath.Join(dir, "audit.log")
 	writeAuditFile(t, active, 1, 2, "")
 	vanished := filepath.Join(dir, "audit.log.1")
-	result, err := Search(t.Context(), []string{active, vanished}, nil, Query{}, 100, PageScan)
+	result, err := searchPaths(t.Context(), []string{active, vanished}, nil, Query{}, 100, PageScan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestSearchStopsWhenCancelled(t *testing.T) {
 	writeAuditFile(t, filepath.Join(dir, "audit.log"), 1, 4, "")
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := Search(gone, []string{filepath.Join(dir, "audit.log")}, nil, Query{}, 100, PageScan); !errors.Is(err, context.Canceled) {
+	if _, err := searchPaths(gone, []string{filepath.Join(dir, "audit.log")}, nil, Query{}, 100, PageScan); !errors.Is(err, context.Canceled) {
 		t.Fatalf("search: %v", err)
 	}
 }

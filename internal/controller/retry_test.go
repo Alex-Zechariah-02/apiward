@@ -13,8 +13,8 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
-// Every documented outage code is one the controller knows, and only the
-// failures that can pass on their own are retried.
+// docs/logs.md lists every outage code below that is not a stored mode, and
+// only the failures that can pass on their own are retried.
 func TestOutagesAreDocumented(t *testing.T) {
 	t.Parallel()
 	page, err := os.ReadFile(filepath.Join("..", "..", "docs", "logs.md"))

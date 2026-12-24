@@ -29,7 +29,7 @@ func TestAuditQueueFullRefuses(t *testing.T) {
 	// A log whose queue has no room at all: every Commit is refused as full.
 	full := &audit.AuditLog{}
 	forwarded := false
-	h, err := New(Deps{Authority: fixedAuthority{g}, Audit: full, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), Clock: NewClock(), AuditTimeout: time.Second,
+	h, err := New(Deps{Authority: fixedAuthority{g}, Audit: full, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), AuditTimeout: time.Second,
 		Forward: func(http.ResponseWriter, *http.Request) error {
 			forwarded = true
 			return nil

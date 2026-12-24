@@ -217,7 +217,6 @@ export function Remaining(props: { until: string; onPassed: () => void; format?:
   }, [due, props.until])
   const seconds = Math.max(0, Math.round((end - now) / 1000))
   if (props.format === 'clock') {
-    const pad = (n: number) => String(n).padStart(2, '0')
     const text = seconds >= 3600 ? `${Math.floor(seconds / 3600)}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}` : `${pad(Math.floor(seconds / 60))}:${pad(seconds % 60)}`
     return <span className="countdown">{text}</span>
   }

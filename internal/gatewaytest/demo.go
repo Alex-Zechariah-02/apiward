@@ -9,7 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"strings"
+	"regexp"
 	"testing"
 	"time"
 
@@ -43,6 +43,7 @@ func DemoTestAddress(t *testing.T, base string) string {
 func DemoCommand(t *testing.T, args ...string) (string, int) {
 	t.Helper()
 	cmd := exec.Command(Binaries.Demo, args...)
+	cmd.Env = ChildEnv()
 	output := &LogBuffer{}
 	cmd.Stdout, cmd.Stderr = output, output
 	group, exited := startDemoGroup(t, cmd)
@@ -62,13 +63,15 @@ func DemoCommand(t *testing.T, args ...string) (string, int) {
 	return output.String(), code
 }
 
-// StartDemo runs the demo stack from dir until the test ends, and waits until
-// its gateway admits requests. It returns the process, its standard input,
-// which stops the stack when closed, its exit and its output. A stack that
-// does not stop within demoStopWait is stopped with all its services.
-func StartDemo(t *testing.T, dir, web string) (*exec.Cmd, io.WriteCloser, <-chan error, *LogBuffer) {
+// StartDemo runs the demo stack from dir, with the program gateway as its
+// gateway, until the test ends, and waits until that gateway admits requests.
+// The stack's processes inherit extraEnv. It returns the process, its standard
+// input, which stops the stack when closed, its exit and its output. A stack
+// that does not stop within demoStopWait is stopped with all its services.
+func StartDemo(t *testing.T, dir, web, gateway string, extraEnv ...string) (*exec.Cmd, io.WriteCloser, <-chan error, *LogBuffer) {
 	t.Helper()
-	cmd := exec.Command(Binaries.Demo, "run", "-dir", dir, "-web", web, "-gateway", Binaries.Plain, "-services", Binaries.Services, "-accounts", Binaries.Accounts, "-stdin")
+	cmd := exec.Command(Binaries.Demo, "run", "-dir", dir, "-web", web, "-gateway", gateway, "-services", Binaries.Services, "-accounts", Binaries.Accounts, "-stdin")
+	cmd.Env = append(ChildEnv(), extraEnv...)
 	output := &LogBuffer{}
 	cmd.Stdout, cmd.Stderr = output, output
 	input, err := cmd.StdinPipe()
@@ -90,8 +93,9 @@ func StartDemo(t *testing.T, dir, web string) (*exec.Cmd, io.WriteCloser, <-chan
 			t.Errorf("demo cleanup exceeded its bound: %s", output)
 		}
 	})
+	started := regexp.MustCompile(`(?m)^\s*gateway\s+process\s+\d+\s*$`)
 	WaitFor(t, time.Now().Add(demoStartWait), "native demonstration admission", func() bool {
-		return strings.Contains(output.String(), "gateway   process")
+		return started.MatchString(output.String())
 	})
 	return cmd, input, exited, output
 }

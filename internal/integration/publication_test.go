@@ -143,7 +143,7 @@ func withProfile(p policy.Policy, profile string) json.RawMessage {
 
 func withPermit(p policy.Policy, permit policy.Permit) json.RawMessage {
 	p.Roles = append(p.Roles, policy.Role{ID: "STAFF"})
-	p.Operations[1].Auth = "required"
+	gatewaytest.Operation(&p, "write-a").Auth = "required"
 	p.Permits = append(p.Permits, permit)
 	return gatewaytest.MustJSON(p)
 }

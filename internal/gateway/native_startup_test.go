@@ -25,7 +25,6 @@ func TestNativeStartAndStopRelease(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	provisional := e.Policy(e.A, true)
 	gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{Provisional: &provisional, Deadline: time.Now().Add(time.Hour)})
-	e.WriteNative(e.NativeSettings())
 	cfg, err := loadNativeConfig(e.Config)
 	if err != nil {
 		t.Fatal(err)

@@ -31,10 +31,11 @@ func TestRoleMatrixAgainstCatalogue(t *testing.T) {
 	}
 	// The orders API reports another customer's order as absent: ORD-1001 is cust-001's.
 	orderStatus := func(s fixture.Subject) int {
-		if s.ID == "cust-001" || slices.Contains(s.Roles, "STAFF") || slices.Contains(s.Roles, "MANAGER") {
-			return http.StatusOK
+		status, known := map[string]int{"cust-001": http.StatusOK, "cust-002": http.StatusNotFound, "staff-01": http.StatusOK, "lead-01": http.StatusOK}[s.ID]
+		if !known {
+			t.Fatalf("no expected status of ORD-1001 for the subject %s", s.ID)
 		}
-		return http.StatusNotFound
+		return status
 	}
 	requests := map[string]struct {
 		method, path, body string
@@ -158,7 +159,7 @@ func TestObjectOwnershipStaysWithFixture(t *testing.T) {
 			t.Fatalf("%s: fixture receipt %+v", tc.subject, last)
 		}
 		events := e.RequestEvents(last.RequestID, 2)
-		admitted, forwarded := gatewaytest.FindEvent(events, "request.admitted", last.RequestID), gatewaytest.FindEvent(events, "request.forwarded", last.RequestID)
+		admitted, forwarded := gatewaytest.FindEvent(events, audit.RequestAdmitted, last.RequestID), gatewaytest.FindEvent(events, audit.RequestForwarded, last.RequestID)
 		if admitted == nil || forwarded == nil || stagesOf(t, admitted)["RBAC"] != audit.StagePass || forwarded["status"] != float64(tc.status) {
 			t.Fatalf("%s: gateway events %v", tc.subject, events)
 		}

@@ -10,7 +10,6 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/session"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -79,11 +78,11 @@ func (s *Server) handleEnrol(w http.ResponseWriter, r *http.Request) {
 
 	outcome, status := s.control.Enrol(r.Context(), e, passwordHash)
 	if status != http.StatusOK {
-		pipeline.WriteJSON(w, status, outcome)
+		WriteJSON(w, status, outcome)
 		return
 	}
 	try.succeeded()
-	pipeline.WriteJSON(w, http.StatusCreated, map[string]any{"name": e.Name, "permissions": e.Permissions.Names()})
+	WriteJSON(w, http.StatusCreated, map[string]any{"name": e.Name, "permissions": e.Permissions.Names()})
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -166,7 +165,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	try.succeeded()
 	// No Max-Age, as the session table decides the lifetime.
 	http.SetCookie(w, newSessionCookie(token, 0))
-	pipeline.WriteJSON(w, http.StatusCreated, sessionView(admin, created))
+	WriteJSON(w, http.StatusCreated, sessionView(admin, created))
 }
 
 // commitAudit records e and waits for it to be durable, within the
@@ -190,7 +189,7 @@ func sessionView(admin store.Administrator, s session.Session) sessionAnswer {
 }
 
 func (s *Server) handleCaller(w http.ResponseWriter, r *http.Request, who caller) {
-	pipeline.WriteJSON(w, http.StatusOK, sessionView(who.admin, who.session))
+	WriteJSON(w, http.StatusOK, sessionView(who.admin, who.session))
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, who caller) {
@@ -250,7 +249,7 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request, who call
 
 	outcome, status := s.control.ChangePassword(r.Context(), who.admin, passwordHash)
 	if status != http.StatusOK {
-		pipeline.WriteJSON(w, status, outcome)
+		WriteJSON(w, status, outcome)
 		return
 	}
 	try.succeeded()

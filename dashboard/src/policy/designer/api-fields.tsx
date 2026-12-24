@@ -1,8 +1,8 @@
 import { useId, useState } from 'react'
 import type { Policy } from '../../shared/api'
+import { defaultCORSAge, maxCORSAge } from '../../shared/contract'
 import type { ApiEntry, Cors, ResponseHeaders } from '../../shared/rules'
 import { Field, describedBy } from '../../shared/ui'
-import { copy } from './model'
 
 // An API in the box editor: how its requests are forwarded, which browsers
 // on other origins may call it, the headers added to or removed from its
@@ -65,7 +65,7 @@ export function ApiFields(props: { api: ApiEntry; policy: Policy; editable: bool
   const allPublic = endpoints.every((operation) => operation.auth === 'none')
   // update changes the API in a copy of the draft; members left empty are removed.
   function update(change: (entry: ApiEntry) => void) {
-    const next = copy(policy)
+    const next = structuredClone(policy)
     const entry = next.apis.find((candidate) => candidate.id === api.id)
     if (!entry) return
     change(entry)
@@ -173,7 +173,7 @@ export function ApiFields(props: { api: ApiEntry; policy: Policy; editable: bool
               (value) => {
                 if (value === '') cors((rule) => delete rule.max_age_seconds)
                 else if (/^\d+$/.test(value)) cors((rule) => (rule.max_age_seconds = Number(value)))
-              }, "From 0 to 86400, digits only. Browsers reuse a preflight answer this long. Empty: the gateway's default, 600.")}
+              }, `From 0 to ${maxCORSAge}, digits only. Browsers reuse a preflight answer this long. Empty: the gateway's default, ${defaultCORSAge}.`)}
           </>
         ) : null}
       </fieldset>

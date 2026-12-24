@@ -20,7 +20,7 @@ export function trafficWindow(activatedAt: string, now: number): TrafficWindow {
 
 // sinceStart adds up the requests the gateway decided from the second the
 // trial started, from the per-second counts of a traffic reading.
-export function sinceStart(traffic: Traffic, activatedAt: string) {
+function sinceStart(traffic: Traffic, activatedAt: string) {
   const from = Math.floor(new Date(activatedAt).getTime() / 1000) * 1000
   let allowed = 0
   let refused = 0

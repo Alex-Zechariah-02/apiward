@@ -14,8 +14,8 @@ export function Templates(props: { policy: Policy; apply: (document: Policy, sum
   const [role, setRole] = useState('')
   const [api, setApi] = useState('')
   const [endpoint, setEndpoint] = useState('')
-  // Starts at 5, the sign-in template's count; any whole number below the current limit is accepted.
-  const [count, setCount] = useState('5')
+  // Starts at the sign-in template's count; any whole number below the current limit is accepted.
+  const [count, setCount] = useState(String(signIn.count))
   const [problem, setProblem] = useState('')
   // The open menu lies over the page, so a click elsewhere or Escape closes it.
   const [open, setOpen] = useState(false)

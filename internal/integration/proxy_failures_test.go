@@ -122,10 +122,10 @@ func TestUpstreamFailuresAreContained(t *testing.T) {
 
 		// The proxy aborts the response, but the outcome is still recorded
 		// as a failure rather than lost.
-		events := e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "request.forwarded") == 1 })
+		events := e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, audit.RequestForwarded) == 1 })
 		var outcome map[string]any
 		for _, ev := range events {
-			if ev["kind"] == "request.forwarded" {
+			if ev["kind"] == audit.RequestForwarded {
 				outcome = ev
 			}
 		}

@@ -1,4 +1,5 @@
-// Crash-reconciled request.outcome_unknown projection and security log search tests.
+// Security log search of the final records other than a refusal or a forwarded
+// request: a crash-reconciled request.outcome_unknown and a preflight.
 
 package monitor
 
@@ -12,6 +13,33 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 )
+
+// A preflight the gateway answered is found by its reference and as an
+// allowed request.
+func TestSecurityLogSearchFindsPreflights(t *testing.T) {
+	t.Parallel()
+	const ref = "000000000000000000000000000000cd"
+	line, err := json.Marshal(audit.Event{
+		ID: "e-preflight", Time: time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC), Kind: audit.RequestPreflight, RequestID: ref,
+		Stage: "ROUTE", Decision: audit.DecisionAllowed, Status: http.StatusNoContent, Method: http.MethodOptions, Path: "/a/x",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "audit.log")
+	if err := os.WriteFile(path, append(line, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, filter := range []Filter{{ref: ref}, {decision: Allowed}} {
+		found, err := searchPaths(t.Context(), []string{path}, nil, Query{Filter: filter}, 50, PageScan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(found.Items) != 1 || found.Items[0].RequestID != ref || found.Items[0].Decision != Allowed || found.Items[0].Stage != "route" {
+			t.Errorf("search %+v = %+v, want the preflight", filter, found.Items)
+		}
+	}
+}
 
 func TestSecurityLogSearchOutcomeUnknown(t *testing.T) {
 	t.Parallel()
@@ -54,7 +82,7 @@ func TestSecurityLogSearchOutcomeUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	all, err := Search(t.Context(), []string{path}, nil, Query{}, 50, PageScan)
+	all, err := searchPaths(t.Context(), []string{path}, nil, Query{}, 50, PageScan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +90,7 @@ func TestSecurityLogSearchOutcomeUnknown(t *testing.T) {
 		t.Fatalf("unfiltered search = %+v, want one unknown item for %s at stage forward", all.Items, ref)
 	}
 
-	onlyUnknown, err := Search(t.Context(), []string{path}, nil, Query{Filter: Filter{decision: "unknown"}}, 50, PageScan)
+	onlyUnknown, err := searchPaths(t.Context(), []string{path}, nil, Query{Filter: Filter{decision: "unknown"}}, 50, PageScan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +98,7 @@ func TestSecurityLogSearchOutcomeUnknown(t *testing.T) {
 		t.Fatalf("decision=unknown = %+v, want %s", onlyUnknown.Items, ref)
 	}
 
-	onlyRefused, err := Search(t.Context(), []string{path}, nil, Query{Filter: Filter{decision: "refused"}}, 50, PageScan)
+	onlyRefused, err := searchPaths(t.Context(), []string{path}, nil, Query{Filter: Filter{decision: "refused"}}, 50, PageScan)
 	if err != nil {
 		t.Fatal(err)
 	}

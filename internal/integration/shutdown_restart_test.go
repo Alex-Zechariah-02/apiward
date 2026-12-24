@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
@@ -131,13 +132,13 @@ func TestNativeStopUnderLoad(t *testing.T) {
 	admitted, forwarded := map[string]int{}, map[string]int{}
 	for _, ev := range events {
 		switch ev["kind"] {
-		case "request.admitted":
+		case audit.RequestAdmitted:
 			id, ok := ev["request_id"].(string)
 			if !ok {
 				t.Fatalf("request.admitted without request_id: %v", ev)
 			}
 			admitted[id]++
-		case "request.forwarded":
+		case audit.RequestForwarded:
 			id, ok := ev["request_id"].(string)
 			if !ok {
 				t.Fatalf("request.forwarded without request_id: %v", ev)
@@ -222,7 +223,7 @@ func TestNativeRestartAfterGracefulStop(t *testing.T) {
 		t.Fatalf("%d committed transitions without their audit record", n)
 	}
 
-	files := append(gatewaytest.RotatedAudit(t, e.AuditLog), e.AuditLog)
+	files := append(e.RotatedAudit(), e.AuditLog)
 	records := 0
 	for _, file := range files {
 		for _, ev := range gatewaytest.AuditLines(t, file) {

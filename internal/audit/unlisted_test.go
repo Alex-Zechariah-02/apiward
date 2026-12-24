@@ -23,15 +23,8 @@ func TestUnlistedArchiveKeepsRotatedAdmissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	line := func(id string, at time.Time) string {
-		return `{"schema":8,"time":"` + at.Format(time.RFC3339Nano) + `","seq":1,"kind":"request.admitted","request_id":"` + id + `","operation":"read"}` + "\n"
-	}
-	if err := os.WriteFile(securitylog.RotatedName(path, now.Add(-time.Second)), []byte(line("r", now.Add(-2*time.Second))), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(line("b", now)), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	seedEvents(t, securitylog.RotatedName(path, now.Add(-time.Second)), Event{Kind: RequestAdmitted, RequestID: "r", Time: now.Add(-2 * time.Second), Operation: "read"})
+	seedEvents(t, path, Event{Kind: RequestAdmitted, RequestID: "b", Time: now, Operation: "read"})
 	a := OpenAudit(path, Settings{MaxBytes: 1 << 20, MaxFiles: 2, Append: true, OutcomeWindow: time.Minute, Passive: true, Storage: Storage{Archive: archive}})
 	if err := a.Close(context.Background()); err != nil {
 		t.Fatal(err)

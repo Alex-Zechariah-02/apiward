@@ -90,16 +90,16 @@ func (c *Controller) finishControl(ctx context.Context, cmd command, now time.Ti
 	if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: t.Actor}); err != nil {
 		return controlError("gateway_unavailable", ""), http.StatusServiceUnavailable
 	}
-	fault.CrashPoint("before-commit")
+	fault.CrashPoint(fault.BeforeCommit)
 	if err := c.store.CommitControl(ctx, t, body, cmd.change, now); err != nil {
 		c.commitFailure(ctx, t.ID, err)
 		return controlError("gateway_unavailable", ""), http.StatusServiceUnavailable
 	}
-	fault.CrashPoint("after-commit")
+	fault.CrashPoint(fault.AfterCommit)
 	cmd.publish()
-	fault.CrashPoint("after-swap")
+	fault.CrashPoint(fault.AfterSwap)
 	c.markPublished(ctx, t.ID, now)
-	fault.CrashPoint("after-receipt")
+	fault.CrashPoint(fault.AfterReceipt)
 	// A gateway changed only by control changes commits no revision, so
 	// revision pruning alone would never bound its history.
 	if err := c.store.PruneControls(ctx, c.config.HistoryKeep); err != nil {

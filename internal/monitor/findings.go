@@ -66,6 +66,10 @@ const (
 	// Seven tenths of the security log leaves time to move earlier files away.
 	NearlyFull = 0.9
 	Filling    = 0.7
+
+	// WaitingFiles is how many rotated files may wait for the archiver.
+	// One is normal right after a rotation; more than two means it falls behind.
+	WaitingFiles = 2
 )
 
 type Finding struct {

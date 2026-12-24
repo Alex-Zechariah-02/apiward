@@ -85,7 +85,7 @@ func TestEnforcementResponses(t *testing.T) {
 	for _, tc := range failures {
 		t.Run(tc.name, func(t *testing.T) {
 			f.setRespond(func(w http.ResponseWriter, r *http.Request) error { return tc.err })
-			resp, body := e.Exchange(http.MethodGet, "/a/x", "", "", "")
+			resp, body := e.Exchange(http.MethodGet, "/a/x", "", "")
 			_, id := gatewaytest.RequestID(resp, body)
 			ev := forwardedEvent(id)
 			if resp.StatusCode != tc.status || !strings.Contains(body, `"error":"`+tc.code+`"`) || ev["decision"] != "upstream_failure" ||

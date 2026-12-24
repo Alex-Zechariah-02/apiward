@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
@@ -137,14 +138,17 @@ func TestSchemaFollowsCapturedGeneration(t *testing.T) {
 			t.Fatalf("generation %s (%s schema) forwarded %s", r.Generation, accepts[r.Generation], r.Body)
 		}
 	}
-	events := e.AuditEvents()
-	for _, d := range rejected {
-		ev := gatewaytest.FindEvent(events, "request.rejected", d.requestID)
-		if ev == nil {
-			ev = gatewaytest.FindEvent(e.EventsWhen(func(ev []map[string]any) bool {
-				return gatewaytest.FindEvent(ev, "request.rejected", d.requestID) != nil
-			}), "request.rejected", d.requestID)
+	events := e.EventsWhen(func(events []map[string]any) bool {
+		recorded := rejectedIDs(events)
+		for _, d := range rejected {
+			if recorded[d.requestID] == 0 {
+				return false
+			}
 		}
+		return true
+	})
+	for _, d := range rejected {
+		ev := gatewaytest.FindEvent(events, audit.RequestRejected, d.requestID)
 		generation, ok := ev["generation"].(string)
 		if !ok || ev["stage"] != "VALIDATION" || accepts[generation] == kindOf(d.body) {
 			t.Fatalf("rejection of %s: event %v, generation schema %s", d.body, ev, accepts[generation])

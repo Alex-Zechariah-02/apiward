@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
@@ -76,7 +77,7 @@ func TestNativeGatewayEnforcesControls(t *testing.T) {
 		resp, body := e.Exchange(r.method, r.path, r.contentType, r.body, r.header...)
 		_, id := gatewaytest.RequestID(resp, body)
 		events := e.RequestEvents(id, 1)
-		if resp.StatusCode != r.status || len(events) != 1 || events[0]["stage"] != r.stage || events[0]["kind"] != "request.rejected" {
+		if resp.StatusCode != r.status || len(events) != 1 || events[0]["stage"] != r.stage || events[0]["kind"] != audit.RequestRejected {
 			t.Errorf("%s: %d %s, events %v; want %d at %s", r.name, resp.StatusCode, body, events, r.status, r.stage)
 		}
 	}

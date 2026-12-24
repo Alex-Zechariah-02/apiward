@@ -4,8 +4,6 @@
 package audit
 
 import (
-	"errors"
-	"io/fs"
 	"log/slog"
 	"os"
 	"sync/atomic"
@@ -66,16 +64,23 @@ func (d *diskSpace) reading() (free, total int64) {
 	return d.free, d.total
 }
 
+// readDisk measures the disk of folder dir; one that cannot be read has free
+// and total -1, and the log says why.
+func readDisk(dir string) *diskSpace {
+	d, err := securitylog.DiskOf(dir)
+	if err != nil {
+		slog.Error("reading a security log disk; its free space is unknown", "folder", dir, "error", err)
+		return &diskSpace{free: -1, total: -1}
+	}
+	return &diskSpace{free: d.Free, total: d.Total}
+}
+
 func (r *archiver) measure() {
 	for _, side := range []struct {
 		dir   string
 		space *atomic.Pointer[diskSpace]
 	}{{r.live, &r.logSpace}, {r.dir, &r.archiveSpace}} {
-		d, err := securitylog.DiskOf(side.dir)
-		if err != nil {
-			d = securitylog.Space{Free: -1, Total: -1}
-		}
-		side.space.Store(&diskSpace{free: d.Free, total: d.Total})
+		side.space.Store(readDisk(side.dir))
 	}
 	if r.dir == "" {
 		return
@@ -121,14 +126,11 @@ func (r *archiver) keepReserve() {
 		if item.path == "" || item.size <= 0 {
 			continue
 		}
-		if _, err := os.Stat(item.path); err == nil {
+		present, due := refillDue(item.path, item.released, r.pause)
+		if present {
 			held += item.size
-			continue
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			slog.Error("checking the audit reserve", "path", item.path, "error", err)
-			continue
 		}
-		if at := item.released.Load(); at != nil && time.Since(*at) < r.pause {
+		if !due {
 			continue
 		}
 		d, err := securitylog.DiskOf(r.live)

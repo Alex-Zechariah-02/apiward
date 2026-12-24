@@ -12,6 +12,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
@@ -30,7 +31,7 @@ func TestSchemaCompilation(t *testing.T) {
 	t.Parallel()
 	valid := []string{
 		gatewaytest.OrdersCreateSchema,
-		gatewaytest.InventoryAdjustSchema,
+		gatewaytest.InventoryAdjustSchema(),
 		storetest.AnyObject,
 		`{"type":"object","additionalProperties":false}`,
 		`{"type":"object","additionalProperties":false,"properties":{"note":{"type":["string","null"],"maxLength":8}}}`,
@@ -203,4 +204,25 @@ func nested(levels int) string {
 		schema = `{"type":"object","additionalProperties":false,"properties":{"n":` + schema + `}}`
 	}
 	return schema
+}
+
+// Decoding and validating a body with as many values as one may hold takes
+// milliseconds; work that grows with the square of the values takes seconds.
+func TestLargestBodyValidatesInTime(t *testing.T) {
+	t.Parallel()
+	schema := fmt.Sprintf(`{"type":"array","maxItems":%d,"items":{"type":"integer","minimum":1,"maximum":1}}`, policy.MaxJSONValues)
+	g, err := compile.Compile(schemaPolicy(schema), 1, time.Time{}, policy.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, operation := g.Match("/orders", "POST", compile.Inbound{})
+	body := []byte("[" + strings.Repeat("1,", policy.MaxJSONValues-2) + "1]") // the array itself is a value
+	started := time.Now()
+	document, reason := policy.DecodeJSON(body)
+	if reason == "" {
+		reason = pipeline.ValidateRequest(nil, document, operation)
+	}
+	if elapsed := time.Since(started); reason != "" || elapsed > 2*time.Second {
+		t.Fatalf("%d values: reason %q after %v", policy.MaxJSONValues, reason, elapsed)
+	}
 }

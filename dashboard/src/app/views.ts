@@ -36,10 +36,13 @@ export function isView(id: string): id is View {
 
 // Handoff is what another page hands to a view: a draft document with base,
 // the ETag of the active version that page showed when it handed it over.
-export interface Handoff {
-  draft?: string
-  base?: string
-  candidate?: number
+// Or it is the number of a draft change to select; never both.
+export type Handoff = { draft: string; base?: string; candidate?: never } | { candidate: number; draft?: never; base?: never }
+
+// Open opens a view. Only the Changes page takes a handoff.
+export interface Open {
+  (view: 'changes', handoff?: Handoff): void
+  (view: View): void
 }
 
 // ViewProps is what every signed-in view receives. can() only decides which
@@ -47,7 +50,7 @@ export interface Handoff {
 export interface ViewProps {
   admin: Admin
   can: (permission: Permission) => boolean
-  open: (view: View, handoff?: Handoff) => void
+  open: Open
 }
 
 // to is the address of a view opened on one item, such as

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
 
 const (
@@ -69,7 +68,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, who caller
 		}
 		items = append(items, event.RequestView)
 	}
-	pipeline.WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
+	WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
 }
 
 func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request, who caller) {

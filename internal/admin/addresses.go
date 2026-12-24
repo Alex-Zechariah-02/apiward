@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
@@ -43,7 +42,7 @@ func (s *Server) handleBlockedAddresses(w http.ResponseWriter, r *http.Request, 
 		items = append(items, item{Range: entry.Range, Reason: entry.Reason, BlockedBy: entry.BlockedBy, BlockedAt: entry.BlockedAt, ExpiresAt: entry.ExpiresAt, ETag: tag})
 	}
 	slices.SortFunc(items, func(a, b item) int { return strings.Compare(a.Range, b.Range) })
-	pipeline.WriteJSON(w, http.StatusOK, list{Items: items})
+	WriteJSON(w, http.StatusOK, list{Items: items})
 }
 
 // addressRange reads the {range} path value: a CIDR range in canonical form,
@@ -85,7 +84,7 @@ func (s *Server) handleBlockAddress(w http.ResponseWriter, r *http.Request, who 
 		return
 	}
 	body, status := s.control.BlockAddress(r.Context(), t, store.BlockedAddress{Range: prefix.String(), Prefix: prefix, Reason: request.Reason, ExpiresAt: request.ExpiresAt})
-	pipeline.WriteJSON(w, status, body)
+	WriteJSON(w, status, body)
 }
 
 func (s *Server) handleUnblockAddress(w http.ResponseWriter, r *http.Request, who caller) {
@@ -102,5 +101,5 @@ func (s *Server) handleUnblockAddress(w http.ResponseWriter, r *http.Request, wh
 		return
 	}
 	body, status := s.control.UnblockAddress(r.Context(), t, store.BlockedAddress{Range: prefix.String(), Prefix: prefix}, match)
-	pipeline.WriteJSON(w, status, body)
+	WriteJSON(w, status, body)
 }

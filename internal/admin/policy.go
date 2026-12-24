@@ -9,7 +9,6 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
@@ -48,7 +47,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request, who caller
 			status["deadline"] = a.Deadline.UTC()
 		}
 	}
-	pipeline.WriteJSON(w, http.StatusOK, status)
+	WriteJSON(w, http.StatusOK, status)
 }
 
 // handlePolicy answers the confirmed base as stored; the store checks its
@@ -78,7 +77,7 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request, who caller
 		s.fail(w, r, &who, "unavailable", monitor.FailStore, err)
 		return
 	}
-	pipeline.WriteJSON(w, http.StatusOK, revision)
+	WriteJSON(w, http.StatusOK, revision)
 }
 
 // matchesETag applies If-None-Match (RFC 9110 section 13.1.2): "*" or any
@@ -110,7 +109,7 @@ func (s *Server) handleRevisions(w http.ResponseWriter, r *http.Request, who cal
 		return
 	}
 	items, next := lookahead(rows, limit, func(v store.RevisionInfo) int64 { return v.ID })
-	pipeline.WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
+	WriteJSON(w, http.StatusOK, list{Items: items, Next: next})
 }
 
 func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request, who caller) {
@@ -125,7 +124,7 @@ func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request, who call
 	case !found:
 		adminError(w, http.StatusNotFound, "not_found", "")
 	default:
-		pipeline.WriteJSON(w, http.StatusOK, revision)
+		WriteJSON(w, http.StatusOK, revision)
 	}
 }
 
@@ -142,7 +141,7 @@ func (s *Server) writePolicyOutcome(w http.ResponseWriter, r *http.Request, outc
 			return
 		}
 	}
-	pipeline.WriteJSON(w, status, outcome)
+	WriteJSON(w, status, outcome)
 }
 
 // staleETag sets the confirmed policy's ETag on a stale precondition's

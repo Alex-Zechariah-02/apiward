@@ -71,16 +71,25 @@ func storedOverrides(t *testing.T, path string) []store.Override {
 	return list
 }
 
-func probe(e *gatewaytest.Env, subject, method, path string) int {
+// read sends a GET of path as subject, or without a token when it is empty,
+// and returns the status.
+func read(e *gatewaytest.Env, subject, path string) int {
 	e.T.Helper()
 	var header []string
 	if subject != "" {
 		header = gatewaytest.Bearer(e.T, subject)
 	}
-	body, contentType := "", ""
-	if method == http.MethodPost {
-		body, contentType = `{"n":1}`, "application/json"
-	}
-	code, _ := e.Request(method, path, contentType, body, header...)
+	code, _ := e.Get(path, header...)
+	return code
+}
+
+// writeBody is a body that write-a of the standard test policy accepts.
+const writeBody = `{"n":1}`
+
+// write calls write-a of the standard test policy as subject and returns the
+// status.
+func write(e *gatewaytest.Env, subject string) int {
+	e.T.Helper()
+	code, _ := e.Request(http.MethodPost, "/a/item", "application/json", writeBody, gatewaytest.Bearer(e.T, subject)...)
 	return code
 }

@@ -24,7 +24,7 @@ func TestFullStartupRetryKeepsFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The constructor owns recovery until the writer starts; exercise that phase.
-	a := &AuditLog{path: path, opener: os.OpenFile, maxBytes: int64(len(seed)), maxFiles: 1, outcomeWindow: time.Minute}
+	a := newLog(path, Settings{MaxBytes: int64(len(seed)), MaxFiles: 1, OutcomeWindow: time.Minute, Append: true})
 	incomplete, err := a.open()
 	if err != nil {
 		t.Fatal(err)
@@ -103,4 +103,57 @@ func recoverSpace(t *testing.T, a *AuditLog, name string) logHealth {
 	}
 	a.replace()
 	return healthDown
+}
+
+// A torn file that is replaced before its repair is written keeps its bytes,
+// and the repair names it under its rotated name.
+func TestReplacedTornFileIsNamedByItsRepair(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "audit.log")
+	admitted := `{"kind":"request.admitted"}` + "\n"
+	seed := []byte(admitted + `{"kind":"request.for`)
+	if err := os.WriteFile(path, seed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := newLog(path, Settings{MaxBytes: DefaultAuditBytes, MaxFiles: DefaultAuditFiles, Append: true})
+	offset, err := a.open()
+	if err != nil || offset != int64(len(admitted)) {
+		t.Fatalf("torn record offset %d (%v), want %d", offset, err, len(admitted))
+	}
+	readOnly, err := os.Open(path)
+	if err := errors.Join(err, a.file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	a.file = readOnly // the repair's write fails, so the file is replaced
+	t.Cleanup(func() {
+		if err := a.file.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := a.reconcile(offset); err != nil && !errors.Is(err, errDown) {
+		t.Fatal(err)
+	}
+	if a.Failed() {
+		t.Fatal("the replacement did not resume writing")
+	}
+	files := rotated(t, path)
+	if len(files) != 1 {
+		t.Fatalf("%d rotated files, want the torn one", len(files))
+	}
+	if data, err := os.ReadFile(files[0]); err != nil || string(data) != string(seed) {
+		t.Errorf("the torn file holds %q (%v), want %q", data, err, seed)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 || data[0] != '{' {
+		t.Fatalf("the new file starts with %.20q (%v), want a record", data, err)
+	}
+	got := records(t, path)
+	name := filepath.Base(files[0])
+	if len(got) < 2 || got[0].Kind != KindRotated || got[0].File != name ||
+		got[1].Kind != KindRecovered || got[1].File != name || got[1].Offset != offset || got[1].Reason != "" {
+		t.Errorf("the new file starts with %+v, want its marker and the repair of %s at %d", got, name, offset)
+	}
+	if report, err := VerifyChain([]string{files[0], path}, nil); err != nil || !report.Valid() {
+		t.Errorf("chain over both files: %+v (%v)", report, err)
+	}
 }

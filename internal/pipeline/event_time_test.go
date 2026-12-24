@@ -48,7 +48,7 @@ func TestForwardedEventMatchesFinalRecordTime(t *testing.T) {
 	}
 	h, err := New(Deps{
 		Authority: fixedAuthority{g}, Audit: log, Observations: observations,
-		Limiter: NewLimiter(policy.DefaultRateCounters), Clock: NewClock(), AuditTimeout: time.Second, Forward: forward,
+		Limiter: NewLimiter(policy.DefaultRateCounters), AuditTimeout: time.Second, Forward: forward,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestForwardedEventMatchesFinalRecordTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	live := observations.Recent(nil, 0)
-	stored, err := monitor.Search(t.Context(), []string{path}, nil, monitor.Query{}, 10, size)
+	stored, err := monitor.SearchLog(t.Context(), log, nil, monitor.Query{}, 10, size)
 	if err != nil {
 		t.Fatal(err)
 	}

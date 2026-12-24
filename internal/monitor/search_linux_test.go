@@ -26,7 +26,7 @@ func TestLogFilesRefusesUnreadableSuccessor(t *testing.T) {
 	if err := os.Chmod(active+".3", 0); err != nil {
 		t.Fatal(err)
 	}
-	if files, missing, _, err := LogFiles(active, ""); err == nil {
+	if files, missing, err := listLog(active, ""); err == nil {
 		t.Fatalf("an unreadable rotated file was skipped: files %v, missing %v", files, missing)
 	}
 }

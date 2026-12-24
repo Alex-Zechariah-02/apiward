@@ -7,7 +7,10 @@
 package audit
 
 import (
+	"errors"
+	"io/fs"
 	"log/slog"
+	"os"
 	"sync/atomic"
 	"time"
 
@@ -40,11 +43,25 @@ func (a *AuditLog) releaseReserve() bool {
 	if a.archive != nil {
 		released = &a.archive.released
 	}
-	if !removeReserve(a.reservePath, "audit reserve", "audit reserve released: the disk is full; the oldest security log files are evicted to make room", released) {
+	if !removeReserve(a.reservePath, "audit reserve", "audit reserve released: the disk is full", released) {
 		return false
 	}
 	a.archive.signal()
 	return true
+}
+
+// refillDue reports whether the reserve at path is held and, when it is not,
+// whether the pause since its release is over. One it cannot check is neither.
+func refillDue(path string, released *atomic.Pointer[time.Time], pause time.Duration) (held, due bool) {
+	if _, err := os.Stat(path); err == nil {
+		return true, false
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		slog.Error("checking the audit reserve", "path", path, "error", err)
+		return false, false
+	}
+	// Read after the stat: removeReserve sets the time before the file goes.
+	at := released.Load()
+	return false, at == nil || time.Since(*at) >= pause
 }
 
 // removeReserve deletes the reserve at path, syncs its folder and logs

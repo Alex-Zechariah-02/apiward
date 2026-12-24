@@ -67,8 +67,8 @@ export function useCanvasHeight(area: RefObject<HTMLDivElement | null>, expanded
       )
       const end = Math.max(box.bottom, ...inFlow.map((child) => child.getBoundingClientRect().bottom))
       const below = end - box.bottom + parseFloat(getComputedStyle(page).paddingBottom)
-      // At least 420 px, so a short window still shows a few cards; the page then scrolls.
-      setHeight(Math.max(420, Math.floor(window.innerHeight - (box.top + window.scrollY) - below)))
+      // The stylesheet's floor wins on a short window; the page then scrolls.
+      setHeight(Math.max(0, Math.floor(window.innerHeight - (box.top + window.scrollY) - below)))
     }
     measure()
     const observer = new ResizeObserver(measure)

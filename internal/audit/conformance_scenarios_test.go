@@ -81,8 +81,8 @@ func evictWhileDown(t *testing.T) {
 		}
 		return os.OpenFile(name, flag, perm)
 	}
-	a := openAuditWith(path, Settings{MaxBytes: 4 << 10, MaxFiles: 64, WhenFull: FullEvict,
-		Storage: Storage{Archive: archive, ArchiveBytes: 1 << 30, Reserve: 1 << 20}}, withOpener(fn))
+	a := openWith(path, Settings{MaxBytes: 4 << 10, MaxFiles: 64, WhenFull: FullEvict,
+		Storage: Storage{Archive: archive, ArchiveBytes: 1 << 30, Reserve: 1 << 20}}, fn)
 	defer func() {
 		if err := a.Close(context.Background()); err != nil {
 			t.Errorf("closing the log: %v", err)

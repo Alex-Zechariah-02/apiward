@@ -41,23 +41,23 @@ func TestAuthenticationEvents(t *testing.T) {
 		want     []expected
 	}{
 		{"no token", http.MethodGet, "/a/x", "", "", 0, []expected{
-			{"request.rejected", "JWT", "missing_credential", "", "unauthenticated", http.StatusUnauthorized, gatewaytest.ExpectedStages(routed, "JWT", audit.StageReject)},
+			{audit.RequestRejected, "JWT", "missing_credential", "", "unauthenticated", http.StatusUnauthorized, gatewaytest.ExpectedStages(routed, "JWT", audit.StageReject)},
 		}},
 		{"expired token", http.MethodGet, "/a/x", "", gatewaytest.Issuer.Token(t, issuertest.Changed(issuertest.ValidClaims("alice"), map[string]any{"exp": time.Now().Add(-time.Minute).Unix()})), 0, []expected{
-			{"request.rejected", "JWT", "expired", "", "unauthenticated", http.StatusUnauthorized, gatewaytest.ExpectedStages(routed, "JWT", audit.StageReject)},
+			{audit.RequestRejected, "JWT", "expired", "", "unauthenticated", http.StatusUnauthorized, gatewaytest.ExpectedStages(routed, "JWT", audit.StageReject)},
 		}},
 		{"unknown subject", http.MethodGet, "/a/x", "", gatewaytest.Issuer.TokenFor(t, "mallory"), 0, []expected{
-			{"request.rejected", "RBAC", "no_permit", "mallory", "forbidden", http.StatusForbidden, gatewaytest.ExpectedStages(append(routed, "JWT"), "RBAC", audit.StageReject)},
+			{audit.RequestRejected, "RBAC", "no_permit", "mallory", "forbidden", http.StatusForbidden, gatewaytest.ExpectedStages(append(routed, "JWT"), "RBAC", audit.StageReject)},
 		}},
 		{"no permit", http.MethodPost, "/a/item", `{"n":1}`, gatewaytest.Issuer.TokenFor(t, "bob"), 0, []expected{
-			{"request.rejected", "RBAC", "no_permit", "bob", "forbidden", http.StatusForbidden, gatewaytest.ExpectedStages(append(routed, "JWT"), "RBAC", audit.StageReject)},
+			{audit.RequestRejected, "RBAC", "no_permit", "bob", "forbidden", http.StatusForbidden, gatewaytest.ExpectedStages(append(routed, "JWT"), "RBAC", audit.StageReject)},
 		}},
 		{"permitted", http.MethodPost, "/a/item", `{"n":1}`, aliceToken, 1, []expected{
-			{"request.admitted", "AUDIT", "", "alice", "", 0, gatewaytest.Unrated(gatewaytest.ExpectedStages(append(routed, "JWT", "RBAC", "BODY", "VALIDATION", "AUDIT"), "", ""))},
-			{"request.forwarded", "FORWARD", "", "alice", "", http.StatusOK, gatewaytest.Unrated(gatewaytest.ExpectedStages(append(routed, "JWT", "RBAC", "BODY", "VALIDATION", "AUDIT", "BIND"), "", ""))},
+			{audit.RequestAdmitted, "AUDIT", "", "alice", "", 0, gatewaytest.Unrated(gatewaytest.ExpectedStages(append(routed, "JWT", "RBAC", "BODY", "VALIDATION", "AUDIT"), "", ""))},
+			{audit.RequestForwarded, "FORWARD", "", "alice", "", http.StatusOK, gatewaytest.Unrated(gatewaytest.ExpectedStages(append(routed, "JWT", "RBAC", "BODY", "VALIDATION", "AUDIT", "BIND"), "", ""))},
 		}},
 		{"denied public operation", http.MethodGet, "/d", "", aliceToken, 0, []expected{
-			{"request.rejected", "ACCESS", "", "", "forbidden", http.StatusForbidden, gatewaytest.ExpectedStages(routed[:4], "ACCESS", audit.StageReject)},
+			{audit.RequestRejected, "ACCESS", "", "", "forbidden", http.StatusForbidden, gatewaytest.ExpectedStages(routed[:4], "ACCESS", audit.StageReject)},
 		}},
 	}
 	for _, tc := range cases {
@@ -160,7 +160,7 @@ func TestCredentialsNeverRecorded(t *testing.T) {
 		_, body := e.Request(http.MethodGet, "/a/x?token="+valid[:40], "", "", header...)
 		replies = append(replies, body)
 	}
-	e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "request.rejected") >= 4 })
+	e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, audit.RequestRejected) >= 4 })
 	e.AssertReceipts(1, 0, 0)
 
 	// A graceful stop writes every queued record before the file is read.

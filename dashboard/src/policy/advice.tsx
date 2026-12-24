@@ -1,6 +1,6 @@
 // Advice page and Overview alerts: fixed policy warnings, unused permissions and active alerts.
 
-import { severities } from '../shared/contract'
+import { severities, type Alert } from '../shared/contract'
 import { useContext, useId, useState } from 'react'
 import { bad, decodeArray, isRecord, nullableStr, num, ok, str, type Decoder } from '../shared/decode'
 import { loggedMs, usePoll, useResource } from '../shared/hooks'
@@ -198,25 +198,32 @@ export function Alerts({ admin, open }: { admin: ViewProps['admin']; open: ViewP
     )
   }
   const items = alerts.reply?.body.alerts ?? []
+  // Every alert names its button here or says that it has none.
+  const actions: Record<string, { text: string; act: () => void } | null> = {
+    A1: { text: 'See Refusals', act: seeRefusals },
+    A2: null,
+    A3: { text: 'See Limits', act: () => open('limits') },
+    A4: null,
+    A5: null,
+  } satisfies Record<Alert, { text: string; act: () => void } | null>
   if (!items.length) return null
   return (
     <section className="section notice tone-refused" aria-label="Alerts" role="status">
       <p className="notice-title">{items.length === 1 ? '1 alert' : `${items.length} alerts`}</p>
       <ul className="alert-list">
-        {items.map((item) => (
-          <li key={item.id}>
-            <Badge tone={severityTone[item.severity]}>{severityWord[item.severity]}</Badge> {item.message}{' '}
-            {item.id === 'A1' ? (
-              <button type="button" className="link-button" onClick={seeRefusals}>
-                See Refusals
-              </button>
-            ) : item.id === 'A3' ? (
-              <button type="button" className="link-button" onClick={() => open('limits')}>
-                See Limits
-              </button>
-            ) : null}
-          </li>
-        ))}
+        {items.map((item) => {
+          const action = Object.hasOwn(actions, item.id) ? actions[item.id] : null
+          return (
+            <li key={`${item.id}|${item.object}|${item.message}`}>
+              <Badge tone={severityTone[item.severity]}>{severityWord[item.severity]}</Badge> {item.message}{' '}
+              {action ? (
+                <button type="button" className="link-button" onClick={action.act}>
+                  {action.text}
+                </button>
+              ) : null}
+            </li>
+          )
+        })}
       </ul>
     </section>
   )

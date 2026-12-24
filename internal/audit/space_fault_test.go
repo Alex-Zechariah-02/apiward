@@ -1,6 +1,7 @@
 //go:build faultinject
 
-// Audit ENOSPC on a regular file, using the fault build's write errors.
+// The fault build's write errors: ENOSPC on a regular file, and faults that
+// apply to the request records they name.
 
 package audit
 
@@ -9,6 +10,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -45,6 +47,28 @@ func TestSpaceReplaceWriteENOSPCResumesOnCleanFile(t *testing.T) {
 		t.Error("retry replaced the clean file even though it could be used")
 	}
 	assertReplacement(t, a, end)
+}
+
+// The fault points for request records match the records as the log encodes
+// them, and no other.
+func TestFaultMatchesRequestRecords(t *testing.T) {
+	// Serial: the fault switch applies to the entire process.
+	for _, test := range []struct{ point, kind, other string }{
+		{"audit-partial", RequestAdmitted, RequestForwarded},
+		{"audit-fail-outcome", RequestForwarded, RequestAdmitted},
+	} {
+		t.Run(test.point, func(t *testing.T) {
+			t.Setenv("GATEWAY_FAULT", test.point)
+			for kind, fails := range map[string]bool{test.kind: true, test.other: false} {
+				a := recoveryLog(t)
+				data := a.appendEvent(nil, Event{Kind: kind})
+				err := fault.WriteAudit(a.file, data, 0, (*os.File).Sync)
+				if (err != nil) != fails {
+					t.Errorf("writing %s: %v, want a failure %t", kind, err, fails)
+				}
+			}
+		})
+	}
 }
 
 func TestSpaceEvictionENOSPCTruncatesPrefilledFile(t *testing.T) {

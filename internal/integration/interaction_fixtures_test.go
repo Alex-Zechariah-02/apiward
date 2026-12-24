@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -151,7 +152,7 @@ func TestOverridesKeepRoutingAndUpstreams(t *testing.T) {
 	e.AssertReceipts(0, 0, 0)
 	events := e.EventsWhen(func(events []map[string]any) bool {
 		for _, ev := range events {
-			if ev["kind"] == "request.forwarded" && ev["decision"] == "upstream_failure" {
+			if ev["kind"] == audit.RequestForwarded && ev["decision"] == "upstream_failure" {
 				return true
 			}
 		}
@@ -159,7 +160,7 @@ func TestOverridesKeepRoutingAndUpstreams(t *testing.T) {
 	})
 	found := false
 	for _, ev := range events {
-		if ev["kind"] == "request.forwarded" && ev["decision"] == "upstream_failure" && ev["upstream"] == "A" && strings.Contains(fmt.Sprint(ev["generation"]), "+o1.2-") {
+		if ev["kind"] == audit.RequestForwarded && ev["decision"] == "upstream_failure" && ev["upstream"] == "A" && strings.Contains(fmt.Sprint(ev["generation"]), "+o1.2-") {
 			found = true
 		}
 	}

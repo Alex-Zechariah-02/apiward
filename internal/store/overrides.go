@@ -107,7 +107,7 @@ func (s *DB) CommitOverride(ctx context.Context, t TransitionRecord, o Override,
 	if o.Control == ControlRate {
 		count = o.Count
 	}
-	fault.CrashPoint("tpo-commit-partway")
+	fault.CrashPoint("tpo-" + fault.CommitPartway)
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO override (id, type, control, operation, role, count, target, base, created_at, expires_at, actor, creation, status)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,

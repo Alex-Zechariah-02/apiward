@@ -4,10 +4,10 @@
 package gatewaytest
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +21,7 @@ import (
 // checkpoints and a clean stop's mark), which the readers below leave out:
 // the audit package's tests check them.
 func LogOwn(kind string) bool {
-	return kind == "audit.chain" || kind == "audit.checkpoint" || kind == "audit.closed"
+	return kind == audit.KindChain || kind == audit.KindCheckpoint || kind == audit.KindClosed
 }
 
 // readLiveAudit reads the active audit file up to its logical end without
@@ -59,33 +59,26 @@ func (e *Env) AuditEvents() []map[string]any {
 	return events
 }
 
-// RotatedAudit returns the paths of the rotated files of the audit log at
-// active, in its folder and in the archive folder the harness configuration
-// beside it names ("archive" beside it when unnamed), oldest first.
-func RotatedAudit(t *testing.T, active string) []string {
-	t.Helper()
-	archive := filepath.Join(filepath.Dir(active), "archive")
-	settings, err := os.ReadFile(filepath.Join(filepath.Dir(active), "gateway.json"))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		t.Fatal(err)
-	default:
-		var config struct {
-			Gateway struct {
-				Archive string `json:"audit_archive"`
-			} `json:"gateway"`
-		}
-		if err := json.Unmarshal(settings, &config); err != nil {
-			t.Fatal(err)
-		}
-		if config.Gateway.Archive != "" {
-			archive = config.Gateway.Archive
-		}
-	}
-	rotated, err := audit.RotatedFiles(active, archive)
+// RotatedAudit returns the paths of the audit log's rotated files, in its
+// folder and in the archive folder of the deployment's configuration, oldest
+// first.
+func (e *Env) RotatedAudit() []string {
+	e.T.Helper()
+	settings, err := os.ReadFile(e.Config)
 	if err != nil {
-		t.Fatal(err)
+		e.T.Fatal(err)
+	}
+	var config struct {
+		Gateway struct {
+			Archive string `json:"audit_archive"`
+		} `json:"gateway"`
+	}
+	if err := json.Unmarshal(settings, &config); err != nil {
+		e.T.Fatal(err)
+	}
+	rotated, err := audit.RotatedFiles(e.AuditLog, cmp.Or(config.Gateway.Archive, audit.DefaultArchive(e.AuditLog)))
+	if err != nil {
+		e.T.Fatal(err)
 	}
 	paths := make([]string, 0, len(rotated))
 	for _, file := range rotated {

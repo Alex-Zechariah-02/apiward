@@ -25,7 +25,7 @@ func TestOverrideConflicts(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	p := e.ProtectedPolicy()
-	p.Operations[0].Rate = storetest.Rate(4, 60) // read-a
+	gatewaytest.Operation(&p, "read-a").Rate = storetest.Rate(4, 60)
 	gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
@@ -67,8 +67,8 @@ func TestOverrideConflicts(t *testing.T) {
 	// With read-a contained, every read of /a is refused before
 	// authentication and reaches nothing; bob's granted write works.
 	e.ResetReceivers()
-	if probe(e, "bob", http.MethodGet, "/a/x") != http.StatusForbidden || probe(e, "", http.MethodGet, "/a/x") != http.StatusForbidden ||
-		probe(e, "bob", http.MethodPost, "/a/item") != http.StatusOK {
+	if read(e, "bob", "/a/x") != http.StatusForbidden || read(e, "", "/a/x") != http.StatusForbidden ||
+		write(e, "bob") != http.StatusOK {
 		t.Fatal("independent overrides not all enforced")
 	}
 	e.AssertReceipts(1, 0, 0)

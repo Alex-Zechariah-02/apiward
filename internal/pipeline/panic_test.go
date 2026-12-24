@@ -29,7 +29,7 @@ func TestPanicLeavesFailedRecord(t *testing.T) {
 	log := audit.OpenAudit(path, audit.Settings{MaxBytes: 1 << 20, MaxFiles: 2})
 	t.Cleanup(func() { log.Close(context.Background()) })
 	forward := func(http.ResponseWriter, *http.Request) error { return nil }
-	h, err := New(Deps{Authority: panicAuthority{}, Audit: log, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), Clock: NewClock(), AuditTimeout: time.Second, Forward: forward})
+	h, err := New(Deps{Authority: panicAuthority{}, Audit: log, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), AuditTimeout: time.Second, Forward: forward})
 	if err != nil {
 		t.Fatal(err)
 	}

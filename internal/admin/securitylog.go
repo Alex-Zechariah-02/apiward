@@ -89,7 +89,7 @@ func (s *Server) handleSecurityLog(w http.ResponseWriter, r *http.Request, who c
 		return
 	}
 	defer s.scanDone()
-	result, err := monitor.SearchLog(r.Context(), s.audit.Path(), s.audit.ArchivePath(), start, query, limit, scan)
+	result, err := monitor.SearchLog(r.Context(), s.audit, start, query, limit, scan)
 	switch {
 	case errors.Is(err, monitor.ErrCursorGone):
 		adminError(w, http.StatusGone, "cursor_gone", "after")
@@ -98,13 +98,17 @@ func (s *Server) handleSecurityLog(w http.ResponseWriter, r *http.Request, who c
 		s.fail(w, r, &who, "gateway_unavailable", monitor.FailLog, err)
 		return
 	}
+	if result.Stale != nil {
+		s.logger.Error("reading the security log files again after a search", "error", result.Stale)
+		s.observations.AdminFailed(monitor.FailLog)
+	}
 	missing := result.Missing
 	var next *string
 	if result.Next != nil {
 		encoded := monitor.EncodeCursor(*result.Next)
 		next = &encoded
 	}
-	complete := next == nil && len(missing) == 0 && !result.Unlisted
+	complete := next == nil && len(missing) == 0 && !result.Unlisted && result.Stale == nil
 	if format == "csv" {
 		writeLogCSV(w, result, next, missing, complete)
 		return
@@ -112,7 +116,7 @@ func (s *Server) handleSecurityLog(w http.ResponseWriter, r *http.Request, who c
 	if format == "json" {
 		w.Header().Set("Content-Disposition", `attachment; filename="security-log.json"`)
 	}
-	pipeline.WriteJSON(w, http.StatusOK, map[string]any{
+	WriteJSON(w, http.StatusOK, map[string]any{
 		"items":            result.Items,
 		"next":             next,
 		"complete":         complete,

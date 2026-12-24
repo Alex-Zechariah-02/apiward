@@ -6,9 +6,13 @@ package audit
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
+
+// summaryKind is the one record whose Counts are requests.
+const summaryKind = "audit.ingress_summary"
 
 // Requests refused at ingress (a target not in origin form, a tunnel, an
 // upgrade, a declared body over the ceiling, overload) reach no policy, so
@@ -49,6 +53,10 @@ type ingressSummary struct {
 // record each and push older evidence out of the log.
 const RefusalRecords = 60
 
+// KeySeparator joins the stage, reason and operation of a counted policy
+// refusal into its key in the summary.
+const KeySeparator = "/"
+
 // RecordRefusal records a policy refusal in full while its client address
 // has had fewer than refusalRecords this interval, and otherwise counts it
 // in the summary under "<stage>/<reason>/<operation>", with exact counts.
@@ -58,7 +66,7 @@ func (a *AuditLog) RecordRefusal(e Event) time.Time {
 	if a.refusalBudget(e.ClientAddress) {
 		return a.Record(e)
 	}
-	a.Summarise(e.Stage+"/"+cmp.Or(e.Reason, e.Error)+"/"+e.Operation, e.ClientAddress)
+	a.Summarise(strings.Join([]string{e.Stage, cmp.Or(e.Reason, e.Error), e.Operation}, KeySeparator), e.ClientAddress)
 	return time.Now().UTC()
 }
 
@@ -111,5 +119,5 @@ func (a *AuditLog) takeSummary() (Event, bool) {
 	slices.SortFunc(top, func(x, y AddressCount) int {
 		return cmp.Or(cmp.Compare(y.Count, x.Count), cmp.Compare(x.Address, y.Address))
 	})
-	return Event{Kind: "audit.ingress_summary", First: since, Counts: reasons, Addresses: top[:min(len(top), summaryTop)]}, true
+	return Event{Kind: summaryKind, First: since, Counts: reasons, Addresses: top[:min(len(top), summaryTop)]}, true
 }

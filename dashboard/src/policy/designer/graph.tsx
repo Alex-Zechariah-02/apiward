@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
 import { MarkerType, type Edge } from '@xyflow/react'
 import { upstreamAddress, type ControlChange, type Operation, type Override, type Policy } from '../../shared/api'
-import { capital, splitKey, type BoxKey, type BoxKind, type GroupAction, type Issue } from './model'
+import { splitKey, type BoxKey, type BoxKind, type GroupAction, type Issue } from './model'
 import { type CardSpec, type Row } from './card'
+import { capital } from '../../shared/rules'
 import { time } from '../../shared/time'
 
 // What the canvas draws: its cards and connections, built from the draft and what overlays it.

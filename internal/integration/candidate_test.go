@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
@@ -113,13 +114,13 @@ func TestCandidateStagingChangesNothingEnforced(t *testing.T) {
 	// The audit trail records a committed candidate and no publication.
 	events := e.EventsWhen(func(events []map[string]any) bool {
 		for _, ev := range events {
-			if ev["kind"] == "transition.committed" && ev["transition"] == staged.Receipt.Transition {
+			if ev["kind"] == audit.TransitionCommitted && ev["transition"] == staged.Receipt.Transition {
 				return true
 			}
 		}
 		return false
 	})
-	if findTransition(events, "transition.committed", staged.Receipt.Transition) == nil || findTransition(events, "transition.published", staged.Receipt.Transition) != nil {
+	if findTransition(events, audit.TransitionCommitted, staged.Receipt.Transition) == nil || findTransition(events, "transition.published", staged.Receipt.Transition) != nil {
 		t.Fatalf("staging records a commit and no publication: %v", events)
 	}
 	e.Stop()
@@ -143,9 +144,9 @@ func TestCandidateRefusals(t *testing.T) {
 	duplicateRoute := e.ProtectedPolicy()
 	duplicateRoute.Operations = append(duplicateRoute.Operations, policy.Operation{ID: "read-a-again", API: "b", Method: "GET", Target: "/a/*", Access: "deny", Auth: "none"})
 	badTarget := e.ProtectedPolicy()
-	badTarget.Operations[0].Target = "/a/../admin/*"
+	gatewaytest.Operation(&badTarget, "read-a").Target = "/a/../admin/*"
 	badMethod := e.ProtectedPolicy()
-	badMethod.Operations[0].Method = "CONNECT"
+	gatewaytest.Operation(&badMethod, "read-a").Method = "CONNECT"
 	remoteName := e.ProtectedPolicy()
 	remoteName.Upstreams[0].Dial = "example.com:80"
 	remoteAddress := e.ProtectedPolicy()

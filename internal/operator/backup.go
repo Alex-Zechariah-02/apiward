@@ -150,7 +150,7 @@ func runBackup(o *operatorContext, flags map[string]string) (code int, err error
 	if err := samePath(partial, created); err != nil {
 		return 1, err
 	}
-	if err := os.Link(partial, output); err != nil {
+	if err := filecheck.Place(partial, output); err != nil {
 		return 1, err
 	}
 	complete := false

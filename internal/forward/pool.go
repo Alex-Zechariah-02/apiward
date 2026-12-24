@@ -72,6 +72,8 @@ type connPool struct {
 	// so per-endpoint locks would add state without measurable gain.
 	mu   sync.Mutex
 	idle map[poolKey][]*pooledConn
+	// clock gives and checks the idle deadlines.
+	clock clock
 	// current is the network of the newest request; idle connections made
 	// under another are closed, so a reload never doubles the idle limit.
 	current *Network
@@ -81,7 +83,7 @@ type connPool struct {
 func newConnPool(settings PoolSettings, base *http.Transport, network func() *Network) *connPool {
 	transport := base.Clone()
 	transport.DisableKeepAlives = false
-	return &connPool{settings: settings, transport: transport, network: network, idle: map[poolKey][]*pooledConn{}}
+	return &connPool{settings: settings, transport: transport, network: network, idle: map[poolKey][]*pooledConn{}, clock: wallClock{}}
 }
 
 // take returns an idle connection to key, reserved for one request, or nil.
@@ -157,19 +159,19 @@ func (p *connPool) changed(c *pooledConn) {
 		return
 	}
 	c.state = connIdle
-	c.deadline = time.Now().Add(p.settings.IdleTimeout)
+	c.deadline = p.clock.Now().Add(p.settings.IdleTimeout)
 	p.idle[c.key] = append(p.idle[c.key], c)
 	c.timer.Reset(p.settings.IdleTimeout)
 	p.mu.Unlock()
 }
 
-// expire takes c out of the pool when its idle timer fires at now and
-// reports whether it did. A timer that fired for an earlier idle interval
+// expire takes c out of the pool when its idle timer fires and reports
+// whether it did. A timer that fired for an earlier idle interval
 // finds c lent again or idle with a later deadline, and leaves it.
-func (p *connPool) expire(c *pooledConn, now time.Time) bool {
+func (p *connPool) expire(c *pooledConn) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if c.state != connIdle || now.Before(c.deadline) {
+	if c.state != connIdle || p.clock.Now().Before(c.deadline) {
 		return false
 	}
 	p.remove(c)

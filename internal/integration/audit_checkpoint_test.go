@@ -211,11 +211,11 @@ func TestStatusCarriesAuditCheckpoint(t *testing.T) {
 		if code, body := e.Get("/a/x"); code != http.StatusOK {
 			t.Fatalf("GET /a/x: %d %s", code, body)
 		}
-		if len(gatewaytest.RotatedAudit(t, e.AuditLog)) >= 1 {
+		if len(e.RotatedAudit()) >= 1 {
 			break
 		}
 	}
-	if len(gatewaytest.RotatedAudit(t, e.AuditLog)) == 0 {
+	if len(e.RotatedAudit()) == 0 {
 		t.Fatal("audit log never rotated")
 	}
 

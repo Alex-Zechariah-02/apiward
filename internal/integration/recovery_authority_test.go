@@ -85,7 +85,7 @@ func TestExpiredProvisionalNeverServes(t *testing.T) {
 		e.AssertReceipts(0, 0, 0)
 	})
 
-	for _, point := range []string{"timeout-before-commit", "timeout-after-commit"} {
+	for _, point := range []string{fault.Timeout + "-" + fault.BeforeCommit, fault.Timeout + "-" + fault.AfterCommit} {
 		t.Run("crash at "+point, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
 			provisional := e.Policy(e.A, true)

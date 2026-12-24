@@ -114,7 +114,7 @@ func serveAuthority(e *gatewaytest.Env, c *controller.Controller, authority pipe
 	f := &memoryForwarder{}
 	h, err := pipeline.New(pipeline.Deps{
 		Authority: authority, Audit: c.Audit(), Observations: c.Observations(),
-		Limiter: pipeline.NewLimiter(policy.DefaultRateCounters), Clock: pipeline.NewClock(), AuditTimeout: c.Settings().AuditTimeout, Forward: f.forward,
+		Limiter: pipeline.NewLimiter(policy.DefaultRateCounters), AuditTimeout: c.Settings().AuditTimeout, Forward: f.forward,
 	})
 	if err != nil {
 		e.T.Fatal(err)

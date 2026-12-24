@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
@@ -22,8 +23,8 @@ func TestInterruptedBootstrap(t *testing.T) {
 		point     string
 		committed bool
 	}{
-		{"enrol-before-commit", false},
-		{"enrol-after-commit", true},
+		{"enrol-" + fault.BeforeCommit, false},
+		{"enrol-" + fault.AfterCommit, true},
 	} {
 		t.Run(tc.point, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
@@ -52,7 +53,7 @@ func TestInterruptedBootstrap(t *testing.T) {
 				}
 				// The outcome event lost in the crash is recorded at startup.
 				enrolment := func(ev map[string]any) bool {
-					if ev["kind"] != "transition.committed" || ev["reason"] != "reconciled" {
+					if ev["kind"] != audit.TransitionCommitted || ev["reason"] != "reconciled" {
 						return false
 					}
 					id, ok := ev["transition"].(string)
@@ -79,7 +80,7 @@ func TestInterruptedBootstrap(t *testing.T) {
 
 	t.Run("install-before-commit", func(t *testing.T) {
 		e := gatewaytest.NewEnv(t)
-		if _, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=install-before-commit"}, "install", "--admin", "root"); code != fault.ExitCode {
+		if _, code := e.RunOperator(gatewaytest.Binaries.Fault, []string{"GATEWAY_FAULT=install-" + fault.BeforeCommit}, "install", "--admin", "root"); code != fault.ExitCode {
 			t.Fatalf("install exit code %d", code)
 		}
 		if n := gatewaytest.QueryInt(t, e.Database, `PRAGMA user_version`); n != 0 {

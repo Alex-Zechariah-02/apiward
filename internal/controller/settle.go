@@ -128,7 +128,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 	}
 	stage := "tpo-expire"
 	if d.timeout != nil {
-		stage = "timeout"
+		stage = fault.Timeout
 	}
 
 	g, err := c.compileDue(ctx, a, d)
@@ -143,7 +143,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 		c.unavailable(StateReconcile, fmt.Sprintf("%s not completed: audit unavailable: %v", strings.Join(ids, ", "), err))
 		return store.Authority{}, false
 	}
-	fault.CrashPoint(stage + "-before-commit")
+	fault.CrashPoint(stage + "-" + fault.BeforeCommit)
 	if err := c.store.CommitExpiries(ctx, a, d.expiries(), d.timeout, now); err != nil {
 		for _, id := range ids {
 			if auditErr := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionFailed, Transition: id, Reason: reasonStoreError}); auditErr != nil {
@@ -153,18 +153,18 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 		c.countFailure(ids[0], err)
 		return failed("commit failed")
 	}
-	fault.CrashPoint(stage + "-after-commit")
+	fault.CrashPoint(stage + "-" + fault.AfterCommit)
 
 	c.publishGeneration(g)
 	c.scheduleDeadline(g)
 	if d.timeout != nil {
 		c.warn(g)
 	}
-	fault.CrashPoint(stage + "-after-swap")
+	fault.CrashPoint(stage + "-" + fault.AfterSwap)
 	for _, id := range ids {
 		c.markPublished(ctx, id, now)
 	}
-	fault.CrashPoint(stage + "-after-receipt")
+	fault.CrashPoint(stage + "-" + fault.AfterReceipt)
 	c.finishDue(ctx, a, d, g)
 	if c.mode() != store.ModeNormal {
 		return store.Authority{}, false
@@ -185,7 +185,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 }
 
 func (c *Controller) settleIntents(ctx context.Context, records []store.TransitionRecord) error {
-	var recorded map[string]bool
+	var recorded map[string]audit.Trace
 	// Before authority is restored, the previous attempt may have logged
 	// some intents and stopped without committing the endings.
 	if c.generation() == nil {
@@ -200,7 +200,8 @@ func (c *Controller) settleIntents(ctx context.Context, records []store.Transiti
 		}
 	}
 	for _, t := range records {
-		if recorded[t.ID] {
+		// An intent that a file away may hold is recorded again: an ending never waits for the archive.
+		if recorded[t.ID] == audit.TraceFound {
 			continue
 		}
 		if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: t.Actor, Override: t.Override}); err != nil {

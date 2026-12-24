@@ -35,15 +35,15 @@ func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request, who caller) 
 	v := s.control.Verifier()
 	items := make([]keyReport, 0, len(v.Keys()))
 	for _, info := range v.Keys() {
-		use := v.Use(info.Kid)
-		report := keyReport{KeyInfo: info, Verified: use.Count()}
-		if last := use.Last(); last != 0 {
+		count, last := v.Use(info.Kid).Read()
+		report := keyReport{KeyInfo: info, Verified: count}
+		if last != 0 {
 			at := time.Unix(0, last).UTC()
 			report.LastVerifiedAt = &at
 		}
 		items = append(items, report)
 	}
-	pipeline.WriteJSON(w, http.StatusOK, list{Items: items})
+	WriteJSON(w, http.StatusOK, list{Items: items})
 }
 
 // noRequestBody refuses a body on a route that takes no input, so nothing a
@@ -69,7 +69,7 @@ func (s *Server) handleReloadKeys(w http.ResponseWriter, r *http.Request, who ca
 		return
 	}
 	body, status := s.control.ReloadKeys(r.Context(), t)
-	pipeline.WriteJSON(w, status, body)
+	WriteJSON(w, status, body)
 }
 
 // handleProfiles lists the upstream TLS profiles: whether each pins a CA and
@@ -81,7 +81,7 @@ func (s *Server) handleProfiles(w http.ResponseWriter, r *http.Request, who call
 		adminError(w, http.StatusServiceUnavailable, "gateway_unavailable", "")
 		return
 	}
-	pipeline.WriteJSON(w, http.StatusOK, struct {
+	WriteJSON(w, http.StatusOK, struct {
 		Items any `json:"items"`
 	}{network.Profiles()})
 }
@@ -111,7 +111,7 @@ func (s *Server) handleBlockedAccounts(w http.ResponseWriter, r *http.Request, w
 		items = append(items, item{Subject: entry.Subject, Reason: entry.Reason, BlockedBy: entry.BlockedBy, BlockedAt: entry.BlockedAt, ETag: tag})
 	}
 	slices.SortFunc(items, func(a, b item) int { return strings.Compare(a.Subject, b.Subject) })
-	pipeline.WriteJSON(w, http.StatusOK, list{Items: items})
+	WriteJSON(w, http.StatusOK, list{Items: items})
 }
 
 func (s *Server) handleBlockAccount(w http.ResponseWriter, r *http.Request, who caller) {
@@ -139,7 +139,7 @@ func (s *Server) handleBlockAccount(w http.ResponseWriter, r *http.Request, who 
 		return
 	}
 	body, status := s.control.Block(r.Context(), t, request.Reason)
-	pipeline.WriteJSON(w, status, body)
+	WriteJSON(w, status, body)
 }
 
 func (s *Server) handleUnblockAccount(w http.ResponseWriter, r *http.Request, who caller) {
@@ -160,7 +160,7 @@ func (s *Server) handleUnblockAccount(w http.ResponseWriter, r *http.Request, wh
 		return
 	}
 	body, status := s.control.Unblock(r.Context(), t, match)
-	pipeline.WriteJSON(w, status, body)
+	WriteJSON(w, status, body)
 }
 
 func (s *Server) handleAdministrators(w http.ResponseWriter, r *http.Request, who caller) {
@@ -178,5 +178,5 @@ func (s *Server) handleAdministrators(w http.ResponseWriter, r *http.Request, wh
 	for _, entry := range entries {
 		items = append(items, view{Name: entry.Name, Permissions: entry.Permissions.Names(), Status: entry.Status})
 	}
-	pipeline.WriteJSON(w, http.StatusOK, list{Items: items})
+	WriteJSON(w, http.StatusOK, list{Items: items})
 }

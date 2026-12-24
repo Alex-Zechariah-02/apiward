@@ -31,7 +31,7 @@ const DefaultMaxBody = 16 << 10
 // per-upstream request limit, only past the CPU's limit.
 const DefaultInFlight = 1024
 
-// DefaultModuleTimeout bounds a module phase and a forward when the host sets no write
+// DefaultModuleTimeout bounds a module phase when the host sets no write
 // limit: the data listener's default write_timeout.
 const DefaultModuleTimeout = 30 * time.Second
 
@@ -68,8 +68,8 @@ type Limits struct {
 	// zero is three quarters of MaxInFlight.
 	MaxPerUpstream int64
 	IPv6RatePrefix int
-	// ModuleTimeout bounds each module phase and each forward:
-	// data.write_timeout. Zero is DefaultModuleTimeout.
+	// ModuleTimeout bounds each module phase: data.write_timeout. Zero is
+	// DefaultModuleTimeout.
 	ModuleTimeout time.Duration
 	// TrustedProxies are the peers that may name the client through
 	// X-Forwarded-For (ParseProxies); none trusts no peer.
@@ -97,7 +97,7 @@ type Handler struct {
 	inFlight    atomic.Int64
 	// upstreams bounds the requests in flight to each upstream.
 	upstreams upstreamSlots
-	// moduleTimeout bounds each module phase and each forward.
+	// moduleTimeout bounds each module phase.
 	moduleTimeout time.Duration
 	// ipv6Prefix masks an IPv6 client address for its rate key.
 	ipv6Prefix int
@@ -146,7 +146,6 @@ type Deps struct {
 	Audit        *audit.AuditLog
 	Observations *monitor.Observations
 	Limiter      *Limiter
-	Clock        Clock
 	AuditTimeout time.Duration
 	Limits       Limits
 	// Forward is called only for admitted requests.
@@ -188,7 +187,7 @@ func New(d Deps) (*Handler, error) {
 	}
 	h := &Handler{
 		authority: d.Authority, audit: d.Audit, observations: d.Observations,
-		limiter: d.Limiter, clock: d.Clock, auditTimeout: d.AuditTimeout,
+		limiter: d.Limiter, clock: NewClock(), auditTimeout: d.AuditTimeout,
 		maxBodyBytes: limits.MaxBodyBytes, maxInFlight: limits.MaxInFlight, ipv6Prefix: limits.IPv6RatePrefix, proxies: slices.Clone(limits.TrustedProxies),
 		forward: d.Forward, ingress: ingress,
 	}

@@ -35,9 +35,9 @@ func createIdentityKey(path string) (created bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	// The key is written whole beside path and linked into place, so a
+	// The key is written whole beside path and then placed there, so a
 	// command killed while writing leaves no partial key that every later
-	// command would refuse; the link never replaces a key already there.
+	// command would refuse; a key already there is never replaced.
 	dir := filepath.Dir(path)
 	file, err := os.CreateTemp(dir, ".identity-*.tmp")
 	if err != nil {
@@ -45,7 +45,9 @@ func createIdentityKey(path string) (created bool, err error) {
 	}
 	temporary := file.Name()
 	defer func() {
-		err = errors.Join(err, os.Remove(temporary))
+		if rmErr := os.Remove(temporary); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			err = errors.Join(err, rmErr)
+		}
 	}()
 	if err := file.Chmod(0o600); err != nil {
 		return false, errors.Join(err, file.Close())
@@ -59,7 +61,7 @@ func createIdentityKey(path string) (created bool, err error) {
 	if err := file.Close(); err != nil {
 		return false, err
 	}
-	if err := os.Link(temporary, path); err != nil {
+	if err := filecheck.Place(temporary, path); err != nil {
 		return false, err
 	}
 	return true, filecheck.SyncDir(dir)

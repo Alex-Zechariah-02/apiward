@@ -3,6 +3,7 @@
 package audit
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -11,24 +12,30 @@ func TestSaveHistogramCoversBoundsAndOverflow(t *testing.T) {
 	t.Parallel()
 	var log AuditLog
 	bounds := log.Saves().Bounds
-	if len(bounds) == 0 {
-		t.Fatal("save histogram has no bounds")
+	// Dashboards and alerts name these bounds.
+	want := []float64{0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.1, 0.5, 1, 2, 10}
+	if !slices.Equal(bounds[:], want) {
+		t.Fatalf("save histogram bounds %v, want %v", bounds, want)
 	}
 	var total time.Duration
 	var slow int64
+	const slowest = 100 * time.Millisecond
 	for _, upper := range bounds {
 		wait := time.Duration(upper * float64(time.Second))
 		log.saves.observe(wait)
 		total += wait
-		if wait >= SlowSave {
+		if wait >= slowest {
 			slow++
 		}
 	}
 	last := time.Duration(bounds[len(bounds)-1] * float64(time.Second))
 	log.saves.observe(last + time.Nanosecond)
 	total += last + time.Nanosecond
-	if last+time.Nanosecond >= SlowSave {
-		slow++
+	slow++
+	var quick AuditLog
+	quick.saves.observe(slowest - time.Nanosecond)
+	if n := quick.Saves().Slow; n != 0 {
+		t.Errorf("a save just below %s counted as slow", slowest)
 	}
 	got := log.Saves()
 	if got.Sum != total.Seconds() {

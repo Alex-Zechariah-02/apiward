@@ -95,7 +95,7 @@ func checkKeySnapshot(t *testing.T, pooled bool) {
 	var failure error
 	h, err := pipeline.New(pipeline.Deps{
 		Authority: reloadAuthority{c, reload}, Audit: c.Audit(), Observations: c.Observations(),
-		Limiter: pipeline.NewLimiter(policy.DefaultRateCounters), Clock: pipeline.NewClock(), AuditTimeout: c.Settings().AuditTimeout,
+		Limiter: pipeline.NewLimiter(policy.DefaultRateCounters), AuditTimeout: c.Settings().AuditTimeout,
 		Forward: func(w http.ResponseWriter, r *http.Request) error {
 			assertion = r.Header.Get(policy.AssertionHeader)
 			failure = proxy.Forward(w, r)

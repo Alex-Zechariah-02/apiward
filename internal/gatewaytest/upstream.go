@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 // Receipt is what an upstream actually received.
@@ -76,7 +78,7 @@ func (rc *Receiver) serve(w http.ResponseWriter, r *http.Request) {
 		Path:          r.URL.Path,
 		Host:          r.Host,
 		RequestID:     r.Header.Get("X-Request-Id"),
-		Generation:    r.Header.Get("X-Gateway-Generation"),
+		Generation:    r.Header.Get(policy.GenerationHeader),
 		Authorization: r.Header.Get("Authorization") != "",
 		Headers:       r.Header.Clone(),
 		Body:          string(body),

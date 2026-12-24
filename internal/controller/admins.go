@@ -33,7 +33,7 @@ func (c *Controller) Enrol(ctx context.Context, e store.Enrolment, passwordHash 
 	if err := c.commitAudit(ctx, audit.Event{Kind: audit.TransitionIntent, Transition: t.ID, Actor: e.Name}); err != nil {
 		return auditUnavailable(t.ID)
 	}
-	fault.CrashPoint("enrol-before-commit")
+	fault.CrashPoint("enrol-" + fault.BeforeCommit)
 	err := c.store.CommitEnrolment(ctx, t, e, passwordHash, now)
 	if errors.Is(err, store.ErrNotUpdated) {
 		// Another request consumed the secret first.
@@ -44,7 +44,7 @@ func (c *Controller) Enrol(ctx context.Context, e store.Enrolment, passwordHash 
 		return c.commitFailure(ctx, t.ID, err)
 	}
 	c.sessions.RevokeAdmin(e.Name)
-	fault.CrashPoint("enrol-after-commit")
+	fault.CrashPoint("enrol-" + fault.AfterCommit)
 	return c.finish(ctx, committedReceipt(t, nil, nil, ""), audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: e.Name})
 }
 

@@ -153,8 +153,7 @@
 }
 @media (max-width: 767px) {
   .designer-canvas {
-    height: 420px;
-    min-height: 420px;
+    height: var(--canvas-floor);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

@@ -92,4 +92,9 @@ func TestEventStreamCountsMissedEvents(t *testing.T) {
 	if frame := <-w.frames; !strings.HasPrefix(frame, fmt.Sprintf("event: dropped\ndata: {\"count\":%d}\n\nevent: request\n", missed)) {
 		t.Fatalf("frame after the loss %q, want it to begin with the count %d", frame, missed)
 	}
+	metrics := httptest.NewRecorder()
+	monitor.Metrics(s.observations, func() []monitor.Gauge { return nil }).ServeHTTP(metrics, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if want := fmt.Sprintf("gateway_event_stream_dropped_total %d\n", missed); !strings.Contains(metrics.Body.String(), want) {
+		t.Errorf("the metrics lack %q", want)
+	}
 }

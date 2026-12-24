@@ -7,12 +7,12 @@ import type { Operation, Policy, Revision, Staged } from '../../shared/api'
 import { differences } from '../../shared/diff'
 import type { Mutation } from '../../shared/hooks'
 import { type FormProps, ObjectForm } from './object'
-import { changes, copy, type BoxKey, type Issue, type DesignerDraft } from './model'
+import { changes, type BoxKey, type Issue, type DesignerDraft } from './model'
 import { trace, traceExplanation } from './trace'
 import { Badge, Field } from '../../shared/ui'
 import { ChangeList } from '../../shared/review'
 import type { ViewProps } from '../../app/views'
-import { stages, stepWords } from '../../shared/checks'
+import { stepWords } from '../../shared/checks'
 import { Explain } from '../../shared/explain'
 
 // Parts of the Policy page around the work area: the command row, the stale-draft notice and the side panel with its trace.
@@ -69,7 +69,7 @@ function TracePanel({
           {steps.map((step) => (
             <li key={step.name}>
               <strong>
-                <CheckName name={step.name} />
+                {step.check ? <Explain term={step.name} plain={step.check.plain} technical={step.check.technical} /> : step.name}
               </strong>{' '}
               {step.state === 'unreached' ? (
                 <span className="hint">{stepWords.unreached}</span>
@@ -88,10 +88,6 @@ function TracePanel({
   )
 }
 
-function CheckName({ name }: { name: string }) {
-  const check = stages.find((item) => item.name === name)
-  return check ? <Explain term={check.name} plain={check.plain} technical={check.technical} /> : <>{name}</>
-}
 // DesignerBar is the command row: the views with what each is for, the version shown, and the draft's state and actions.
 export function DesignerBar(props: {
   can: ViewProps['can']
@@ -217,7 +213,7 @@ export function StaleNotice(props: {
           onClick={() => {
             if (!confirmed) return
             // A draft change saved earlier was checked against the older version, so the rebased draft is unsaved.
-            setDraft({ document: draft.document, base: copy(confirmed), baseRevision: current.id, save: { state: 'idle', stored: [] } })
+            setDraft({ document: draft.document, base: structuredClone(confirmed), baseRevision: current.id, save: { state: 'idle', stored: [] } })
             mutation.clear()
             setShowChanges(false)
           }}

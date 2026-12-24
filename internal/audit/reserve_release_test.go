@@ -3,22 +3,24 @@
 package audit
 
 import (
-	"context"
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestReserveStaysReleasedWhileWriterCanRetry(t *testing.T) {
-	// Serial: the handler runs a refill pass after removal, before release returns.
+	t.Parallel()
 	for _, evict := range []bool{false, true} {
 		name := "general"
 		if evict {
 			name = "eviction"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			log := reserveLog(t, "audit.log")
 			path, release := log.reservePath, log.releaseReserve
 			if evict {
@@ -28,28 +30,43 @@ func TestReserveStaysReleasedWhileWriterCanRetry(t *testing.T) {
 			if _, err := os.Stat(path); err != nil {
 				t.Fatal(err)
 			}
-			called := false
-			previous := slog.Default()
-			slog.SetDefault(slog.New(refillHandler{
-				Handler: slog.DiscardHandler,
-				refill: func(record slog.Record) {
-					record.Attrs(func(attr slog.Attr) bool {
-						if attr.Key == "reserve" && attr.Value.String() == path {
-							called = true
-							log.archive.keepReserve()
-						}
-						return true
-					})
-				},
-			}))
-			t.Cleanup(func() { slog.SetDefault(previous) })
-			if !release() || !called {
-				t.Fatal("release did not remove the reserve and reach the refill check")
+			if !release() {
+				t.Fatal("release did not remove the reserve")
 			}
+			log.archive.keepReserve()
 			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("reserve was present before the writer could retry: stat error %v", err)
 			}
 		})
+	}
+}
+
+// The keeper never sees a released reserve gone before its pause has begun.
+func TestReleaseNeverLooksDue(t *testing.T) {
+	t.Parallel()
+	log := reserveLog(t, "audit.log")
+	for round := range 50 {
+		// The archiver starts each round without a release.
+		log.archive.released.Store(nil)
+		if err := securitylog.MakeReserve(log.reservePath, 4096); err != nil {
+			t.Fatal(err)
+		}
+		gone := make(chan bool, 1)
+		go func() {
+			for {
+				held, due := refillDue(log.reservePath, &log.archive.released, time.Hour)
+				if !held {
+					gone <- due
+					return
+				}
+			}
+		}()
+		if !log.releaseReserve() {
+			t.Fatalf("round %d: the reserve was not released", round)
+		}
+		if <-gone {
+			t.Fatalf("round %d: the released reserve looked due before its pause", round)
+		}
 	}
 }
 
@@ -94,24 +111,12 @@ func TestReleasingReservesKeepsTheActiveLogAndOtherReserve(t *testing.T) {
 	}
 }
 
-type refillHandler struct {
-	slog.Handler
-	refill func(slog.Record)
-}
-
-func (h refillHandler) Enabled(context.Context, slog.Level) bool { return true }
-
-func (h refillHandler) Handle(ctx context.Context, record slog.Record) error {
-	h.refill(record)
-	return h.Handler.Handle(ctx, record)
-}
-
 func reserveLog(t *testing.T, name string) *AuditLog {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, name)
 	log := &AuditLog{path: path, reservePath: reserveName(path), evictReservePath: evictReserveName(path)}
-	log.archive = newArchiver(log, Settings{Storage: Storage{Archive: filepath.Join(dir, "archive"), Reserve: 8 << 10}})
+	log.archive = newArchiver(log, Storage{Archive: filepath.Join(dir, "archive"), Reserve: 8 << 10})
 	t.Cleanup(log.archive.cancel)
 	return log
 }

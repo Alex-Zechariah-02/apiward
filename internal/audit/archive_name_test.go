@@ -6,6 +6,7 @@ package audit
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -54,8 +55,8 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := &archiver{log: &AuditLog{}, dir: archive, plain: mode == "plain"}
-			if _, err := r.store(securitylog.File{Name: name, Dir: live, Bytes: info.Size()}, r.dir); err == nil {
-				t.Fatal("a copy replaced a different archived file of the same name")
+			if _, err := r.store(securitylog.File{Name: name, Dir: live, Bytes: info.Size()}, r.dir); !errors.Is(err, errNameTaken) {
+				t.Fatalf("storing over a different archived file: %v, want %v", err, errNameTaken)
 			}
 			after, err := os.ReadFile(target)
 			if err != nil {
@@ -79,7 +80,7 @@ func TestArchiveDirectoryNameKeepsPassGoing(t *testing.T) {
 		}
 	})
 	archive := t.TempDir()
-	r := newArchiver(log, Settings{Storage: Storage{Archive: archive, Plain: false}})
+	r := newArchiver(log, Storage{Archive: archive, Plain: false})
 	t.Cleanup(r.cancel)
 	older := "audit-2026-11-20T01-00-00.000.log"
 	newer := "audit-2026-11-20T02-00-00.000.log"

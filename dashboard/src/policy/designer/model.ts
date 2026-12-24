@@ -3,6 +3,7 @@
 import type { MenuAction } from '../../shared/overlays'
 import type { ControlChange, Operation, Policy, Upstream } from '../../shared/api'
 import { canonical, canonicalPolicy } from '../../shared/diff'
+import { usualKey } from '../../shared/rate'
 import type { Save } from './save'
 import { shapeIssue } from './shape'
 
@@ -33,6 +34,8 @@ export const boxKinds: BoxKind[] = ['role', 'operation', 'api', 'upstream']
 export const withBody = new Set<string>(['POST', 'PUT', 'PATCH'])
 // startRate is the rate limit a new endpoint starts with: 100 requests a minute.
 export const startRate = { count: 100, window_seconds: 60 }
+// startBody is the most bytes a new body rule accepts: 4 KiB, room for a form's worth of JSON.
+export const startBody = 4096
 export const closedBodySchema = { type: 'object', properties: {}, additionalProperties: false }
 export const openHeaderSchema = { type: 'object', properties: {}, additionalProperties: true }
 // The words the Designer shows for each kind of box. The policy's own field
@@ -42,13 +45,6 @@ export const kindNames: Record<BoxKind, { one: string; many: string }> = {
   operation: { one: 'endpoint', many: 'endpoints' },
   api: { one: 'API', many: 'APIs' },
   upstream: { one: 'service address', many: 'service addresses' },
-}
-export function capital(text: string): string {
-  return text[0].toUpperCase() + text.slice(1)
-}
-
-export function copy<T>(value: T): T {
-  return structuredClone(value)
 }
 export function splitKey(key: BoxKey): [BoxKind, string] {
   const colon = key.indexOf(':')
@@ -80,14 +76,14 @@ export function findBox(policy: Policy, kind: BoxKind, id: string): SelectedBox 
 }
 
 export function patchApi(policy: Policy, id: string, update: Partial<Policy['apis'][number]>): Policy {
-  const next = copy(policy)
+  const next = structuredClone(policy)
   const target = next.apis.find((entry) => entry.id === id)
   if (target) Object.assign(target, update)
   return next
 }
 
 export function patchOperation(policy: Policy, id: string, update: Partial<Operation>): Policy {
-  const next = copy(policy)
+  const next = structuredClone(policy)
   const target = next.operations.find((entry) => entry.id === id)
   if (target) Object.assign(target, update)
   return next
@@ -170,7 +166,7 @@ export function changes(before: Policy, after: Policy): ControlChange[] {
 }
 
 export function rename(policy: Policy, key: BoxKey, id: string): Policy {
-  const next = copy(policy)
+  const next = structuredClone(policy)
   const [kind, old] = splitKey(key)
   const target = next[sections[kind]].find((item) => item.id === old)
   if (target) target.id = id
@@ -201,7 +197,7 @@ export function deleteReason(policy: Policy, key: BoxKey): string | null {
 }
 export function remove(policy: Policy, key: BoxKey): Policy {
   if (deleteReason(policy, key)) return policy
-  const next = copy(policy)
+  const next = structuredClone(policy)
   const [kind, id] = splitKey(key)
   const section = sections[kind]
   // Filtering preserves every surviving object's document order.
@@ -215,7 +211,7 @@ export function remove(policy: Policy, key: BoxKey): Policy {
 }
 export function add(policy: Policy, kind: BoxKind): { document: Policy; key: BoxKey } | null {
   if ((kind === 'operation' && !policy.apis.length) || (kind === 'api' && !policy.upstreams.length)) return null
-  const next = copy(policy)
+  const next = structuredClone(policy)
   const prefix = kind === 'role' ? 'ROLE_' : `${kind}-`
   let index = 1
   while (next[sections[kind]].some((item) => item.id === `${prefix}${index}`)) index++
@@ -232,7 +228,7 @@ export function add(policy: Policy, kind: BoxKind): { document: Policy; key: Box
       target: '/new-path',
       access: 'deny',
       auth: 'required',
-      rate: { algorithm: 'sliding-window', ...startRate, key: 'subject' },
+      rate: { algorithm: 'sliding-window', ...startRate, key: usualKey('required') },
     })
   return { document: next, key: `${kind}:${id}` }
 }

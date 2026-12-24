@@ -31,7 +31,7 @@ func TestEvictionWriteMeetsFullDisk(t *testing.T) {
 		}
 		return os.OpenFile(name, flag, perm)
 	}
-	a := openAuditWith(path, Settings{MaxBytes: 1, MaxFiles: 8, WhenFull: FullEvict, Storage: Storage{Reserve: 64 << 10}}, withOpener(opener))
+	a := openWith(path, Settings{MaxBytes: 1, MaxFiles: 8, WhenFull: FullEvict, Storage: Storage{Reserve: 64 << 10}}, opener)
 	t.Cleanup(func() { a.Close(context.Background()) })
 	if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "seed"}); err != nil {
 		t.Fatalf("seed commit: %v", err)

@@ -9,9 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -22,112 +20,65 @@ var ErrCursorGone = errors.New("the file the search stopped in is no longer pres
 // errRecord is a complete record that does not decode or has no time.
 var errRecord = errors.New("the security log holds a damaged record")
 
-// Search reads the files, by path, newest first from start, at most
-// scan bytes, until limit records match. Only the final record of each
-// request (request.rejected, request.forwarded or request.outcome_unknown)
-// is read, as the live views do. A line still being written at the end of
-// the active file is skipped.
-// The search stops with ctx's error when ctx ends, such as when the client
-// that asked has gone.
-func Search(ctx context.Context, files []string, start *Cursor, query Query, limit int, scan int64) (Result, error) {
+// search scans files, newest first, the first of them from start's offset.
+func search(ctx context.Context, h *held, start *Cursor, query Query, limit int, scan int64) (Result, error) {
 	result := Result{Items: []RequestView{}, Searched: []string{}, Missing: []string{}}
-	index, offset := 0, int64(-1) // -1 reads a file from its end
-	var file audit.LogReader
+	offset := int64(-1) // -1 reads a file from its end
 	if start != nil {
-		var err error
-		file, index, err = openCursor(files, *start, &result)
-		if err != nil {
-			return result, err
-		}
 		offset = start.Offset
 	}
 	budget := scan
-	for ; index < len(files); index, offset = index+1, -1 {
-		path, name := files[index], filepath.Base(files[index])
-		if file == nil {
-			var err error
-			file, err = audit.OpenLog(path)
-			if errors.Is(err, os.ErrNotExist) {
-				result.Missing = append(result.Missing, name)
-				continue // archived since it was listed
-			}
-			if err != nil {
-				return result, err
-			}
+	for i := range h.files {
+		f := h.take(i)
+		if f.err != nil {
+			return result, f.err
 		}
-		if budget <= 0 {
-			head, err := readHead(file)
-			err = errors.Join(err, file.Close())
-			file = nil
-			if err != nil {
-				return result, err
-			}
-			result.Next = &Cursor{File: name, First: head.ID, Offset: offset}
-			return result, nil
+		if budget <= 0 || f.next {
+			err := f.stopAt(offset, &result)
+			return result, err
 		}
-		done, err := scanLogFile(ctx, file, name, offset, query, limit, &budget, &result)
-		err = errors.Join(err, file.Close())
-		file = nil
-		result.Searched = append(result.Searched, name)
+		done, err := scanLogFile(ctx, f, offset, query, limit, &budget, &result)
+		result.Searched = append(result.Searched, filepath.Base(f.path))
 		if err != nil || done {
 			return result, err
 		}
+		offset = -1
 	}
 	return result, nil
-}
-
-func openCursor(files []string, start Cursor, result *Result) (audit.LogReader, int, error) {
-	order := slices.Clone(files)
-	if len(order) == 0 {
-		return nil, 0, ErrCursorGone
-	}
-	if i := slices.IndexFunc(order, func(path string) bool { return filepath.Base(path) == start.File }); i > 0 {
-		order[0], order[i] = order[i], order[0]
-	}
-	for _, path := range order {
-		file, err := audit.OpenLog(path)
-		if errors.Is(err, os.ErrNotExist) {
-			result.Missing = append(result.Missing, filepath.Base(path))
-			continue
-		}
-		if err != nil {
-			return nil, 0, err
-		}
-		head, err := readHead(file)
-		if err == nil && head.ID == start.First {
-			return file, slices.Index(files, path), nil
-		}
-		if err := errors.Join(err, file.Close()); err != nil {
-			return nil, 0, err
-		}
-	}
-	return nil, 0, ErrCursorGone
 }
 
 // scanLogFile searches one file backwards from end (-1: its logical
 // size). It reports done when the search stops inside the file, with
 // result.next set where it stopped.
-func scanLogFile(ctx context.Context, file audit.LogReader, name string, end int64, query Query, limit int, budget *int64, result *Result) (bool, error) {
-	head, err := readHead(file)
-	if err != nil {
-		return false, err
-	}
-	held := *budget
-	stop, stopped, err := scanLinesBackward(ctx, file, end, 0, budget, func(line []byte, _ int64) bool {
+func scanLogFile(ctx context.Context, f logFile, end int64, query Query, limit int, budget *int64, result *Result) (bool, error) {
+	stop, stopped, err := scanLinesBackward(ctx, f.file, end, 0, budget, func(line []byte, _ int64) bool {
 		if view, ok := securityLogRecord(line, query, result); ok {
 			result.Items = append(result.Items, view)
 			return len(result.Items) >= limit
 		}
 		return false
 	})
-	result.Read += held - *budget
 	if err != nil {
 		return false, err
 	}
 	if stopped {
-		result.Next = &Cursor{File: name, First: head.ID, Offset: stop}
+		return true, f.stopAt(stop, result)
 	}
-	return stopped, nil
+	return false, nil
+}
+
+// stopAt sets the cursor for the rest of the search. A file held before its
+// first record, as the active one can be, gives its identity now.
+func (f logFile) stopAt(offset int64, result *Result) error {
+	if f.id == "" && f.file != nil {
+		head, err := readHead(f.file)
+		if err != nil {
+			return err
+		}
+		f.id = head.ID
+	}
+	result.Next = &Cursor{File: filepath.Base(f.path), First: f.id, Offset: offset}
+	return nil
 }
 
 // scanLinesBackward calls visit for each complete line of a file, newest
@@ -200,16 +151,21 @@ func scanLinesBackward(ctx context.Context, file audit.LogReader, end, floor int
 	return start, false, nil
 }
 
-var (
-	rejectedKind  = []byte(`"kind":"` + audit.RequestRejected + `"`)
-	forwardedKind = []byte(`"kind":"` + audit.RequestForwarded + `"`)
-	unknownKind   = []byte(`"kind":"` + audit.RequestUnknown + `"`)
-)
+// finalKind reports whether line is a request's final record: refused,
+// forwarded, of unknown outcome, or answered by the gateway itself.
+func finalKind(line []byte) bool {
+	for _, kind := range [...]string{audit.RequestForwarded, audit.RequestRejected, audit.RequestUnknown, audit.RequestPreflight} {
+		if bytes.Contains(line, []byte(`"kind":"`+kind+`"`)) {
+			return true
+		}
+	}
+	return false
+}
 
 // securityLogRecord decodes a request's final record and applies the
 // filters. A request record that cannot be decoded is counted, not hidden.
 func securityLogRecord(line []byte, query Query, result *Result) (RequestView, bool) {
-	if !bytes.Contains(line, rejectedKind) && !bytes.Contains(line, forwardedKind) && !bytes.Contains(line, unknownKind) {
+	if !finalKind(line) {
 		return RequestView{}, false
 	}
 	if query.ref != "" && !bytes.Contains(line, []byte(query.ref)) {

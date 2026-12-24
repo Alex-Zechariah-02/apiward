@@ -59,7 +59,7 @@ func TestFiveControlsAdmitValidRequest(t *testing.T) {
 			t.Fatalf("%s: receipt %+v", r.path, receipt)
 		}
 		events := e.RequestEvents(receipt.RequestID, 2)
-		admitted, forwarded := gatewaytest.FindEvent(events, "request.admitted", receipt.RequestID), gatewaytest.FindEvent(events, "request.forwarded", receipt.RequestID)
+		admitted, forwarded := gatewaytest.FindEvent(events, audit.RequestAdmitted, receipt.RequestID), gatewaytest.FindEvent(events, audit.RequestForwarded, receipt.RequestID)
 		wantAdmitted := allStages()
 		wantAdmitted["BIND"], wantAdmitted["FORWARD"] = audit.StageNotRun, audit.StageNotRun
 		wantForwarded := allStages()
@@ -102,7 +102,7 @@ func TestEarlyRefusalsStopThePath(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, fixtureWithRate(fixtures, storetest.Rate(2, 60), ""), gatewaytest.SeedOptions{})
 	clock := newControlledClock(t, base)
-	e.Start(gatewaytest.Binaries.Fault, clock.env())
+	e.Start(gatewaytest.Binaries.Fault, clock.env()...)
 
 	valid := `{"customer":"cust-001","item":"ITM-001","quantity":1}`
 	routed := []string{"INGRESS", "CAPTURE", "CANONICAL", "ROUTE", "ACCESS"}
@@ -153,7 +153,7 @@ func TestValidationRefusalDuringPublication(t *testing.T) {
 	clock := newControlledClock(t, base)
 	dir := t.TempDir()
 	holdFile, release := filepath.Join(dir, "captured"), filepath.Join(dir, "release")
-	e.Start(gatewaytest.Binaries.Fault, clock.env(), "GATEWAY_HOLD_PATH=/orders", "GATEWAY_HOLD_FILE="+holdFile, "GATEWAY_HOLD_RELEASE="+release)
+	e.Start(gatewaytest.Binaries.Fault, append(clock.env(), "GATEWAY_HOLD_PATH=/orders", "GATEWAY_HOLD_FILE="+holdFile, "GATEWAY_HOLD_RELEASE="+release)...)
 	first := e.Status().Generation
 
 	// Under the first generation a quantity of 2 is refused; under the
@@ -274,11 +274,11 @@ func TestUpstreamFailureUnderFiveControls(t *testing.T) {
 	}
 	e.AssertReceipts(0, 0, 0)
 	events := e.EventsWhen(func(events []map[string]any) bool {
-		return gatewaytest.CountKind(events, "request.forwarded") == unavailable
+		return gatewaytest.CountKind(events, audit.RequestForwarded) == unavailable
 	})
 	failed := 0
 	for _, ev := range events {
-		if ev["kind"] == "request.forwarded" {
+		if ev["kind"] == audit.RequestForwarded {
 			reason, ok := ev["reason"].(string)
 			if ev["decision"] != "upstream_failure" || ev["error"] != "upstream_unavailable" || ev["upstream"] != "Z" || ev["subject"] != "alice" || !ok ||
 				(reason != "not_sent" && reason != "upstream_ejected") {

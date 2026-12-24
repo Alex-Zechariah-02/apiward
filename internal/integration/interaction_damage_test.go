@@ -35,7 +35,7 @@ func TestDamagedOverrideStateAndAuditFailures(t *testing.T) {
 		t.Run(d.name, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
 			p := e.ProtectedPolicy()
-			p.Operations[0].Rate = storetest.Rate(4, 60)
+			gatewaytest.Operation(&p, "read-a").Rate = storetest.Rate(4, 60)
 			gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})
 			db := gatewaytest.Inspect(t, e.Database)
 			mustExec(t, db, `INSERT INTO transition (id, kind, actor, target, digest, outcome, reason, committed_at, published_at, audited_at)
@@ -84,13 +84,13 @@ func TestDamagedOverrideStateAndAuditFailures(t *testing.T) {
 		// Admission stops until the missing event is recorded; with the fault
 		// left on, only the restart below records it.
 		e.ResetReceivers()
-		if code := probe(e, "bob", http.MethodPost, "/a/item"); code != http.StatusServiceUnavailable {
+		if code := write(e, "bob"); code != http.StatusServiceUnavailable {
 			t.Fatalf("admission with a failed audit log: %d", code)
 		}
 		e.AssertReceipts(0, 0, 0)
 		e.Stop()
 		e.Start(gatewaytest.Binaries.Plain)
-		if code := probe(e, "bob", http.MethodPost, "/a/item"); code != http.StatusOK {
+		if code := write(e, "bob"); code != http.StatusOK {
 			t.Fatalf("committed grant after restart: %d", code)
 		}
 		events := e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "tpo.created") >= 1 })
@@ -121,7 +121,7 @@ func TestDamagedOverrideStateAndAuditFailures(t *testing.T) {
 		// With the audit file working again, startup ends it before serving.
 		e.Start(gatewaytest.Binaries.Plain)
 		e.ResetReceivers()
-		if code := probe(e, "bob", http.MethodPost, "/a/item"); code != http.StatusForbidden {
+		if code := write(e, "bob"); code != http.StatusForbidden {
 			t.Fatalf("first write after restart: %d", code)
 		}
 		e.AssertReceipts(0, 0, 0)

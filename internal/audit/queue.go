@@ -167,6 +167,14 @@ func (a *AuditLog) stampAt(e Event, at time.Time) Event {
 	if len(e.Method) > MaxLoggedMethod {
 		e.Method = e.Method[:MaxLoggedMethod]
 	}
+	e.Bound()
+	// A substring can retain the complete request target's backing storage.
+	e.Method, e.Path, e.ForwardedPath = strings.Clone(e.Method), strings.Clone(e.Path), strings.Clone(e.ForwardedPath)
+	return e
+}
+
+// Bound cuts the paths of e to the length a record keeps and notes the cut.
+func (e *Event) Bound() {
 	if len(e.Path) > MaxLoggedPath {
 		e.Path = Cut(e.Path, MaxLoggedPath)
 		e.Truncated = true
@@ -175,9 +183,13 @@ func (a *AuditLog) stampAt(e Event, at time.Time) Event {
 		e.ForwardedPath = Cut(e.ForwardedPath, MaxLoggedPath)
 		e.Truncated = true
 	}
-	// A substring can retain the complete request target's backing storage.
-	e.Method, e.Path, e.ForwardedPath = strings.Clone(e.Method), strings.Clone(e.Path), strings.Clone(e.ForwardedPath)
-	return e
+}
+
+// PathCut reports whether the cut that a record notes may be its path's: a
+// cut text ends within one character of the bound.
+func (e *Event) PathCut() bool {
+	const whole = MaxLoggedPath - utf8.UTFMax
+	return e.Truncated && (len(e.Path) > whole || len(e.ForwardedPath) <= whole)
 }
 
 // seal numbers e as the next record in file order; only the writer calls it.

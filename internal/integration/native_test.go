@@ -17,9 +17,8 @@ import (
 // configuration file. Every forwarding claim is checked at the receivers or
 // fixtures themselves.
 
-// The native process serves the three fixture APIs through the one
-// enforcement pipeline and the native proxy: every catalogue step reaches
-// exactly its fixture or none. Its startup output tells listening apart from
+// The native process starts ready on the fixture policy, whose steps
+// TestCatalogueThroughGateway runs. Its startup output tells listening apart from
 // protected admission.
 func TestNativeGatewayServesFixtures(t *testing.T) {
 	t.Parallel()
@@ -27,22 +26,6 @@ func TestNativeGatewayServesFixtures(t *testing.T) {
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, gatewaytest.FixturePolicy(fixtures), gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
-
-	c := gatewaytest.LoadCatalogue(t)
-	results := gatewaytest.RunScenarios(t, e, fixtures, c)
-	if len(results) != len(c.Scenarios) {
-		t.Fatalf("%d of %d steps ran", len(results), len(c.Scenarios))
-	}
-	ran := map[string]bool{}
-	for _, r := range results {
-		ran[r.Operation] = true
-	}
-	for _, op := range c.Operations {
-		if !ran[op.ID] {
-			t.Errorf("catalogue operation %s was never exercised", op.ID)
-		}
-	}
-	e.AssertReceipts(0, 0, 0)
 
 	s := e.Status()
 	if s.Admission != "ready" || s.State != store.ModeNormal {
@@ -74,21 +57,7 @@ func TestNativeListenersAndAdministration(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Plain, "CADDY_ADMIN="+gatewaytest.FreeAddr(t))
 	before := e.Status()
 
-	ports := gatewaytest.ListeningPorts(t, e.Process.Process.Pid)
-	if len(ports) != 3 || !strings.Contains(" "+strings.Join(ports, " ")+" ", " "+gatewaytest.Port(e.DataAddr)+" ") ||
-		!strings.Contains(" "+strings.Join(ports, " ")+" ", " "+gatewaytest.Port(e.Admin)+" ") || !strings.Contains(" "+strings.Join(ports, " ")+" ", " "+gatewaytest.Port(e.Metrics)+" ") {
-		t.Fatalf("listening ports %v, want exactly data %s, admin %s and metrics %s", ports, gatewaytest.Port(e.DataAddr), gatewaytest.Port(e.Admin), gatewaytest.Port(e.Metrics))
-	}
-	for _, path := range nativeAdminPaths() {
-		for _, method := range []string{http.MethodGet, http.MethodPost} {
-			if code, _ := e.Request(method, path, "application/json", `{}`); code != http.StatusNotFound {
-				t.Errorf("%s %s on the data plane: %d", method, path, code)
-			}
-			if code, _ := e.AdminRaw(method, path, `{}`); code != http.StatusNotFound {
-				t.Errorf("%s %s on the admin listener with a session: %d", method, path, code)
-			}
-		}
-	}
+	assertListeners(e)
 
 	// No Admin API route exists on the data plane, with or without the
 	// administrator's session and the admin origin.

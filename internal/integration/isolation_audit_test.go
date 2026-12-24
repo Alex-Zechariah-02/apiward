@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -49,7 +50,7 @@ func TestAuditGateAndSecretSafety(t *testing.T) {
 
 		// AuditEvents fails the test if any line is not exactly one JSON record.
 		events := e.EventsWhen(func(events []map[string]any) bool {
-			return gatewaytest.CountKind(events, "request.rejected") >= 2 && gatewaytest.HasKinds(events, "request.admitted", "request.forwarded")
+			return gatewaytest.CountKind(events, audit.RequestRejected) >= 2 && gatewaytest.HasKinds(events, audit.RequestAdmitted, audit.RequestForwarded)
 		})
 		raw, err := os.ReadFile(e.AuditLog)
 		if err != nil {
@@ -65,7 +66,7 @@ func TestAuditGateAndSecretSafety(t *testing.T) {
 			if ev["kind"] == "forged" {
 				t.Fatal("a request created a forged audit record")
 			}
-			if ev["kind"] == "request.forwarded" && ev["status"] != float64(http.StatusOK) {
+			if ev["kind"] == audit.RequestForwarded && ev["status"] != float64(http.StatusOK) {
 				t.Fatalf("forwarded event %v, want final status 200", ev)
 			}
 			kind, ok := ev["kind"].(string)

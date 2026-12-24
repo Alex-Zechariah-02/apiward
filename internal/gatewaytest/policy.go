@@ -32,6 +32,17 @@ func (e *Env) ProtectedPolicy() policy.Policy {
 	return p
 }
 
+// Operation returns the operation of p with the ID id, to change in place. It
+// panics when p has none.
+func Operation(p *policy.Policy, id string) *policy.Operation {
+	for i := range p.Operations {
+		if p.Operations[i].ID == id {
+			return &p.Operations[i]
+		}
+	}
+	panic("the policy has no operation " + id)
+}
+
 // TestTrust trusts one issuer and audience with the single key issuertest.KeyID read
 // from file.
 func TestTrust(issuer, audience, file string) pipeline.TrustConfig {

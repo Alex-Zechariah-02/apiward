@@ -136,9 +136,20 @@ func TestPackedKeepsSingleEmptyMember(t *testing.T) {
 	if err := os.WriteFile(path, packed.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	reader, err := OpenLog(path)
+	// Other tools read the file as gzip, which a file of no bytes is not.
+	member, err := gzip.NewReader(bytes.NewReader(packed.Bytes()))
+	if err != nil {
+		t.Fatalf("the packed file is not gzip: %v", err)
+	}
+	if content, err := io.ReadAll(member); err != nil || len(content) != 0 {
+		t.Errorf("gzip reads %d bytes (%v), want none", len(content), err)
+	}
+	reader, err := openPacked(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(reader.blocks) != 1 {
+		t.Errorf("the packed file has %d members, want 1", len(reader.blocks))
 	}
 	if end, err := reader.End(); err != nil || end != 0 {
 		t.Errorf("end %d, want 0 (%v)", end, err)

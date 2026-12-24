@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -38,6 +39,49 @@ func TestEmbeddedRefusesPerAddressCap(t *testing.T) {
 			}
 		}
 		t.Fatalf("per-address cap for a host's server: %v", err)
+	}
+}
+
+// Each data-plane setting either reaches a host program's gateway or is
+// refused by name, so a setting that only the gateway's own listener applies
+// never does nothing in silence. A new setting needs a line here.
+func TestHostIgnoredCoversDataSettings(t *testing.T) {
+	t.Parallel()
+	const applied, ignored = false, true
+	classes := map[string]bool{
+		"listen":                applied, // required, and never bound
+		"listen_all_interfaces": ignored, "tls": ignored, "redirect_http": ignored,
+		"max_connections": ignored, "max_connections_per_address": ignored,
+		"max_body_bytes": applied, "max_header_bytes": applied, "max_in_flight": applied, "http2": applied,
+		"ipv6_rate_prefix": applied, "trusted_proxies": applied, "read_header_timeout": applied,
+		"read_timeout": applied, "write_timeout": applied, "idle_timeout": applied,
+	}
+	for field := range reflect.TypeFor[dataSettings]().Fields() {
+		name := field.Tag.Get("json")
+		class, listed := classes[name]
+		if !listed {
+			t.Errorf("data.%s has no class: does a host program's gateway apply it?", name)
+			continue
+		}
+		var d dataSettings
+		value := reflect.ValueOf(&d).Elem().FieldByIndex(field.Index)
+		switch set := value.Addr().Interface().(type) {
+		case *bool:
+			*set = true
+		case *string:
+			*set = "x"
+		case *[]string:
+			*set = []string{"x"}
+		default:
+			value.Set(reflect.New(field.Type.Elem())) // every other setting is a pointer
+		}
+		var want []string
+		if class == ignored {
+			want = []string{"data." + name}
+		}
+		if got := hostIgnored(d); !slices.Equal(got, want) {
+			t.Errorf("data.%s alone: refused %v, want %v", name, got, want)
+		}
 	}
 }
 

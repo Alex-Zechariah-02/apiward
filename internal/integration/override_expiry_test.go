@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -40,7 +41,7 @@ func TestOverrideExpiry(t *testing.T) {
 		t.Fatalf("status after the expiry %+v", s)
 	}
 	e.ResetReceivers()
-	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusForbidden || probe(e, "bob", http.MethodGet, "/b/x") != http.StatusForbidden {
+	if write(e, "bob") != http.StatusForbidden || read(e, "bob", "/b/x") != http.StatusForbidden {
 		t.Fatal("after the expiry, the base and the remaining override are not what is enforced")
 	}
 	e.AssertReceipts(0, 0, 0)
@@ -157,14 +158,14 @@ func TestExpiredOverrideAdmitsNothing(t *testing.T) {
 	// A 503 not caused by the lapsed generation records no rejection at CAPTURE.
 	events := e.EventsWhen(func(events []map[string]any) bool {
 		for _, id := range refusedIDs {
-			if gatewaytest.FindEvent(events, "request.rejected", id) == nil {
+			if gatewaytest.FindEvent(events, audit.RequestRejected, id) == nil {
 				return false
 			}
 		}
 		return true
 	})
 	for _, id := range refusedIDs {
-		if ev := gatewaytest.FindEvent(events, "request.rejected", id); ev["stage"] != "CAPTURE" {
+		if ev := gatewaytest.FindEvent(events, audit.RequestRejected, id); ev["stage"] != "CAPTURE" {
 			t.Fatalf("refused write %s: %v", id, ev)
 		}
 	}

@@ -48,7 +48,7 @@ function resolveExpiry(choice: ExpiryChoice, until: string): { ok: true; expires
 
 // asRange turns a single address into its one-address range; anything else
 // is sent as typed, and the gateway decides whether it is a valid range.
-export function asRange(text: string): string {
+function asRange(text: string): string {
   const value = text.trim()
   if (!value || value.includes('/')) return value
   return value.includes(':') ? `${value}/128` : `${value}/32`

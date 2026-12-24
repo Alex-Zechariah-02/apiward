@@ -25,6 +25,10 @@ var (
 // together.
 const ShutdownWait = 5 * time.Second
 
+// DrainMessage is the log line that Stop writes when it starts to wait for the
+// audit records still pending.
+const DrainMessage = "draining the audit log"
+
 // phase is the controller's lifecycle, changed only under mu. Open moves
 // prepared to opening, then to open (or back to prepared when it fails);
 // Start moves open to started; BeginStop moves any earlier phase to
@@ -205,7 +209,7 @@ func (c *Controller) shutdown(ctx context.Context) error {
 		// later anyway, from a request cut off by an incomplete listener
 		// shutdown, is counted as lost.
 		pending, _ := c.audit.Unconfirmed()
-		c.logger.Info("draining the audit log", "pending", pending)
+		c.logger.Info(DrainMessage, "pending", pending)
 		// The drain has its own bound: a listener that used the whole stop
 		// bound must not leave the records unconfirmed.
 		drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), audit.AuditDrainWait)

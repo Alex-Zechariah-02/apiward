@@ -7,27 +7,26 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
 
+// draining waits for the drain to start and returns the records it says are
+// pending.
 func draining(e *gatewaytest.Env) int {
-	m := regexp.MustCompile(`"msg":"draining the audit log","pending":(\d+)`).FindStringSubmatch(e.Output.String())
-	if m == nil {
-		return -1
+	e.T.Helper()
+	gatewaytest.WaitFor(e.T, time.Now().Add(30*time.Second), "the audit drain", func() bool { return e.Output.Logged(controller.DrainMessage) != nil })
+	pending, ok := e.Output.Logged(controller.DrainMessage)["pending"].(float64)
+	if !ok {
+		e.T.Fatalf("the drain names no pending count:\n%s", e.Output)
 	}
-	n, err := strconv.Atoi(m[1])
-	if err != nil {
-		return 0
-	}
-	return n
+	return int(pending)
 }
 
 // n stays within the 60/min address budget so every refusal is recorded in full.
@@ -94,7 +93,7 @@ func holdWriter(e *gatewaytest.Env) (string, string) {
 func rejectedIDs(events []map[string]any) map[string]int {
 	ids := map[string]int{}
 	for _, ev := range events {
-		if id, ok := ev["request_id"].(string); ev["kind"] == "request.rejected" && ok {
+		if id, ok := ev["request_id"].(string); ev["kind"] == audit.RequestRejected && ok {
 			ids[id]++
 		}
 	}
@@ -147,7 +146,6 @@ func TestNativeStopDrainsQueuedEvents(t *testing.T) {
 			ids := append([]string{held}, refuseValidation(e, tc.queued)...)
 
 			gatewaytest.Interrupt(t, e.Process)
-			e.WaitOutput(`"msg":"draining the audit log"`)
 			pending := draining(e)
 			if err := os.Remove(hold); err != nil {
 				t.Fatal(err)
@@ -205,7 +203,7 @@ func TestNativeStopReportsIncompleteDrain(t *testing.T) {
 	ids := append([]string{held}, refuse(e, 50)...)
 
 	gatewaytest.Interrupt(t, e.Process)
-	e.WaitOutput(`"msg":"draining the audit log"`)
+	draining(e)
 	started := time.Now()
 	if code := e.WaitExit(); code != gatewaytest.ExitIncomplete {
 		t.Fatalf("exit status %d\n%s", code, e.Output)

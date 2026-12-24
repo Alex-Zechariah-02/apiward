@@ -6,9 +6,10 @@ package gatewaytest
 import (
 	"encoding/json"
 	"maps"
-	"reflect"
+	"slices"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	fixture "github.com/Alex-Zechariah-02/apiward/internal/testfixture"
 )
 
@@ -23,7 +24,8 @@ type StepResult struct {
 // RunScenarios replays the catalogue sequence through the gateway, each step
 // with a genuine token for its subject, and checks every step against the
 // catalogue's expected fixture outcome, the fixture's own receipt and the
-// gateway's event for the same request.
+// gateway's event for the same request. A step must run each operation of the
+// catalogue.
 func RunScenarios(t *testing.T, e *Env, fixtures map[string]*FixtureProcess, c fixture.Catalogue) []StepResult {
 	t.Helper()
 	apiOf := map[string]string{}
@@ -84,15 +86,15 @@ func RunScenarios(t *testing.T, e *Env, fixtures map[string]*FixtureProcess, c f
 			t.Errorf("%s: fixture saw subject %q roles %q, want %q %q", sc.Name, receipt.Subject, receipt.Roles, sc.Subject, roles[sc.Subject])
 		case changed != sc.ChangesState || receipt.Effect != sc.Effect:
 			t.Errorf("%s: changed %v effect %q, want %v %q", sc.Name, changed, receipt.Effect, sc.ChangesState, sc.Effect)
-		case len(sc.Response) > 0 && !sameJSON(body, sc.Response):
+		case len(sc.Response) > 0 && !sc.Matches([]byte(body)):
 			t.Errorf("%s: response %s, want %s", sc.Name, body, sc.Response)
 		}
 
 		// The gateway must have selected the same operation the fixture ran.
 		events := e.EventsWhen(func(events []map[string]any) bool {
-			return FindEvent(events, "request.forwarded", receipt.RequestID) != nil
+			return FindEvent(events, audit.RequestForwarded, receipt.RequestID) != nil
 		})
-		forwarded := FindEvent(events, "request.forwarded", receipt.RequestID)
+		forwarded := FindEvent(events, audit.RequestForwarded, receipt.RequestID)
 		subject := ""
 		if raw, present := forwarded["subject"]; present {
 			var ok bool
@@ -127,6 +129,11 @@ func RunScenarios(t *testing.T, e *Env, fixtures map[string]*FixtureProcess, c f
 			t.Errorf("%s: upstream_ms %v, want 0 to duration_ms %v", sc.Name, upstream, duration)
 		}
 		results = append(results, StepResult{resp.StatusCode, receipt.Operation, receipt.Effect})
+	}
+	for _, op := range c.Operations {
+		if !slices.ContainsFunc(results, func(r StepResult) bool { return r.Operation == op.ID }) {
+			t.Errorf("no step ran the catalogue operation %s", op.ID)
+		}
 	}
 	return results
 }
@@ -169,9 +176,9 @@ func checkGatewayRefusal(t *testing.T, e *Env, sc fixture.Scenario, status int, 
 		t.Fatalf("%s: rejection body: %v", sc.Name, err)
 	}
 	events := e.EventsWhen(func(events []map[string]any) bool {
-		return FindEvent(events, "request.rejected", reply.RequestID) != nil
+		return FindEvent(events, audit.RequestRejected, reply.RequestID) != nil
 	})
-	rejected := FindEvent(events, "request.rejected", reply.RequestID)
+	rejected := FindEvent(events, audit.RequestRejected, reply.RequestID)
 	if rejected == nil || rejected["stage"] != sc.GatewayStage || rejected["subject"] != sc.Subject {
 		t.Errorf("%s: rejection event %v, want stage %s for subject %s", sc.Name, rejected, sc.GatewayStage, sc.Subject)
 	}
@@ -184,12 +191,4 @@ func FindEvent(events []map[string]any, kind, requestID string) map[string]any {
 		}
 	}
 	return nil
-}
-
-func sameJSON(got string, want []byte) bool {
-	var a, b any
-	if json.Unmarshal([]byte(got), &a) != nil || json.Unmarshal(want, &b) != nil {
-		return false
-	}
-	return reflect.DeepEqual(a, b)
 }

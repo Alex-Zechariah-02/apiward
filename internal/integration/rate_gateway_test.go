@@ -39,14 +39,16 @@ func ratePolicy(e *gatewaytest.Env, read, write *policy.RateRule) policy.Policy 
 }
 
 // controlledClock makes a fault-injection gateway read its limiter time from
-// a file the test writes.
+// a file the test writes. wall is the file that moves its wall clock, unmoved
+// until a test writes it (setOffset).
 type controlledClock struct {
-	t    *testing.T
-	path string
+	t          *testing.T
+	path, wall string
 }
 
 func newControlledClock(t *testing.T, at int64) *controlledClock {
-	c := &controlledClock{t: t, path: filepath.Join(t.TempDir(), "rate-clock")}
+	dir := t.TempDir()
+	c := &controlledClock{t: t, path: filepath.Join(dir, "rate-clock"), wall: filepath.Join(dir, "wall-offset")}
 	c.set(at)
 	return c
 }
@@ -57,7 +59,9 @@ func (c *controlledClock) set(ms int64) {
 	}
 }
 
-func (c *controlledClock) env() string { return "GATEWAY_RATE_CLOCK=" + c.path }
+func (c *controlledClock) env() []string {
+	return []string{"GATEWAY_RATE_CLOCK=" + c.path, "GATEWAY_WALL_OFFSET=" + c.wall}
+}
 
 func sendAs(e *gatewaytest.Env, subject, method, path, body string, n int, header ...string) []int {
 	e.T.Helper()
@@ -115,7 +119,7 @@ func TestRateLimitThroughGateway(t *testing.T) {
 		t.Fatalf("bob reads: %v", got)
 	}
 	// Another operation has its own quota for the same subject.
-	if got := sendAs(e, "alice", http.MethodPost, "/a/item", `{"n":1}`, 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
+	if got := sendAs(e, "alice", http.MethodPost, "/a/item", writeBody, 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("alice writes: %v", got)
 	}
 	e.AssertReceipts(3+3+2, 0, 0)
@@ -147,7 +151,7 @@ func newRateEnv(t *testing.T, policy func(e *gatewaytest.Env) policy.Policy, at 
 	e := gatewaytest.NewEnv(t)
 	gatewaytest.Seed(t, e.Database, policy(e), gatewaytest.SeedOptions{})
 	clock := newControlledClock(t, at)
-	e.Start(gatewaytest.Binaries.Fault, clock.env())
+	e.Start(gatewaytest.Binaries.Fault, clock.env()...)
 	return e, clock
 }
 
@@ -204,7 +208,7 @@ func TestEarlierRejectionsConsumeNoQuota(t *testing.T) {
 		}
 	}
 	// Carol holds TRIAL, which has no permit for write-a: refused by RBAC.
-	if got := sendAs(e, "carol", http.MethodPost, "/a/item", `{"n":1}`, 5); !statusesAre(got, times(5, http.StatusForbidden)...) {
+	if got := sendAs(e, "carol", http.MethodPost, "/a/item", writeBody, 5); !statusesAre(got, times(5, http.StatusForbidden)...) {
 		t.Fatalf("carol before the permit: %v", got)
 	}
 	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
@@ -216,7 +220,7 @@ func TestEarlierRejectionsConsumeNoQuota(t *testing.T) {
 	if outcome, code := e.Publish(controller.Change{ID: "grant", Expected: 1, Policy: gatewaytest.MustJSON(p)}); code != http.StatusOK {
 		t.Fatalf("publish: %d %+v", code, outcome)
 	}
-	if got := sendAs(e, "carol", http.MethodPost, "/a/item", `{"n":1}`, 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
+	if got := sendAs(e, "carol", http.MethodPost, "/a/item", writeBody, 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("carol after the permit: %v", got)
 	}
 	e.AssertReceipts(4, 0, 0)

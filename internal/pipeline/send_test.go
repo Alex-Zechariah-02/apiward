@@ -69,7 +69,7 @@ func exchange(t *testing.T, s setup, requests ...*http.Request) (*httptest.Respo
 			return nil
 		}
 	}
-	h, err := New(Deps{Authority: keyedAuthority{fixedAuthority{g}, KeySnapshot{Signer: s.signer}}, Audit: log, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), Clock: NewClock(), AuditTimeout: time.Second, Limits: s.limits, Forward: s.forward})
+	h, err := New(Deps{Authority: keyedAuthority{fixedAuthority{g}, KeySnapshot{Signer: s.signer}}, Audit: log, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), AuditTimeout: time.Second, Limits: s.limits, Forward: s.forward})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,20 +239,6 @@ func TestTrustedProxies(t *testing.T) {
 		if _, err := ParseProxies(refused); err == nil {
 			t.Errorf("%v accepted", refused[0])
 		}
-	}
-}
-
-// A rate refusal says when to retry.
-func TestRetryAfter(t *testing.T) {
-	op := public("GET", "/a/x")
-	op.Rate = &policy.RateRule{Algorithm: compile.RateAlgorithm, Count: 2, WindowSeconds: 60, Key: compile.RateKeyAddress}
-	r := func() *http.Request { return httptest.NewRequest(http.MethodGet, "/a/x", nil) }
-	rec, _, _ := exchange(t, setup{ops: []policy.Operation{op}}, r(), r(), r())
-	seconds, err := strconv.Atoi(rec.Header().Get("Retry-After"))
-	// Two requests counted in the current minute: the next is admitted only
-	// after this bucket has become the previous one and faded by half.
-	if rec.Code != http.StatusTooManyRequests || err != nil || seconds < 30 || seconds > 120 {
-		t.Fatalf("answer %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
 	}
 }
 

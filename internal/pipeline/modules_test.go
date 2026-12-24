@@ -129,7 +129,7 @@ func serve(t *testing.T, members map[string]string, limits Limits) (int, bool, m
 	path := filepath.Join(t.TempDir(), "audit.log")
 	auditLog := audit.OpenAudit(path, audit.Settings{MaxBytes: 1 << 20, MaxFiles: 4})
 	forwarded := false
-	h, err := New(Deps{Authority: fixedAuthority{g}, Audit: auditLog, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), Clock: NewClock(), AuditTimeout: time.Second, Limits: limits, Modules: reg,
+	h, err := New(Deps{Authority: fixedAuthority{g}, Audit: auditLog, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), AuditTimeout: time.Second, Limits: limits, Modules: reg,
 		Forward: func(w http.ResponseWriter, _ *http.Request) error {
 			forwarded = true
 			w.WriteHeader(http.StatusOK)

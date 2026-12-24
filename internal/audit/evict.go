@@ -4,8 +4,9 @@
 // The archive is kept within its bound, the active folder within
 // maxFiles × maxBytes, and each disk above its free-space threshold (the
 // kubelet's disk-pressure eviction, Elasticsearch's watermarks). A file
-// evicted while an older one remains leaves a tombstone, so readers report
-// it as evicted rather than missing.
+// evicted while an older one remains, or may remain in an archive folder that
+// is away (hidden.go), leaves a tombstone, so readers report it as evicted
+// rather than missing.
 
 package audit
 
@@ -38,6 +39,10 @@ func (r *archiver) trim() {
 		slog.Error("listing security log files for eviction", "error", err)
 		return
 	}
+	evict := r.evict
+	if r.hidden(files) {
+		evict = r.evictHidden
+	}
 	left, err := securitylog.Trim(r.ctx, files, securitylog.Pass{
 		Rules: []securitylog.Rule{
 			{Reason: evictArchive, Pick: func(c []securitylog.File, kept func(bool) int64) securitylog.Choice {
@@ -50,7 +55,7 @@ func (r *archiver) trim() {
 				return r.underPressure(c, r.spaceSeen)
 			}},
 		},
-		Evict:  r.evict,
+		Evict:  evict,
 		Report: reportEviction,
 	})
 	if err != nil {
@@ -165,7 +170,11 @@ func (r *archiver) evict(picked securitylog.Eviction) error {
 			return err
 		}
 	}
-	if err := os.Remove(f.Path()); err != nil {
+	remove := r.remove
+	if picked.Reason == evictPressure {
+		remove = r.reclaim
+	}
+	if err := remove(f); err != nil {
 		return err
 	}
 	r.spaceSeen = picked.Seen
@@ -228,7 +237,8 @@ func tombstone(dir, name string) error {
 }
 
 // sweep removes tombstones no reader needs: those of files present again and
-// those older than the oldest file present, whose gap is never checked.
+// those older than the oldest file present, whose gap is never checked. While
+// the archive may hide older files, those stay.
 func (r *archiver) sweep(files []securitylog.File) {
 	names, err := Tombstones(r.log.path)
 	if err != nil {
@@ -238,14 +248,13 @@ func (r *archiver) sweep(files []securitylog.File) {
 	if len(names) == 0 {
 		return
 	}
+	hidden := r.hidden(files)
 	for name := range names {
 		gone, ok := securitylog.Parse(name, r.log.path)
 		present := slices.ContainsFunc(files, func(f securitylog.File) bool { return f.Plain() == name })
-		if ok && !present && len(files) > 0 && securitylog.LowFirst.Compare(gone, files[0]) > 0 {
+		if ok && !present && (hidden || len(files) > 0 && securitylog.LowFirst.Compare(gone, files[0]) > 0) {
 			continue
 		}
-		if err := os.Remove(filepath.Join(r.live, name+evictedSuffix)); err != nil {
-			slog.Error("removing a security log tombstone", "name", name, "error", err)
-		}
+		r.forget(name)
 	}
 }

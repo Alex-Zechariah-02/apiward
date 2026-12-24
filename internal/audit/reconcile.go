@@ -18,9 +18,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
-// closedKind is the last record of a log stopped cleanly.
-const closedKind = "audit.closed"
-
 // scanned is what reconciliation reads of one record.
 type scanned struct {
 	Kind          string    `json:"kind"`
@@ -75,7 +72,7 @@ func closedTail(file io.ReaderAt, end int64) (bool, error) {
 		if kind == KindChain {
 			continue
 		}
-		return kind == closedKind, nil
+		return kind == KindClosed, nil
 	}
 	return false, nil
 }
@@ -96,13 +93,12 @@ func recordKind(line []byte) (string, bool) {
 func (a *AuditLog) reconcile(incomplete int64, files ...securitylog.File) error {
 	end := a.size
 	if incomplete >= 0 {
-		entry := &auditEntry{event: a.stamp(Event{Kind: KindRecovered, File: filepath.Base(a.path), Offset: incomplete})}
-		a.startup = append(a.startup, entry)
+		a.repair = &auditEntry{event: a.stamp(tornRecord(filepath.Base(a.path), incomplete))}
 	}
 	if a.outcomeWindow <= 0 {
 		return a.flushStartup()
 	}
-	pending, unreadable, closed, err := unfinished(a.path, end, a.outcomeWindow, files...)
+	pending, unreadable, closed, err := unfinished(a.file, a.path, end, a.outcomeWindow, files...)
 	if err != nil {
 		return err
 	}
@@ -124,12 +120,14 @@ func (a *AuditLog) reconcile(incomplete int64, files ...securitylog.File) error 
 }
 
 func (a *AuditLog) flushStartup() error {
+	if a.repair != nil {
+		// Alone: it skips the rotation, so what passes the size bound stays small.
+		if err := a.writeBatch(nil, internalBatch); err != nil {
+			return err
+		}
+	}
 	for len(a.startup) > 0 {
 		count := min(len(a.startup), BatchSize)
-		if a.needsNewline {
-			// Keep the repair bounded even if the torn line reached the rotation limit.
-			count = 1
-		}
 		batch := a.startup[:count]
 		if err := a.writeBatch(batch, internalBatch); err != nil {
 			return err
@@ -142,7 +140,7 @@ func (a *AuditLog) flushStartup() error {
 }
 
 func (a *AuditLog) retryStartup() {
-	if len(a.startup) == 0 {
+	if a.repair == nil && len(a.startup) == 0 {
 		return
 	}
 	if err := a.flushStartup(); err != nil {

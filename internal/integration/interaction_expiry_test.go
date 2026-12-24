@@ -30,23 +30,23 @@ func TestOverrideExpiryUnderClockChanges(t *testing.T) {
 	setBack := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 2), `"r1"`, "clock-set-back-0001")
 	setOffset(t, offset, -time.Hour)
 	gatewaytest.WaitFor(t, setBack.Expires.Add(3*time.Second), "the expiry with the wall clock set back", func() bool { return len(e.Status().Overrides) == 0 })
-	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusForbidden {
+	if write(e, "bob") != http.StatusForbidden {
 		t.Fatal("grant used after its expiry with the wall clock set back")
 	}
 
 	// Set forward an hour: an override with ten minutes left is not used again.
 	setOffset(t, offset, 0)
 	forward := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 600), `"r1"`, "clock-forward-00001")
-	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusOK {
+	if write(e, "bob") != http.StatusOK {
 		t.Fatal("grant not enforced")
 	}
 	setOffset(t, offset, time.Hour)
 	e.ResetReceivers()
-	if code := probe(e, "bob", http.MethodPost, "/a/item"); code == http.StatusOK {
+	if code := write(e, "bob"); code == http.StatusOK {
 		t.Fatal("grant used after the wall clock passed its expiry")
 	}
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "the early expiry", func() bool { return len(e.Status().Overrides) == 0 })
-	if code := probe(e, "bob", http.MethodPost, "/a/item"); code != http.StatusForbidden {
+	if code := write(e, "bob"); code != http.StatusForbidden {
 		t.Fatalf("after the early expiry: %d", code)
 	}
 	e.AssertReceipts(0, 0, 0)
@@ -56,11 +56,11 @@ func TestOverrideExpiryUnderClockChanges(t *testing.T) {
 	// two seconds, not an hour later.
 	ahead := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 2), `"r1"`, "clock-ahead-000001")
 	setOffset(t, offset, 0)
-	if probe(e, "bob", http.MethodPost, "/a/item") != http.StatusOK {
+	if write(e, "bob") != http.StatusOK {
 		t.Fatal("grant not enforced before its lifetime ended")
 	}
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "the expiry after the clock moved back", func() bool { return len(e.Status().Overrides) == 0 })
-	if code := probe(e, "bob", http.MethodPost, "/a/item"); code != http.StatusForbidden {
+	if code := write(e, "bob"); code != http.StatusForbidden {
 		t.Fatalf("grant still used after its lifetime: %d", code)
 	}
 	setOffset(t, offset, time.Hour)
@@ -73,7 +73,7 @@ func TestOverrideExpiryUnderClockChanges(t *testing.T) {
 	if health := e.Health(); health != "unavailable" || e.UnavailableReason() != "clock_regression" {
 		t.Fatalf("health %q after the clock moved back", health)
 	}
-	if code := probe(e, "bob", http.MethodGet, "/a/x"); code != http.StatusServiceUnavailable {
+	if code := read(e, "bob", "/a/x"); code != http.StatusServiceUnavailable {
 		t.Fatalf("data plane with the clock behind: %d", code)
 	}
 	e.Stop()

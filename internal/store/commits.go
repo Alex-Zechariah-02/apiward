@@ -16,10 +16,11 @@ import (
 func (s *DB) Transition(ctx context.Context, id string) (TransitionRecord, bool, error) {
 	var t TransitionRecord
 	var revision, candidate, audited sql.NullInt64
+	var committed int64
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, kind, actor, target, expected, digest, outcome, reason, coalesce(field, ''), result_revision, result_candidate, audited_at
+		SELECT id, kind, actor, target, expected, digest, outcome, reason, coalesce(field, ''), result_revision, result_candidate, audited_at, committed_at
 		FROM transition WHERE id = ?`, id).
-		Scan(&t.ID, &t.Kind, &t.Actor, &t.Target, &t.Expected, &t.Digest, &t.Outcome, &t.Reason, &t.Field, &revision, &candidate, &audited)
+		Scan(&t.ID, &t.Kind, &t.Actor, &t.Target, &t.Expected, &t.Digest, &t.Outcome, &t.Reason, &t.Field, &revision, &candidate, &audited, &committed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return TransitionRecord{}, false, nil
 	}
@@ -27,6 +28,7 @@ func (s *DB) Transition(ctx context.Context, id string) (TransitionRecord, bool,
 		return TransitionRecord{}, false, err
 	}
 	t.Revision, t.Candidate, t.Audited = revision.Int64, candidate.Int64, audited.Valid
+	t.Committed = storedTime(committed)
 	return t, true, nil
 }
 
@@ -60,7 +62,7 @@ func (s *DB) CommitRevision(ctx context.Context, t TransitionRecord, change Revi
 	if err != nil {
 		return 0, err
 	}
-	fault.CrashPoint("commit-partway")
+	fault.CrashPoint(fault.CommitPartway)
 	if change.Deadline.IsZero() {
 		_, err = tx.ExecContext(ctx, `UPDATE base SET confirmed = ?, provisional = NULL, deadline = NULL WHERE id = 1`, revision)
 	} else {

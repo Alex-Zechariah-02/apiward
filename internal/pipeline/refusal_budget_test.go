@@ -75,7 +75,6 @@ func serveRecorded(t *testing.T, p policy.Policy, v *Verifier, count int, makeRe
 		Audit:        log,
 		Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs),
 		Limiter:      NewLimiter(policy.DefaultRateCounters),
-		Clock:        NewClock(),
 		AuditTimeout: time.Second,
 		Forward: func(w http.ResponseWriter, _ *http.Request) error {
 			w.WriteHeader(http.StatusOK)

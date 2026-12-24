@@ -34,20 +34,28 @@ func waitFor(t *testing.T, limit time.Time, what string, cond func() bool) {
 // not starting it, so events queue behind it at a known point; the gateway
 // processes hold it with the fault build's GATEWAY_AUDIT_HOLD.
 
+// holdHugeReserve gives r a fully held reserve so big that no disk has twice
+// its size free: once a part is released, every disk is under pressure.
+func holdHugeReserve(r *archiver) {
+	r.reserve = 1 << 50
+	r.generalReserve = r.reserve
+	r.held.Store(r.reserve)
+}
+
+// openWith is OpenAudit with opener in place of os.OpenFile.
+func openWith(path string, s Settings, opener func(string, int, os.FileMode) (*os.File, error)) *AuditLog {
+	a := newLog(path, s)
+	a.opener = opener
+	a.start(s)
+	return a
+}
+
 // heldAudit opens an audit log in a new directory without starting its
 // writer; release starts it, once. When the test ends the writer is released
 // and the log closed, so the file is closed before its directory is removed.
 func heldAudit(t *testing.T) (*AuditLog, func()) {
 	t.Helper()
-	a := &AuditLog{
-		boot:     "test",
-		opener:   os.OpenFile,
-		path:     filepath.Join(t.TempDir(), "audit.log"),
-		maxBytes: DefaultAuditBytes,
-		maxFiles: DefaultAuditFiles,
-		queue:    make(chan *auditEntry, AuditQueueSize),
-		done:     make(chan struct{}),
-	}
+	a := newLog(filepath.Join(t.TempDir(), "audit.log"), Settings{MaxBytes: DefaultAuditBytes, MaxFiles: DefaultAuditFiles, Append: true})
 	if _, err := a.open(); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +102,7 @@ func fileEvents(t *testing.T, path string) []fileRecord {
 			t.Fatalf("audit line is not one record: %q", line)
 		}
 		// The chain and a clean stop's last record have their own tests.
-		if e.Kind == closedKind || e.Kind == "audit.chain" {
+		if e.Kind == KindClosed || e.Kind == "audit.chain" {
 			continue
 		}
 		events = append(events, e)

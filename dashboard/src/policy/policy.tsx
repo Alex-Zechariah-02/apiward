@@ -1,7 +1,6 @@
 // The Versions page: the active policy in detail and every version put in force.
 
 import { useState } from 'react'
-import type { Operation } from '../shared/api'
 import { decodeOverrides, decodePage, decodeRevision } from '../shared/decode'
 import { usePaged, useRereadWhen, useResource } from '../shared/hooks'
 import { useGatewayState } from '../shared/context'
@@ -11,7 +10,7 @@ import { Problem, ShowMore } from '../shared/replies'
 import { ReadStamp, Time } from '../shared/time'
 import { useFocus } from '../shared/links'
 import type { ViewProps } from '../app/views'
-import { RolesSection } from './roles'
+import { recentRequests, RolesSection, type RoleTab } from './roles'
 import { origins, PolicyTables, RevisionDetail } from './revision'
 import { decodeRequestEvent } from '../shared/wire'
 
@@ -231,30 +230,3 @@ const parts: [Part, string][] = [
   ['addresses', 'Service Addresses'],
   ['history', 'Version History'],
 ]
-
-// The latest recorded requests read for the accounts seen with each role:
-// one page of the gateway's recent events.
-export const recentRequests = 100
-
-// limitWords is an endpoint's rate limit in words, such as "60 per minute
-// per account"; the same words always mean the same limit.
-export function limitWords(operation: Operation): string {
-  if (!operation.rate) return 'No rate limit'
-  const { count, window_seconds: seconds, key } = operation.rate
-  const span = seconds === 1 ? 'second' : seconds === 60 ? 'minute' : seconds === 3600 ? 'hour' : `${seconds} s`
-  return `${count} per ${span} per ${key === 'client_address' ? 'client address' : 'account'}`
-}
-
-// sharedLimit is the limit more than half of a group's endpoints have, said
-// once in the group's heading; each endpoint with another limit shows its own.
-export function sharedLimit(operations: Operation[]): string | undefined {
-  const counts = new Map<string, number>()
-  for (const operation of operations) counts.set(limitWords(operation), (counts.get(limitWords(operation)) ?? 0) + 1)
-  const [words, count] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? []
-  return words && count && count * 2 > operations.length ? words : undefined
-}
-
-// The tab of the endpoints anyone may call. A symbol, so no role ID string can
-// ever equal it, whatever IDs the gateway accepts.
-export const publicTab = Symbol('public')
-export type RoleTab = string | typeof publicTab

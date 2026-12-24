@@ -14,19 +14,21 @@ import (
 	fixture "github.com/Alex-Zechariah-02/apiward/internal/testfixture"
 )
 
-// Body schemas of the fixture writes. They state the request shape the
-// fixtures accept; business rules such as known items, ownership and the
-// quantity range stay with the fixtures.
-const (
-	OrdersCreateSchema = `{"type":"object","additionalProperties":false,"required":["customer","item","quantity"],"properties":{` +
-		// 64 characters is a test convention: the values are short identifiers.
-		`"customer":{"type":"string","minLength":1,"maxLength":64},` +
-		`"item":{"type":"string","minLength":1,"maxLength":64},` +
-		`"quantity":{"type":"integer"}}}`
-	InventoryAdjustSchema = `{"type":"object","additionalProperties":false,"required":["delta"],"properties":{` +
-		// The fixture refuses a delta beyond 100 either way, so the schema stops there too.
-		`"delta":{"type":"integer","minimum":-100,"maximum":100}}}`
-)
+// OrdersCreateSchema states the request shape the orders fixture accepts;
+// business rules such as known items, ownership and the quantity range stay
+// with the fixture.
+const OrdersCreateSchema = `{"type":"object","additionalProperties":false,"required":["customer","item","quantity"],"properties":{` +
+	// 64 characters is a test convention: the values are short identifiers.
+	`"customer":{"type":"string","minLength":1,"maxLength":64},` +
+	`"item":{"type":"string","minLength":1,"maxLength":64},` +
+	`"quantity":{"type":"integer"}}}`
+
+// InventoryAdjustSchema is the request shape the inventory fixture accepts,
+// with the fixture's own bound on the change.
+func InventoryAdjustSchema() string {
+	return fmt.Sprintf(`{"type":"object","additionalProperties":false,"required":["delta"],"properties":{`+
+		`"delta":{"type":"integer","minimum":%d,"maximum":%d}}}`, -fixture.MaxAdjustment, fixture.MaxAdjustment)
+}
 
 // fixtureRate is the rate rule on every authenticated fixture operation. It
 // is wide enough that no catalogue replay reaches it; rate tests use their
@@ -61,7 +63,7 @@ func FixturePolicy(fixtures map[string]*FixtureProcess) policy.Policy {
 			{ID: "inventory.health", API: "inventory", Method: "GET", Target: "/inventory/health", Access: "allow", Auth: "none"},
 			{ID: "inventory.get", API: "inventory", Method: "GET", Target: "/inventory/items/*", Access: "allow", Auth: "required", Rate: fixtureRate()},
 			{ID: "inventory.adjust", API: "inventory", Method: "PATCH", Target: "/inventory/items/*", Access: "allow", Auth: "required",
-				Body: storetest.JSONBody(1024, InventoryAdjustSchema), Rate: fixtureRate()},
+				Body: storetest.JSONBody(1024, InventoryAdjustSchema()), Rate: fixtureRate()},
 			{ID: "reports.sales", API: "reports", Method: "GET", Target: "/reports/sales", Access: "allow", Auth: "required", Rate: fixtureRate()},
 			{ID: "reports.summary", API: "reports", Method: "GET", Target: "/reports/summary", Access: "allow", Auth: "required", Rate: fixtureRate()},
 		},

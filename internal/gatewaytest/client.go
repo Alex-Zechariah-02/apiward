@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,20 @@ func replyOf(resp *http.Response) Reply {
 	}
 }
 
+// Pairs groups header into name/value pairs and fails the test when a name
+// has no value.
+func Pairs(t testing.TB, header []string) [][2]string {
+	t.Helper()
+	if len(header)%2 != 0 {
+		t.Fatalf("%d header strings are not name/value pairs", len(header))
+	}
+	pairs := make([][2]string, 0, len(header)/2)
+	for pair := range slices.Chunk(header, 2) {
+		pairs = append(pairs, [2]string(pair))
+	}
+	return pairs
+}
+
 func (e *Env) Exchange(method, path, contentType, body string, header ...string) (Reply, string) {
 	e.T.Helper()
 	req, err := http.NewRequest(method, "http://"+e.DataAddr+path, strings.NewReader(body))
@@ -67,8 +82,8 @@ func (e *Env) Exchange(method, path, contentType, body string, header ...string)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	for i := 0; i+1 < len(header); i += 2 {
-		req.Header.Set(header[i], header[i+1])
+	for _, pair := range Pairs(e.T, header) {
+		req.Header.Set(pair[0], pair[1])
 	}
 	// A new connection per request keeps pooled connection state out of a test.
 	// Thirty seconds for the whole exchange stops a gateway that never answers.
@@ -137,9 +152,9 @@ func (e *Env) RawStatus(request string) int {
 	return resp.StatusCode
 }
 
-// rawReply writes request on a new connection and reads the reply's status
-// and headers; the caller closes the connection.
-func (e *Env) rawReply(request string) (*http.Response, net.Conn) {
+// dial opens a connection to the data plane and writes request on it; the
+// caller closes the connection.
+func (e *Env) dial(request string) net.Conn {
 	e.T.Helper()
 	// A gateway that is not listening is given 5 s, so the test does not hang on the dial.
 	conn, err := net.DialTimeout("tcp", e.DataAddr, 5*time.Second)
@@ -155,13 +170,25 @@ func (e *Env) rawReply(request string) (*http.Response, net.Conn) {
 		closeChecked(e.T, conn)
 		e.T.Fatal(err)
 	}
-	// The reply is read as an answer to the method sent, so a HEAD answer
-	// is read without a body.
+	return conn
+}
+
+// readReply reads the head of the answer to request from conn. It is read as
+// an answer to the method sent, so a HEAD answer has no body.
+func readReply(conn net.Conn, request string) (*http.Response, error) {
 	method, _, _ := strings.Cut(request, " ")
-	resp, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: method})
+	return http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: method})
+}
+
+// rawReply writes request on a new connection and reads the reply's status
+// and headers; the caller closes the connection.
+func (e *Env) rawReply(request string) (*http.Response, net.Conn) {
+	e.T.Helper()
+	conn := e.dial(request)
+	resp, err := readReply(conn, request)
 	if err != nil {
 		closeChecked(e.T, conn)
-		e.T.Fatalf("reading response to %q: %v", requestLine(request), err)
+		e.T.Fatalf("reading the response to %q: %v", requestLine(request), err)
 	}
 	return resp, conn
 }
@@ -190,23 +217,8 @@ func FileSHA256(t *testing.T, path string) string {
 // leaving the body to the caller. The connection closes when the test ends.
 func (e *Env) OpenResponse(request string) (*http.Response, net.Conn) {
 	e.T.Helper()
-	// A gateway that is not listening is given 5 s, so the test does not hang on the dial.
-	conn, err := net.DialTimeout("tcp", e.DataAddr, 5*time.Second)
-	if err != nil {
-		e.T.Fatal(err)
-	}
+	resp, conn := e.rawReply(request)
 	e.T.Cleanup(func() { closeChecked(e.T, conn) })
-	// A gateway that stalls mid-request cannot hold the test past 30 s.
-	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
-		e.T.Fatal(err)
-	}
-	if _, err := io.WriteString(conn, request); err != nil {
-		e.T.Fatal(err)
-	}
-	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
-	if err != nil {
-		e.T.Fatalf("reading the response to %q: %v", requestLine(request), err)
-	}
 	return resp, conn
 }
 
@@ -216,19 +228,8 @@ func (e *Env) OpenResponse(request string) (*http.Response, net.Conn) {
 // be read, or whose body ends early, returns status 0 and the error.
 func (e *Env) RawExchange(request string, halfClose bool) (int, string) {
 	e.T.Helper()
-	// A gateway that is not listening is given 5 s, so the test does not hang on the dial.
-	conn, err := net.DialTimeout("tcp", e.DataAddr, 5*time.Second)
-	if err != nil {
-		e.T.Fatal(err)
-	}
+	conn := e.dial(request)
 	defer closeChecked(e.T, conn)
-	// A gateway that stalls mid-request cannot hold the test past 30 s.
-	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
-		e.T.Fatal(err)
-	}
-	if _, err := io.WriteString(conn, request); err != nil {
-		e.T.Fatal(err)
-	}
 	if halfClose {
 		tcpConn, ok := conn.(*net.TCPConn)
 		if !ok {
@@ -238,7 +239,7 @@ func (e *Env) RawExchange(request string, halfClose bool) (int, string) {
 			e.T.Fatalf("closing the request's sending side: %v", err)
 		}
 	}
-	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	resp, err := readReply(conn, request)
 	if err != nil {
 		return 0, err.Error()
 	}

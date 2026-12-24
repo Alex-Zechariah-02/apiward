@@ -9,6 +9,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
@@ -51,7 +52,7 @@ func TestNativeFixtureWriteThenDisconnect(t *testing.T) {
 				t.Fatal("write reached another fixture")
 			}
 			events := e.RequestEvents(receipts[0].RequestID, 2)
-			outcome := gatewaytest.FindEvent(events, "request.forwarded", receipts[0].RequestID)
+			outcome := gatewaytest.FindEvent(events, audit.RequestForwarded, receipts[0].RequestID)
 			reason, ok := outcome["reason"].(string)
 			if outcome == nil || (!ok && outcome["reason"] != nil) || outcome["decision"] != tc.decision || reason != tc.reason {
 				t.Fatalf("forwarded outcome %v, want decision %s reason %q: %v", outcome, tc.decision, tc.reason, events)

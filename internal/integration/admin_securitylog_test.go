@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
@@ -34,7 +35,7 @@ func TestAdminSecurityLog(t *testing.T) {
 	var body string
 	// The audit writer is asynchronous: wait for the record.
 	e.EventsWhen(func(events []map[string]any) bool {
-		return gatewaytest.FindEvent(events, "request.forwarded", ref) != nil
+		return gatewaytest.FindEvent(events, audit.RequestForwarded, ref) != nil
 	})
 	code, body, _ = e.As(admin, "GET", "/admin/security-log?ref="+ref, "")
 	if code != http.StatusOK || json.Unmarshal([]byte(body), &page) != nil || len(page.Items) != 1 || page.Items[0]["subject"] != "bob" || page.Items[0]["decision"] != "allowed" || !page.Complete || len(page.FilesSearched) == 0 || page.FilesMissing == nil {
@@ -44,7 +45,7 @@ func TestAdminSecurityLog(t *testing.T) {
 		t.Fatal("the search results hold a bearer credential")
 	}
 	// The refused request's record is written asynchronously too.
-	e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "request.rejected") >= 1 })
+	e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, audit.RequestRejected) >= 1 })
 	code, csvBody, header := e.As(admin, "GET", "/admin/security-log?decision=refused&format=csv", "")
 	if code != http.StatusOK || !strings.HasPrefix(header.Get("Content-Type"), "text/csv") || !strings.HasPrefix(csvBody, "time,request_id,decision") || !strings.Contains(csvBody, ",refused,401,") {
 		t.Errorf("csv export: %d %s", code, csvBody)
@@ -113,11 +114,11 @@ func TestAdminSecurityLogCrashReconciledUnknown(t *testing.T) {
 
 	e.Start(gatewaytest.Binaries.Plain)
 	events := e.EventsWhen(func(events []map[string]any) bool {
-		return gatewaytest.CountKind(events, "audit.reconciled") >= 1 && gatewaytest.CountKind(events, "request.outcome_unknown") >= 1
+		return gatewaytest.CountKind(events, "audit.reconciled") >= 1 && gatewaytest.CountKind(events, audit.RequestUnknown) >= 1
 	})
 	var ref string
 	for _, ev := range events {
-		if ev["kind"] == "request.outcome_unknown" {
+		if ev["kind"] == audit.RequestUnknown {
 			if id, ok := ev["request_id"].(string); ok {
 				ref = id
 				break

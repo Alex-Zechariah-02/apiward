@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
@@ -244,5 +243,5 @@ func (s *Server) handleTraffic(w http.ResponseWriter, r *http.Request, who calle
 		adminError(w, http.StatusBadRequest, "bad_request", "")
 		return
 	}
-	pipeline.WriteJSON(w, http.StatusOK, s.traffic(window))
+	WriteJSON(w, http.StatusOK, s.traffic(window))
 }

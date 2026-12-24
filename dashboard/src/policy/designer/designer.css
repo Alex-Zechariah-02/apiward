@@ -121,8 +121,10 @@
   position: relative;
   /* As tall as the window allows; the canvas measures the exact height it
      needs to end at the window's bottom edge and sets it inline. */
-  height: max(420px, calc(100vh - 220px));
-  min-height: 420px;
+  height: calc(100vh - 220px);
+  /* The floor still shows a few cards on a short window. */
+  --canvas-floor: 420px;
+  min-height: var(--canvas-floor);
   /* Its menus size themselves to the canvas's height. */
   container-type: size;
   background: var(--well);
@@ -222,50 +224,6 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.designer-checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-block-start: 8px;
-}
-/* Each check is a button of at least 24 by 24 pixels (WCAG 2.5.8) at the
-   canvas's opening zoom of 0.85, so 29 pixels before scaling. */
-.designer-check {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  min-width: 29px;
-  min-height: 29px;
-  padding: 0 7px;
-  border: 1px solid;
-  border-radius: var(--radius-sm);
-  font: var(--text-xs)/1.5 var(--font-ui);
-  background: var(--neutral-tint);
-  color: var(--neutral);
-  border-color: var(--neutral-line);
-  cursor: pointer;
-  overflow-wrap: anywhere;
-  text-align: start;
-}
-.designer-check.tone-refused {
-  color: var(--refused);
-  background: var(--refused-tint);
-  border-color: var(--refused-line);
-}
-.designer-check.tone-pending {
-  color: var(--pending);
-  background: var(--pending-tint);
-  border-color: var(--pending-line);
-}
-.designer-check.is-none {
-  color: var(--ink-3);
-  background: transparent;
-  border-color: var(--rule);
-}
-.designer-check:hover {
-  border-color: var(--control-line);
-}
-.designer-check:focus-visible,
 .designer-canvas:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

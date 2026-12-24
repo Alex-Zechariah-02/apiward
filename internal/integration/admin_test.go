@@ -66,7 +66,7 @@ func assertAbsent(t *testing.T, e *gatewaytest.Env, values ...string) {
 	}
 	sources := map[string]string{"gateway output": e.Output.String()}
 	// Audit files are read decompressed: a compressed copy hides its text.
-	for _, file := range append(gatewaytest.RotatedAudit(t, e.AuditLog), e.AuditLog) {
+	for _, file := range append(e.RotatedAudit(), e.AuditLog) {
 		sources[filepath.Base(file)] = string(gatewaytest.ReadAudit(t, file))
 	}
 	databaseFiles, err := filepath.Glob(e.Database + "*")

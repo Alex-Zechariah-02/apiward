@@ -28,13 +28,8 @@ func TestDisconnectDuringOutcomeKeepsAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	headers := append(admin.Headers(e), "Idempotency-Key", "disconnect-block")
-	for i := 0; i+1 < len(headers); i += 2 {
-		if headers[i] == "Host" {
-			req.Host = headers[i+1]
-			continue
-		}
-		req.Header.Set(headers[i], headers[i+1])
+	for _, pair := range gatewaytest.Pairs(t, append(admin.Headers(e), "Idempotency-Key", "disconnect-block")) {
+		req.Header.Set(pair[0], pair[1])
 	}
 	// The client gives up while the change waits for its outcome record.
 	resp, err := (&http.Client{Timeout: 500 * time.Millisecond}).Do(req)

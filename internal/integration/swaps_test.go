@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
@@ -110,12 +111,12 @@ func TestRepeatedSwapsUnderLoad(t *testing.T) {
 
 	// Matching, binding, forwarding and the event used one generation.
 	events := e.EventsWhen(func(events []map[string]any) bool {
-		return gatewaytest.CountKind(events, "request.forwarded") >= checked
+		return gatewaytest.CountKind(events, audit.RequestForwarded) >= checked
 	})
 	byRequest := map[string]map[string]any{}
 	forwarded := map[string]int{}
 	for _, ev := range events {
-		if ev["kind"] == "request.forwarded" {
+		if ev["kind"] == audit.RequestForwarded {
 			id, ok := ev["request_id"].(string)
 			if !ok || id == "" {
 				t.Fatalf("request.forwarded event with no request_id: %v", ev)

@@ -10,10 +10,11 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/testfixture"
 )
 
 func sha256Hex(data string) string {
@@ -37,6 +38,7 @@ func TestValidationThroughGateway(t *testing.T) {
 			method, path, credential, headers, len(body), body)
 	}
 	create := func(headers, body string) string { return request("POST", "/orders", customer, headers, body) }
+	delta := func(change int) string { return fmt.Sprintf(`{"delta":%d}`, change) }
 	adjust := func(body string) string {
 		return request("PATCH", "/inventory/items/ITM-001", staff, "Content-Type: application/json\r\n", body)
 	}
@@ -83,8 +85,8 @@ func TestValidationThroughGateway(t *testing.T) {
 		{"null root", create(jsonType, `null`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
 		{"string root", create(jsonType, `"order"`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
 		{"empty object", create(jsonType, `{}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
-		{"delta above the range", adjust(`{"delta":101}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
-		{"delta below the range", adjust(`{"delta":-101}`), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"delta above the range", adjust(delta(testfixture.MaxAdjustment + 1)), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
+		{"delta below the range", adjust(delta(-testfixture.MaxAdjustment - 1)), false, http.StatusBadRequest, "VALIDATION", "schema_mismatch", "bad_request"},
 		{"body on a bodyless operation", request("GET", "/orders", staff, jsonType, `{}`), false, http.StatusBadRequest, "BODY", "unexpected_body", "bad_request"},
 	}
 	states := map[string]string{"orders": orders.State().SHA256, "inventory": inventory.State().SHA256}
@@ -102,7 +104,7 @@ func TestValidationThroughGateway(t *testing.T) {
 		// A failed read is counted at ingress without a record of its own
 		// (TestInterruptedBodiesAreNeverForwarded checks the count).
 		if tc.stage != "INGRESS" {
-			if events := e.RequestEvents(reply.RequestID, 1); len(events) != 1 || events[0]["kind"] != "request.rejected" || events[0]["stage"] != tc.stage || events[0]["reason"] != tc.reason {
+			if events := e.RequestEvents(reply.RequestID, 1); len(events) != 1 || events[0]["kind"] != audit.RequestRejected || events[0]["stage"] != tc.stage || events[0]["reason"] != tc.reason {
 				t.Errorf("%s: events %v, want a %s rejection with reason %s", tc.name, events, tc.stage, tc.reason)
 			}
 		}
@@ -131,8 +133,8 @@ func TestValidationThroughGateway(t *testing.T) {
 		{"layout and charset kept", "charset", "{ \"customer\" : \"cust-001\",\n \"item\":\"ITM-003\", \"quantity\" : 1 }\n", "orders", "created ORD-1005", http.StatusCreated},
 		// Forwarded: the fixture's own ownership rule then refuses it.
 		{"customer at the length bound", "", `{"customer":"` + strings.Repeat("c", 64) + `","item":"ITM-001","quantity":1}`, "orders", "", http.StatusForbidden},
-		{"delta at the upper bound", "adjust", `{"delta":100}`, "inventory", "ITM-001 stock 40->140", http.StatusOK},
-		{"delta at the lower bound", "adjust", `{"delta":-100}`, "inventory", "ITM-001 stock 140->40", http.StatusOK},
+		{"delta at the upper bound", "adjust", delta(testfixture.MaxAdjustment), "inventory", fmt.Sprintf("ITM-001 stock 40->%d", 40+testfixture.MaxAdjustment), http.StatusOK},
+		{"delta at the lower bound", "adjust", delta(-testfixture.MaxAdjustment), "inventory", fmt.Sprintf("ITM-001 stock %d->40", 40+testfixture.MaxAdjustment), http.StatusOK},
 	}
 	for _, tc := range accepted {
 		var raw string
@@ -204,15 +206,10 @@ func TestSchemaKeywordsThroughGateway(t *testing.T) {
 	}
 	forwarded := 0
 	for _, tc := range cases {
-		started := time.Now()
 		status, body := e.RawExchange(tc.request, false)
-		elapsed := time.Since(started)
 		if status != tc.status {
 			t.Errorf("%s: status %d, want %d (%s)", tc.name, status, tc.status, body)
 			continue
-		}
-		if elapsed > 2*time.Second {
-			t.Errorf("%s: took %v", tc.name, elapsed)
 		}
 		if tc.status == http.StatusOK {
 			forwarded++

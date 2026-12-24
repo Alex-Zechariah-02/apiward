@@ -219,7 +219,7 @@ func (c *Controller) publishOverrides(ctx context.Context, t store.TransitionRec
 		result, code := auditUnavailable(t.ID)
 		return failed("audit unavailable", result, code)
 	}
-	fault.CrashPoint(stage + "-before-commit")
+	fault.CrashPoint(stage + "-" + fault.BeforeCommit)
 	t.Revision = a.Revision
 	if status == store.OverrideActive {
 		err = c.store.CommitOverride(ctx, t, o, now)
@@ -230,13 +230,13 @@ func (c *Controller) publishOverrides(ctx context.Context, t store.TransitionRec
 		result, code := c.commitFailure(ctx, t.ID, err)
 		return failed("commit failed", result, code)
 	}
-	fault.CrashPoint(stage + "-after-commit")
+	fault.CrashPoint(stage + "-" + fault.AfterCommit)
 
 	c.publishGeneration(g)
 	c.scheduleDeadline(g)
-	fault.CrashPoint(stage + "-after-swap")
+	fault.CrashPoint(stage + "-" + fault.AfterSwap)
 	c.markPublished(ctx, t.ID, now)
-	fault.CrashPoint(stage + "-after-receipt")
+	fault.CrashPoint(stage + "-" + fault.AfterReceipt)
 
 	c.generations.record(t.ID, g.ID())
 	saved := o

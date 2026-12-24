@@ -22,7 +22,7 @@ func TestArchiveAliasKeepsRotatedFile(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	r := newArchiver(log, Settings{Storage: Storage{Archive: live + string(filepath.Separator), Plain: true}})
+	r := newArchiver(log, Storage{Archive: live + string(filepath.Separator), Plain: true})
 	t.Cleanup(r.cancel)
 	content := []byte(`{"time":"2026-11-20T01:00:00Z","kind":"request.forwarded"}` + "\n")
 	rotated := filepath.Join(live, "audit-2026-11-20T01-00-00.000.log")

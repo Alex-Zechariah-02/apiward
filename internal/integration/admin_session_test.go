@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 	"github.com/Alex-Zechariah-02/apiward/internal/session"
 )
@@ -262,7 +263,7 @@ func TestAdminEventsAreSecretSafe(t *testing.T) {
 	root = e.MustLogin("root", changed)
 	e.As(root, http.MethodDelete, "/admin/session", "")
 
-	recorded := []string{"admin.authenticated", "admin.rejected", "admin.logout", "transition.intent", "transition.committed"}
+	recorded := []string{"admin.authenticated", "admin.rejected", "admin.logout", audit.TransitionIntent, audit.TransitionCommitted}
 	events := e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.HasKinds(events, recorded...) })
 	// Operator commands name the operating system account that ran them.
 	account, err := user.Current()

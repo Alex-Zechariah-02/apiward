@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -75,11 +76,12 @@ func (a *AuditLog) resume() {
 	}
 	since := a.spaceSince
 	replacement := a.downReason != ""
-	e := Event{Kind: KindRecovered, Reason: "storage_space", Lost: a.lost.Load()}
+	e := spaceRecord()
 	if replacement {
 		since = a.downSince
-		e.Reason, e.File, e.Offset = a.downReason, a.suspect, a.suspectEnd
+		e = replacedRecord(a.downReason, a.suspect, a.suspectEnd)
 	}
+	e.Lost = a.lost.Load()
 	off := time.Since(since)
 	e.DurationMS = float64(off) / float64(time.Millisecond)
 	if err := a.writeBatch([]*auditEntry{{event: a.stamp(e)}}, internalBatch); err != nil {
@@ -106,6 +108,8 @@ func (a *AuditLog) resume() {
 // rotated file, the one the next file's marker names. It then opens a new
 // active file under a new run ID with an empty chain.
 func (a *AuditLog) reopen() error {
+	a.turn.Lock()
+	defer a.turn.Unlock()
 	if a.file != nil {
 		err := a.file.Close()
 		a.file = nil
@@ -152,11 +156,11 @@ func (a *AuditLog) setAside() error {
 		return err
 	}
 	a.marker = filepath.Base(rotated)
-	if a.needsNewline {
-		if len(a.startup) > 0 {
-			a.startup[0].event.File = a.marker
-		}
-		a.needsNewline = false
+	if a.repair != nil {
+		// The torn line needs no terminator in a file that is closed.
+		a.repair.event.File = a.marker
+		a.startup = slices.Insert(a.startup, 0, a.repair)
+		a.repair = nil
 	}
 	if a.suspect == filepath.Base(a.path) {
 		a.suspect = a.marker

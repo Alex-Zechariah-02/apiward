@@ -154,7 +154,7 @@ func records(t *testing.T, name string) []Event {
 	t.Helper()
 	var events []Event
 	for _, e := range allRecords(t, name) {
-		if e.Kind != closedKind && e.Kind != "audit.chain" {
+		if e.Kind != KindClosed && e.Kind != "audit.chain" {
 			events = append(events, e)
 		}
 	}

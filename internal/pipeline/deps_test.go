@@ -56,7 +56,7 @@ func TestNewSelectsDefaultCeiling(t *testing.T) {
 func TestNewNeedsAuditTimeout(t *testing.T) {
 	forward := func(http.ResponseWriter, *http.Request) error { return nil }
 	for _, wait := range []time.Duration{0, -time.Second} {
-		if _, err := New(Deps{Authority: noAuthority{}, Audit: &audit.AuditLog{}, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), Clock: NewClock(), AuditTimeout: wait, Forward: forward}); err == nil {
+		if _, err := New(Deps{Authority: noAuthority{}, Audit: &audit.AuditLog{}, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), AuditTimeout: wait, Forward: forward}); err == nil {
 			t.Fatalf("audit timeout %v accepted", wait)
 		}
 	}
@@ -66,7 +66,7 @@ func TestNewNeedsAuditTimeout(t *testing.T) {
 // IPv4 addresses, keep their own. A prefix outside 48 to 128 is refused.
 func TestIPv6RateKey(t *testing.T) {
 	forward := func(http.ResponseWriter, *http.Request) error { return nil }
-	deps := Deps{Authority: noAuthority{}, Audit: &audit.AuditLog{}, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), Clock: NewClock(), AuditTimeout: time.Second, Forward: forward}
+	deps := Deps{Authority: noAuthority{}, Audit: &audit.AuditLog{}, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), AuditTimeout: time.Second, Forward: forward}
 	h, err := New(deps)
 	if err != nil {
 		t.Fatal(err)

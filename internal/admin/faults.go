@@ -8,7 +8,6 @@ import (
 	"net/http"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
@@ -24,6 +23,6 @@ func registerTestRoutes(s *Server, mux *http.ServeMux) {
 			return
 		}
 		outcome, status := s.control.Publish(r.Context(), who.admin.Name, change)
-		pipeline.WriteJSON(w, status, outcome)
+		WriteJSON(w, status, outcome)
 	}})
 }

@@ -170,11 +170,12 @@ func TestLifecycleUnderLoad(t *testing.T) {
 
 	confirmed := int64(1)
 	served := e.Status().Generation
+	load := traffic{e: e}
 	for round := range 4 {
-		awaitGeneration(e, served)
+		load.await(served)
 		_, activated := e.ProvisionalFrom(harness, e.CpaCandidate(), confirmed, 60, fmt.Sprintf("load-round-%02d", round))
 		candidateGenerations[activated.Generation] = true
-		awaitGeneration(e, activated.Generation)
+		load.await(activated.Generation)
 		action := "rollback"
 		if round == 3 {
 			action = "confirm"
@@ -190,7 +191,7 @@ func TestLifecycleUnderLoad(t *testing.T) {
 		}
 		served = outcome.Generation
 	}
-	awaitGeneration(e, served)
+	load.await(served)
 	halt()
 
 	// The audit records of an unexpected answer say which stage gave it.
@@ -225,19 +226,31 @@ func TestLifecycleUnderLoad(t *testing.T) {
 	t.Logf("forwarded %d, refused %d; receipts A %d B %d C %d", forwarded.Load(), refused.Load(), e.A.Count(), e.B.Count(), e.C.Count())
 }
 
-// awaitGeneration waits until a receiver holds a request forwarded under
-// generation, so traffic has run under each published generation. Requests
-// flow continuously, so 10 s only stops a test whose traffic has stalled.
-func awaitGeneration(e *gatewaytest.Env, generation string) {
-	e.T.Helper()
-	gatewaytest.WaitFor(e.T, time.Now().Add(10*time.Second), "a request under generation "+generation, func() bool {
-		for _, rc := range []*gatewaytest.Receiver{e.A, e.B, e.C} {
-			for _, r := range rc.Receipts() {
-				if r.Generation == generation {
-					return true
-				}
+// traffic finds new requests under a generation: passed counts the receipts of
+// A, B and C that an earlier wait has seen.
+type traffic struct {
+	e      *gatewaytest.Env
+	passed [3]int
+}
+
+// await waits until a receiver holds a request forwarded under generation that
+// arrived after the previous wait ended, so traffic has run under each
+// published generation. Requests flow continuously, so 10 s only stops a test
+// whose traffic has stalled.
+func (tr *traffic) await(generation string) {
+	tr.e.T.Helper()
+	gatewaytest.WaitFor(tr.e.T, time.Now().Add(10*time.Second), "a new request under generation "+generation, func() bool {
+		found, counts := false, [3]int{}
+		for i, rc := range []*gatewaytest.Receiver{tr.e.A, tr.e.B, tr.e.C} {
+			receipts := rc.Receipts()
+			counts[i] = len(receipts)
+			for _, r := range receipts[tr.passed[i]:] {
+				found = found || r.Generation == generation
 			}
 		}
-		return false
+		if found {
+			tr.passed = counts
+		}
+		return found
 	})
 }

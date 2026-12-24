@@ -267,7 +267,7 @@ func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
-	r := newArchiver(&AuditLog{path: path, opener: os.OpenFile}, Settings{Storage: Storage{Archive: archive}})
+	r := newArchiver(&AuditLog{path: path, opener: os.OpenFile}, Storage{Archive: archive})
 	if err := r.archive(securitylog.File{Name: filepath.Base(src), Dir: dir}); err == nil {
 		t.Fatal("archive into a regular file succeeded")
 	}

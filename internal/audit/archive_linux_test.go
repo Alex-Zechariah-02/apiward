@@ -7,11 +7,13 @@
 package audit
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
@@ -94,6 +96,56 @@ func TestRotationSkipsLoopedArchive(t *testing.T) {
 		}
 	})
 	commitUntil(t, a, func() bool { return len(stored(t, path, archive, dir)) >= 2 })
+}
+
+// A name taken in an archive folder that is away is used again: once the
+// folder is back, both files stay, listed, each with its own records.
+func TestArchiveReturnsWithReusedName(t *testing.T) {
+	t.Parallel()
+	path, archive, real := filepath.Join(t.TempDir(), "audit.log"), filepath.Join(t.TempDir(), "archive"), t.TempDir()
+	at := time.Now().Add(time.Hour)
+	name := filepath.Base(securitylog.RotatedName(path, at))
+	source := filepath.Join(t.TempDir(), name)
+	seedEvents(t, source, Event{Kind: RequestAdmitted, RequestID: "archived", Time: at})
+	if _, err := pack(source, real, unboundedArchive); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := os.ReadFile(filepath.Join(real, name+securitylog.PackedSuffix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(archive, archive); err != nil {
+		t.Fatal(err)
+	}
+	a := recoveryLog(t)
+	a.path = path
+	a.archive = newArchiver(a, Storage{Archive: archive})
+	t.Cleanup(a.archive.cancel)
+	got, err := a.freeName(at)
+	if err != nil || filepath.Base(got) != name {
+		t.Fatalf("name with the archive away: %q (%v), want %q", got, err, name)
+	}
+	seedEvents(t, got, Event{Kind: RequestAdmitted, RequestID: "live", Time: at})
+	if err := errors.Join(os.Remove(archive), os.Symlink(real, archive)); err != nil {
+		t.Fatal(err)
+	}
+	log := OpenAudit(path, Settings{MaxBytes: 1 << 20, MaxFiles: 8, WhenFull: FullEvict, Append: true})
+	t.Cleanup(func() {
+		if err := log.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	r := newArchiver(log, Storage{Archive: archive})
+	t.Cleanup(r.cancel)
+	r.pass()
+	after, err := os.ReadFile(filepath.Join(real, name+securitylog.PackedSuffix))
+	if err != nil || !bytes.Equal(after, kept) {
+		t.Errorf("the archived file changed (%v)", err)
+	}
+	files, err := RotatedFiles(path, archive)
+	if err != nil || len(files) != 2 || !files[0].Packed || !files[1].Packed || files[0].Archived == files[1].Archived {
+		t.Errorf("files listed: %+v (%v), want one compressed file in each folder", files, err)
+	}
 }
 
 // A path through a link names the link target's parent after "..", not the

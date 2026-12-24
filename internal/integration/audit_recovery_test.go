@@ -33,7 +33,7 @@ func TestIncompleteRecordIsRecovered(t *testing.T) {
 	if code, _ := e.Get("/a/x"); code != http.StatusOK {
 		t.Fatal(code)
 	}
-	e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "request.forwarded") == 1 })
+	e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, audit.RequestForwarded) == 1 })
 	e.Stop()
 	complete := gatewaytest.ReadAudit(t, e.AuditLog)
 
@@ -53,7 +53,7 @@ func TestIncompleteRecordIsRecovered(t *testing.T) {
 	})
 	e.Stop()
 	var suspect []byte
-	for _, file := range gatewaytest.RotatedAudit(t, e.AuditLog) {
+	for _, file := range e.RotatedAudit() {
 		if strings.TrimSuffix(filepath.Base(file), ".gz") == marker["file"] {
 			// Read raw: the incomplete record follows the last newline.
 			raw, err := audit.OpenRecords(file)

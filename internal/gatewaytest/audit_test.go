@@ -8,9 +8,13 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestReadLiveAuditSkipsZeroTail(t *testing.T) {
@@ -35,6 +39,27 @@ func TestReadLiveAuditSkipsZeroTail(t *testing.T) {
 	}
 }
 
+// A log torn in its first record is repaired by the next start, whose repair
+// record leaves offset 0 out.
+func TestParseAuditReadsRepairAtStart(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "audit.log")
+	if err := os.WriteFile(path, []byte(`{"kind":"request.adm`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := audit.OpenAudit(path, audit.Settings{MaxBytes: 1 << 20, MaxFiles: 4, Append: true})
+	if err := log.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseAudit(data, "audit.log"); err != nil {
+		t.Errorf("a repaired log: %v", err)
+	}
+}
+
 // A torn record is explained only by an audit.recovered offset that is an
 // integer naming a record start: a fractional, non-number or out-of-file
 // offset fails the parse instead of silently naming another record.
@@ -56,6 +81,49 @@ func TestParseAuditChecksRecoveredOffset(t *testing.T) {
 		bad := `{"kind":"audit.recovered","file":"audit.log","offset":` + offset + `}` + "\n"
 		if _, err := ParseAudit([]byte(first+partial+bad), "audit.log"); err == nil {
 			t.Errorf("offset %s explained the torn record at %d", offset, len(first))
+		}
+	}
+}
+
+// The log's bookkeeping records are left out; the recovery record is kept.
+func TestParseAuditDropsBookkeeping(t *testing.T) {
+	t.Parallel()
+	var data []byte
+	for _, kind := range []string{audit.KindChain, audit.RequestAdmitted, audit.KindCheckpoint, audit.KindRecovered, audit.KindClosed} {
+		data = fmt.Appendf(data, "{\"kind\":%q}\n", kind)
+	}
+	events, err := ParseAudit(data, "audit.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || CountKind(events, audit.RequestAdmitted) != 1 || CountKind(events, audit.KindRecovered) != 1 {
+		t.Fatalf("events %v, want one %s and one %s", events, audit.RequestAdmitted, audit.KindRecovered)
+	}
+}
+
+// The rotated files come from the archive folder of the deployment's own
+// configuration file, whatever its name, or else from the default one.
+func TestRotatedAuditReadsTheConfiguredArchive(t *testing.T) {
+	t.Parallel()
+	for _, configured := range []bool{false, true} {
+		dir := t.TempDir()
+		e := &Env{T: t, AuditLog: filepath.Join(dir, "audit.log"), Config: filepath.Join(dir, "deployment.json")}
+		archive, settings := audit.DefaultArchive(e.AuditLog), map[string]any{}
+		if configured {
+			archive = filepath.Join(dir, "elsewhere")
+			settings["audit_archive"] = archive
+		}
+		if err := os.Mkdir(archive, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(archive, filepath.Base(securitylog.RotatedName(e.AuditLog, time.Now())))
+		for path, content := range map[string][]byte{want: []byte("{}\n"), e.Config: MustJSON(map[string]any{"gateway": settings})} {
+			if err := os.WriteFile(path, content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := e.RotatedAudit(); !slices.Equal(got, []string{want}) {
+			t.Errorf("archive configured %v: rotated files %v, want %s", configured, got, want)
 		}
 	}
 }

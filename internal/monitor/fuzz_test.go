@@ -61,7 +61,7 @@ func FuzzSearch(f *testing.F) {
 		if offset >= -1 {
 			start = &Cursor{File: "audit.log", First: first, Offset: offset}
 		}
-		result, err := Search(t.Context(), []string{filepath.Join(dir, "audit.log")}, start, query, 3, 1<<20)
+		result, err := searchPaths(t.Context(), []string{filepath.Join(dir, "audit.log")}, start, query, 3, 1<<20)
 		if err != nil {
 			var pathErr *os.PathError
 			readErr := errors.As(err, &pathErr) || errors.Is(err, io.ErrUnexpectedEOF)

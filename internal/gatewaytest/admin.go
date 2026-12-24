@@ -48,12 +48,12 @@ func (e *Env) AdminSend(method, path, body string, header ...string) (int, strin
 	} else {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	for i := 0; i+1 < len(header); i += 2 {
-		if header[i] == "Host" {
-			req.Host = header[i+1]
+	for _, pair := range Pairs(e.T, header) {
+		if pair[0] == "Host" {
+			req.Host = pair[1]
 			continue
 		}
-		req.Header.Set(header[i], header[i+1])
+		req.Header.Set(pair[0], pair[1])
 	}
 	// Five seconds beyond the gateway's write limit makes the server's own
 	// limit act before the client gives up.
@@ -210,7 +210,7 @@ func (e *Env) Health() string {
 func (e *Env) RunOperator(binary string, extraEnv []string, command string, args ...string) (string, int) {
 	e.T.Helper()
 	cmd := exec.Command(binary, append([]string{command, "--config", e.Config}, args...)...)
-	cmd.Env = append(os.Environ(), faultEnv()...)
+	cmd.Env = ChildEnv()
 	cmd.Env = append(cmd.Env, extraEnv...)
 	// Unbounded: the operator commands end by themselves, and the test's own
 	// timeout stops a hung one.

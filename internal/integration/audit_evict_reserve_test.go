@@ -33,7 +33,7 @@ func TestEvictionReserveRecoversFullDisk(t *testing.T) {
 	generalReserve := e.AuditLog + ".reserve"
 	evictReserve := e.AuditLog + ".evict.reserve"
 
-	stored := func() int { return len(gatewaytest.RotatedAudit(t, e.AuditLog)) }
+	stored := func() int { return len(e.RotatedAudit()) }
 	for range 300 {
 		if code, body := e.Get("/a/x"); code != http.StatusOK {
 			t.Fatalf("GET /a/x before fault: %d %s", code, body)
@@ -67,7 +67,7 @@ func TestEvictionReserveRecoversFullDisk(t *testing.T) {
 	// Stop kills the process: wait until the archiver has moved every rotated
 	// file, so its records no longer rotate the active file under the kill.
 	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "the archiver to finish", func() bool {
-		for _, f := range gatewaytest.RotatedAudit(t, e.AuditLog) {
+		for _, f := range e.RotatedAudit() {
 			if filepath.Dir(f) == dir {
 				return false
 			}

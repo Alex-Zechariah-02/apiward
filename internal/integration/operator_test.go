@@ -19,7 +19,6 @@ import (
 func TestNativeOperatorArguments(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
-	e.WriteNative(e.NativeSettings())
 	legacy := filepath.Join(e.Dir, "caddy.json")
 	if err := os.WriteFile(legacy, legacyCaddyFile(e), 0o600); err != nil {
 		t.Fatal(err)
@@ -135,7 +134,6 @@ func TestNativeOperatorOwnership(t *testing.T) {
 func TestOperatorRunVerifiesWithKeys(t *testing.T) {
 	t.Parallel()
 	installed := gatewaytest.NewEnv(t)
-	installed.WriteNative(installed.NativeSettings())
 	if err := os.Remove(filepath.Join(filepath.Dir(installed.Database), gatewaytest.IdentityFile)); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +159,7 @@ func verifyOperatorRun(t *testing.T, e *gatewaytest.Env) {
 	if err := os.WriteFile(set, []byte(keys), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	files := append(gatewaytest.RotatedAudit(t, e.AuditLog), e.AuditLog)
+	files := append(e.RotatedAudit(), e.AuditLog)
 	out, err := exec.Command(gatewaytest.Binaries.Plain, append([]string{"audit", "verify", "--jwks", set}, files...)...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("audit verify of the operator's run: %v\n%s", err, out)

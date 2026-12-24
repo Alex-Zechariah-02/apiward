@@ -29,7 +29,8 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 	rotatedNow := false
 	lost := a.lost.Load()
 	buffer := a.encode(a.encoded[:0], lost, batch)
-	if !a.needsNewline && a.size > 0 && a.size+int64(len(buffer)) > a.maxBytes {
+	// A rotation before the repair would close the file on its torn line.
+	if a.repair == nil && a.size > 0 && a.size+int64(len(buffer)) > a.maxBytes {
 		a.seq = mark
 		if err := a.makeRoom(); errors.Is(err, errFull) {
 			a.lost.Add(scope.refused(batch))
@@ -60,17 +61,7 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 			cp = a.checkpointFrom(e)
 		}
 	}
-	// The terminator belongs to the previous run, outside the new chain.
-	buffer, head := a.chain(buffer, a.head)
-	if a.needsNewline {
-		buffer = append([]byte{'\n'}, buffer...)
-	}
-	err := a.persist(buffer)
-	if err != nil && spaceError(err) && a.releaseReserve() {
-		err = a.persist(buffer)
-	}
-	if err != nil {
-		a.seq = mark
+	if err := a.extend(buffer, mark, a.releaseReserve); err != nil {
 		a.lost.Add(scope.refused(batch))
 		if spaceError(err) {
 			return a.enterNoSpace(err)
@@ -82,7 +73,27 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 	if cp != nil {
 		a.lastCheckpoint.Store(cp)
 	}
-	a.needsNewline = false
+	return nil
+}
+
+// extend chains and syncs buffer, whose records are numbered from mark, at the
+// end of the file. When the disk is full it writes once more if release frees
+// space; a failure takes the numbers back.
+func (a *AuditLog) extend(buffer []byte, mark uint64, release func() bool) error {
+	// The terminator belongs to the previous run, outside the new chain.
+	buffer, head := a.chain(buffer, a.head)
+	if a.repair != nil {
+		buffer = append([]byte{'\n'}, buffer...)
+	}
+	err := a.persist(buffer)
+	if err != nil && spaceError(err) && release() {
+		err = a.persist(buffer)
+	}
+	if err != nil {
+		a.seq = mark
+		return err
+	}
+	a.repair = nil
 	a.finishBatch(buffer, head)
 	return nil
 }

@@ -19,6 +19,13 @@ import (
 	"time"
 )
 
+// The control listener's paths.
+const (
+	ReceiptsPath = "/receipts"
+	StatePath    = "/state"
+	ResetPath    = "/reset"
+)
+
 const (
 	// maxBodyBytes: above every catalogue request body, so a larger one
 	// is a test fault answered 413.
@@ -34,9 +41,11 @@ const (
 	// ReadyLine is the readiness notification written once both listeners are bound.
 	ReadyLine = "fixture ready"
 
-	subjectHeader = "X-Gateway-Subject"
-	rolesHeader   = "X-Gateway-Roles"
-	serviceHeader = "X-Service"
+	// The gateway's header names, written out: the fixture imports none of its packages.
+	subjectHeader    = "X-Gateway-Subject"
+	rolesHeader      = "X-Gateway-Roles"
+	generationHeader = "X-Gateway-Generation"
+	serviceHeader    = "X-Service"
 )
 
 // Receipt is the fixture's own record of one request it received, written
@@ -143,19 +152,19 @@ func (s *Service) state() State {
 // must be served only on a listener that the gateway's clients cannot reach.
 func (s *Service) Control(secret []byte) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /receipts", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+ReceiptsPath, func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		receipts := append([]Receipt{}, s.receipts...)
 		s.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"service": s.name, "instance": s.instance, "receipts": receipts})
 	})
-	mux.HandleFunc("GET /state", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+StatePath, func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		state := s.state()
 		s.mu.Unlock()
 		writeJSON(w, http.StatusOK, state)
 	})
-	mux.HandleFunc("POST /reset", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+ResetPath, func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.data.reset()
 		s.receipts = nil

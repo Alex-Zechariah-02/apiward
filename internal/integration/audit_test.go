@@ -43,7 +43,7 @@ func auditRecords(e *gatewaytest.Env) []map[string]any {
 // listed file was gone by the time it was opened.
 func readAuditFiles(e *gatewaytest.Env) (records []map[string]any, moved bool) {
 	e.T.Helper()
-	files := append(gatewaytest.RotatedAudit(e.T, e.AuditLog), e.AuditLog)
+	files := append(e.RotatedAudit(), e.AuditLog)
 	for _, file := range files {
 		reader, err := audit.OpenRecords(file)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -158,7 +158,7 @@ func TestEventsCoverEveryDecisionClass(t *testing.T) {
 			}
 			reason = text
 		}
-		if ev["kind"] != "request.rejected" || ev["stage"] != tc.stage || reason != tc.reason || subject != tc.subject {
+		if ev["kind"] != audit.RequestRejected || ev["stage"] != tc.stage || reason != tc.reason || subject != tc.subject {
 			t.Errorf("%s: event %v", tc.name, ev)
 		}
 		if tc.stage != "ROUTE" && ev["generation"] != g {
@@ -210,15 +210,15 @@ func TestEventsCoverEveryDecisionClass(t *testing.T) {
 		t.Fatal("event identities repeat")
 	}
 	for kind := range kinds {
-		known := slices.Contains([]string{"request.admitted", "request.forwarded", "request.rejected", "controller.reconciled",
-			"transition.intent", "transition.published", "transition.rejected", "account.block", "admin.authenticated", "admin.read", "gateway.started", "gateway.key", "audit.reconciled", "request.outcome_unknown"}, kind)
+		known := slices.Contains([]string{audit.RequestAdmitted, audit.RequestForwarded, audit.RequestRejected, "controller.reconciled",
+			audit.TransitionIntent, "transition.published", audit.TransitionRejected, "account.block", "admin.authenticated", "admin.read", "gateway.started", "gateway.key", "audit.reconciled", audit.RequestUnknown}, kind)
 		if !known {
 			t.Errorf("unexpected event kind %s", kind)
 		}
 	}
-	intent := findTransition(events, "transition.intent", "tight")
+	intent := findTransition(events, audit.TransitionIntent, "tight")
 	done := findTransition(events, "transition.published", "tight")
-	failed := findTransition(events, "transition.rejected", "broken")
+	failed := findTransition(events, audit.TransitionRejected, "broken")
 	if intent == nil || done == nil || done["revision"] != float64(published.Revision) || done["generation"] != published.Generation ||
 		done["actor"] != gatewaytest.HarnessAdmin || failed == nil || failed["reason"] != "INVALID_VALUE" {
 		t.Fatalf("publication events: intent %v published %v rejected %v", intent, done, failed)
@@ -275,9 +275,9 @@ func TestBodiesAndHeaderValuesNeverRecorded(t *testing.T) {
 		}
 	}
 	events := e.EventsWhen(func(events []map[string]any) bool {
-		return gatewaytest.CountKind(events, "request.rejected") == 5 && gatewaytest.CountKind(events, "request.forwarded") == 1
+		return gatewaytest.CountKind(events, audit.RequestRejected) == 5 && gatewaytest.CountKind(events, audit.RequestForwarded) == 1
 	})
-	if gatewaytest.CountKind(events, "request.rejected") != 5 || gatewaytest.CountKind(events, "request.forwarded") != 1 {
+	if gatewaytest.CountKind(events, audit.RequestRejected) != 5 || gatewaytest.CountKind(events, audit.RequestForwarded) != 1 {
 		t.Fatalf("events %v", events)
 	}
 	raw, err := os.ReadFile(e.AuditLog)

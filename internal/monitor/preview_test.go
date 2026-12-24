@@ -47,9 +47,9 @@ func TestPreviewDecisionOrder(t *testing.T) {
 		if tc.want == compile.CodeNone {
 			decision = Allowed
 		}
-		got, code, _, known := PreviewDecision(g, event)
-		if !known || got != decision || code != tc.want.String() {
-			t.Errorf("%s: %s %q (known %v), want %s %q", tc.name, got, code, known, decision, tc.want)
+		got, code, _, gap := PreviewDecision(g, event)
+		if gap != GapNone || got != decision || code != tc.want.String() {
+			t.Errorf("%s: %s %q (gap %d), want %s %q", tc.name, got, code, gap, decision, tc.want)
 		}
 	}
 }

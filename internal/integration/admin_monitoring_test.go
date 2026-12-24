@@ -211,7 +211,7 @@ func TestHistoryEntryByIdempotencyKey(t *testing.T) {
 	if code, body, _ := e.As(admin, http.MethodDelete, fmt.Sprintf("/admin/candidates/%d", staged.Candidate.ID), "", "Idempotency-Key", "withdraw-lookup-01"); code != http.StatusOK {
 		t.Fatalf("withdrawal: %d %s", code, body)
 	}
-	rule := e.MustOverride(admin, gatewaytest.OperationContainment(e.ProtectedPolicy().Operations[0].ID, 600), gatewaytest.RevisionTag(confirmed.Revision), "override-lookup-01")
+	rule := e.MustOverride(admin, gatewaytest.OperationContainment("read-a", 600), gatewaytest.RevisionTag(confirmed.Revision), "override-lookup-01")
 	if code, _, body := revokeOverride(e, admin, rule.Override, "revoke-lookup-01"); code != http.StatusOK {
 		t.Fatalf("revocation: %d %s", code, body)
 	}

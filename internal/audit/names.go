@@ -42,6 +42,12 @@ func CheckName(active string) error {
 	return nil
 }
 
+// DefaultArchive is the archive folder of the log at active when none is
+// configured.
+func DefaultArchive(active string) string {
+	return filepath.Join(filepath.Dir(active), "archive")
+}
+
 // RotatedFiles lists the rotated files of the active file in its folder and
 // in archive ("" for none), oldest first. Copies of one file list once:
 // while a file is being compressed both copies exist in the log folder and

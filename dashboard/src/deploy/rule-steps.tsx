@@ -8,7 +8,6 @@ import { describedBy, Field } from '../shared/ui'
 export type Kind = 'permit-exception' | 'permit-containment' | 'rate-exception' | 'rate-containment' | 'operation-containment'
 
 export const defaultRuleSeconds = 300
-const defaultRateWindow = 60
 
 // The supported override actions. Nothing else can be expressed: no other
 // control, no free-form patch and no priority.
@@ -22,29 +21,28 @@ export const kinds: { id: Kind; label: string }[] = [
 
 interface PresetBase {
   label: string
-  detail: (window?: number) => string
   operation: string
   seconds: number
 }
 
 export type Preset =
-  | (PresetBase & { kind: 'operation-containment' })
-  | (PresetBase & { kind: 'permit-exception' | 'permit-containment'; role: string })
-  | (PresetBase & { kind: 'rate-exception' | 'rate-containment'; count: number })
+  | (PresetBase & { kind: 'operation-containment'; detail: string })
+  | (PresetBase & { kind: 'permit-exception' | 'permit-containment'; role: string; detail: string })
+  | (PresetBase & { kind: 'rate-exception' | 'rate-containment'; count: number; detail: (window: number) => string })
 
 // Incident quick actions for the operations of the Fetch baseline policy.
 // Each is shown only when its operation (and role) is in the policy.
 const presets: Preset[] = [
   {
     label: 'Freeze Ordering',
-    detail: () => 'No new orders from anyone for 10 minutes',
+    detail: 'No new orders from anyone for 10 minutes',
     kind: 'operation-containment',
     operation: 'orders.create',
     seconds: 600,
   },
   {
     label: 'Slow Down Sign-In Attempts',
-    detail: (window) => `3 attempts per address every ${window ?? defaultRateWindow} s, for 15 minutes`,
+    detail: (window) => `3 attempts per address every ${window} s, for 15 minutes`,
     kind: 'rate-containment',
     operation: 'accounts.login',
     count: 3,
@@ -52,7 +50,7 @@ const presets: Preset[] = [
   },
   {
     label: 'Raise the Order Limit',
-    detail: (window) => `20 orders per customer every ${window ?? defaultRateWindow} s, for 30 minutes`,
+    detail: (window) => `20 orders per customer every ${window} s, for 30 minutes`,
     kind: 'rate-exception',
     operation: 'orders.create',
     count: 20,
@@ -60,7 +58,7 @@ const presets: Preset[] = [
   },
   {
     label: 'Stop Riders Taking Jobs',
-    detail: () => 'Riders cannot open the job board for 10 minutes',
+    detail: 'Riders cannot open the job board for 10 minutes',
     kind: 'permit-containment',
     operation: 'orders.jobs',
     role: 'RIDER',
@@ -99,21 +97,21 @@ export function RuleAction(props: {
   applyPreset: (preset: Preset) => void
 }) {
   const { id, kind, edit, setKind, applyPreset } = props
-  const available = presets.filter((p) => {
-    const hasOp = props.policy.operations.some((op) => op.id === p.operation && (p.kind.startsWith('rate') ? op.rate : true))
-    if (!hasOp) return false
-    return 'role' in p ? props.policy.roles.some((r) => r.id === p.role) : true
+  const available = presets.flatMap((preset): { preset: Preset; detail: string }[] => {
+    const target = props.policy.operations.find((op) => op.id === preset.operation)
+    if (!target) return []
+    if ('count' in preset) return target.rate ? [{ preset, detail: preset.detail(target.rate.window_seconds) }] : []
+    if ('role' in preset && !props.policy.roles.some((r) => r.id === preset.role)) return []
+    return [{ preset, detail: preset.detail }]
   })
   return (
     <>
       {available.length ? (
         <div className="quick-actions" role="group" aria-label="Quick Rules">
-          {available.map((preset) => (
+          {available.map(({ preset, detail }) => (
             <button key={preset.label} type="button" className="quick-action" onClick={() => applyPreset(preset)}>
               <span className="quick-action-name">{preset.label}</span>
-              <span className="quick-action-detail">
-                {preset.detail(props.policy.operations.find((op) => op.id === preset.operation)?.rate?.window_seconds)}
-              </span>
+              <span className="quick-action-detail">{detail}</span>
             </button>
           ))}
         </div>

@@ -13,7 +13,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
@@ -59,11 +58,12 @@ const (
 	gapRate     = "rate"
 	gapBody     = "body"
 	gapIdentity = "unobserved_identity"
+	gapRequest  = "unrecorded_request"
 )
 
 // unpreviewed is every gap name, in the order the answer reports them.
 func unpreviewed() []string {
-	return []string{gapRate, gapBody, gapIdentity}
+	return []string{gapRate, gapBody, gapIdentity, gapRequest}
 }
 
 func (s *Server) handleImpact(w http.ResponseWriter, r *http.Request, who caller) {
@@ -89,12 +89,16 @@ func (s *Server) handleImpact(w http.ResponseWriter, r *http.Request, who caller
 	}
 	events := s.observations.Snapshot()
 	groups := map[string]flip{}
-	unknown := 0
+	unidentified, unrecorded := 0, 0
 	for _, event := range events {
-		old, _, oldOperation, oldKnown := monitor.PreviewDecision(before, event)
-		current, code, operation, currentKnown := monitor.PreviewDecision(after, event)
-		if !oldKnown || !currentKnown {
-			unknown++
+		old, _, oldOperation, oldGap := monitor.PreviewDecision(before, event)
+		current, code, operation, currentGap := monitor.PreviewDecision(after, event)
+		if oldGap == monitor.GapRequest || currentGap == monitor.GapRequest {
+			unrecorded++
+			continue
+		}
+		if oldGap == monitor.GapIdentity || currentGap == monitor.GapIdentity {
+			unidentified++
 			continue
 		}
 		if old == current {
@@ -130,14 +134,18 @@ func (s *Server) handleImpact(w http.ResponseWriter, r *http.Request, who caller
 		Requests        int       `json:"requests"`
 		Previewed       int       `json:"previewed"`
 		IdentityUnknown int       `json:"identity_unknown"`
+		RequestUnknown  int       `json:"request_unknown"`
 	}
 	notPreviewed := []string{gapRate, gapBody}
-	if unknown > 0 {
+	if unidentified > 0 {
 		notPreviewed = append(notPreviewed, gapIdentity)
 	}
-	pipeline.WriteJSON(w, http.StatusOK, struct {
+	if unrecorded > 0 {
+		notPreviewed = append(notPreviewed, gapRequest)
+	}
+	WriteJSON(w, http.StatusOK, struct {
 		Window       window   `json:"window"`
 		Flips        []flip   `json:"flips"`
 		NotPreviewed []string `json:"not_previewed"`
-	}{window{from, now, len(events), len(events) - unknown, unknown}, flips, notPreviewed})
+	}{window{from, now, len(events), len(events) - unidentified - unrecorded, unidentified, unrecorded}, flips, notPreviewed})
 }

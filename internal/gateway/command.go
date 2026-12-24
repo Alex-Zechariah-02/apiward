@@ -12,13 +12,15 @@ import (
 	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/admin"
-	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/once"
 	"github.com/Alex-Zechariah-02/apiward/internal/openapi"
 	"github.com/Alex-Zechariah-02/apiward/internal/operator"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/module"
 )
+
+// VerifyUsage is the synopsis of the audit verify command.
+const VerifyUsage = "apiward audit verify --jwks <key set file> <audit file>... (oldest first; rotated files sort by name)"
 
 // nativeUsage is the usage text: the gateway's own commands, then the
 // operator, policy and audit commands as their packages describe them.
@@ -32,7 +34,7 @@ func nativeUsage() string {
 	for _, c := range operator.Commands() {
 		lines = append(lines, c.Usage())
 	}
-	lines = append(lines, openapi.ImportUsage, openapi.ExportUsage, openapi.ValidateUsage, audit.VerifyUsage)
+	lines = append(lines, openapi.ImportUsage, openapi.ExportUsage, openapi.ValidateUsage, VerifyUsage)
 	return strings.Join(lines, "\n  ")
 }
 

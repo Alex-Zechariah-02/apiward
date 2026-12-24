@@ -1,6 +1,7 @@
 // The harness readers never hand a test a body cut short: the data-plane and
 // fixture readers fail the test, and the admin and raw-exchange readers,
-// which report a transport failure as status 0, report it so. Each case runs
+// which report a transport failure as status 0, report it so. The senders
+// refuse a header name without a value and an unknown framing. Each case runs
 // in a child test process, since a reader that fails the test ends it.
 
 package gatewaytest
@@ -13,6 +14,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	fixture "github.com/Alex-Zechariah-02/apiward/internal/testfixture"
 )
 
 const cutCase = "GATEWAYTEST_CUT_BODY"
@@ -53,7 +56,7 @@ func cutChild(t *testing.T, name string) {
 	case "raw":
 		e.RawResponse("GET / HTTP/1.1\r\nHost: gateway\r\n\r\n")
 	case "fixture":
-		(&FixtureProcess{T: t, Name: "cut", Control: addr}).Call(http.MethodGet, "/receipts", "")
+		(&FixtureProcess{T: t, Name: "cut", Control: addr}).Call(http.MethodGet, fixture.ReceiptsPath, "")
 	case "fixture-request":
 		(&FixtureProcess{T: t, Name: "cut", Control: addr}).Call(http.MethodGet, "/%zz", "")
 	case "admin":
@@ -64,6 +67,19 @@ func cutChild(t *testing.T, name string) {
 		if code, body := e.RawExchange("GET / HTTP/1.1\r\nHost: gateway\r\n\r\n", false); code != 0 {
 			t.Fatalf("a cut raw body answered %d %q", code, body)
 		}
+	case "raw-head":
+		// The answer to HEAD ends at its head, whatever length it declares.
+		if code, body := e.RawExchange("HEAD / HTTP/1.1\r\nHost: gateway\r\n\r\n", false); code != http.StatusOK || body != "" {
+			t.Fatalf("HEAD answered %d %q", code, body)
+		}
+	case "exchange-header":
+		e.Get("/", "Authorization")
+	case "admin-header":
+		e.AdminSend(http.MethodGet, "/admin/status", "", "Origin")
+	case "body-header":
+		e.SendBody("declared", "/", "{}", "Authorization")
+	case "framing":
+		e.SendBody("Declared", "/", "{}")
 	}
 }
 
@@ -72,24 +88,23 @@ func TestReadersRefuseACutBody(t *testing.T) {
 		cutChild(t, name)
 		return
 	}
-	for _, tc := range []struct {
-		name  string
-		fails bool
-	}{{"exchange", true}, {"raw", true}, {"fixture", true}, {"fixture-request", true}, {"admin", false}, {"raw-exchange", false}} {
+	const cut, unpaired = "unexpected EOF", "not name/value pairs"
+	// want is what the child's failure names; empty when the child passes.
+	for _, tc := range []struct{ name, want string }{
+		{"exchange", cut}, {"raw", cut}, {"fixture", cut}, {"fixture-request", "invalid URL escape"},
+		{"admin", ""}, {"raw-exchange", ""}, {"raw-head", ""},
+		{"exchange-header", unpaired}, {"admin-header", unpaired}, {"body-header", unpaired}, {"framing", `"Declared"`},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			child := exec.Command(os.Args[0], "-test.run=^TestReadersRefuseACutBody$", "-test.count=1")
 			child.Env = append(os.Environ(), cutCase+"="+tc.name)
 			out, err := child.CombinedOutput()
-			if failed := err != nil; failed != tc.fails {
-				t.Fatalf("child failed %v, want %v:\n%s", failed, tc.fails, out)
+			if failed := err != nil; failed != (tc.want != "") {
+				t.Fatalf("child failed %v, want %v:\n%s", failed, tc.want != "", out)
 			}
-			want := "unexpected EOF"
-			if tc.name == "fixture-request" {
-				want = "invalid URL escape"
-			}
-			if tc.fails && (!strings.Contains(string(out), want) || strings.Contains(string(out), "panic:")) {
-				t.Fatalf("child failed without naming %q:\n%s", want, out)
+			if tc.want != "" && (!strings.Contains(string(out), tc.want) || strings.Contains(string(out), "panic:")) {
+				t.Fatalf("child failed without naming %q:\n%s", tc.want, out)
 			}
 		})
 	}

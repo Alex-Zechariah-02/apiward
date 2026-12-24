@@ -6,7 +6,6 @@ package testfixture
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -109,7 +108,7 @@ func TestScenariosInProcess(t *testing.T) {
 			t.Errorf("%s: state changed %v, want %v", sc.Name, changed, sc.ChangesState)
 		case receipt.Effect != sc.Effect:
 			t.Errorf("%s: effect %q, want %q", sc.Name, receipt.Effect, sc.Effect)
-		case len(sc.Response) > 0 && !sameJSON(t, rec.Body.Bytes(), sc.Response):
+		case len(sc.Response) > 0 && !sc.Matches(rec.Body.Bytes()):
 			t.Errorf("%s: response %s, want %s", sc.Name, rec.Body, sc.Response)
 		case rec.Header().Get("X-Service") != s.name:
 			t.Errorf("%s: served by %q", sc.Name, rec.Header().Get("X-Service"))
@@ -128,6 +127,7 @@ func TestOrderOwnership(t *testing.T) {
 		{"owner reads own order", http.MethodGet, "/orders/ORD-1001", "", "cust-001", "CUSTOMER", http.StatusOK},
 		{"customer reads another's order", http.MethodGet, "/orders/ORD-1002", "", "cust-001", "CUSTOMER", http.StatusNotFound},
 		{"staff reads any order", http.MethodGet, "/orders/ORD-1002", "", "staff-01", "STAFF", http.StatusOK},
+		{"manager reads any order", http.MethodGet, "/orders/ORD-1002", "", "lead-01", "MANAGER", http.StatusOK},
 		{"role name inside another role", http.MethodGet, "/orders/ORD-1002", "", "cust-001", "CUSTOMER,NOTSTAFF", http.StatusNotFound},
 		{"no identity creates an order", http.MethodPost, "/orders", `{"customer":"cust-001","item":"ITM-001","quantity":1}`, "", "", http.StatusForbidden},
 		{"customer creates for another", http.MethodPost, "/orders", `{"customer":"cust-002","item":"ITM-001","quantity":1}`, "cust-001", "CUSTOMER", http.StatusForbidden},
@@ -165,7 +165,7 @@ func TestControlRequiresSecret(t *testing.T) {
 	}
 	client := &http.Client{Timeout: 10 * time.Second}
 	for i, token := range []string{"", "wrong", string(secret) + "x"} {
-		req, err := http.NewRequest(http.MethodPost, control.URL+"/reset", nil)
+		req, err := http.NewRequest(http.MethodPost, control.URL+ResetPath, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -188,7 +188,7 @@ func TestControlRequiresSecret(t *testing.T) {
 		t.Fatal("an unauthenticated reset cleared the receipts")
 	}
 
-	req, err := http.NewRequest(http.MethodPost, control.URL+"/reset", nil)
+	req, err := http.NewRequest(http.MethodPost, control.URL+ResetPath, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,25 +227,20 @@ func TestMatchPattern(t *testing.T) {
 	}
 }
 
-func sameJSON(t *testing.T, got, want []byte) bool {
-	t.Helper()
-	var a, b any
-	gotDecoder := json.NewDecoder(bytes.NewReader(got))
-	gotDecoder.UseNumber()
-	wantDecoder := json.NewDecoder(bytes.NewReader(want))
-	wantDecoder.UseNumber()
-	if gotDecoder.Decode(&a) != nil || wantDecoder.Decode(&b) != nil {
-		return false
+func TestScenarioMatches(t *testing.T) {
+	t.Parallel()
+	sc := Scenario{Response: []byte(`{"n":9007199254740993,"s":"x"}`)}
+	for body, want := range map[string]bool{
+		`{ "s":"x", "n":9007199254740993 }`:     true,
+		`{"n":9007199254740992,"s":"x"}`:        false, // equal as float64
+		`{"n":9007199254740993,"s":"x"} {}`:     false,
+		`{"n":9007199254740993,"s":"x"}garbage`: false,
+		`{"n":9007199254740993`:                 false,
+	} {
+		if got := sc.Matches([]byte(body)); got != want {
+			t.Errorf("Matches(%s) = %v, want %v", body, got, want)
+		}
 	}
-	x, err := json.Marshal(a)
-	if err != nil {
-		return false
-	}
-	y, err := json.Marshal(b)
-	if err != nil {
-		return false
-	}
-	return bytes.Equal(x, y)
 }
 
 // service returns a fresh fixture, failing the test if it cannot be built.

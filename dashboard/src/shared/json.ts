@@ -3,6 +3,8 @@
 // document read with it alone could be saved differently from what was
 // reviewed. The gateway refuses repeated members; this check says so first.
 
+import { maxNesting } from './contract'
+
 // container is one open object (keys holds its member names) or array (keys
 // null); keyNext says the next string in an object is a member name.
 interface Container {
@@ -10,29 +12,31 @@ interface Container {
   keyNext: boolean
 }
 
-// Found is the first problem a scan finds: a repeated member name or a number
-// that JSON.parse rounds.
+// Found is the first problem a scan finds: a repeated member name, a number
+// that JSON.parse rounds, or nesting no policy may have.
 interface Found {
-  kind: 'repeated' | 'inexact'
+  kind: 'repeated' | 'inexact' | 'deep'
   value: string
 }
 
-// scan finds the first repeated member (when members is set) or inexact
-// number in text, which must already be valid JSON.
-function scan(text: string, members: boolean): Found | undefined {
+// scan finds the first inexact number in text, which must already be valid
+// JSON and, when typed is set, the first repeated member or too deep a value.
+function scan(text: string, typed: boolean): Found | undefined {
   const open: Container[] = []
   for (let i = 0; i < text.length; i++) {
     const c = text[i]
     const top = open.at(-1)
     if (c === '{' || c === '[') {
       open.push({ keys: c === '{' ? new Set() : null, keyNext: c === '{' })
+      // Refused before anything walks the value: code that follows its nesting would overflow the stack.
+      if (typed && open.length > maxNesting) return { kind: 'deep', value: '' }
     } else if (c === '}' || c === ']') {
       open.pop()
     } else if (c === ',' && top) {
       top.keyNext = top.keys !== null
     } else if (c === '"') {
       const end = stringEnd(text, i)
-      if (members && top?.keys && top.keyNext) {
+      if (typed && top?.keys && top.keyNext) {
         const name = JSON.parse(text.slice(i, end + 1)) as string
         if (top.keys.has(name)) return { kind: 'repeated', value: name }
         top.keys.add(name)
@@ -48,11 +52,12 @@ function scan(text: string, members: boolean): Found | undefined {
   return undefined
 }
 
-// jsonProblem names the first repeated member or inexact integer in text,
+// jsonProblem names the first repeated member, inexact number or too deep nesting in text,
 // which must already be valid JSON, or returns undefined.
 export function jsonProblem(text: string): string | undefined {
   const found = scan(text, true)
   if (!found) return undefined
+  if (found.kind === 'deep') return `The JSON is nested more than ${maxNesting} levels deep, more than any policy may be.`
   return found.kind === 'repeated'
     ? `The member "${found.value}" is repeated in one object; keep only one.`
     : `The number ${found.value} cannot be kept exactly in JSON here.`

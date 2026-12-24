@@ -18,11 +18,12 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
+	"github.com/Alex-Zechariah-02/apiward/internal/gateway"
 	"github.com/Alex-Zechariah-02/apiward/internal/once"
 	"github.com/go-jose/go-jose/v4"
 )
 
-const auditUsage = "usage: " + audit.VerifyUsage
+const auditUsage = "usage: " + gateway.VerifyUsage
 
 // maxKeySet bounds the key set file; a published set holds a few keys.
 const maxKeySet = 1 << 20

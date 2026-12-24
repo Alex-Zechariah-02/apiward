@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
@@ -63,9 +64,9 @@ func TestFetchAcceptsEachAssertionSize(t *testing.T) {
 	}
 	ref := response.Header.Get("X-Request-Id")
 	events := s.e.EventsWhen(func(events []map[string]any) bool {
-		return gatewaytest.FindEvent(events, "request.rejected", ref) != nil
+		return gatewaytest.FindEvent(events, audit.RequestRejected, ref) != nil
 	})
-	rejected := gatewaytest.FindEvent(events, "request.rejected", ref)
+	rejected := gatewaytest.FindEvent(events, audit.RequestRejected, ref)
 	if rejected == nil || rejected["reason"] != "assertion_too_large" || rejected["stage"] != "BIND" {
 		t.Fatalf("n=%d refusal record %v", low+1, rejected)
 	}

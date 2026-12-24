@@ -4,6 +4,7 @@ import { useId, useState } from 'react'
 import type { Operation } from '../../shared/api'
 import { grantAccess, setRate } from './edits'
 import { differences } from '../../shared/diff'
+import { keyText, usualKey } from '../../shared/rate'
 import { Wizard } from '../../shared/dialogs'
 import { EndpointWizard } from './endpoint'
 import { ConnectWizard } from './connect'
@@ -30,8 +31,7 @@ function endpointLabel(operation: Operation): string {
 
 function rateText(operation: Operation | undefined): string {
   if (!operation?.rate) return 'no rate limit'
-  const per = operation.rate.key === 'client_address' ? 'client address' : 'account'
-  return `${operation.rate.count} requests per ${operation.rate.window_seconds} s per ${per}`
+  return `${operation.rate.count} requests per ${operation.rate.window_seconds} s per ${keyText(operation.rate.key)}`
 }
 
 function AccessWizard({ policy, apply, close }: WizardProps) {
@@ -113,7 +113,7 @@ function RateWizard({ policy, api, apply, close }: WizardProps) {
   const span = wholeNumber(seconds)
   const next = requests && span ? setRate(policy, endpoint, requests, span) : policy
   const unchanged = differences(policy, next).length === 0
-  const per = operation?.rate?.key === 'client_address' || operation?.auth === 'none' ? 'client address' : 'account'
+  const per = keyText(operation?.rate?.key ?? usualKey(operation?.auth))
   return (
     <Wizard
       title="Change a Rate Limit"

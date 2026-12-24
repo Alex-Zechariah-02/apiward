@@ -2,7 +2,9 @@
 
 import { useEffect, useEffectEvent, useId, useState } from 'react'
 import { upstreamAddress, type Policy } from '../../shared/api'
-import { capital, copy, deleteReason, findBox, kindNames, patchApi, patchOperation, rename, sections, splitKey, type BoxKey } from './model'
+import { deleteReason, findBox, kindNames, patchApi, patchOperation, rename, sections, splitKey, type BoxKey } from './model'
+import type { Stage } from '../../shared/checks'
+import { capital } from '../../shared/rules'
 import { Field, describedBy } from '../../shared/ui'
 import { checks, OperationFields } from './fields'
 import { ApiFields } from './api-fields'
@@ -33,7 +35,7 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
   const [asked, setAsked] = useState<string | null>(null)
   // section is the check last chosen in the endpoint's check list; its
   // control takes the focus.
-  const [section, setSection] = useState<string>()
+  const [section, setSection] = useState<Stage>()
   // The typed ID is applied only while it names no other object of its kind:
   // renaming onto an existing ID would merge the two objects' references.
   const [idText, setIdText] = useState(id)
@@ -51,7 +53,7 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
   }, [selection])
   useEffect(() => {
     if (!section) return
-    const field = section === 'Route' ? 'target' : section === 'Forward' ? 'api' : section
+    const field = section === 'route' ? 'target' : section === 'forward' ? 'api' : section
     const target = document.getElementById(`${prefix}-${field}`)
     const control = target?.matches('input,select,textarea,button')
       ? target
@@ -72,7 +74,7 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
   }
 
   function togglePermit(role: string, operationId: string, checked: boolean) {
-    const next = copy(policy)
+    const next = structuredClone(policy)
     next.permits = next.permits.filter((permit) => permit.role !== role || permit.operation !== operationId)
     if (checked) next.permits.push({ role, operation: operationId })
     onChange(next)
@@ -119,12 +121,12 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
       {operation ? (
         <ol className="designer-checks" aria-label={`Checks for ${operation.id}, in the gateway's order`}>
           {checks(policy, operation).map((check, index) => (
-            <li key={check.name}>
+            <li key={check.id}>
               <button
                 type="button"
                 className={`designer-check${check.tone ? ` tone-${check.tone}` : ' is-none'}`}
-                aria-pressed={section === check.name}
-                onClick={() => setSection(check.name)}
+                aria-pressed={section === check.id}
+                onClick={() => setSection(check.id)}
               >
                 <span className="designer-check-step" aria-hidden="true">
                   {index + 1}
@@ -205,7 +207,7 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
         ) : null}
       </div>
       {kind === 'role' ? (
-        <fieldset className="designer-permit-list" id={fieldId('Role')}>
+        <fieldset className="designer-permit-list" id={fieldId('permit')}>
           <legend>
             Permissions{' '}
             <span className="muted">
@@ -239,7 +241,7 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
         </fieldset>
       ) : null}
       {operation ? (
-        <fieldset className="designer-permit-list" id={fieldId('Role')}>
+        <fieldset className="designer-permit-list" id={fieldId('permit')}>
           <legend>Permissions</legend>
           {operation.auth === 'none' ? (
             <p className="hint">Public endpoints do not use role permissions.</p>

@@ -89,7 +89,7 @@ func TestNativeDemoCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	for round := range 2 {
-		launcher, input, exited, output := gatewaytest.StartDemo(t, dir, web)
+		launcher, input, exited, output := gatewaytest.StartDemo(t, dir, web, gatewaytest.Binaries.Plain)
 		listeners := demoListeners(t, launcher, output, hosts)
 		if !strings.Contains(output.String(), "protected admission: bootstrap_locked") {
 			t.Fatalf("listener startup mistaken for admission readiness: %s", output)
@@ -129,7 +129,7 @@ func TestNativeDemoCommands(t *testing.T) {
 		}
 	}
 	// A gateway crash must stop the launcher and its remaining service children.
-	launcher, input, exited, runOutput := gatewaytest.StartDemo(t, dir, web)
+	launcher, input, exited, runOutput := gatewaytest.StartDemo(t, dir, web, gatewaytest.Binaries.Plain)
 	listeners := demoListeners(t, launcher, runOutput, hosts)
 	for line := range strings.Lines(runOutput.String()) {
 		fields := strings.Fields(line)

@@ -69,24 +69,28 @@ const (
 	RequestForwarded    = "request.forwarded"
 	RequestRejected     = "request.rejected"
 	RequestUnknown      = "request.outcome_unknown"
+	RequestPreflight    = "request.preflight"
 	KindChain           = "audit.chain"
 	KindCheckpoint      = "audit.checkpoint"
 	KindRotated         = "audit.rotated"
 	KindRecovered       = "audit.recovered"
 	KindEvicted         = "audit.evicted"
 	KindArchived        = "audit.archived"
+	KindClosed          = "audit.closed" // the last record of a log stopped cleanly
 )
 
 // Request decisions a record holds that more than one package writes or
 // reads: forwarded, a gateway failure, an upstream with no complete answer,
-// a CORS preflight the gateway answered, and an admission reconciled after
-// an unclean stop.
+// a CORS preflight the gateway answered, an admission reconciled after an
+// unclean stop, a refused request and a refused preflight.
 const (
 	DecisionForwarded = "forwarded"
 	DecisionFailed    = "failed"
 	DecisionUpstream  = "upstream_failure"
 	DecisionAllowed   = "allowed"
 	DecisionUnknown   = "unknown"
+	DecisionReject    = "reject"
+	DecisionRefused   = "refused"
 )
 
 // Event is one security record. Client-controlled strings are bounded and
@@ -150,7 +154,7 @@ type Event struct {
 	Reason    string    `json:"reason,omitempty"`
 	Lost      uint64    `json:"lost,omitempty"`
 	File      string    `json:"file,omitempty"`   // audit file named by audit.* events
-	Offset    int64     `json:"offset,omitempty"` // start of an incomplete record
+	Offset    int64     `json:"offset,omitempty"` // audit.recovered: start of a torn record, or end of a replaced file's synced ones
 	// An evicted file's size, SHA-256 and the times of its first and last
 	// records; an ingress summary's interval and counts per reason and per
 	// client address.

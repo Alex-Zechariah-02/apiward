@@ -55,7 +55,7 @@ func TestRotatedFilesPrefersLiveArchiveDuplicates(t *testing.T) {
 			}
 
 			log := OpenAudit(path, Settings{MaxBytes: DefaultAuditBytes, MaxFiles: len(copies) + 1, Append: true})
-			r := newArchiver(log, Settings{Storage: Storage{Archive: archive, Plain: mode == "plain"}})
+			r := newArchiver(log, Storage{Archive: archive, Plain: mode == "plain"})
 			t.Cleanup(r.cancel)
 			r.pass()
 			if err := log.Close(context.Background()); err != nil {
@@ -90,7 +90,8 @@ func TestStartupTornRecordWaitsForDurableRecovery(t *testing.T) {
 	if err := os.WriteFile(path, seed, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a := &AuditLog{path: path, opener: os.OpenFile, maxBytes: DefaultAuditBytes, maxFiles: DefaultAuditFiles, replaced: time.Now().Add(time.Minute)}
+	a := newLog(path, Settings{MaxBytes: DefaultAuditBytes, MaxFiles: DefaultAuditFiles, Append: true})
+	a.replaced = time.Now().Add(time.Minute)
 	offset, err := a.open()
 	if err != nil || offset != 0 {
 		t.Fatalf("torn record offset %d: %v", offset, err)
@@ -146,7 +147,7 @@ func TestStartupReconcilesAcrossRotatedFiles(t *testing.T) {
 			recent := securitylog.RotatedName(path, now.Add(-time.Second))
 			prior := Event{Kind: RequestAdmitted, RequestID: "prior", Time: now.Add(-time.Second)}
 			if mode == "closed-predecessor" {
-				seedEvents(t, old, prior, Event{Kind: closedKind, Time: prior.Time})
+				seedEvents(t, old, prior, Event{Kind: KindClosed, Time: prior.Time})
 			} else {
 				if mode == "cutoff" {
 					prior.Time = now.Add(-2 * time.Minute)
@@ -158,7 +159,7 @@ func TestStartupReconcilesAcrossRotatedFiles(t *testing.T) {
 				Event{Kind: RequestAdmitted, RequestID: "resolved", Time: now},
 			}
 			if mode == "closed-newest" {
-				events = append(events, Event{Kind: closedKind, Time: now})
+				events = append(events, Event{Kind: KindClosed, Time: now})
 			}
 			seedEvents(t, recent, events...)
 			if mode == "packed" {
@@ -254,16 +255,17 @@ func TestStartupRestoresRotationMarker(t *testing.T) {
 	}
 }
 
+// seedEvents writes events as the writer encodes them, without its chain.
 func seedEvents(t *testing.T, path string, events ...Event) {
 	t.Helper()
-	var data bytes.Buffer
-	encoder := json.NewEncoder(&data)
+	var data []byte
 	for _, event := range events {
-		if err := encoder.Encode(event); err != nil {
-			t.Fatal(err)
+		if event.Schema == 0 {
+			event.Schema = EventSchema
 		}
+		data = append(appendRecord(data, &event), '\n')
 	}
-	if err := os.WriteFile(path, data.Bytes(), 0o600); err != nil {
+	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

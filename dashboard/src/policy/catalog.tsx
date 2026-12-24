@@ -4,6 +4,7 @@ import { useContext, useState } from 'react'
 import { upstreamAddress, type Policy } from '../shared/api'
 import { decodeRevision } from '../shared/decode'
 import { addressRule, corsRule, forwardRule, whenRule } from '../shared/rules'
+import { keyText, usualKey } from '../shared/rate'
 import { useResource } from '../shared/hooks'
 import { useLive, useLivePoll } from '../shared/live'
 import { useGatewayState } from '../shared/context'
@@ -23,8 +24,7 @@ function limitShort(o: Policy['operations'][number]): string {
   if (!o.rate) return 'None'
   const seconds = o.rate.window_seconds
   const span = seconds === 1 ? 's' : seconds === 60 ? 'min' : seconds === 3600 ? 'h' : `${seconds} s`
-  const usual = o.auth === 'none' ? 'client_address' : 'subject'
-  const unusual = o.rate.key !== usual ? (o.rate.key === 'client_address' ? ' per address' : ' per account') : ''
+  const unusual = o.rate.key !== usualKey(o.auth) ? ` per ${keyText(o.rate.key)}` : ''
   return `${o.rate.count}/${span}${unusual}`
 }
 

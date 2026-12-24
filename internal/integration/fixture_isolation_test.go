@@ -15,6 +15,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/testfixture"
 )
 
 // Requests the gateway rejects leave no receipt at any
@@ -120,10 +121,10 @@ func TestFixtureControlIsPrivileged(t *testing.T) {
 	changed := orders.State().SHA256
 
 	for i, secret := range []string{"", "wrong", fixtures["inventory"].Secret} {
-		if code, _ := orders.Call(http.MethodPost, "/reset", secret); code != http.StatusUnauthorized {
+		if code, _ := orders.Call(http.MethodPost, testfixture.ResetPath, secret); code != http.StatusUnauthorized {
 			t.Fatalf("reset with secret %d: %d", i, code)
 		}
-		if code, _ := orders.Call(http.MethodGet, "/receipts", secret); code != http.StatusUnauthorized {
+		if code, _ := orders.Call(http.MethodGet, testfixture.ReceiptsPath, secret); code != http.StatusUnauthorized {
 			t.Fatalf("receipts with secret %d: %d", i, code)
 		}
 	}
@@ -133,7 +134,7 @@ func TestFixtureControlIsPrivileged(t *testing.T) {
 
 	// The control paths do not exist on the data plane, and the API listener
 	// does not serve them either.
-	for _, path := range []string{"/reset", "/receipts", "/state"} {
+	for _, path := range []string{testfixture.ResetPath, testfixture.ReceiptsPath, testfixture.StatePath} {
 		if code, _ := e.Request(http.MethodPost, path, "", ""); code != http.StatusNotFound {
 			t.Errorf("POST %s through the gateway: %d, want 404", path, code)
 		}

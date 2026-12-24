@@ -136,7 +136,7 @@ func (s *DB) CommitControl(ctx context.Context, t TransitionRecord, body json.Ra
 			return err
 		}
 	}
-	fault.CrashPoint("commit-partway")
+	fault.CrashPoint(fault.CommitPartway)
 	if err := insertCommitted(ctx, tx, t, now); err != nil {
 		return err
 	}

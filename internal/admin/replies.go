@@ -1,17 +1,35 @@
-// Admin API error answers: refusals, failures of the gateway's own parts and
+// Admin API answers: JSON values, refusals, failures of the gateway's own parts and
 // bare error codes.
 
 package admin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
+
+// WriteJSON answers with value as JSON that no cache keeps. A value that
+// cannot be encoded panics before any status is written, so the handler's
+// recovery answers it; a body that could not be written in full aborts the
+// connection, so a client never reads a cut-off body as a complete answer.
+func WriteJSON(w http.ResponseWriter, status int, value any) {
+	body, err := json.Marshal(value)
+	if err != nil {
+		panic(fmt.Errorf("encoding a JSON answer: %w", err))
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if _, err := w.Write(append(body, '\n')); err != nil {
+		panic(http.ErrAbortHandler)
+	}
+}
 
 // refuse answers a refused admin request and records why. Only the error code
 // reaches the client.
@@ -31,7 +49,7 @@ func (s *Server) refuseField(w http.ResponseWriter, r *http.Request, status int,
 
 // invalidField answers a bad request field with the reason its value failed.
 func invalidField(w http.ResponseWriter, field, reason string) {
-	pipeline.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "field": field, "reason": reason})
+	WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "field": field, "reason": reason})
 }
 
 // fail answers 503 when a part of the gateway failed rather than the request
@@ -58,5 +76,5 @@ func adminError(w http.ResponseWriter, status int, code, field string) {
 	if field != "" {
 		body["field"] = field
 	}
-	pipeline.WriteJSON(w, status, body)
+	WriteJSON(w, status, body)
 }

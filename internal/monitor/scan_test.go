@@ -169,20 +169,20 @@ func TestFirstRecordRefusesADamagedFirstLine(t *testing.T) {
 func TestSearchSkipsAPackedFileThatIsGone(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	active, gone, older := filepath.Join(dir, "audit.log"), filepath.Join(dir, "audit-2.log.gz"), filepath.Join(dir, "audit-1.log")
+	active, gone, older := filepath.Join(dir, "audit.log"), filepath.Join(dir, "audit.log.2.gz"), filepath.Join(dir, "audit.log.1")
 	for _, path := range []string{active, older} {
 		if err := os.WriteFile(path, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	result, err := Search(t.Context(), []string{active, gone, older}, nil, Query{}, 1, PageScan)
+	result, err := searchPaths(t.Context(), []string{active, gone, older}, nil, Query{}, 1, PageScan)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"audit-2.log.gz"}; !slices.Equal(result.Missing, want) {
+	if want := []string{"audit.log.2"}; !slices.Equal(result.Missing, want) {
 		t.Errorf("missing %q, want %q", result.Missing, want)
 	}
-	if want := []string{"audit.log", "audit-1.log"}; !slices.Equal(result.Searched, want) {
+	if want := []string{"audit.log", "audit.log.1"}; !slices.Equal(result.Searched, want) {
 		t.Errorf("searched %q, want %q", result.Searched, want)
 	}
 }

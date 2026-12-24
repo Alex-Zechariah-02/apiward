@@ -110,6 +110,8 @@ func contractText(t *testing.T) string {
 		{"frames", "Frame", compile.Frames()},
 		{"referrers", "Referrer", compile.Referrers()},
 		{"methods", "Method", methods},
+		{"rateKeys", "RateKey", compile.RateKeys()},
+		{"schemaKeywords", "SchemaKeyword", compile.SchemaKeywords()},
 		{"permissions", "Permission", store.PermAll.Names()},
 		{"quietReads", "", controller.DefaultIgnoredReads()},
 	} {
@@ -156,6 +158,9 @@ func contractText(t *testing.T) string {
 		{"maxStreams", monitor.MaxStreams},
 		{"minExpiryMs", store.MinAddressExpiry.Milliseconds()},
 		{"maxExpiryMs", store.MaxAddressExpiry.Milliseconds()},
+		{"defaultCORSAge", policy.DefaultCORSAge},
+		{"maxCORSAge", policy.MaxCORSAge},
+		{"maxNesting", policy.MaxPolicyDepth + policy.MaxSchemaDepth},
 	} {
 		fmt.Fprintf(&b, "export const %s = %d\n", row.name, row.value)
 	}

@@ -143,7 +143,7 @@ func TestInFlightRequestKeepsCapturedRateRule(t *testing.T) {
 	clock := newControlledClock(t, base)
 	dir := t.TempDir()
 	holdFile, release := filepath.Join(dir, "captured"), filepath.Join(dir, "release")
-	e.Start(gatewaytest.Binaries.Fault, clock.env(), "GATEWAY_HOLD_PATH=/a/held", "GATEWAY_HOLD_FILE="+holdFile, "GATEWAY_HOLD_RELEASE="+release)
+	e.Start(gatewaytest.Binaries.Fault, append(clock.env(), "GATEWAY_HOLD_PATH=/a/held", "GATEWAY_HOLD_FILE="+holdFile, "GATEWAY_HOLD_RELEASE="+release)...)
 
 	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 1); !statusesAre(got, http.StatusOK) {
 		t.Fatalf("first request: %v", got)
@@ -192,7 +192,7 @@ func TestRateCountersAndRestart(t *testing.T) {
 	}
 
 	clock := newControlledClock(t, base)
-	e.Start(gatewaytest.Binaries.Fault, clock.env())
+	e.Start(gatewaytest.Binaries.Fault, clock.env()...)
 	if got := sendAs(e, "alice", http.MethodGet, "/a/x", "", 3); !statusesAre(got, http.StatusOK, http.StatusOK, http.StatusTooManyRequests) {
 		t.Fatalf("after restart: %v", got)
 	}

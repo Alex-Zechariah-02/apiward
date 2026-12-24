@@ -11,11 +11,13 @@ import { Problem } from '../shared/replies'
 import { Time } from '../shared/time'
 import { reasonOf } from '../shared/checks'
 
-// requests = previewed + identity_unknown. A request whose sign-in was never
-// checked (refused before the token check, or a public operation) cannot be
-// replayed under a policy that would check it; the gateway counts it apart.
+// requests = previewed + identity_unknown + request_unknown. A request whose
+// sign-in was never checked (refused before the token check, or a public
+// operation) cannot be replayed under a policy that would check it, nor one
+// whose decision needs a host, a header or a preflight's question, which the
+// gateway does not keep; the gateway counts each apart.
 interface Impact {
-  window: { from: string; to: string; requests: number; previewed: number; identity_unknown: number }
+  window: { from: string; to: string; requests: number; previewed: number; identity_unknown: number; request_unknown: number }
   flips: { operation: string; subject: string | null; roles: string[]; before: string; after: string; after_code: string | null; count: number }[]
   not_previewed: string[]
 }
@@ -31,16 +33,17 @@ const decodeFlip: Decoder<Impact['flips'][number]> = (raw) => {
 const decodeImpact: Decoder<Impact> = (raw) => {
   if (!isRecord(raw) || !isRecord(raw.window)) return bad
   const from = str(raw.window.from), to = str(raw.window.to)
-  const requests = num(raw.window.requests), previewed = num(raw.window.previewed), identity_unknown = num(raw.window.identity_unknown)
+  const requests = num(raw.window.requests), previewed = num(raw.window.previewed), identity_unknown = num(raw.window.identity_unknown), request_unknown = num(raw.window.request_unknown)
   const flips = decodeArray(raw.flips, decodeFlip), not_previewed = strArray(raw.not_previewed)
-  if (from === undefined || to === undefined || requests === undefined || previewed === undefined || identity_unknown === undefined || !flips.ok || !not_previewed.ok) return bad
-  return ok({ window: { from, to, requests, previewed, identity_unknown }, flips: flips.value, not_previewed: not_previewed.value })
+  if (from === undefined || to === undefined || requests === undefined || previewed === undefined || identity_unknown === undefined || request_unknown === undefined || !flips.ok || !not_previewed.ok) return bad
+  return ok({ window: { from, to, requests, previewed, identity_unknown, request_unknown }, flips: flips.value, not_previewed: not_previewed.value })
 }
 
 const notPreviewed: Record<string, string> = {
   rate: 'rate limits',
   body: 'body checks (bodies are never stored)',
   unobserved_identity: 'sign-in on requests whose token was never checked',
+  unrecorded_request: 'endpoints chosen by host or header, and browser preflights',
 } satisfies Record<Unpreviewed, string>
 
 function listOf(items: string[]): string {
@@ -62,6 +65,13 @@ function unknownText(count: number): string {
   return `${requests} decided without the gateway checking a sign-in token (${which}), so the gateway cannot tell how this change would decide ${count === 1 ? 'it' : 'them'}; ${count === 1 ? 'it is' : 'they are'} left out.`
 }
 
+// unrecordedText explains the requests left out because the gateway does not
+// keep what decides them.
+function unrecordedText(count: number): string {
+  const requests = count === 1 ? '1 request was' : `${count.toLocaleString()} requests were`
+  return `${requests} left out because the decision depends on the host, a header or what a browser preflight asked about, which the gateway does not keep.`
+}
+
 // ImpactPreview asks the gateway which recent requests a staged change would
 // decide differently. The gateway's own compiler evaluates it; rate
 // limits and bodies cannot be replayed and are said so.
@@ -80,7 +90,9 @@ export function ImpactPreview({ admin, candidate }: { admin: Admin; candidate: n
   const result = reply?.kind === 'ok' ? reply.body : null
   const changed = result ? result.flips.reduce((n, f) => n + f.count, 0) : 0
   const refused = result ? result.flips.filter((f) => f.after !== 'allowed').reduce((n, f) => n + f.count, 0) : 0
-  const unknown = result?.window.identity_unknown ?? 0
+  const unidentified = result?.window.identity_unknown ?? 0
+  const unrecorded = result?.window.request_unknown ?? 0
+  const omitted = [unidentified ? unknownText(unidentified) : '', unrecorded ? unrecordedText(unrecorded) : ''].filter(Boolean).join(' ')
   return (
     <section className="impact" aria-labelledby={`impact-${candidate}`}>
       <div className="impact-head">
@@ -92,13 +104,13 @@ export function ImpactPreview({ admin, candidate }: { admin: Admin; candidate: n
       {result ? (
         <>
           {result.flips.length === 0 ? (
-            <p className={unknown ? 'notice tone-pending' : 'notice tone-ok'}>
+            <p className={omitted ? 'notice tone-pending' : 'notice tone-ok'}>
               <span className="notice-title">
-                {unknown
+                {omitted
                   ? noneChanged(result.window.previewed)
                   : 'No recent request would be decided differently.'}
               </span>
-              {unknown ? <> {unknownText(unknown)}</> : null}
+              {omitted ? <> {omitted}</> : null}
             </p>
           ) : (
             <>
@@ -107,7 +119,7 @@ export function ImpactPreview({ admin, candidate }: { admin: Admin; candidate: n
                   {changed === 1 ? '1 recent request' : `${changed.toLocaleString()} recent requests`} would be decided differently
                   {refused ? (changed === 1 ? '; it would now be refused' : `; ${refused.toLocaleString()} of them would now be refused`) : ''}.
                 </span>
-                {unknown ? <> {unknownText(unknown)}</> : null}
+                {omitted ? <> {omitted}</> : null}
               </p>
               <TableScroll label="Decisions that would change">
                 <table>

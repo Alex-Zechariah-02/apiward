@@ -176,6 +176,8 @@ type TransitionRecord struct {
 	Revision  int64  // revision the mutation produced, if any
 	Candidate int64  // candidate the mutation produced, if any
 	Audited   bool   // the outcome event was durably recorded
+	// Committed is when the outcome was stored; set only when it is read back.
+	Committed time.Time
 	// Override is the override the mutation concerns, for its receipt and
 	// events. It is not a column: the override row names its transitions.
 	Override int64

@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestRefuseArchiveRespectsBudgetDuringFirstPass(t *testing.T) {
@@ -104,6 +106,36 @@ func TestArchiveReportsPackedFilesWaitingInLiveFolder(t *testing.T) {
 	}
 }
 
+// A crash between the compression in the log folder and the deletion leaves
+// both copies there: the next pass finishes that deletion, also without a
+// usable archive.
+func TestInterruptedLivePackingFinishes(t *testing.T) {
+	t.Parallel()
+	path, r := archivePass(t, Storage{})
+	if err := os.Remove(r.dir); err != nil {
+		t.Fatal(err)
+	}
+	saveRotated(t, r.dir, nil)
+	plain := path + ".1"
+	saveRotated(t, plain, []byte("{\"kind\":\"request.admitted\"}\n"))
+	if _, err := pack(plain, r.live, unboundedArchive); err != nil {
+		t.Fatal(err)
+	}
+	r.pass()
+	if fileExists(plain) || !fileExists(plain+securitylog.PackedSuffix) {
+		t.Fatalf("plain file present %t, compressed file present %t; want only the compressed one", fileExists(plain), fileExists(plain+securitylog.PackedSuffix))
+	}
+	moves := 0
+	for _, e := range records(t, path) {
+		if e.Kind == KindArchived && e.File == filepath.Base(plain) && e.Target == placeLive {
+			moves++
+		}
+	}
+	if moves != 1 {
+		t.Errorf("%d records of the compression, want 1", moves)
+	}
+}
+
 func archivePass(t *testing.T, storage Storage) (string, *archiver) {
 	t.Helper()
 	dir := t.TempDir()
@@ -115,7 +147,7 @@ func archivePass(t *testing.T, storage Storage) (string, *archiver) {
 		}
 	})
 	storage.Archive = filepath.Join(dir, "archive")
-	r := newArchiver(log, Settings{Storage: storage})
+	r := newArchiver(log, storage)
 	t.Cleanup(r.cancel)
 	return path, r
 }

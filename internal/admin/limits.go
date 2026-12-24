@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/session"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -59,7 +58,7 @@ func (s *Server) handleLimits(w http.ResponseWriter, r *http.Request, who caller
 		return
 	}
 	limit := func(used, max int64) map[string]int64 { return map[string]int64{"used": used, "max": max} }
-	pipeline.WriteJSON(w, http.StatusOK, map[string]any{
+	WriteJSON(w, http.StatusOK, map[string]any{
 		policyBytes:           limit(document, int64(s.config.Limits.PolicyBytes)),
 		temporaryRules:        limit(int64(active), store.MaxActiveOverrides),
 		blockedAccounts:       limit(int64(blocked), store.MaxBlockedAccounts),
