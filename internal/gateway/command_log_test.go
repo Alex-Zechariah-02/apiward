@@ -71,7 +71,7 @@ func TestRejectedCommandsDoNotLogArguments(t *testing.T) {
 			if tc.args[0] != secret && (event.Arguments == nil || *event.Arguments != len(tc.args)-1) {
 				t.Error("missing or incorrect safe argument count")
 			}
-			if !strings.Contains(string(data), nativeUsage) {
+			if !strings.Contains(string(data), nativeUsage()) {
 				t.Error("missing command usage")
 			}
 		})

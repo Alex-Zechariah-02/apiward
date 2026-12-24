@@ -9,8 +9,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -55,6 +57,24 @@ func (d DemoTopology) Addresses() []string {
 		addresses = append(addresses, service.API, service.Control)
 	}
 	return addresses
+}
+
+// FreeTopology moves the demonstration to free ports of this process: it sets
+// EAT_PORT_OFFSET until the test ends, for the demo command too, and returns
+// the layout there. The caller's test is serial.
+func FreeTopology(t *testing.T) DemoTopology {
+	t.Helper()
+	t.Setenv("EAT_PORT_OFFSET", "0")
+	var addresses []netip.AddrPort
+	for _, text := range ReadTopology(t).Addresses() {
+		address, err := netip.ParseAddrPort(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		addresses = append(addresses, address)
+	}
+	t.Setenv("EAT_PORT_OFFSET", strconv.Itoa(freeOffset(t, addresses)))
+	return ReadTopology(t)
 }
 
 // ReadTopology reads the Fetch checkout's e2e/topology.json and returns the

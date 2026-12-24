@@ -20,8 +20,8 @@ func TestOperatorReconcilesArchivedAdmission(t *testing.T) {
 	o := testOperator(t)
 	installDatabase(t, o.config.Database)
 	o.config.AuditOutcomeWindow = time.Minute
-	o.config.AuditArchive = filepath.Join(filepath.Dir(o.config.Database), "archive")
-	if err := os.Mkdir(o.config.AuditArchive, 0o700); err != nil {
+	o.config.AuditStorage.Archive = filepath.Join(filepath.Dir(o.config.Database), "archive")
+	if err := os.Mkdir(o.config.AuditStorage.Archive, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	// The crashed gateway's last synced record: an admission in a rotated
@@ -31,7 +31,7 @@ func TestOperatorReconcilesArchivedAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(o.config.AuditArchive, "audit.log.1"), append(seed, '\n'), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(o.config.AuditStorage.Archive, "audit.log.1"), append(seed, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	output := filepath.Join(filepath.Dir(o.config.Database), "backup.db")
@@ -61,8 +61,8 @@ func TestOperatorKeepsArchivedOutcome(t *testing.T) {
 	o := testOperator(t)
 	installDatabase(t, o.config.Database)
 	o.config.AuditOutcomeWindow = time.Minute
-	o.config.AuditArchive = filepath.Join(filepath.Dir(o.config.Database), "archive")
-	if err := os.Mkdir(o.config.AuditArchive, 0o700); err != nil {
+	o.config.AuditStorage.Archive = filepath.Join(filepath.Dir(o.config.Database), "archive")
+	if err := os.Mkdir(o.config.AuditStorage.Archive, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	// The older rotated file holding the admission stayed in the log folder
@@ -80,7 +80,7 @@ func TestOperatorKeepsArchivedOutcome(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(o.config.AuditLog), "audit.log.1"), append(admitted, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(o.config.AuditArchive, "audit.log.2"), append(forwarded, '\n'), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(o.config.AuditStorage.Archive, "audit.log.2"), append(forwarded, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	output := filepath.Join(filepath.Dir(o.config.Database), "backup.db")

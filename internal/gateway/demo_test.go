@@ -3,7 +3,6 @@
 package gateway
 
 import (
-	"cmp"
 	"net"
 	"net/http"
 	"os"
@@ -18,19 +17,9 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
-// demoPortShift moves this package's demo stack above the span of the demo
-// ports (9440-9605): the integration tests run the Fetch stack on the demo
-// ports themselves, and the two test binaries may run at the same time.
-const demoPortShift = 200
-
 func TestNativeDemoCommands(t *testing.T) {
-	// Serial: sets EAT_PORT_OFFSET and uses the demo's fixed ports.
-	offset, err := strconv.Atoi(cmp.Or(os.Getenv("EAT_PORT_OFFSET"), "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("EAT_PORT_OFFSET", strconv.Itoa(offset+demoPortShift))
-	topology := gatewaytest.ReadTopology(t)
+	// Serial: sets EAT_PORT_OFFSET for the whole process.
+	topology := gatewaytest.FreeTopology(t)
 	parent := t.TempDir()
 	web := filepath.Join(parent, "web")
 	for _, page := range []string{"admin", "demo"} {
@@ -149,19 +138,19 @@ func TestNativeDemoCommands(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// A pid printed earlier may have been reused: kill it only while
-			// it still holds the gateway child's configured listeners.
+			// The handle comes first: it keeps the pid from being reused, so
+			// the listeners checked next are those of the process killed.
+			process, err := os.FindProcess(pid)
+			if err != nil {
+				t.Fatal(err)
+			}
 			listening := gatewaytest.ListeningPorts(t, pid)
 			child := true
 			for _, port := range gatewayPorts {
 				child = child && slices.Contains(listening, port)
 			}
 			if !child {
-				continue
-			}
-			process, err := os.FindProcess(pid)
-			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("process %d does not hold the gateway's listeners", pid)
 			}
 			if err := process.Kill(); err != nil {
 				t.Fatal(err)

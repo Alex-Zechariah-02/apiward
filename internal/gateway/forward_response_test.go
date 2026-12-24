@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -28,27 +27,13 @@ func TestNativeForwardingResponses(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	serveNative(e, e.Policy(e.A, false), forwardTimeouts)
-	var respond func(w http.ResponseWriter, r *http.Request)
-	var mu sync.Mutex
-	e.A.Handle = func(w http.ResponseWriter, r *http.Request) bool {
-		mu.Lock()
-		f := respond
-		mu.Unlock()
-		f(w, r)
-		return true
-	}
-	set := func(f func(w http.ResponseWriter, r *http.Request)) {
-		mu.Lock()
-		respond = f
-		mu.Unlock()
-	}
 
 	t.Run("status, headers and bytes", func(t *testing.T) {
 		binary := make([]byte, 512)
 		for i := range binary {
 			binary[i] = byte(i)
 		}
-		set(func(w http.ResponseWriter, r *http.Request) {
+		e.A.Respond(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Header().Set("X-Upstream", "kept")
 			w.Header().Set("Content-Length", fmt.Sprint(len(binary)))
@@ -65,7 +50,7 @@ func TestNativeForwardingResponses(t *testing.T) {
 	})
 
 	t.Run("informational then final", func(t *testing.T) {
-		set(func(w http.ResponseWriter, r *http.Request) {
+		e.A.Respond(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Link", "</style.css>; rel=preload")
 			w.WriteHeader(http.StatusEarlyHints)
 			w.WriteHeader(http.StatusOK)
@@ -103,7 +88,7 @@ func TestNativeForwardingResponses(t *testing.T) {
 	})
 
 	t.Run("redirect not followed", func(t *testing.T) {
-		set(func(w http.ResponseWriter, r *http.Request) {
+		e.A.Respond(func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "http://"+e.C.Addr+"/a/x", http.StatusFound)
 		})
 		resp, _ := e.RawResponse("GET /a/x HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n\r\n")
@@ -117,7 +102,7 @@ func TestNativeForwardingResponses(t *testing.T) {
 	})
 
 	t.Run("trailers", func(t *testing.T) {
-		set(func(w http.ResponseWriter, r *http.Request) {
+		e.A.Respond(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Trailer", "X-Checksum")
 			if _, err := io.WriteString(w, "body"); err != nil {
 				t.Errorf("writing the body: %v", err)
@@ -134,7 +119,7 @@ func TestNativeForwardingResponses(t *testing.T) {
 	t.Run("streamed as it arrives", func(t *testing.T) {
 		next := make(chan struct{})
 		late := make(chan struct{})
-		set(func(w http.ResponseWriter, r *http.Request) {
+		e.A.Respond(func(w http.ResponseWriter, r *http.Request) {
 			if _, err := io.WriteString(w, "first\n"); err != nil {
 				t.Errorf("writing the first part: %v", err)
 				return
@@ -178,7 +163,7 @@ func TestNativeForwardingResponses(t *testing.T) {
 			t.Fatal(err)
 		}
 		zw.Close()
-		set(func(w http.ResponseWriter, r *http.Request) {
+		e.A.Respond(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Accept-Encoding") != "gzip" {
 				w.WriteHeader(http.StatusNotAcceptable)
 				return
@@ -199,7 +184,7 @@ func TestNativeForwardingResponses(t *testing.T) {
 
 	t.Run("protocol switch refused", func(t *testing.T) {
 		closed := make(chan struct{})
-		set(func(w http.ResponseWriter, r *http.Request) {
+		e.A.Respond(func(w http.ResponseWriter, r *http.Request) {
 			conn, buffered, err := http.NewResponseController(w).Hijack()
 			if err != nil {
 				t.Errorf("hijacking the upstream connection for a protocol switch: %v", err)

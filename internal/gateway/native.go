@@ -65,7 +65,7 @@ func runNative(configPath string, modules *module.Registry, logger *slog.Logger)
 		select {
 		case <-hangups:
 			if g.certificate != nil {
-				g.certificate.reload()
+				g.certificate.reload(g.controller.Audit())
 			}
 		case sig := <-signals:
 			logger.Info("stopping", "signal", sig.String())
@@ -96,14 +96,12 @@ func runNative(configPath string, modules *module.Registry, logger *slog.Logger)
 }
 
 type nativeGateway struct {
+	deployment *deployment
 	controller *controller.Controller
 	data       *http.Server
-	metrics    *http.Server
-	health     *http.Server // nil without a health listener
 	redirect   *http.Server // nil without a redirect listener
 	// certificate is the data listener's; nil when it serves plain HTTP.
 	certificate *servingCertificate
-	upstreams   upstreams
 	// served receives the data-plane server's Serve result; done closes when
 	// the stop begins.
 	served chan error
@@ -114,7 +112,6 @@ type nativeGateway struct {
 	draining *atomic.Bool
 	grace    time.Duration
 	delay    time.Duration
-	auxWG    sync.WaitGroup
 }
 
 // startNative opens the deployment for cfg and serves it: the controller with
@@ -172,7 +169,7 @@ func serveDeployment(d *deployment, logger *slog.Logger) (*nativeGateway, error)
 		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	server.Apply(data)
-	g := &nativeGateway{controller: c, data: data, metrics: d.metrics, health: d.health, certificate: d.certificate, upstreams: d.upstreams, served: make(chan error, 1), done: make(chan struct{}),
+	g := &nativeGateway{deployment: d, controller: c, data: data, certificate: d.certificate, served: make(chan error, 1), done: make(chan struct{}),
 		draining: &d.draining, grace: d.config.shutdownGrace, delay: d.config.shutdownDelay}
 	// A second stop, from a signal or the run loop, returns the first's result.
 	g.stop = sync.OnceValue(g.shutdown)
@@ -182,23 +179,16 @@ func serveDeployment(d *deployment, logger *slog.Logger) (*nativeGateway, error)
 		g.draining.Store(true)
 		g.served <- err
 	}()
-	g.auxWG.Go(func() {
-		serveAuxiliary("metrics", g.metrics, metricsListener, &d.failures, logger)
-	})
-	if healthListener != nil {
-		g.auxWG.Go(func() {
-			serveAuxiliary("health", g.health, healthListener, &d.failures, logger)
-		})
-	}
+	d.serve(metricsListener, healthListener)
 	if redirectListener != nil {
 		g.redirect = redirectServer(cfg.redirect.Origin, c.Observations(), server)
-		g.auxWG.Go(func() {
+		d.auxWG.Go(func() {
 			serveAuxiliary("redirect", g.redirect, redirectListener, &d.failures, logger)
 		})
 	}
 	if g.certificate != nil {
-		g.auxWG.Go(func() {
-			g.certificate.watchExpiry(g.done)
+		d.auxWG.Go(func() {
+			g.certificate.watchExpiry(c.Audit(), g.done)
 		})
 	}
 

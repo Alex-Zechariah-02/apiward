@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -33,27 +32,13 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 	timeouts.ReadIdle = idle
 	e := gatewaytest.NewEnv(t)
 	_, logs := serveNative(e, e.Policy(e.A, false), timeouts)
-	var respond func(w http.ResponseWriter, r *http.Request)
-	var mu sync.Mutex
-	e.A.Handle = func(w http.ResponseWriter, r *http.Request) bool {
-		mu.Lock()
-		f := respond
-		mu.Unlock()
-		f(w, r)
-		return true
-	}
-	set := func(f func(w http.ResponseWriter, r *http.Request)) {
-		mu.Lock()
-		respond = f
-		mu.Unlock()
-	}
 	lastOutcome := func() map[string]any {
 		got := e.A.Receipts()
 		return outcomeOf(e, got[len(got)-1].RequestID)
 	}
 	t.Run("stall after the header", func(t *testing.T) {
 		cancelled := make(chan time.Time, 1)
-		set(func(w http.ResponseWriter, r *http.Request) {
+		e.A.Respond(func(w http.ResponseWriter, r *http.Request) {
 			if _, err := io.WriteString(w, "partial "); err != nil {
 				t.Errorf("writing the partial response: %v", err)
 				return
@@ -96,7 +81,7 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 		}
 	})
 	t.Run("slow but progressing", func(t *testing.T) {
-		set(func(w http.ResponseWriter, r *http.Request) {
+		e.A.Respond(func(w http.ResponseWriter, r *http.Request) {
 			for i := range 12 {
 				if _, err := fmt.Fprint(w, i%10); err != nil {
 					return
@@ -121,7 +106,7 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 		}
 	})
 	t.Run("pause before the header", func(t *testing.T) {
-		set(func(w http.ResponseWriter, r *http.Request) {
+		e.A.Respond(func(w http.ResponseWriter, r *http.Request) {
 			if err := timetest.Elapse(r.Context(), 3*idle); err != nil {
 				t.Errorf("the pause before the header ended early: %v", err)
 				return
@@ -145,7 +130,7 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 			response bool // whether the status line reaches the client
 		}{{10, false}, {16 << 10, true}} {
 			sent := tc.sent
-			set(func(w http.ResponseWriter, r *http.Request) {
+			e.A.Respond(func(w http.ResponseWriter, r *http.Request) {
 				if conn, buffered, err := http.NewResponseController(w).Hijack(); err != nil {
 					t.Errorf("hijacking the response: %v", err)
 				} else {
@@ -185,7 +170,7 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 	})
 	t.Run("client leaves during the response", func(t *testing.T) {
 		cancelled := make(chan struct{})
-		set(func(w http.ResponseWriter, r *http.Request) {
+		e.A.Respond(func(w http.ResponseWriter, r *http.Request) {
 			if _, err := io.WriteString(w, "first"); err != nil {
 				t.Errorf("writing the first part: %v", err)
 				return

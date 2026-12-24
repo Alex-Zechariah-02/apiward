@@ -22,15 +22,16 @@ const identityFile = "identity.pem"
 // its operator-facing text.
 var errIdentityMissing = errors.New("apiward install")
 
-// identity resolves the signing key of u. A present key file must load. A
+// identity resolves the signing key of u, by default the one beside database,
+// the database in use. A present key file must load. A
 // missing one is left for requireIdentity, so the operator commands, among
 // them the install that creates it, still run.
-func (cfg *nativeConfig) identity(u upstreamSettings) error {
+func (cfg *nativeConfig) identity(u upstreamSettings, database string) error {
 	if u.UnsignedIdentity {
 		cfg.unsigned = true
 		return nil
 	}
-	cfg.identityKey = filepath.Join(filepath.Dir(cfg.controller.Database), identityFile)
+	cfg.identityKey = filepath.Join(filepath.Dir(database), identityFile)
 	if u.IdentityKey != nil {
 		cfg.identityKey = *u.IdentityKey
 	}
@@ -89,10 +90,13 @@ func (cfg nativeConfig) checkpointSigner() (audit.Signer, error) {
 // loadIdentity loads the signing key at path. An absent file returns nil,
 // nil: a missing key is each caller's case, not a load error.
 func loadIdentity(path string) (*pipeline.Signer, error) {
-	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
 	signer, err := pipeline.LoadSigner(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		// A link to a missing file is a broken setting, not an absent key.
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("upstream.identity_key %s: %w", path, err)
 	}

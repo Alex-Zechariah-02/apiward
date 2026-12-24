@@ -10,9 +10,8 @@ import (
 	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
-	"github.com/Alex-Zechariah-02/apiward/internal/forward"
+	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/operator"
-	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
 
 // reloadableSettings lists the settings a keys reload applies; every other
@@ -23,17 +22,17 @@ func reloadableSettings() [6]string {
 }
 
 // reloadKeys reads the configuration file again, with the checks of a start,
-// and returns its trust, upstream network and identity key settings. Every
-// other setting the file now holds differently is named in the warnings: a
-// reload does not apply it, and refusing the whole reload for it would keep
-// a compromised key in force.
-func (cfg nativeConfig) reloadKeys() (pipeline.TrustConfig, *forward.Network, *pipeline.Signer, []string, error) {
+// and returns its trust, upstream network and identity key settings with the
+// gateway.reloaded record of the file. Every other setting the file now
+// holds differently is named in the warnings: a reload does not apply it, and
+// refusing the whole reload for it would keep a compromised key in force.
+func (cfg nativeConfig) reloadKeys() (controller.Reload, error) {
 	reloaded, err := readNativeConfig(cfg.source.path)
 	if err == nil {
 		err = reloaded.loadNetwork()
 	}
 	if err == nil && !cfg.unsigned {
-		err = reloaded.identity(reloaded.file.Upstream)
+		err = reloaded.identity(reloaded.file.Upstream, cfg.controller.Database)
 		if err == nil {
 			err = reloaded.requireIdentity()
 		}
@@ -42,22 +41,22 @@ func (cfg nativeConfig) reloadKeys() (pipeline.TrustConfig, *forward.Network, *p
 		err = operator.CheckPaths(reloaded.source.path, operatorConfig(reloaded), "run", nil)
 	}
 	if err != nil {
-		return pipeline.TrustConfig{}, nil, nil, nil, err
+		return controller.Reload{}, err
 	}
 	changed, err := restartOnly(cfg.file, reloaded.file)
 	if err != nil {
-		return pipeline.TrustConfig{}, nil, nil, nil, err
+		return controller.Reload{}, err
 	}
-	cfg.reloaded.Store(&audit.Event{Kind: reloadedKind, File: reloaded.source.path, Digest: reloaded.source.digest, ResolvedDigest: resolvedDigest(reloaded.file)})
 	var warnings []string
 	if len(changed) > 0 {
 		warnings = []string{"changed settings take effect only at a restart: " + strings.Join(changed, ", ")}
 	}
-	var signer *pipeline.Signer
+	read := controller.Reload{Trust: reloaded.controller.JWT, Network: reloaded.controller.Network, Warnings: warnings,
+		Record: audit.Event{Kind: reloadedKind, File: reloaded.source.path, Digest: reloaded.source.digest, ResolvedDigest: resolvedDigest(reloaded.file)}}
 	if !cfg.unsigned {
-		signer = reloaded.signer
+		read.Signer = reloaded.signer
 	}
-	return reloaded.controller.JWT, reloaded.controller.Network, signer, warnings, nil
+	return read, nil
 }
 
 // restartOnly names the settings other than the reloadable ones that differ
@@ -109,13 +108,3 @@ func settingValues(f nativeFile) (map[string]string, error) {
 
 // reloadedKind is the audit kind of an applied reload.
 const reloadedKind = "gateway.reloaded"
-
-// reloadedRecord is the gateway.reloaded record of the settings the last
-// reload read; a reload that failed later records nothing (the controller
-// calls this only once a reload is applied).
-func (cfg nativeConfig) reloadedRecord() audit.Event {
-	if e := cfg.reloaded.Load(); e != nil {
-		return *e
-	}
-	return audit.Event{Kind: reloadedKind}
-}

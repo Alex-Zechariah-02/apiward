@@ -6,7 +6,9 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/pem"
 	"os"
 	"path/filepath"
@@ -87,8 +89,18 @@ func TestKeysReloadScope(t *testing.T) {
 		}
 		jwt["keys"] = append(keys, pipeline.VerificationKey{Kid: "test-b", PublicKeyFile: filepath.Join(dir, "second.pem")})
 	})
-	if trust, _, _, _, err := reload(); err != nil || len(trust.Keys) != 2 {
-		t.Fatalf("key list change: %v %v", trust.Keys, err)
+	read, err := reload()
+	if err != nil || len(read.Trust.Keys) != 2 {
+		t.Fatalf("key list change: %v %v", read.Trust.Keys, err)
+	}
+	document, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The record names the file and its bytes as this reload read them.
+	digest := sha256.Sum256(document)
+	if r := read.Record; r.Kind != "gateway.reloaded" || r.File != path || r.Digest != hex.EncodeToString(digest[:]) || len(r.ResolvedDigest) != 2*sha256.Size {
+		t.Fatalf("reload record %+v", r)
 	}
 
 	save(func(_, d map[string]any) {
@@ -96,8 +108,8 @@ func TestKeysReloadScope(t *testing.T) {
 		d["max_body_bytes"] = 1024
 	})
 	// Applied, with the restart-only settings named as a warning.
-	if _, _, _, warnings, err := reload(); err != nil || len(warnings) != 1 || !strings.Contains(warnings[0], "only at a restart: data.listen, data.max_body_bytes") {
-		t.Fatalf("restart-only change: %v %v", warnings, err)
+	if read, err := reload(); err != nil || len(read.Warnings) != 1 || !strings.Contains(read.Warnings[0], "only at a restart: data.listen, data.max_body_bytes") {
+		t.Fatalf("restart-only change: %v %v", read.Warnings, err)
 	}
 
 	save(func(map[string]any, map[string]any) {})
@@ -110,7 +122,7 @@ func TestKeysReloadScope(t *testing.T) {
 	}
 	// A link to a regular file is read, as a container's mounted
 	// configuration is.
-	if _, _, _, _, err := reload(); err != nil {
+	if _, err := reload(); err != nil {
 		t.Fatalf("settings file behind a link: %v", err)
 	}
 }
@@ -133,7 +145,7 @@ func TestKeysReloadChecksIdentityKey(t *testing.T) {
 	if err := os.WriteFile(identity, []byte("not a key"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, _, err := settings.native.controller.ReloadKeys(); err == nil {
+	if _, err := settings.native.controller.ReloadKeys(); err == nil {
 		t.Fatal("reload with a damaged identity key file succeeded, want refusal")
 	}
 }
@@ -184,9 +196,9 @@ func TestKeysReloadKeepsSigningMode(t *testing.T) {
 			if err := os.WriteFile(path, configDocument(t, dir, tc.after), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			_, _, signer, warnings, err := settings.native.controller.ReloadKeys()
-			if err != nil || signer != nil || len(warnings) != 1 || !strings.Contains(warnings[0], "only at a restart: upstream.unsigned_identity") {
-				t.Fatalf("reload: signer %v, warnings %v, %v", signer, warnings, err)
+			reload, err := settings.native.controller.ReloadKeys()
+			if err != nil || reload.Signer != nil || len(reload.Warnings) != 1 || !strings.Contains(reload.Warnings[0], "only at a restart: upstream.unsigned_identity") {
+				t.Fatalf("reload: signer %v, warnings %v, %v", reload.Signer, reload.Warnings, err)
 			}
 		})
 	}

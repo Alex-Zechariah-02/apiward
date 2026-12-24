@@ -106,12 +106,12 @@ func TestDataListenerTLSFiles(t *testing.T) {
 	if err := os.WriteFile(keyFile, []byte("not a key"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	g.certificate.reload()
+	g.certificate.reload(g.controller.Audit())
 	if served().SerialNumber.Int64() != 1 {
 		t.Fatal("a failed reload replaced the certificate")
 	}
 	writeCertificate(t, certFile, keyFile, host, 2)
-	g.certificate.reload()
+	g.certificate.reload(g.controller.Audit())
 	if served().SerialNumber.Int64() != 2 {
 		t.Fatal("a good reload kept the old certificate")
 	}

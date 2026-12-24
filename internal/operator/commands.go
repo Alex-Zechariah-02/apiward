@@ -1,5 +1,5 @@
-// Operator commands: install, migrate and dispatch (administrator commands
-// in admins.go).
+// Operator commands: install, migrate and Run, which looks the command up in
+// table.go (administrator commands in admins.go).
 
 package operator
 
@@ -46,8 +46,9 @@ type Config struct {
 	// opens the audit log first records the outcomes an unclean stop left
 	// unknown.
 	AuditOutcomeWindow time.Duration
-	// AuditArchive is the folder rotated audit files move to: commands read it, they move nothing.
-	AuditArchive  string
+	// AuditStorage is the gateway's: commands read the archive folder and move
+	// nothing, and one that finds the disk full releases the reserve file.
+	AuditStorage  audit.Storage
 	AuditWhenFull string
 	AuditAppend   bool
 	AuditTimeout  time.Duration
@@ -89,8 +90,16 @@ func (o *operatorContext) openAudit() error {
 	if err != nil {
 		return fmt.Errorf("loading the checkpoint signer: %w", err)
 	}
-	o.audit = audit.OpenAudit(o.config.AuditLog, audit.Settings{MaxBytes: o.config.AuditMaxBytes, MaxFiles: o.config.AuditMaxFiles, WhenFull: o.config.AuditWhenFull, Append: o.config.AuditAppend, OutcomeWindow: o.config.AuditOutcomeWindow, Signer: signer, Storage: audit.Storage{Archive: o.config.AuditArchive}, Passive: true})
+	o.audit = audit.OpenAudit(o.config.AuditLog, o.config.auditSettings(signer))
 	return nil
+}
+
+// auditSettings are the settings a command opens the audit log with. The
+// queue, sync window and address privacy keep their zero values: a command
+// waits for each record it writes and records no client address of its own.
+func (c Config) auditSettings(signer audit.Signer) audit.Settings {
+	return audit.Settings{MaxBytes: c.AuditMaxBytes, MaxFiles: c.AuditMaxFiles, WhenFull: c.AuditWhenFull, Append: c.AuditAppend,
+		OutcomeWindow: c.AuditOutcomeWindow, Signer: signer, Storage: c.AuditStorage, Passive: true}
 }
 
 // close writes the command's queued audit events and closes the log; an
@@ -244,6 +253,10 @@ func runMigrate(o *operatorContext) (code int, err error) {
 // deployment's lock for the whole command, across restore's SQLite file
 // replacement, and returns the exit code.
 func Run(command string, cfg Config, flags map[string]string) (code int, err error) {
+	c, known := Find(command)
+	if !known {
+		return 1, errors.New("unknown operator command")
+	}
 	// No deadline: a command runs in the foreground with the gateway
 	// stopped and a fixed bound would fail a large backup. Ctrl+C or a stop
 	// signal cancels the context instead of killing the process, so the
@@ -266,21 +279,5 @@ func Run(command string, cfg Config, flags map[string]string) (code int, err err
 		}
 	}()
 	defer o.close()
-	switch command {
-	case "install":
-		return runInstall(o, flags)
-	case "enrol":
-		return runEnrol(o, flags)
-	case "disable":
-		return runDisable(o, flags)
-	case "migrate":
-		return runMigrate(o)
-	case "backup":
-		return runBackup(o, flags)
-	case "restore":
-		return runRestore(o, flags)
-	case "recover-clock":
-		return runRecoverClock(o)
-	}
-	return 1, errors.New("unknown operator command")
+	return c.run(o, flags)
 }

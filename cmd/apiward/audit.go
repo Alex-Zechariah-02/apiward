@@ -30,10 +30,7 @@ const maxKeySet = 1 << 20
 // auditCommand runs "audit verify" and returns the exit status: 0 when the
 // chain and every checkpoint verify, 1 otherwise or on any error.
 func auditCommand(args []string, stdout, stderr io.Writer) int {
-	set := flag.NewFlagSet("audit verify", flag.ContinueOnError)
-	set.SetOutput(io.Discard)
-	var jwks once.Flag
-	set.Var(&jwks, "jwks", "key set file")
+	set, jwks := verifyFlags()
 	if len(args) == 0 || args[0] != "verify" || set.Parse(args[1:]) != nil || jwks.String() == "" || set.NArg() == 0 {
 		fmt.Fprintln(stderr, auditUsage)
 		return 1
@@ -61,6 +58,16 @@ func auditCommand(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// verifyFlags returns the options of "audit verify" and the key set file's
+// value among them.
+func verifyFlags() (*flag.FlagSet, *once.Flag) {
+	set := flag.NewFlagSet("audit verify", flag.ContinueOnError)
+	set.SetOutput(io.Discard)
+	jwks := new(once.Flag)
+	set.Var(jwks, "jwks", "key set file")
+	return set, jwks
 }
 
 // readKeySet reads a JSON Web Key Set of public Ed25519 and P-256 keys, each

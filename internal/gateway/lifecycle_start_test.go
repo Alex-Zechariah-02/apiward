@@ -54,6 +54,7 @@ func TestControllerWithoutAuthorityServesNothing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
 			tc.prepare(e)
+			_, before := os.Stat(e.Database)
 			c, _ := own(e, controllerConfig(e))
 			if g := c.Current(); g != nil {
 				t.Fatalf("published %s without usable authority", g.ID())
@@ -71,10 +72,8 @@ func TestControllerWithoutAuthorityServesNothing(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertReleased(t, c, controllerConfig(e))
-			if tc.name == "missing database" {
-				if _, err := os.Stat(e.Database); !os.IsNotExist(err) {
-					t.Fatalf("a database was created: %v", err)
-				}
+			if _, after := os.Stat(e.Database); os.IsNotExist(before) != os.IsNotExist(after) {
+				t.Fatalf("the database file before the start: %v, after the stop: %v", before, after)
 			}
 		})
 	}

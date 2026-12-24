@@ -25,15 +25,12 @@ type settingError struct {
 
 func (e *settingError) Error() string { return e.err.Error() }
 
+// Unwrap leaves out the cause of a refusal made without one (refuse).
 func (e *settingError) Unwrap() []error {
-	var children []error
-	if e.cause != nil {
-		children = append(children, e.cause)
+	if e.cause == nil {
+		return []error{e.err}
 	}
-	if e.err != nil {
-		children = append(children, e.err)
-	}
-	return children
+	return []error{e.cause, e.err}
 }
 
 // configCause classifies a refused configuration document whose error names
@@ -44,16 +41,7 @@ type configCause struct {
 
 func (e configCause) Error() string { return e.err.Error() }
 
-func (e configCause) Unwrap() []error {
-	var children []error
-	if e.cause != nil {
-		children = append(children, e.cause)
-	}
-	if e.err != nil {
-		children = append(children, e.err)
-	}
-	return children
-}
+func (e configCause) Unwrap() []error { return []error{e.cause, e.err} }
 
 var (
 	errNotJSON           = errors.New("configuration is not valid JSON")

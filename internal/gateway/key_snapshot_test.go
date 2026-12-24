@@ -11,10 +11,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/forward"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
@@ -69,8 +71,8 @@ func checkKeySnapshot(t *testing.T, pooled bool) {
 	cfg := controllerConfig(e)
 	cfg.Network = previous
 	cfg.Signer = oldSigner
-	cfg.ReloadKeys = func() (pipeline.TrustConfig, *forward.Network, *pipeline.Signer, []string, error) {
-		return trust, next, newSigner, nil, nil
+	cfg.ReloadKeys = func() (controller.Reload, error) {
+		return controller.Reload{Trust: trust, Network: next, Signer: newSigner, Record: audit.Event{Kind: reloadedKind, Digest: "read-digest"}}, nil
 	}
 	c, _ := own(e, cfg)
 	// The first token is already verified when its account lookup triggers the reload.
@@ -124,6 +126,12 @@ func checkKeySnapshot(t *testing.T, pooled bool) {
 			t.Errorf("%s: assertion used key %q, want captured key %q", tc.name, kid, tc.key)
 		}
 	}
+	recorded := func(events []map[string]any) bool {
+		return slices.ContainsFunc(events, func(ev map[string]any) bool { return ev["kind"] == reloadedKind && ev["sha256"] == "read-digest" })
+	}
+	if !recorded(e.EventsWhen(recorded)) {
+		t.Error("the applied reload left no gateway.reloaded record")
+	}
 }
 
 // A reload that reads no upstream network is refused, and the served
@@ -135,9 +143,7 @@ func TestKeysReloadRefusesMissingNetwork(t *testing.T) {
 	previous := snapshotNetwork(t, "")
 	cfg := controllerConfig(e)
 	cfg.Network = previous
-	cfg.ReloadKeys = func() (pipeline.TrustConfig, *forward.Network, *pipeline.Signer, []string, error) {
-		return pipeline.TrustConfig{}, nil, nil, nil, nil
-	}
+	cfg.ReloadKeys = func() (controller.Reload, error) { return controller.Reload{}, nil }
 	c, _ := own(e, cfg)
 	record := store.TransitionRecord{ID: "missing-network-reload", Actor: "operator"}
 	if body, status := c.ReloadKeys(t.Context(), record); status == http.StatusOK {
@@ -156,8 +162,8 @@ func TestKeysReloadKeepsSigner(t *testing.T) {
 	network, signer := snapshotNetwork(t, ""), snapshotSigner(t, e.Dir, "running")
 	cfg := controllerConfig(e)
 	cfg.Network, cfg.Signer = network, signer
-	cfg.ReloadKeys = func() (pipeline.TrustConfig, *forward.Network, *pipeline.Signer, []string, error) {
-		return cfg.JWT, network, nil, nil, nil
+	cfg.ReloadKeys = func() (controller.Reload, error) {
+		return controller.Reload{Trust: cfg.JWT, Network: network}, nil
 	}
 	c, _ := own(e, cfg)
 	before := c.Verifier()

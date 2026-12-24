@@ -61,14 +61,28 @@ func exposedTable() map[string][]string {
 	}
 }
 
-// support packages exist for tests: any package's tests may import them,
+// supportPackages exist for tests: any package's tests may import them,
 // production code never.
-func supportPackage(name string) bool {
-	switch name {
-	case "issuertest", "storetest", "gatewaytest", "demoports", "testfixture", "timetest":
-		return true
+func supportPackages() []string {
+	return []string{"issuertest", "storetest", "gatewaytest", "demoports", "testfixture", "timetest"}
+}
+
+// Every support package has a row, and no row of production code allows one.
+func TestSupportPackagesStayInTests(t *testing.T) {
+	t.Parallel()
+	table, support := layerTable(), supportPackages()
+	for _, name := range support {
+		if _, listed := table[name]; !listed {
+			t.Errorf("support package %s has no row in the layer table", name)
+		}
 	}
-	return false
+	for name, allowed := range table {
+		for _, dep := range allowed {
+			if slices.Contains(support, dep) && !slices.Contains(support, name) {
+				t.Errorf("the row of internal/%s allows the support package %s", name, dep)
+			}
+		}
+	}
 }
 
 func TestPackageLayers(t *testing.T) {
@@ -129,7 +143,7 @@ func TestPackageLayers(t *testing.T) {
 			for _, imp := range slices.Concat(pkg.TestImports, pkg.XTestImports) {
 				dep, ok := strings.CutPrefix(imp, module+"/internal/")
 				// An external test package (package x_test) imports the package it tests.
-				if ok && dep != name && !slices.Contains(allowed, dep) && !supportPackage(dep) {
+				if ok && dep != name && !slices.Contains(allowed, dep) && !slices.Contains(supportPackages(), dep) {
 					t.Errorf("internal/%s tests import internal/%s (tags %v)", name, dep, tags)
 				}
 			}

@@ -95,7 +95,7 @@ func (cfg nativeConfig) loadFiles() (nativeConfig, error) {
 	if err := cfg.loadNetwork(); err != nil {
 		return cfg, err
 	}
-	err := cfg.identity(cfg.file.Upstream)
+	err := cfg.identity(cfg.file.Upstream, cfg.controller.Database)
 	return cfg, err
 }
 
@@ -153,8 +153,12 @@ func decodeNativeFile(data []byte) (nativeFile, error) {
 		return nativeFile{}, err
 	}
 
+	// Its member names, nesting and end were checked above, on the file as
+	// written: resolving references changes none of them.
+	strict := json.NewDecoder(bytes.NewReader(data))
+	strict.DisallowUnknownFields()
 	var settings nativeFile
-	if err := policy.DecodeStrict(data, &settings); err != nil {
+	if err := strict.Decode(&settings); err != nil {
 		if typeErr, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
 			return nativeFile{}, refuseCause(typeErr.Field, errWrongType, fmt.Errorf("%s: a JSON %s is not a valid value", typeErr.Field, typeErr.Value))
 		}

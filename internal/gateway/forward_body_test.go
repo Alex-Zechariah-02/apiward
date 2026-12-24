@@ -13,12 +13,13 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
 // Request bodies on the native path: the effective ceiling, the smaller of
-// the global one (16384 bytes) and the operation's, bounds declared and
+// the global one (its default) and the operation's, bounds declared and
 // chunked bodies alike; a body within it reaches the upstream byte for byte
 // with its length declared, and one byte more reaches nothing. A chunked
 // body's trailer fields stay behind. Expect: 100-continue behaves as before.
@@ -26,18 +27,18 @@ import (
 func TestNativeForwardingBodies(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
+	const global = pipeline.DefaultMaxBody
 	p := e.Policy(e.A, false)
 	p.Operations = append(p.Operations,
-		policy.Operation{ID: "large", API: "a", Method: "POST", Target: "/a/large", Access: "allow", Auth: "none", Body: storetest.JSONBody(32768, storetest.AnyObject)},
-		policy.Operation{ID: "small", API: "a", Method: "POST", Target: "/a/small", Access: "allow", Auth: "none", Body: storetest.JSONBody(8192, storetest.AnyObject)},
-		policy.Operation{ID: "equal", API: "a", Method: "POST", Target: "/a/equal", Access: "allow", Auth: "none", Body: storetest.JSONBody(16384, storetest.AnyObject)},
+		policy.Operation{ID: "large", API: "a", Method: "POST", Target: "/a/large", Access: "allow", Auth: "none", Body: storetest.JSONBody(2*global, storetest.AnyObject)},
+		policy.Operation{ID: "small", API: "a", Method: "POST", Target: "/a/small", Access: "allow", Auth: "none", Body: storetest.JSONBody(global/2, storetest.AnyObject)},
+		policy.Operation{ID: "equal", API: "a", Method: "POST", Target: "/a/equal", Access: "allow", Auth: "none", Body: storetest.JSONBody(global, storetest.AnyObject)},
 	)
 	serveNative(e, p, forwardTimeouts)
-	const global = 16384
 	ceilings := []struct {
 		path    string
 		ceiling int
-	}{{"/a/large", global}, {"/a/small", 8192}, {"/a/equal", global}}
+	}{{"/a/large", global}, {"/a/small", global / 2}, {"/a/equal", global}}
 	received := 0
 	for _, op := range ceilings {
 		for _, framing := range []string{"declared", "chunked"} {

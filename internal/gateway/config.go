@@ -3,10 +3,8 @@
 package gateway
 
 import (
-	"sync/atomic"
 	"time"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/forward"
 	"github.com/Alex-Zechariah-02/apiward/internal/operator"
@@ -219,9 +217,6 @@ type nativeConfig struct {
 	pool          forward.PoolSettings
 	// signer signs the identity assertion for upstreams; nil sends none.
 	signer *pipeline.Signer
-	// reloaded holds the gateway.reloaded record of the last keys reload's
-	// settings; shared by the copies of the configuration.
-	reloaded *atomic.Pointer[audit.Event]
 	// identityKey is the signing key's file (upstream.identity_key, else
 	// identity.pem beside the database); empty when unsigned is set.
 	identityKey         string
@@ -270,7 +265,7 @@ func operatorConfig(cfg nativeConfig) operator.Config {
 		keys[i] = key.PublicKeyFile
 	}
 	return operator.Config{Database: c.Database, AuditLog: c.AuditLog, AuditMaxBytes: c.AuditMaxBytes,
-		AuditMaxFiles: c.AuditMaxFiles, AuditOutcomeWindow: c.AuditOutcomeWindow, AuditArchive: c.AuditStorage.Archive,
+		AuditMaxFiles: c.AuditMaxFiles, AuditOutcomeWindow: c.AuditOutcomeWindow, AuditStorage: c.AuditStorage,
 		AuditWhenFull: c.AuditWhenFull, AuditAppend: c.AuditAppend,
 		AuditTimeout: c.AuditTimeout, KeyFiles: keys,
 		IdentityKey: cfg.identityKey, Signer: cfg.checkpointSigner}

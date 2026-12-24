@@ -5,6 +5,7 @@ package gateway
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ import (
 
 func TestInvalidReferencesAndConflictsAreRejected(t *testing.T) {
 	t.Parallel()
+	create := operationIndex(threeAPIPolicy(), "orders.create")
 	cases := []struct {
 		name   string
 		change func(p *policy.Policy)
@@ -46,7 +48,7 @@ func TestInvalidReferencesAndConflictsAreRejected(t *testing.T) {
 		{"empty identifier", func(p *policy.Policy) { p.APIs[0].ID = "" }, "INVALID_VALUE", "apis[0].id"},
 		{"unknown access value", func(p *policy.Policy) { p.Operations[0].Access = "permit" }, "INVALID_VALUE", "operations[0].access"},
 		{"unknown auth value", func(p *policy.Policy) { p.Operations[0].Auth = "optional" }, "INVALID_VALUE", "operations[0].auth"},
-		{"zero body limit", func(p *policy.Policy) { p.Operations[2].Body.MaxBytes = 0 }, "INVALID_VALUE", "operations[2].body.max_bytes"},
+		{"zero body limit", func(p *policy.Policy) { p.Operations[create].Body.MaxBytes = 0 }, "INVALID_VALUE", fmt.Sprintf("operations[%d].body.max_bytes", create)},
 	}
 	for _, tc := range cases {
 		p := threeAPIPolicy()

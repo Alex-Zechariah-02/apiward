@@ -94,14 +94,11 @@ type Config struct {
 
 	// ReloadKeys rereads the trust, upstream network and identity key settings
 	// from the startup configuration, never from HTTP; nil refuses every key reload.
-	ReloadKeys func() (pipeline.TrustConfig, *forward.Network, *pipeline.Signer, []string, error)
-	// Reloaded is the gateway.reloaded record of the settings the last
-	// successful ReloadKeys read; nil records none.
-	Reloaded func() audit.Event
+	ReloadKeys func() (Reload, error)
 	// ReloadCertificate reads the data listener's certificate files again
-	// on every key reload, whatever its result; it records its own failure.
-	// nil when the data listener has no certificate.
-	ReloadCertificate func()
+	// on every key reload, whatever its result, and records the outcome in
+	// the log it is given. nil when the data listener has no certificate.
+	ReloadCertificate func(*audit.AuditLog)
 	// DataCertificateExpiry returns the data listener leaf certificate's
 	// NotAfter time, or false when the data listener has no TLS certificate.
 	DataCertificateExpiry func() (time.Time, bool)

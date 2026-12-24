@@ -39,7 +39,6 @@ type Embedded struct {
 
 	stopOnce sync.Once
 	stopErr  error
-	auxWG    sync.WaitGroup
 }
 
 // OpenEmbedded opens the deployment settings name, as the run command would,
@@ -91,14 +90,7 @@ func (e *Embedded) Start() error {
 		return errors.Join(err, e.stop(ctx))
 	}
 	e.state = embedStarted
-	e.auxWG.Go(func() {
-		serveAuxiliary("metrics", e.deployment.metrics, metricsListener, &e.deployment.failures, e.logger)
-	})
-	if healthListener != nil {
-		e.auxWG.Go(func() {
-			serveAuxiliary("health", e.deployment.health, healthListener, &e.deployment.failures, e.logger)
-		})
-	}
+	e.deployment.serve(metricsListener, healthListener)
 	e.deployment.enforcement.Hold(false)
 	e.logger.Info("listening", "metrics", metricsListener.Addr().String(), "health", e.deployment.healthListen, "admin", e.deployment.config.controller.AdminListen,
 		"data", "served by the host program; data.listen is not bound")
@@ -156,12 +148,12 @@ func hostIgnored(d dataSettings) []string {
 	return names
 }
 
-// Stop ends admission (later requests are refused with 503), stops the
-// metrics listener, waits for ServeHTTP calls in progress, then stops the
-// Admin API, writes the queued audit events and closes the database. ctx
-// bounds the waits. It runs once; every call returns the first call's
-// result, nil only when every step completed, else ErrIncomplete. It also
-// releases a gateway that was never started.
+// Stop ends admission (later requests are refused with 503), waits for
+// ServeHTTP calls in progress while /readyz answers 503, then stops the
+// metrics and health listeners and the Admin API, writes the queued audit
+// events and closes the database. ctx bounds the waits. It runs once; every
+// call returns the first call's result, nil only when every step completed,
+// else ErrIncomplete. It also releases a gateway that was never started.
 func (e *Embedded) Stop(ctx context.Context) error {
 	e.mu.Lock()
 	e.state = embedStopped
@@ -177,24 +169,13 @@ func (e *Embedded) stop(ctx context.Context) error {
 func (e *Embedded) shutdown(ctx context.Context) error {
 	c := e.deployment.controller
 	c.BeginStop()
-	var errs []error
-	if e.deployment.health != nil {
-		if err := e.deployment.health.Shutdown(ctx); err != nil {
-			errs = append(errs, fmt.Errorf("health listener shutdown: %w", err), e.deployment.health.Close())
-		}
-	}
-	if err := e.deployment.metrics.Shutdown(ctx); err != nil {
-		errs = append(errs, fmt.Errorf("metrics listener shutdown: %w", err), e.deployment.metrics.Close())
-	}
-	e.auxWG.Wait()
 	// Requests write audit events until they return, so they finish before
 	// the audit log closes; one still running when ctx ends is counted lost.
+	var drained error
 	if err := e.calls.wait(ctx); err != nil {
-		errs = append(errs, fmt.Errorf("requests in progress: %w", err))
+		drained = fmt.Errorf("requests in progress: %w", err)
 	}
-	e.deployment.upstreams.Close()
-	errs = append(errs, c.StopWithin(ctx))
-	if err := errors.Join(errs...); err != nil {
+	if err := errors.Join(drained, e.deployment.finish(ctx)); err != nil {
 		return classify(ErrIncomplete, err)
 	}
 	return nil

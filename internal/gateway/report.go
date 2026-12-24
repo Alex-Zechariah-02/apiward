@@ -45,6 +45,9 @@ func weakenings(cfg nativeConfig) []weakening {
 		list = append(list, weakening{"gateway.audit_when_full", "security log eviction on: the oldest files are deleted, each after an audit.evicted record, when the archive or the log folder reaches its bound or a disk runs low on space"})
 	case audit.FullRefuse:
 		list = append(list, weakening{"gateway.audit_when_full", "security log refuse mode: nothing is deleted, so protected requests are refused once the log folder fills (gateway.audit_max_files × gateway.audit_max_bytes) until files are moved away"})
+	case "":
+	default:
+		list = append(list, weakening{"gateway.audit_when_full", "security log mode " + cfg.controller.AuditWhenFull + ": this start log does not know what it keeps when a disk fills"})
 	}
 	return list
 }

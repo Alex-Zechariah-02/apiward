@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/admin"
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -19,21 +20,36 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
-const nativeUsage = `usage: apiward run --config <file>
-  apiward version
-  apiward health --config <file>
-  apiward install --config <file> --admin <name>
-  apiward enrol --config <file> --admin <name> --permissions <list>
-  apiward disable --config <file> --admin <name>
-  apiward migrate --config <file>
-  apiward jwks --config <file>
-  apiward backup --config <file> --output <file>
-  apiward restore --config <file> --backup <file>
-  apiward recover-clock --config <file>
-  ` + openapi.ImportUsage + `
-  ` + openapi.ExportUsage + `
-  ` + openapi.ValidateUsage + `
-  ` + audit.VerifyUsage
+// nativeUsage is the usage text: the gateway's own commands, then the
+// operator, policy and audit commands as their packages describe them.
+func nativeUsage() string {
+	lines := []string{
+		"usage: apiward run --config <file>",
+		"apiward version",
+		"apiward health --config <file>",
+		"apiward jwks --config <file>",
+	}
+	for _, c := range operator.Commands() {
+		lines = append(lines, c.Usage())
+	}
+	lines = append(lines, openapi.ImportUsage, openapi.ExportUsage, openapi.ValidateUsage, audit.VerifyUsage)
+	return strings.Join(lines, "\n  ")
+}
+
+// commandOptions names the options of command, which reads a configuration
+// file, or returns false for a command there is none of.
+func commandOptions(command string) ([]string, bool) {
+	options := []string{"config"}
+	switch command {
+	case "run", "health", "jwks":
+		return options, true
+	}
+	c, known := operator.Find(command)
+	for _, option := range c.Options {
+		options = append(options, option.Name)
+	}
+	return options, known
+}
 
 // Main runs the native gateway command line with the default module set and
 // returns the exit status.
@@ -48,7 +64,7 @@ func MainWith(args []string, modules *module.Registry) int {
 	slog.SetDefault(logger)
 	if len(args) == 0 {
 		logger.Error("no command given")
-		fmt.Fprintln(os.Stderr, nativeUsage)
+		fmt.Fprintln(os.Stderr, nativeUsage())
 		return exitFailed
 	}
 	command := args[0]
@@ -59,26 +75,16 @@ func MainWith(args []string, modules *module.Registry) int {
 		return printVersion(args[1:], modules, logger)
 	case "help", "-h", "--help":
 		// Asked for: the usage on standard output; it exits 0 only when written.
-		if _, err := fmt.Println(nativeUsage); err != nil {
+		if _, err := fmt.Println(nativeUsage()); err != nil {
 			logger.Error("help not written", "error", err)
 			return exitFailed
 		}
 		return 0
 	}
-	options := []string{"config"}
-	switch command {
-	case "run", "migrate", "health", "jwks", "recover-clock":
-	case "install", "disable":
-		options = append(options, "admin")
-	case "enrol":
-		options = append(options, "admin", "permissions")
-	case "backup":
-		options = append(options, "output")
-	case "restore":
-		options = append(options, "backup")
-	default:
+	options, known := commandOptions(command)
+	if !known {
 		logger.Error("unknown command")
-		fmt.Fprintln(os.Stderr, nativeUsage)
+		fmt.Fprintln(os.Stderr, nativeUsage())
 		return exitFailed
 	}
 	set := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -91,14 +97,14 @@ func MainWith(args []string, modules *module.Registry) int {
 	}
 	if err := set.Parse(args[1:]); err != nil || set.NArg() != 0 {
 		logger.Error("invalid command line", "command", command, "argument_count", len(args)-1)
-		fmt.Fprintln(os.Stderr, nativeUsage)
+		fmt.Fprintln(os.Stderr, nativeUsage())
 		return exitFailed
 	}
 	values := map[string]string{}
 	for _, name := range options {
 		if parsed[name].String() == "" {
 			logger.Error("--"+name+" is required", "command", command)
-			fmt.Fprintln(os.Stderr, nativeUsage)
+			fmt.Fprintln(os.Stderr, nativeUsage())
 			return exitFailed
 		}
 		values[name] = parsed[name].String()
@@ -135,7 +141,7 @@ func MainWith(args []string, modules *module.Registry) int {
 func printVersion(args []string, modules *module.Registry, logger *slog.Logger) int {
 	if len(args) != 0 {
 		logger.Error("version takes no options", "argument_count", len(args))
-		fmt.Fprintln(os.Stderr, nativeUsage)
+		fmt.Fprintln(os.Stderr, nativeUsage())
 		return exitFailed
 	}
 	if _, err := fmt.Print(admin.VersionTextFor(modules)); err != nil {

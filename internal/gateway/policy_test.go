@@ -52,6 +52,16 @@ func threeAPIPolicy() policy.Policy {
 	}
 }
 
+// operationIndex is the place of the operation id in p, which error paths
+// such as operations[2].body name.
+func operationIndex(p policy.Policy, id string) int {
+	i := slices.IndexFunc(p.Operations, func(o policy.Operation) bool { return o.ID == id })
+	if i < 0 {
+		panic("the policy has no operation " + id)
+	}
+	return i
+}
+
 func compileJSON(t *testing.T, document string) error {
 	t.Helper()
 	p, err := policy.DecodePolicy([]byte(document), policy.Limits{})
@@ -202,25 +212,22 @@ func TestPolicyCountAndLengthLimits(t *testing.T) {
 	cases := []struct {
 		name     string
 		document string
+		code     string
 	}{
 		{"removed subjects at former count bound", head + `,"subjects":[` + repeat(1025, func(i int) string {
 			return fmt.Sprintf(`{"id":"s%d","status":"active","roles":[]}`, i)
-		}) + `]}`},
+		}) + `]}`, "UNKNOWN_FIELD"},
 		{"too many upstreams", head + `,"upstreams":[` + repeat(policy.DefaultAPIs+1, func(i int) string {
 			return fmt.Sprintf(`{"id":"u%d","dial":"127.0.0.1:%d"}`, i, 1000+i)
-		}) + `]}`},
-		{"too many roles", head + `,"roles":[` + repeat(policy.DefaultRoles+1, func(i int) string { return fmt.Sprintf(`{"id":"r%d"}`, i) }) + `]}`},
+		}) + `]}`, "LIMIT_EXCEEDED"},
+		{"too many roles", head + `,"roles":[` + repeat(policy.DefaultRoles+1, func(i int) string { return fmt.Sprintf(`{"id":"r%d"}`, i) }) + `]}`, "LIMIT_EXCEEDED"},
 		{"too many operations", head + `,"operations":[` + repeat(policy.DefaultOperations+1, func(i int) string {
 			return fmt.Sprintf(`{"id":"o%d","api":"a","method":"GET","target":"/o%d","access":"allow","auth":"none"}`, i, i)
-		}) + `]}`},
+		}) + `]}`, "LIMIT_EXCEEDED"},
 	}
 	for _, tc := range cases {
-		want := "LIMIT_EXCEEDED"
-		if tc.name == "removed subjects at former count bound" {
-			want = "UNKNOWN_FIELD"
-		}
-		if got := errorCode(compileJSON(t, tc.document)); got != want {
-			t.Errorf("%s: %q, want %s", tc.name, got, want)
+		if got := errorCode(compileJSON(t, tc.document)); got != tc.code {
+			t.Errorf("%s: %q, want %s", tc.name, got, tc.code)
 		}
 	}
 
@@ -235,7 +242,7 @@ func TestPolicyCountAndLengthLimits(t *testing.T) {
 		t.Errorf("overlong target: %q", got)
 	}
 	p = threeAPIPolicy()
-	p.Operations[2].Body.MaxBytes = policy.MaxBodyLimit + 1
+	p.Operations[operationIndex(p, "orders.create")].Body.MaxBytes = policy.MaxBodyLimit + 1
 	if got := errorCode(compileErr(p)); got != "INVALID_VALUE" {
 		t.Errorf("body limit above the maximum: %q", got)
 	}

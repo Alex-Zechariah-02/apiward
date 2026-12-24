@@ -1,5 +1,6 @@
-// Stopping the native gateway: listeners first, then the upstream
-// connections, then the controller with its audit log and database.
+// Stopping the gateway: listeners first, then the upstream connections, then
+// the controller with its audit log and database. finish holds the steps the
+// standalone and the embedded gateway share.
 
 package gateway
 
@@ -7,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"time"
 )
 
@@ -48,19 +50,39 @@ func (g *nativeGateway) shutdown() error {
 			errs = append(errs, fmt.Errorf("redirect listener shutdown: %w", err), g.redirect.Close())
 		}
 	}
-	// The health and metrics listeners stop after the data plane drained,
-	// so /readyz keeps answering 503 throughout the drain; the controller
-	// stops last so no listener answers after the database and audit log close.
-	if g.health != nil {
-		if err := g.health.Shutdown(ctx); err != nil {
-			errs = append(errs, fmt.Errorf("health listener shutdown: %w", err), g.health.Close())
+	errs = append(errs, g.deployment.finish(ctx))
+	return errors.Join(errs...)
+}
+
+// serve serves the metrics listener and, unless nil, the health listener
+// until finish stops them.
+func (d *deployment) serve(metrics, health net.Listener) {
+	d.auxWG.Go(func() {
+		serveAuxiliary("metrics", d.metrics, metrics, &d.failures, d.logger)
+	})
+	if health != nil {
+		d.auxWG.Go(func() {
+			serveAuxiliary("health", d.health, health, &d.failures, d.logger)
+		})
+	}
+}
+
+// finish stops what the standalone and the embedded gateway share, once the
+// data plane has drained: the health and metrics listeners, so /readyz keeps
+// answering 503 throughout the drain, then the idle upstream connections.
+// The controller stops last, so no listener answers after the database and
+// the audit log close.
+func (d *deployment) finish(ctx context.Context) error {
+	var errs []error
+	if d.health != nil {
+		if err := d.health.Shutdown(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("health listener shutdown: %w", err), d.health.Close())
 		}
 	}
-	if err := g.metrics.Shutdown(ctx); err != nil {
-		errs = append(errs, fmt.Errorf("metrics listener shutdown: %w", err), g.metrics.Close())
+	if err := d.metrics.Shutdown(ctx); err != nil {
+		errs = append(errs, fmt.Errorf("metrics listener shutdown: %w", err), d.metrics.Close())
 	}
-	g.auxWG.Wait()
-	g.upstreams.Close()
-	errs = append(errs, g.controller.StopWithin(ctx))
-	return errors.Join(errs...)
+	d.auxWG.Wait()
+	d.upstreams.Close()
+	return errors.Join(append(errs, d.controller.StopWithin(ctx))...)
 }

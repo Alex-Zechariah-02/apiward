@@ -64,7 +64,11 @@ func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule 
 	if assertion != "" {
 		r.Header.Set(policy.AssertionHeader, assertion)
 	}
-	bound := forward.Bind(r.Context(), destination, q.keys.Network, q.forwardedFor)
+	// The limit keeps the outcome window true: every admission has its outcome
+	// within data.write_timeout, whatever the upstream's own timeouts allow.
+	limited, stop := context.WithTimeout(r.Context(), h.moduleTimeout)
+	defer stop()
+	bound := forward.Bind(limited, destination, q.keys.Network, q.forwardedFor)
 	r = r.WithContext(bound)
 	q.pass(audit.StageBind)
 

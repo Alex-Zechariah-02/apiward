@@ -12,12 +12,12 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/admin"
 	"github.com/Alex-Zechariah-02/apiward/internal/adminui"
-	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/connections"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/forward"
@@ -66,9 +66,7 @@ func LoadSettings(path string) (Settings, error) {
 	if err != nil {
 		return Settings{}, classify(ErrConfig, err)
 	}
-	cfg.reloaded = new(atomic.Pointer[audit.Event])
 	cfg.controller.ReloadKeys = cfg.reloadKeys
-	cfg.controller.Reloaded = cfg.reloadedRecord
 	return Settings{native: &cfg}, nil
 }
 
@@ -111,6 +109,9 @@ type deployment struct {
 	// an error, for gateway_listener_failures_total: a dead redirect listener
 	// is otherwise seen only in the log.
 	failures atomic.Int64
+	// auxWG counts the goroutines that serve the listeners beside the data
+	// plane; finish waits for them.
+	auxWG sync.WaitGroup
 }
 
 // openDeployment opens cfg's deployment and builds its handlers; it binds no
@@ -129,9 +130,6 @@ func openDeployment(cfg nativeConfig, logger *slog.Logger) (*deployment, error) 
 	c, ui, err := openController(cfg.controller, cfg.adminUI, logger)
 	if err != nil {
 		return nil, err
-	}
-	if certificate != nil {
-		certificate.audit = c.Audit()
 	}
 	proxy, err := forward.NewUpstreamProxy(cfg.upstream, cfg.pool, c.Network, logger)
 	if err != nil {

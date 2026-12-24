@@ -74,7 +74,7 @@ func TestRateRuleCompilation(t *testing.T) {
 	// A valid rate rule next to an invalid body schema: nothing compiles.
 	p = threeAPIPolicy()
 	p.Operations[0].Rate = storetest.Rate(10, 60)
-	p.Operations[2].Body.Schema = []byte(`{"type":"object","additionalProperties":true,"$ref":"#"}`)
+	p.Operations[operationIndex(p, "orders.create")].Body.Schema = []byte(`{"type":"object","additionalProperties":true,"$ref":"#"}`)
 	if g, err := compile.Compile(p, 1, time.Time{}, policy.Limits{}); g != nil || errorCode(err) != "UNSUPPORTED_FEATURE" {
 		t.Errorf("valid rate rule with an invalid schema: generation %v error %v", g != nil, err)
 	}

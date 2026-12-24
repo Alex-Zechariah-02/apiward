@@ -20,7 +20,7 @@ const bodyBytes = 1024
 
 func schemaPolicy(schema string) policy.Policy {
 	p := threeAPIPolicy()
-	p.Operations[2].Body = storetest.JSONBody(bodyBytes, schema)
+	p.Operations[operationIndex(p, "orders.create")].Body = storetest.JSONBody(bodyBytes, schema)
 	return p
 }
 
@@ -52,7 +52,8 @@ func TestSchemaCompilation(t *testing.T) {
 		}
 	}
 
-	field := "operations[2].body.schema"
+	create := operationIndex(threeAPIPolicy(), "orders.create")
+	field := fmt.Sprintf("operations[%d].body.schema", create)
 	invalid := []struct {
 		name, schema, code, field string
 	}{
@@ -115,7 +116,7 @@ func TestSchemaCompilation(t *testing.T) {
 		}
 	}
 
-	headerField := "operations[2].headers"
+	headerField := fmt.Sprintf("operations[%d].headers", create)
 	headers := []struct {
 		name, schema, code, field string
 	}{
@@ -146,7 +147,7 @@ func TestSchemaCompilation(t *testing.T) {
 	}
 	for _, tc := range headers {
 		p := threeAPIPolicy()
-		p.Operations[2].Headers = json.RawMessage(tc.schema)
+		p.Operations[create].Headers = json.RawMessage(tc.schema)
 		_, err := compile.Compile(p, 1, time.Time{}, policy.Limits{})
 		policyErr, _ := errors.AsType[*policy.PolicyError](err)
 		if tc.code == "" && err != nil || tc.code != "" && (policyErr == nil || policyErr.Code != tc.code || policyErr.Field != tc.field) {

@@ -26,7 +26,7 @@ func TestNativeForwardingReleasesStalledExchanges(t *testing.T) {
 	timeouts.ReadIdle = 300 * time.Millisecond
 	serveNative(e, e.Policy(e.A, false), timeouts)
 	before := goroutines(transportGoroutine)
-	var cancelled atomic.Int64
+	var cancelled, busiest atomic.Int64
 	e.A.Handle = func(w http.ResponseWriter, r *http.Request) bool {
 		if _, err := io.WriteString(w, "partial"); err != nil {
 			t.Errorf("writing the partial response: %v", err)
@@ -36,6 +36,9 @@ func TestNativeForwardingReleasesStalledExchanges(t *testing.T) {
 			return true
 		} else {
 			flusher.Flush()
+		}
+		if running := int64(goroutines(transportGoroutine)); running > int64(before) {
+			busiest.Store(running)
 		}
 		select {
 		case <-r.Context().Done():
@@ -86,6 +89,10 @@ func TestNativeForwardingReleasesStalledExchanges(t *testing.T) {
 		t.Errorf("stalled exchanges ended after %v", elapsed)
 	}
 	gatewaytest.WaitFor(t, time.Now().Add(5*time.Second), "every upstream request to be cancelled", func() bool { return cancelled.Load() == stalled+abandoned })
+	// A frame that names no running goroutine would make the release check pass always.
+	if busiest.Load() == 0 {
+		t.Fatalf("no goroutine in %s was seen during the exchanges", transportGoroutine)
+	}
 	waitGoroutines(t, transportGoroutine, before)
 	incomplete := 0
 	for _, ev := range e.EventsWhen(func(events []map[string]any) bool {

@@ -157,10 +157,20 @@ func TestEnforcementGenerationsUnderConcurrency(t *testing.T) {
 	var dials sync.Map // generation ID -> the dial of API a in it
 	dials.Store(c.Current().ID(), e.A.Addr)
 
-	done := make(chan struct{})
+	// The first generation admits a request before the publisher starts, and
+	// each client's last request waits for the second publication, so the
+	// requests see more than one generation whatever the scheduler does.
+	const workers, rounds = 8, 50
+	const total = 1 + workers*rounds
+	if code, body := e.Get("/a/x"); code != http.StatusOK {
+		t.Fatalf("first request: %d %s", code, body)
+	}
+	done, moved := make(chan struct{}), make(chan struct{})
 	published := 0
 	var wg sync.WaitGroup
 	wg.Go(func() {
+		reached := sync.OnceFunc(func() { close(moved) })
+		defer reached() // a failed publication must not hold the clients
 		expected := int64(1)
 		for i := 0; ; i++ {
 			select {
@@ -180,12 +190,18 @@ func TestEnforcementGenerationsUnderConcurrency(t *testing.T) {
 			dials.Store(outcome.Generation, dial)
 			expected = outcome.Revision
 			published++
+			if published == 2 {
+				reached()
+			}
 		}
 	})
 	var clients sync.WaitGroup
-	for range 8 {
+	for range workers {
 		clients.Go(func() {
-			for range 50 {
+			for round := range rounds {
+				if round == rounds-1 {
+					<-moved
+				}
 				if code, body := e.Get("/a/x"); code != http.StatusOK {
 					t.Errorf("request: %d %s", code, body)
 				}
@@ -197,11 +213,11 @@ func TestEnforcementGenerationsUnderConcurrency(t *testing.T) {
 	wg.Wait()
 
 	got := f.handed()
-	if len(got) != 400 {
-		t.Fatalf("%d requests handed on, want 400", len(got))
+	if len(got) != total {
+		t.Fatalf("%d requests handed on, want %d", len(got), total)
 	}
 	outcomes := map[string]string{} // request ID -> generation of its outcome event
-	for _, ev := range e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "request.forwarded") == 400 }) {
+	for _, ev := range e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, "request.forwarded") == total }) {
 		if ev["kind"] == "request.forwarded" {
 			requestID, ok := ev["request_id"].(string)
 			if !ok {

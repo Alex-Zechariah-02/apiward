@@ -93,6 +93,17 @@ func (rc *Receiver) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Respond makes respond answer every later request in place of the default
+// reply; it may be called again while requests arrive.
+func (rc *Receiver) Respond(respond func(w http.ResponseWriter, r *http.Request)) {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	rc.Handle = func(w http.ResponseWriter, r *http.Request) bool {
+		respond(w, r)
+		return true
+	}
+}
+
 // Receipts is a copy of every request the receiver has recorded.
 func (rc *Receiver) Receipts() []Receipt {
 	rc.mu.Lock()

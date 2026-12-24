@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/timetest"
 )
 
@@ -23,9 +24,9 @@ func TestRefusalReachesClientStillSendingBody(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
 	serveNative(e, e.Policy(e.A, false), forwardTimeouts)
-	// 32768 bytes: twice the 16384-byte global ceiling, refused at ingress
+	// Twice the default global ceiling, refused at ingress
 	// from its declared length before any of it is read.
-	const size = 32768
+	const size = 2 * pipeline.DefaultMaxBody
 	for attempt := range 5 {
 		conn, err := net.DialTimeout("tcp", e.DataAddr, 5*time.Second)
 		if err != nil {

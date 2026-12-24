@@ -6,8 +6,12 @@ package gatewaytest
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"net"
+	"net/netip"
+	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -43,23 +47,66 @@ func FreeAddr(t testing.TB) string {
 		if issuedPorts.seen[port] {
 			continue
 		}
-		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		if err != nil {
+		address := fmt.Sprintf("127.0.0.1:%d", port)
+		if !bindable(address) {
 			continue // in use, or reserved by the host
 		}
-		if err := l.Close(); err != nil {
-			continue
-		}
-		issuedPorts.seen[port] = true
-		t.Cleanup(func() {
-			issuedPorts.Lock()
-			defer issuedPorts.Unlock()
-			delete(issuedPorts.seen, port)
-		})
-		return fmt.Sprintf("127.0.0.1:%d", port)
+		issue(t, port)
+		return address
 	}
 	t.Fatalf("no free loopback port in %d-%d", first, last)
 	return ""
+}
+
+// bindable reports whether address can be listened on now.
+func bindable(address string) bool {
+	l, err := net.Listen("tcp", address)
+	if err != nil {
+		return false
+	}
+	return l.Close() == nil
+}
+
+// issue marks port as taken until t ends. The caller holds issuedPorts.
+func issue(t testing.TB, port int) {
+	issuedPorts.seen[port] = true
+	t.Cleanup(func() {
+		issuedPorts.Lock()
+		defer issuedPorts.Unlock()
+		delete(issuedPorts.seen, port)
+	})
+}
+
+// freeOffset returns an offset that moves every one of addresses to a port of
+// this process's share that is free now, and takes those ports until t ends.
+func freeOffset(t testing.TB, addresses []netip.AddrPort) int {
+	t.Helper()
+	low, high := math.MaxUint16, 0
+	for _, address := range addresses {
+		low, high = min(low, int(address.Port())), max(high, int(address.Port()))
+	}
+	issuedPorts.Lock()
+	defer issuedPorts.Unlock()
+	first, choices := issuedPorts.first-low, issuedPorts.last-high-(issuedPorts.first-low)+1
+	if choices < 1 {
+		t.Fatalf("the test ports %d-%d cannot hold addresses that span %d ports", issuedPorts.first, issuedPorts.last, high-low+1)
+	}
+	for _, step := range rand.Perm(choices) {
+		offset := first + step
+		taken := func(address netip.AddrPort) bool {
+			port := int(address.Port()) + offset
+			return issuedPorts.seen[port] || !bindable(net.JoinHostPort(address.Addr().String(), strconv.Itoa(port)))
+		}
+		if slices.ContainsFunc(addresses, taken) {
+			continue
+		}
+		for _, address := range addresses {
+			issue(t, int(address.Port())+offset)
+		}
+		return offset
+	}
+	t.Fatalf("no offset puts every address on a free port in %d-%d", issuedPorts.first, issuedPorts.last)
+	return 0
 }
 
 // portShares is how many processes of one test package can hold ports at

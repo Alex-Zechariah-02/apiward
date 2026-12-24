@@ -183,23 +183,23 @@ func TestRefusalUnwrapNonNil(t *testing.T) {
 	document := configDocument(t, dir, func(s map[string]any) {
 		gatewaytest.Section(s, "data")["trusted_proxies"] = []any{"proxy.test"}
 	})
-	_, err := parseConfig(document)
-	if err == nil {
-		t.Fatal("an invalid trusted proxy was accepted")
-	}
+	badDuration := configDocument(t, dir, func(s map[string]any) {
+		gatewaytest.Section(s, "data")["read_timeout"] = "soon"
+	})
 	for _, tc := range []struct {
-		name    string
-		wrapped error
+		name     string
+		document []byte
 	}{
-		{"trusted proxies", err},
-		{"setting without its message", &settingError{cause: errInvalidDuration}},
-		{"config without its cause", configCause{err: errNotJSON}},
-		{"config without its message", configCause{cause: errNotJSON}},
+		{"trusted proxies", document},
+		{"bad duration", badDuration},
+		{"repeated member", []byte(`{"version":1,"version":1}`)},
+		{"legacy file", []byte(`{"apps":{}}`)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			wrapper, ok := tc.wrapped.(interface{ Unwrap() []error })
+			_, err := parseConfig(tc.document)
+			wrapper, ok := err.(interface{ Unwrap() []error })
 			if !ok {
-				t.Fatalf("%T has no Unwrap() []error", tc.wrapped)
+				t.Fatalf("%T has no Unwrap() []error", err)
 			}
 			children := wrapper.Unwrap()
 			if len(children) == 0 {

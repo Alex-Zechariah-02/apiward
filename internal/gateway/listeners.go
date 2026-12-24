@@ -70,7 +70,6 @@ func checkTransport(d dataSettings) error {
 type servingCertificate struct {
 	files   certificateFiles
 	current atomic.Pointer[tls.Certificate]
-	audit   *audit.AuditLog // set once the controller has opened the log
 	logger  *slog.Logger
 	mu      sync.Mutex // serialises reloads
 }
@@ -101,18 +100,19 @@ func openCertificate(t *dataTLS, logger *slog.Logger) (*servingCertificate, erro
 	return s, nil
 }
 
-func (s *servingCertificate) reload() {
+// reload reads the certificate files again and records the outcome in log.
+func (s *servingCertificate) reload(log *audit.AuditLog) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, err := loadServing(s.files, time.Now())
 	if err != nil {
 		s.logger.Error("data listener certificate not reloaded; the current one stays", "error", err)
-		s.audit.Record(audit.Event{Kind: "tls.reload_failed"})
+		log.Record(audit.Event{Kind: "tls.reload_failed"})
 		return
 	}
 	s.current.Store(c)
 	s.logger.Info("data listener certificate reloaded", "expires", c.Leaf.NotAfter)
-	s.audit.Record(audit.Event{Kind: "tls.reloaded", Expires: c.Leaf.NotAfter})
+	log.Record(audit.Event{Kind: "tls.reloaded", Expires: c.Leaf.NotAfter})
 }
 
 func (s *servingCertificate) valid(now time.Time) bool {
@@ -131,15 +131,15 @@ func (s *servingCertificate) expiresAt() (time.Time, bool) {
 	return c.Leaf.NotAfter.UTC(), true
 }
 
-// watchExpiry records tls.certificate_expiring at once and then daily while
+// watchExpiry records tls.certificate_expiring in log at once and then daily while
 // the certificate is within monitor.CertWarnDays of its expiry, until done
 // closes.
-func (s *servingCertificate) watchExpiry(done <-chan struct{}) {
+func (s *servingCertificate) watchExpiry(log *audit.AuditLog, done <-chan struct{}) {
 	ticker := time.NewTicker(24 * time.Hour)
 	defer ticker.Stop()
 	for {
 		if leaf := s.current.Load().Leaf; time.Until(leaf.NotAfter) < monitor.CertWarnDays {
-			s.audit.Record(audit.Event{Kind: "tls.certificate_expiring", Expires: leaf.NotAfter})
+			log.Record(audit.Event{Kind: "tls.certificate_expiring", Expires: leaf.NotAfter})
 			s.logger.Warn("data listener certificate expires soon", "expires", leaf.NotAfter)
 		}
 		select {
@@ -222,7 +222,7 @@ func checkHealth(configPath string, logger *slog.Logger) int {
 func printJWKS(configPath string, logger *slog.Logger) int {
 	cfg, err := readNativeConfig(configPath)
 	if err == nil {
-		err = cfg.identity(cfg.file.Upstream)
+		err = cfg.identity(cfg.file.Upstream, cfg.controller.Database)
 	}
 	if err == nil && cfg.unsigned {
 		err = errors.New("upstream.unsigned_identity is set: no identity assertion is signed")

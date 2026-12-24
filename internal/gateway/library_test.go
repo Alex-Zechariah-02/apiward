@@ -6,6 +6,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -40,12 +41,9 @@ func openEmbedded(e *gatewaytest.Env) *Embedded {
 
 func auditRecord(e *gatewaytest.Env, id, kind string) map[string]any {
 	e.T.Helper()
-	match := func(ev map[string]any) bool { return ev["request_id"] == id && ev["kind"] == kind }
-	events := e.EventsWhen(func(events []map[string]any) bool { return slices.ContainsFunc(events, match) })
-	if i := slices.IndexFunc(events, match); i >= 0 {
-		return events[i]
-	}
-	return nil
+	return gatewaytest.FindEvent(e.EventsWhen(func(events []map[string]any) bool {
+		return gatewaytest.FindEvent(events, kind, id) != nil
+	}), kind, id)
 }
 
 // Before Start and from Stop on, the handler refuses and records; Start and
@@ -202,10 +200,17 @@ func TestServerSettings(t *testing.T) {
 	}
 	// The host server's HTTP/2 protocol errors reach the gateway's metrics.
 	server.HTTP2.CountError("frame_too_large")
-	metrics := httptest.NewRecorder()
-	lib.deployment.metrics.Handler.ServeHTTP(metrics, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	if !strings.Contains(metrics.Body.String(), "gateway_http2_errors_total 1\n") {
-		t.Fatalf("metrics:\n%s", metrics.Body.String())
+	if err := lib.Start(); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := (&http.Client{Timeout: requestTimeout}).Get("http://" + e.Metrics + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	metrics, err := io.ReadAll(reply.Body)
+	reply.Body.Close()
+	if err != nil || !strings.Contains(string(metrics), "gateway_http2_errors_total 1\n") {
+		t.Fatalf("metrics (%v):\n%s", err, metrics)
 	}
 
 	// With HTTP/2 off, the host serves HTTP/1 only.

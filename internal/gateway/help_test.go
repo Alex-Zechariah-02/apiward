@@ -31,7 +31,7 @@ func TestHelpExitsZero(t *testing.T) {
 		if code != 0 {
 			t.Errorf("%s: exit %d, want 0", arg, code)
 		}
-		if !strings.Contains(string(out), nativeUsage) {
+		if !strings.Contains(string(out), nativeUsage()) {
 			t.Errorf("%s: usage not printed: %q", arg, out)
 		}
 	}

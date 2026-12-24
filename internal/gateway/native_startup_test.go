@@ -14,12 +14,14 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
+// dataServer is the frame of the goroutine that serves the data listener.
+const dataServer = "gateway.serveDeployment."
+
 // The native gateway owned in this process releases everything it acquired:
 // after a stop, and after a start that fails part way. Concurrent stops share
 // one result.
 func TestNativeStartAndStopRelease(t *testing.T) {
 	// Serial: counts gateway goroutines across the whole test process.
-	const dataServer = "gateway.startNative.func"
 	e := gatewaytest.NewEnv(t)
 	provisional := e.Policy(e.A, true)
 	gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{Provisional: &provisional, Deadline: time.Now().Add(time.Hour)})
@@ -37,6 +39,10 @@ func TestNativeStartAndStopRelease(t *testing.T) {
 	}
 	if code, body := e.Get("/b/x"); code != http.StatusOK || body != "B ok" {
 		t.Fatalf("provisional generation: %d %q", code, body)
+	}
+	// A frame that names no running goroutine would make the release check pass always.
+	if got := goroutines(dataServer); got <= servers {
+		t.Fatalf("%d goroutines in %s while the gateway serves, want more than %d", got, dataServer, servers)
 	}
 	errs := make([]error, 3)
 	var wg sync.WaitGroup
@@ -82,7 +88,7 @@ func assertNativeReleased(t *testing.T, e *gatewaytest.Env, writers, admins, ser
 	t.Helper()
 	waitGoroutines(t, auditWriter, writers)
 	waitGoroutines(t, adminServer, admins)
-	waitGoroutines(t, "gateway.startNative.func", servers)
+	waitGoroutines(t, dataServer, servers)
 	if gatewaytest.Dialable(e.DataAddr) || gatewaytest.Dialable(e.Admin) || gatewaytest.Dialable(e.Metrics) {
 		t.Fatal("a listener is still open")
 	}

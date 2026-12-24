@@ -4,6 +4,7 @@ package gateway
 
 import (
 	"net"
+	"net/netip"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
@@ -16,6 +17,12 @@ import (
 func TestUpstreamsBindOnlyToLoopback(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
+	receivers := []*gatewaytest.Receiver{e.A, e.B, e.C}
+	for _, rc := range receivers {
+		if addr, err := netip.ParseAddrPort(rc.Addr); err != nil || !addr.Addr().IsLoopback() {
+			t.Errorf("receiver %s is bound to %s, want a loopback address", rc.Name, rc.Addr)
+		}
+	}
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +36,7 @@ func TestUpstreamsBindOnlyToLoopback(t *testing.T) {
 		if ip == nil || ip.IsLoopback() || ip.To4() == nil {
 			continue
 		}
-		for _, rc := range []*gatewaytest.Receiver{e.A, e.B, e.C} {
+		for _, rc := range receivers {
 			target := net.JoinHostPort(ip.String(), gatewaytest.Port(rc.Addr))
 			if gatewaytest.Dialable(target) {
 				t.Fatalf("receiver %s reachable at %s", rc.Name, target)

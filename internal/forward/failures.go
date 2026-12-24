@@ -53,8 +53,8 @@ func ExchangeFailure(err error, delivery Delivery) error {
 		return fmt.Errorf("%w: %w", errClientGone, err)
 	case DeliveryUnknown:
 	}
-	// Once connected, only the response-header timeout ends the exchange
-	// with a timeout error.
+	// Once connected, only the response-header timeout and the limit on the
+	// whole exchange end it with a timeout error.
 	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
 		return fmt.Errorf("%w: %w: %w", ErrUpstreamTimeout, errMaybeSent, err)
 	}
@@ -74,10 +74,12 @@ func sentFailure(ctx context.Context, err error) error {
 	return ExchangeFailure(err, delivery)
 }
 
-// clientLeft reports whether err is the request's context ending, read when
-// the exchange failed: a later cancel cannot turn an upstream failure into one.
+// clientLeft reports whether err is the request's context being cancelled,
+// read when the exchange failed: a later cancel cannot turn an upstream
+// failure into one. A context past its deadline is the gateway's own limit on
+// the exchange, so the upstream was too slow and the client did not leave.
 func clientLeft(ctx context.Context, err error) bool {
-	return ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded))
+	return ctx.Err() != nil && errors.Is(err, context.Canceled)
 }
 
 // FailureReason states what is known about the delivery of a request whose

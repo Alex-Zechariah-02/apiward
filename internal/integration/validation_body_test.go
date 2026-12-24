@@ -19,6 +19,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
@@ -29,24 +30,24 @@ func bodyFramings() []string {
 	return []string{"declared", "chunked"}
 }
 
-// The effective body ceiling is the smaller of the global ceiling (16384
-// bytes in the test configuration) and the operation's own, and it bounds the
+// The effective body ceiling is the smaller of the global ceiling (its
+// default in the test configuration) and the operation's own, and it bounds the
 // bytes actually read whatever the framing: a declared length or a chunked
 // body. A body of exactly the ceiling reaches the upstream whole, with a
 // declared length; one byte more is refused with 413 and reaches no upstream.
 func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
+	const global = pipeline.DefaultMaxBody
 	p := e.Policy(e.A, false)
 	p.Operations = append(p.Operations,
-		policy.Operation{ID: "large", API: "a", Method: "POST", Target: "/a/large", Access: "allow", Auth: "none", Body: storetest.JSONBody(32768, storetest.AnyObject)},
-		policy.Operation{ID: "small", API: "a", Method: "POST", Target: "/a/small", Access: "allow", Auth: "none", Body: storetest.JSONBody(8192, storetest.AnyObject)},
-		policy.Operation{ID: "equal", API: "a", Method: "POST", Target: "/a/equal", Access: "allow", Auth: "none", Body: storetest.JSONBody(16384, storetest.AnyObject)},
+		policy.Operation{ID: "large", API: "a", Method: "POST", Target: "/a/large", Access: "allow", Auth: "none", Body: storetest.JSONBody(2*global, storetest.AnyObject)},
+		policy.Operation{ID: "small", API: "a", Method: "POST", Target: "/a/small", Access: "allow", Auth: "none", Body: storetest.JSONBody(global/2, storetest.AnyObject)},
+		policy.Operation{ID: "equal", API: "a", Method: "POST", Target: "/a/equal", Access: "allow", Auth: "none", Body: storetest.JSONBody(global, storetest.AnyObject)},
 	)
 	gatewaytest.Seed(t, e.Database, p, gatewaytest.SeedOptions{})
 	e.Interruptible = true
 	e.Start(gatewaytest.Binaries.Plain)
-	const global = 16384
 	var ingressIDs []string
 	ingress := map[string]int{}
 	routed := []string{"INGRESS", "CAPTURE", "CANONICAL", "ROUTE", "ACCESS"}
@@ -56,7 +57,7 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 		ceiling    int
 	}{
 		{"global below the operation", "/a/large", global},
-		{"operation below the global", "/a/small", 8192},
+		{"operation below the global", "/a/small", global / 2},
 		{"equal ceilings", "/a/equal", global},
 	}
 	forwarded := 0
@@ -116,7 +117,7 @@ func TestBodyCeilingAppliesToActualBytes(t *testing.T) {
 	}
 	started := time.Now()
 	if _, err := io.WriteString(conn, "POST /a/large HTTP/1.1\r\nHost: gw\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"+
-		fmt.Sprintf("%x\r\n", 20000)+gatewaytest.SizedBody("", 20000)[:global+1]); err != nil {
+		fmt.Sprintf("%x\r\n", 2*global)+gatewaytest.SizedBody("", 2*global)[:global+1]); err != nil {
 		t.Fatal(err)
 	}
 	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
