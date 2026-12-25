@@ -87,6 +87,9 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 	if err != nil {
 		return 1, o.recordFailed(t.ID, filepath.Base(backup), err)
 	}
+	// Deferred: the restored lists are live from here on, also when a later
+	// step fails or the command is canceled.
+	defer func() { fmt.Print(lostBlocks(context.WithoutCancel(o.ctx), retired, live, now)) }()
 	// The renamed names must be durable before the restore is recorded done.
 	// Promotion has already replaced live; do not record transition.failed,
 	// which would contradict startup reconciliation of the promoted database.

@@ -100,7 +100,6 @@ func TestReloadIdentityKey(t *testing.T) {
 	e.Interruptible = true // the checkpoint is read after a clean stop
 	e.Start(gatewaytest.Binaries.Plain)
 
-	admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 	token := gatewaytest.Issuer.TokenFor(t, "alice")
 
 	e.ResetReceivers()
@@ -110,6 +109,10 @@ func TestReloadIdentityKey(t *testing.T) {
 	if got := jwtHeaderKid(t, e.A.Receipts()[0].Headers.Get(policy.AssertionHeader)); got != kid1 {
 		t.Fatalf("initial assertion kid = %q, want %q", got, kid1)
 	}
+	// A clean stop signs this run's checkpoint with the first key.
+	e.Shutdown()
+	e.Start(gatewaytest.Binaries.Plain)
+	admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 
 	gatewaytest.Section(settings, "upstream")["identity_key"] = priv2
 	gatewaytest.Section(settings, "upstream")["retiring_identity_key"] = pub1
@@ -123,6 +126,7 @@ func TestReloadIdentityKey(t *testing.T) {
 	if len(kids) != 2 || kids[0] != kid2 || kids[1] != kid1 {
 		t.Fatalf("JWKS kids = %v, want [%s %s]", kids, kid2, kid1)
 	}
+	both := saveKeySet(t, e, "both.json")
 
 	e.ResetReceivers()
 	if code, body := e.Get("/a/x", "Authorization", "Bearer "+token); code != http.StatusOK {
@@ -149,6 +153,7 @@ func TestReloadIdentityKey(t *testing.T) {
 	if len(kids) != 1 || kids[0] != kid2 {
 		t.Fatalf("JWKS kids after removing retiring key = %v, want [%s]", kids, kid2)
 	}
+	alone := saveKeySet(t, e, "alone.json")
 
 	e.Shutdown()
 	var checkpoint map[string]any
@@ -159,5 +164,14 @@ func TestReloadIdentityKey(t *testing.T) {
 	}
 	if checkpoint == nil || checkpoint["target"] != kid2 {
 		t.Fatalf("last audit.checkpoint = %v, want target %q", checkpoint, kid2)
+	}
+
+	// The log holds checkpoints of both keys: the set saved during the change
+	// verifies it, the set published after the change does not.
+	if out, err := verifyAudit(e, both); err != nil {
+		t.Errorf("audit verify with both keys: %v\n%s", err, out)
+	}
+	if out, err := verifyAudit(e, alone); err == nil || !strings.Contains(out, "key "+kid1+" is not among the keys given") {
+		t.Errorf("audit verify with the new key alone: %v\n%s", err, out)
 	}
 }

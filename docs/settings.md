@@ -115,7 +115,7 @@ The JSON settings file that `apiward run --config <file>` reads. Upstream TLS pr
 
 ### Replacing the key
 
-- To replace the key, give the upstreams a key set holding the old and new keys, restart the gateway with the new key, then remove the old one from the set.
+- To replace the key, give the upstreams a key set holding the old and new keys, restart the gateway with the new key, then remove the old one from the set. Keep the old public key for the security logs it signed ([keys.md](keys.md), "Replacing keys").
 
 ## Dashboard files
 
@@ -182,3 +182,11 @@ The JSON settings file that `apiward run --config <file>` reads. Upstream TLS pr
 - `install` and `enrol` print a one-time secret intentionally: keep that output private. If it cannot be written they exit 1; enrol the administrator again for a new secret.
 - On Windows, file modes do not establish confidentiality: existing deployment and backup directories need operator-managed DACLs.
 - On Windows, the security log's rotations, archive and compressed copies, reserve files, restore's file swaps and the file names that `backup`, `policy import-openapi`, `policy export-openapi` and the identity key's creation publish are written through to disk before the gateway goes on. A removed file is on disk only once NTFS writes its log, so after a power cut a security log file already archived or evicted can appear again in its folder.
+
+### After a restore
+
+1. Read the command's output. A restore brings the blocked accounts and blocked addresses back as they were in the backup. The command names the blocks in force that only the replaced database holds, or that the restored one ends earlier: at most 20 of each list, then how many more. It does not carry them over.
+2. For the rest, read the tables `blocked_account` and `blocked_address` of the kept database (`<database>.replaced-<time>-<id>`), for example `sqlite3 "file:<kept database>?immutable=1" "SELECT subject, reason FROM blocked_account"`. When there was no database to replace, or it cannot be read, the command says that later blocks are lost: use your own records and the `account.block` and `address.block` records of the security log.
+3. Enrol an administrator with `apiward enrol` and start the gateway. It refuses every request until step 5.
+4. Compare both blocked lists (`GET /admin/blocked-accounts`, `GET /admin/blocked-addresses`) and block again each entry that must stay blocked: accounts on the Dashboard's Blocking page, address ranges with `PUT /admin/blocked-addresses/{range}`. Blocks lifted after the backup are back in force too.
+5. Establish the policy that denies everything, then publish the policy you want.

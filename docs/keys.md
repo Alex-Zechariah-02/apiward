@@ -36,6 +36,11 @@ Every key, certificate and secret the gateway uses: what it protects, its algori
 - A key reused under the same `kid` with new material starts its use count at zero.
 - Changing `gateway.jwt.issuer` or `gateway.jwt.audience` needs a restart; a reload that changes them is refused.
 - **Identity assertion key**: publish the new public key to every upstream; set `upstream.retiring_identity_key` to the old public key and `upstream.identity_key` to the new private key; call `POST /admin/keys/reload` (assertions and audit checkpoints now sign with the new key while `GET /.well-known/apiward/jwks.json` publishes both); after every upstream accepts the new key, remove `upstream.retiring_identity_key` and reload again.
+- **Old identity public keys**: keep each one as long as the security log files it signed; without it `apiward audit verify` cannot check their checkpoints and reports a problem for each. The log holds only the key's ID, and the published key set drops the old key with `upstream.retiring_identity_key`.
+  - While both keys are set, save them in one key set file and store it with the archived logs: `apiward jwks --config <file> > audit-keys.json`.
+  - Verify the files from before and after the change with that file, oldest first: `apiward audit verify --jwks audit-keys.json <files before the change…> <files after the change…>`.
+  - After more than one change, merge the saved sets into one that names each key once: `jq -s '{keys: (map(.keys[]) | unique_by(.kid))}' audit-keys-1.json audit-keys-2.json > audit-keys.json`.
+  - If the set was not saved, make the old public key from the old private key (`openssl pkey -in <old key> -pubout -out <old public key>`), name it as `upstream.retiring_identity_key` in a copy of the settings file and run `apiward jwks` with that copy.
 - **Listener certificate**: replace the files, then send `SIGHUP` (not on Windows) or call `POST /admin/keys/reload`; new file paths need a restart.
 - **Upstream TLS profiles**: replace the files, then call `POST /admin/keys/reload`; a reload that would remove a profile the policy uses is refused.
 - **Administrator password**: change it on the My Account page; a forgotten password is reset with `apiward enrol` while the gateway is stopped, which stops the old password at once.

@@ -129,16 +129,13 @@ func checkLive(ctx context.Context, live, installation string) error {
 }
 
 // liveInstallation reads the installation straight from the live database,
-// so one whose authority does not load is still checked. immutable opens it
-// without locks or companion files: the deployment lock is held and the
-// companions were refused above.
+// so one whose authority does not load is still checked.
 func liveInstallation(ctx context.Context, live string) (installation string, err error) {
-	db, err := sql.Open("sqlite", store.DatabaseURI(live)+"?mode=ro&immutable=1")
+	db, err := openStill(live)
 	if err != nil {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	db.SetMaxOpenConns(1)
 	err = db.QueryRowContext(ctx, "SELECT installation FROM deployment WHERE id = 1").Scan(&installation)
 	return installation, err
 }

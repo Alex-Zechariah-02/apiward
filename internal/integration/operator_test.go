@@ -151,17 +151,28 @@ func TestOperatorRunVerifiesWithKeys(t *testing.T) {
 
 func verifyOperatorRun(t *testing.T, e *gatewaytest.Env) {
 	t.Helper()
+	if out, err := verifyAudit(e, saveKeySet(t, e, "keys.json")); err != nil {
+		t.Fatalf("audit verify of the operator's run: %v\n%s", err, out)
+	}
+}
+
+// saveKeySet writes the key set the jwks command prints to a file of that name.
+func saveKeySet(t *testing.T, e *gatewaytest.Env, name string) string {
+	t.Helper()
 	keys, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, "jwks")
 	if code != 0 {
 		t.Fatalf("jwks: exit %d: %s", code, keys)
 	}
-	set := filepath.Join(e.Dir, "keys.json")
+	set := filepath.Join(e.Dir, name)
 	if err := os.WriteFile(set, []byte(keys), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return set
+}
+
+// verifyAudit runs audit verify over the log's files with the key set file.
+func verifyAudit(e *gatewaytest.Env, set string) (string, error) {
 	files := append(e.RotatedAudit(), e.AuditLog)
 	out, err := exec.Command(gatewaytest.Binaries.Plain, append([]string{"audit", "verify", "--jwks", set}, files...)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("audit verify of the operator's run: %v\n%s", err, out)
-	}
+	return string(out), err
 }

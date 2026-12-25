@@ -117,6 +117,39 @@ func TestHistoricalRestore(t *testing.T) {
 	}
 }
 
+// A restore brings the blocked lists back as the backup has them, and names
+// each block made after it.
+func TestRestoreNamesLaterBlocks(t *testing.T) {
+	t.Parallel()
+	e := gatewaytest.NewEnv(t)
+	gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
+	older := filepath.Join(e.Dir, "older.db")
+	writeBackup(e, older)
+	e.Start(gatewaytest.Binaries.Plain)
+	for path, key := range map[string]string{
+		"/admin/blocked-accounts/alice":              "block-later-account",
+		"/admin/blocked-addresses/198.51.100.0%2F24": "block-later-address",
+	} {
+		if code, body, _ := e.HarnessCall(http.MethodPut, path, `{"reason":"after the backup"}`, "Idempotency-Key", key); code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, code, body)
+		}
+	}
+	e.Stop()
+
+	out, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, "restore", "--backup", older)
+	if code != 0 {
+		t.Fatalf("restore exited %d: %s", code, out)
+	}
+	for _, want := range []string{`account "alice"`, "address range 198.51.100.0/24"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the restore does not name %s:\n%s", want, out)
+		}
+	}
+	if n := gatewaytest.QueryInt(t, e.Database, `SELECT (SELECT COUNT(*) FROM blocked_account) + (SELECT COUNT(*) FROM blocked_address)`); n != 0 {
+		t.Errorf("the restore carried %d blocks over", n)
+	}
+}
+
 // Invalid backups and unsafe restores are refused and the live
 // database is left exactly as it was.
 func TestRestoreRefusals(t *testing.T) {
