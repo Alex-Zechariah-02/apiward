@@ -135,6 +135,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	stale := errors.New("administrator credential changed")
 	readError := errors.New("administrator read failed")
+	var prior []string
+	for _, cookie := range r.CookiesNamed(sessionCookie) {
+		prior = append(prior, cookie.Value)
+	}
 	token, created, err := s.sessions.Create(r.Context(), admin.Name, admin.Credential, now, func(ctx context.Context, created session.Session) error {
 		current, found, err := s.store.Administrator(ctx, admin.Name)
 		if err != nil {
@@ -144,7 +148,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			return stale
 		}
 		return s.commitAudit(ctx, audit.Event{Kind: "admin.authenticated", Method: r.Method, Path: r.URL.Path, Actor: admin.Name, Session: created.Reference})
-	})
+	}, prior...)
 	if err != nil {
 		if errors.Is(err, stale) {
 			try.failed(now)
@@ -163,11 +167,6 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	try.succeeded()
-	for _, prior := range r.CookiesNamed(sessionCookie) {
-		if prior.Value != "" {
-			s.sessions.Revoke(prior.Value)
-		}
-	}
 	// No Max-Age, as the session table decides the lifetime.
 	http.SetCookie(w, newSessionCookie(token, 0))
 	WriteJSON(w, http.StatusCreated, sessionView(admin, created))

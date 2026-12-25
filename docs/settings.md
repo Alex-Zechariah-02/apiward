@@ -123,7 +123,7 @@ The JSON settings file that `apiward run --config <file>` reads. Upstream TLS pr
 - When `admin_ui` is set it is used instead of the embedded build; the start log line `dashboard files` names the source (`directory`, `embedded` or `none`).
 - Either way the Dashboard is served only on the Admin API listener.
 - An administrator session ends after `gateway.admin_idle_timeout` without a request (default `15m`) and at the latest `gateway.admin_session_lifetime` after sign-in (default `8h`); each accepts `1s` to `24h`.
-- One administrator holds at most `gateway.admin_sessions` sessions (default `8`, `1` to `64`); a further sign-in ends that administrator's oldest session.
+- One administrator holds at most `gateway.admin_sessions` sessions (default `8`, `1` to `64`); a further sign-in ends that administrator's oldest session. A sign-in in a browser that already has a session ends that session, whoever held it.
 - At most 1,024 sessions are live at once across all administrators, a memory bound; one more sign-in is answered `503 session_limit`. Sessions are kept in memory, so a restart ends them all.
 - A directory is read so that no name or link in it leads to a file outside it.
 - The page is never stored (`Cache-Control: no-store`); the files under `assets/` are cached by the browser for a year (their names change with their content) and the build's gzip copies of the scripts and style sheets are sent as they are, or inflated while they are sent for a client that does not accept gzip. A weight that is not a valid `q` value refuses its encoding.

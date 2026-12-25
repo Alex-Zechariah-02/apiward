@@ -6,6 +6,7 @@ package session
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -129,3 +130,36 @@ func TestIdleAndLifetimeBounds(t *testing.T) {
 }
 
 func accept(context.Context, Session) error { return nil }
+
+// A sign-in that replaces the browser's own session ends no other one, and a
+// refused sign-in ends none.
+func TestSignInReplacesOwnSession(t *testing.T) {
+	t.Parallel()
+	start := time.Now()
+	s := New(time.Hour, time.Hour, 2)
+	signIn := func(at time.Duration, commit func(context.Context, Session) error, prior ...string) string {
+		t.Helper()
+		token, _, err := s.Create(t.Context(), "alice", 1, start.Add(at), commit, prior...)
+		if issued := token != ""; issued != (err == nil) {
+			t.Fatalf("issued %v, error %v", issued, err)
+		}
+		return token
+	}
+	other, own := signIn(0, accept), signIn(time.Second, accept)
+	refused := func(context.Context, Session) error { return errors.New("refused") }
+	if token := signIn(2*time.Second, refused, own); token != "" || !s.Active(other, start) || !s.Active(own, start) {
+		t.Fatal("a refused sign-in ended a session")
+	}
+	fresh := signIn(3*time.Second, accept, own, "unknown")
+	if !s.Active(other, start) || s.Active(own, start) || !s.Active(fresh, start) {
+		t.Fatalf("other device %v, own %v, new %v", s.Active(other, start), s.Active(own, start), s.Active(fresh, start))
+	}
+	for i := s.Count(start); i < Max; i++ {
+		if _, _, err := s.Create(t.Context(), "team"+strconv.Itoa(i), 1, start, accept); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if token := signIn(4*time.Second, accept, fresh); token == "" {
+		t.Fatal("a full table refused a sign-in that frees a place")
+	}
+}

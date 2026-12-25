@@ -88,15 +88,22 @@ func New(idle, lifetime time.Duration, perAdmin int) *Table {
 
 // Create starts a session after commit succeeds. The callback runs under the
 // table lock before publication or eviction and must not access the table.
-// When admin holds perAdmin sessions, its oldest session ends on success.
-func (s *Table) Create(ctx context.Context, admin string, credential int64, now time.Time, commit func(context.Context, Session) error) (string, Session, error) {
+// On success the sessions of the tokens prior end, which count for no limit, and
+// the oldest session of admin when it holds perAdmin others.
+func (s *Table) Create(ctx context.Context, admin string, credential int64, now time.Time, commit func(context.Context, Session) error, prior ...string) (string, Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sweep(now)
+	ending := map[key]bool{}
+	for _, token := range prior {
+		if hash := key(sha256.Sum256([]byte(token))); s.byHash[hash] != nil {
+			ending[hash] = true
+		}
+	}
 	held, oldest := 0, (*entry)(nil)
 	var oldestHash key
 	for hash, existing := range s.byHash {
-		if existing.session.Admin != admin {
+		if existing.session.Admin != admin || ending[hash] {
 			continue
 		}
 		held++
@@ -104,13 +111,11 @@ func (s *Table) Create(ctx context.Context, admin string, credential int64, now 
 			oldest, oldestHash = existing, hash
 		}
 	}
-	// Checked before the oldest session ends, so a refused sign-in signs
-	// nobody out.
-	full := len(s.byHash) >= Max
 	if held >= s.perAdmin {
-		full = len(s.byHash)-1 >= Max
+		ending[oldestHash] = true
 	}
-	if full {
+	// Checked before a session ends, so a refused sign-in signs nobody out.
+	if len(s.byHash)-len(ending) >= Max {
 		return "", Session{}, ErrFull
 	}
 	token := NewToken()
@@ -126,8 +131,8 @@ func (s *Table) Create(ctx context.Context, admin string, credential int64, now 
 	if err := commit(ctx, created.session); err != nil {
 		return "", Session{}, err
 	}
-	if held >= s.perAdmin {
-		s.end(oldestHash)
+	for hash := range ending {
+		s.end(hash)
 	}
 	s.byHash[sha256.Sum256([]byte(token))] = created
 	return token, created.session, nil
