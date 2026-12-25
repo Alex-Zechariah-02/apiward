@@ -84,5 +84,8 @@ func (d *deployment) finish(ctx context.Context) error {
 	}
 	d.auxWG.Wait()
 	d.upstreams.Close()
+	if d.unsample != nil {
+		d.unsample()
+	}
 	return errors.Join(append(errs, d.controller.StopWithin(ctx))...)
 }

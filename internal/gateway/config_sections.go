@@ -166,6 +166,7 @@ func (f nativeFile) checkCapacities(cfg *nativeConfig) error {
 	}
 	cfg.controller.AuditQueue = audit.QueueSize(cfg.limits.MaxInFlight)
 	cfg.controller.AuditWhenFull = g.AuditWhenFull
+	cfg.controller.Profiling = g.AdminProfiling
 	cfg.controller.AuditAppend = g.AuditPrefill != nil && !*g.AuditPrefill
 	if cfg.controller.AuditStorage, err = auditStorage(g); err != nil {
 		return err

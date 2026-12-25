@@ -13,7 +13,7 @@ The JSON settings file that `apiward run --config <file>` reads. Upstream TLS pr
 ## Start log
 
 - The `listening` line names the data, admin and metrics addresses, the data listener's transport (`http` or `https`) and whether HTTP/2 is on; the `identity assertion` line names the key ID an upstream's key set must hold.
-- Each setting that weakens protection is named in a warning: `data.listen_all_interfaces` in use, `gateway.metrics_listen_any` in use, `gateway.health_listen_any` in use, `upstream.allow_public_addresses`, `upstream.unsigned_identity`, `gateway.audit_when_full` (either value), reads added to `gateway.audit_ignore_reads` and a `data.trusted_proxies` entry that covers every address (`0.0.0.0/0` or `::/0`).
+- Each setting that weakens protection is named in a warning: `data.listen_all_interfaces` in use, `gateway.metrics_listen_any` in use, `gateway.health_listen_any` in use, `upstream.allow_public_addresses`, `upstream.unsigned_identity`, `gateway.audit_when_full` (either value), `gateway.admin_profiling`, reads added to `gateway.audit_ignore_reads` and a `data.trusted_proxies` entry that covers every address (`0.0.0.0/0` or `::/0`).
 - Every diagnostic, of the gateway and of the operator commands, is one JSON line on standard error; after a command-line error the usage text follows as it is.
 
 ## Data listener
@@ -116,6 +116,11 @@ The JSON settings file that `apiward run --config <file>` reads. Upstream TLS pr
 ### Replacing the key
 
 - To replace the key, give the upstreams a key set holding the old and new keys, restart the gateway with the new key, then remove the old one from the set. Keep the old public key for the security logs it signed ([keys.md](keys.md), "Replacing keys").
+
+## Profiling
+
+- `gateway.admin_profiling` (default `false`) serves runtime profiles of the running gateway at `GET /admin/profiles/{name}` on the Admin API listener, for an administrator who holds all four permissions. While it is off the path answers `404`.
+- Turn it on to find where time or memory goes, and off again afterwards; each change needs a restart. How to fetch and read a profile, what it shows and what it costs: [monitoring.md](monitoring.md#profiles).
 
 ## Dashboard files
 

@@ -112,6 +112,9 @@ type deployment struct {
 	// auxWG counts the goroutines that serve the listeners beside the data
 	// plane; finish waits for them.
 	auxWG sync.WaitGroup
+	// unsample ends the samples for the block and mutex profiles; nil while
+	// profiling is off.
+	unsample func()
 }
 
 // openDeployment opens cfg's deployment and builds its handlers; it binds no
@@ -236,6 +239,9 @@ func (d *deployment) listen(serving admin.Serving) (metrics, health net.Listener
 	}
 	// Every listener is bound by now: the native data listener before this.
 	recordStart(d.controller, d.config, keys)
+	if d.config.controller.Profiling {
+		d.unsample = startSampling()
+	}
 	return metrics, health, nil
 }
 

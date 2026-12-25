@@ -142,6 +142,10 @@ func (c *Controller) BeginStop() {
 	}
 }
 
+// Stopping is closed as soon as a stop begins, before BeginStop waits for the
+// work that holds the lock.
+func (c *Controller) Stopping() <-chan struct{} { return c.deadline.life.Done() }
+
 func (c *Controller) shutdown(ctx context.Context) error {
 	c.BeginStop()
 	c.mu.Lock()

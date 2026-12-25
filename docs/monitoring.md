@@ -43,3 +43,39 @@ What the gateway reports about its own traffic: the metrics listener, the Admin 
 - `gateway_audit_chain_batches_total` counts `audit.chain` records written since start; `gateway_audit_last_checkpoint_timestamp_seconds` is the Unix time of the last signed checkpoint (`0` before the first). Copy the signed checkpoint itself off the host from `audit_checkpoint` in `GET /admin/status` ([logs.md](logs.md#tamper-evidence)).
 - `gateway_tls_certificate_not_after_seconds{role, profile}` reports the leaf certificate's expiry in Unix seconds for the data listener when TLS is on (`role="data"`, `profile=""`) and for each upstream TLS profile with a client certificate (`role="upstream"`, `profile=<id>`), updated at start and on reload.
 - `GET /admin/alerts` raises A5 for each such certificate with less than 14 days left (`medium`) or less than 3 days left or expired (`critical`), naming its role and profile.
+
+## Profiles
+
+With `gateway.admin_profiling` on ([settings.md](settings.md#profiling)), `GET /admin/profiles/{name}` returns one of Go's standard runtime profiles:
+
+| Name | Shows |
+|---|---|
+| `cpu` | Where the gateway spends CPU time, recorded for `seconds` (1 to 60, default 30) |
+| `trace` | An execution trace (goroutines, system calls, garbage collection), recorded for `seconds` |
+| `heap` | Memory in use, by the code that allocated it, as of the last garbage collection |
+| `allocs` | All memory allocated since the start |
+| `goroutine` | The stack of every goroutine |
+| `block` | Where goroutines waited on channels and locks |
+| `mutex` | Which code held a lock that others waited for |
+
+Sign in, fetch and read a profile with curl and the Go tools. `login.json` holds `{"name": "...", "password": "..."}`; keep it and `session.txt` private, and delete both afterwards. Use the address in `gateway.admin_listen`:
+
+```sh
+curl --fail --cookie-jar session.txt --header 'Origin: http://127.0.0.1:9440' \
+  --header 'Content-Type: application/json' --data @login.json http://127.0.0.1:9440/admin/session
+curl --fail --cookie session.txt --output cpu.pprof 'http://127.0.0.1:9440/admin/profiles/cpu?seconds=30'
+go tool pprof -top cpu.pprof
+go tool pprof -http=localhost:8000 cpu.pprof
+
+curl --fail --cookie session.txt --output trace.out 'http://127.0.0.1:9440/admin/profiles/trace?seconds=5'
+go tool trace trace.out
+```
+
+- An administrator without all four permissions is answered `403`. One CPU profile or trace runs at a time; a second one is answered `409 busy`.
+- A recording ends when its client leaves. It ends without an answer when the session ends. A stop of the gateway ends it early, and the client receives the part recorded until then; `go tool pprof` prints the real duration.
+- After the recording, a client has 30 seconds to read the rest, and 2.5 seconds once the gateway stops; then its connection is closed, so an incomplete profile never looks complete. For a trace that is cut, ask for fewer `seconds` or use a faster connection. A `gateway.shutdown_grace` under 3 seconds can end first, and the stop is then reported as incomplete.
+- A profile holds function names, source file paths, goroutine stacks, and the paths of the program and its system libraries. From the standalone gateway it holds no request data, keys or command line. Treat it as private all the same: it tells a reader which code and versions the host runs.
+- In library mode a profile covers the whole host program, also the labels, trace messages and task names that the program gives to Go's `pprof` and `trace` packages: check that they hold no private data. The first gateway with the setting on sets the program's block and mutex sampling rates, and the stop of the last one sets the block rate to 0 and the mutex rate back to its earlier value.
+- While the setting is on, the gateway records every wait of 10 µs or longer on a channel or lock and samples shorter ones, and it samples one in 100 contended lock events; both profiles stay empty without this.
+- Those samples add work to channel waits and contended locks. A CPU profile or a trace costs more while it runs, and a trace of a busy gateway can be large: ask for a few seconds.
+- For `heap` and `allocs` Go samples about one allocation for each 512 KiB, also while the setting is off.

@@ -27,6 +27,7 @@ func weakened() map[string][]map[string]any {
 		"gateway.audit_when_full": {{"gateway.audit_when_full": audit.FullEvict}, {"gateway.audit_when_full": audit.FullRefuse},
 			{"gateway.audit_when_full": "a later mode"}},
 		"gateway.audit_ignore_reads":      {{"gateway.audit_ignore_reads": []string{"/admin/policy"}}},
+		"gateway.admin_profiling":         {{"gateway.admin_profiling": true}},
 		"upstream.allow_public_addresses": {{"upstream.allow_public_addresses": true}},
 		"upstream.unsigned_identity":      {{"upstream.unsigned_identity": true}},
 	}

@@ -148,12 +148,18 @@ func page(w http.ResponseWriter, r *http.Request, extra ...string) (string, int,
 // canonical decimal from 1 to maxPageSize, defaultPageSize when omitted. A
 // present but empty or non-canonical value is refused.
 func pageLimit(query url.Values) (int, bool) {
-	if !query.Has("limit") {
-		return defaultPageSize, true
+	return boundedNumber(query, "limit", defaultPageSize, maxPageSize)
+}
+
+// boundedNumber reads the member name of query, whose names knownQuery has
+// checked, as a plain decimal number from 1 to high; omitted, it is def.
+func boundedNumber(query url.Values, name string, def, high int) (int, bool) {
+	if !query.Has(name) {
+		return def, true
 	}
-	text := query.Get("limit")
+	text := query.Get(name)
 	n, err := strconv.Atoi(text)
-	return n, err == nil && n >= 1 && n <= maxPageSize && strconv.Itoa(n) == text
+	return n, err == nil && n >= 1 && n <= high && strconv.Itoa(n) == text
 }
 
 // pageCursor reads after from query, whose names knownQuery has checked:

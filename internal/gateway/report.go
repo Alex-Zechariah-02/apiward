@@ -37,6 +37,9 @@ func weakenings(cfg nativeConfig) []weakening {
 	if slices.ContainsFunc(cfg.limits.TrustedProxies, func(p netip.Prefix) bool { return p.Bits() == 0 }) {
 		list = append(list, weakening{"data.trusted_proxies", "every peer is a trusted proxy (0.0.0.0/0 or ::/0): clients choose their own address through X-Forwarded-For, so address blocks, address rate limits and allow_addresses no longer bind them"})
 	}
+	if cfg.controller.Profiling {
+		list = append(list, weakening{"gateway.admin_profiling", "profiling on: an administrator with every permission can read function names, goroutine stacks and file paths of this process at /admin/profiles/; turn it off after the diagnosis"})
+	}
 	if cfg.file.Upstream.AllowPublicAddresses {
 		list = append(list, weakening{"upstream.allow_public_addresses", "upstreams may use public addresses"})
 	}

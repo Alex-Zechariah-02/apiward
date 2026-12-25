@@ -81,7 +81,9 @@ type Config struct {
 	// GET reads write no admin.read record (gateway.audit_ignore_reads): nil
 	// takes DefaultIgnoredReads, empty records every read.
 	IgnoredReads []string
-	JWT          pipeline.TrustConfig
+	// Profiling serves runtime profiles on the Admin API (gateway.admin_profiling).
+	Profiling bool
+	JWT       pipeline.TrustConfig
 	// Limits are the capacity ceilings: policy size and counts, rate
 	// counters, recent requests kept.
 	Limits  policy.Limits

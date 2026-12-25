@@ -41,7 +41,7 @@ func exported() []string {
 		"Controller.Observations", "Controller.Open", "Controller.Publish", "Controller.Reads",
 		"Controller.ReloadKeys", "Controller.Resolve", "Controller.RevokeOverride", "Controller.Sessions",
 		"Controller.Settings", "Controller.Signer", "Controller.StageCandidate", "Controller.Start", "Controller.State",
-		"Controller.Stop", "Controller.StopWithin", "Controller.Unblock", "Controller.UnblockAddress",
+		"Controller.Stop", "Controller.StopWithin", "Controller.Stopping", "Controller.Unblock", "Controller.UnblockAddress",
 		"Controller.ValidateOverride", "Controller.Verifier", "Controller.WithdrawCandidate",
 		"DefaultAuditWait", "DrainMessage", "DefaultHistory", "DefaultIdle", "DefaultIgnoredReads", "DefaultLifetime", "ErrAdminListen", "ErrSessionWindow", "ErrAdminShutdown", "ErrAuditBytes", "ErrAuditFiles", "ErrRequiredSetting", "ErrStarted", "ErrStopped", "GenesisBase", "MaxAuditFiles",
 		"MaxAuditWait", "MaxConfirmSeconds", "MaxHistory", "MaxSession", "MinAuditBytes", "MinAuditFiles", "MinAuditWait", "MinHistory", "MinSession", "Outcome", "OverrideRequest", "Prepare", "RecoveryBase", "Reload", "ShutdownWait",

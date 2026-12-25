@@ -75,6 +75,9 @@ func (s *Server) Handler() http.Handler {
 	} {
 		s.route(mux, entry)
 	}
+	if s.config.Profiling {
+		s.route(mux, route{"GET /admin/profiles/{name}", store.PermAll, kept, s.handleProfile})
+	}
 	if s.ui != nil {
 		// Only the page and its flat assets directory exist: no fallback page
 		// can answer an unknown path, so an API path never receives HTML.
@@ -104,6 +107,9 @@ const (
 	// asks marks a POST that changes nothing, sent as POST only because its
 	// question is a request body; it is recorded as a read like any GET.
 	asks
+	// kept marks a read that is recorded even when gateway.audit_ignore_reads
+	// names its path.
+	kept
 )
 
 // route registers a handler that runs only for an authenticated administrator
@@ -131,7 +137,7 @@ func (s *Server) route(mux *http.ServeMux, entry route) {
 			s.refuse(w, r, http.StatusForbidden, "forbidden", "permission", &who)
 			return
 		}
-		quiet := r.Method == http.MethodGet && slices.Contains(s.config.IgnoredReads, r.URL.Path)
+		quiet := entry.effect != kept && r.Method == http.MethodGet && slices.Contains(s.config.IgnoredReads, r.URL.Path)
 		if (!unsafeMethod(r.Method) || entry.effect == asks) && !quiet {
 			s.audit.Record(audit.Event{Kind: "admin.read", Method: r.Method, Path: r.URL.Path, Actor: who.admin.Name, Session: who.session.Reference})
 		}

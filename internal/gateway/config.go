@@ -134,6 +134,8 @@ type gatewaySettings struct {
 	ShutdownDelay      *string              `json:"shutdown_delay"`
 	JWT                pipeline.TrustConfig `json:"jwt"`
 	AdminUI            *string              `json:"admin_ui"`
+	// AdminProfiling serves runtime profiles on the Admin API, for diagnosis.
+	AdminProfiling bool `json:"admin_profiling"`
 }
 
 // dataSettings are the data-plane server's settings.

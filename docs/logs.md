@@ -45,6 +45,7 @@ What the gateway records, when a record is waited for, and how to read the log. 
 | `admin.denied` | A signed-in administrator's request was refused | Queued |
 
 - `gateway.audit_ignore_reads` leaves out successful reads of the paths the Dashboard repeats ([settings.md](settings.md#security-log)).
+- Each fetch of a runtime profile (`/admin/profiles/{name}`) writes `admin.read`, even when `gateway.audit_ignore_reads` names its path.
 - A refusal record names its reason: for example `bad_credentials`, `locked`, `throttled`, `csrf`, `permission`; `store`, `audit`, `busy` and `log` mean a part of the gateway failed.
 
 ## Change records
