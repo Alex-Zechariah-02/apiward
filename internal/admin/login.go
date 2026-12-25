@@ -163,6 +163,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	try.succeeded()
+	for _, prior := range r.CookiesNamed(sessionCookie) {
+		if prior.Value != "" {
+			s.sessions.Revoke(prior.Value)
+		}
+	}
 	// No Max-Age, as the session table decides the lifetime.
 	http.SetCookie(w, newSessionCookie(token, 0))
 	WriteJSON(w, http.StatusCreated, sessionView(admin, created))

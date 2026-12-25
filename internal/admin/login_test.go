@@ -112,6 +112,44 @@ func TestSignIn(t *testing.T) {
 		}
 	})
 
+	// Signing in while holding a valid session cookie issues a fresh session
+	// and revokes the superseded one; a failed sign-in leaves it active.
+	t.Run("re-authentication revokes prior cookie", func(t *testing.T) {
+		c := withPassword(t, password)
+		s := testServer(c)
+		first := post(s.handleLogin, "/admin/session", login)
+		if first.Code != http.StatusCreated || len(first.Result().Cookies()) != 1 {
+			t.Fatalf("first sign-in: %d %s", first.Code, first.Body)
+		}
+		prior := first.Result().Cookies()[0].Value
+		postWithCookie := func(body string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(http.MethodPost, "/admin/session", strings.NewReader(body))
+			r.Header.Set("Origin", testOrigin)
+			r.Header.Set("Content-Type", "application/json")
+			r.AddCookie(&http.Cookie{Name: sessionCookie, Value: prior})
+			w := httptest.NewRecorder()
+			s.handleLogin(w, r)
+			return w
+		}
+		if w := postWithCookie(`{"name":"alice","password":"not the password at all"}`); w.Code != http.StatusUnauthorized {
+			t.Fatalf("failed re-authentication: %d %s", w.Code, w.Body)
+		}
+		if !c.Sessions().Active(prior, time.Now()) {
+			t.Fatal("failed re-authentication revoked the active session")
+		}
+		second := postWithCookie(login)
+		if second.Code != http.StatusCreated || len(second.Result().Cookies()) != 1 {
+			t.Fatalf("re-authentication: %d %s", second.Code, second.Body)
+		}
+		fresh := second.Result().Cookies()[0].Value
+		if fresh == prior || !c.Sessions().Active(fresh, time.Now()) {
+			t.Fatal("re-authentication did not issue a fresh active session")
+		}
+		if c.Sessions().Active(prior, time.Now()) {
+			t.Fatal("re-authentication left the prior session cookie active")
+		}
+	})
+
 	// Only the right password of an active administrator signs in: a wrong
 	// one, or the right one of a quarantined administrator, is refused.
 	t.Run("wrong password or quarantined name", func(t *testing.T) {
