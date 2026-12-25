@@ -40,3 +40,16 @@ func TestEscapedConfigReference(t *testing.T) {
 		t.Errorf("escaped reference resolved to %q", document["value"])
 	}
 }
+
+// A file with several unset references always names the first setting by
+// name, not the one that the map gives first.
+func TestUnsetReferenceStable(t *testing.T) {
+	t.Parallel()
+	const reference = `"${APIWARD_TEST_UNSET}"`
+	document := []byte(`{"d":` + reference + `,"b":` + reference + `,"a":{"z":` + reference + `,"y":` + reference + `},"c":` + reference + `}`)
+	for range 50 {
+		if _, err := resolveReferences(document); refused(err) != "a.y" {
+			t.Fatalf("got %v, want the setting a.y", err)
+		}
+	}
+}

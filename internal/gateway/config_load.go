@@ -12,9 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
@@ -195,11 +197,13 @@ func resolveValue(value any, at string) (any, error) {
 	case string:
 		return resolveString(v, at)
 	case map[string]any:
-		for name, member := range v {
-			if v[name], err = resolveValue(member, strings.TrimPrefix(at+"."+name, ".")); err != nil {
+		resolved := make(map[string]any, len(v))
+		for _, name := range slices.Sorted(maps.Keys(v)) { // one file always names the same fault
+			if resolved[name], err = resolveValue(v[name], strings.TrimPrefix(at+"."+name, ".")); err != nil {
 				return nil, err
 			}
 		}
+		return resolved, nil
 	case []any:
 		for i, member := range v {
 			if v[i], err = resolveValue(member, fmt.Sprintf("%s[%d]", at, i)); err != nil {

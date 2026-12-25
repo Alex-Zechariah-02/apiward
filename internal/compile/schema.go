@@ -5,6 +5,7 @@ package compile
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 
@@ -207,12 +208,12 @@ func checkHeaderSchema(root map[string]any, field string) error {
 	if err != nil {
 		return err
 	}
-	for name, value := range properties {
+	for _, name := range slices.Sorted(maps.Keys(properties)) { // one document always names the same fault
 		path := field + ".properties." + name
 		if !policyHeader(name) {
 			return policy.Invalid(policy.CodeInvalidValue, "%s", path)
 		}
-		if property, ok := value.(map[string]any); !ok || property["type"] != "string" {
+		if property, ok := properties[name].(map[string]any); !ok || property["type"] != "string" {
 			return policy.Invalid(policy.CodeInvalidValue, "%s.type", path)
 		}
 	}
