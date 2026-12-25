@@ -60,7 +60,8 @@ func TestRecoveryPersistsOutcomesBeyondQueueAllowance(t *testing.T) {
 func TestDisabledOutcomeWindowDoesNotReconcile(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "audit.log")
-	seed, err := json.Marshal(Event{Schema: EventSchema, Time: time.Now().UTC(), Kind: "request.admitted", RequestID: NewRequestID()})
+	admitted := NewRequestID()
+	seed, err := json.Marshal(Event{Schema: EventSchema, Time: time.Now().UTC(), Kind: "request.admitted", RequestID: admitted})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,10 +72,15 @@ func TestDisabledOutcomeWindowDoesNotReconcile(t *testing.T) {
 	if err := a.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	held := false
 	for _, event := range records(t, path) {
 		if event.Kind == "request.outcome_unknown" || event.Kind == "audit.reconciled" {
 			t.Fatalf("disabled outcome window emitted %q", event.Kind)
 		}
+		held = held || event.RequestID == admitted
+	}
+	if !held {
+		t.Fatal("the log does not hold the admission it started with")
 	}
 }
 

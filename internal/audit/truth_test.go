@@ -26,13 +26,21 @@ func TestCommitWithdrawsOnTimeout(t *testing.T) {
 		t.Fatalf("commit: %v", err)
 	}
 	release()
+	if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "kept"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := a.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	kept := false
 	for _, e := range fileEvents(t, a.path) {
 		if e.RequestID == "late" {
 			t.Fatalf("withdrawn admission written: %+v", e)
 		}
+		kept = kept || e.RequestID == "kept"
+	}
+	if !kept {
+		t.Fatal("the log does not hold the admission it committed")
 	}
 }
 

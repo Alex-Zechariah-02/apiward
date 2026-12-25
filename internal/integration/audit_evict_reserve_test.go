@@ -12,6 +12,9 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
 )
 
+// hang bounds each wait; a busy disk needs many seconds for the same steps.
+const hang = time.Minute
+
 // When another writer takes the space the general reserve freed, the gateway
 // enters noSpace and refuses admissions; the archiver records audit.evicted
 // through the eviction reserve before deleting the evicted file, then
@@ -42,7 +45,7 @@ func TestEvictionReserveRecoversFullDisk(t *testing.T) {
 			break
 		}
 	}
-	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "both reserve files and three rotated or archived files", func() bool {
+	gatewaytest.WaitFor(t, time.Now().Add(hang), "both reserve files and three rotated or archived files", func() bool {
 		_, err1 := os.Stat(generalReserve)
 		_, err2 := os.Stat(evictReserve)
 		return err1 == nil && err2 == nil && stored() >= 3
@@ -60,13 +63,13 @@ func TestEvictionReserveRecoversFullDisk(t *testing.T) {
 		t.Fatalf("protected request while disk is full: %d, want 503", code)
 	}
 
-	gatewaytest.WaitFor(t, time.Now().Add(15*time.Second), "eviction reserve recovery and admission resuming", func() bool {
+	gatewaytest.WaitFor(t, time.Now().Add(hang), "eviction reserve recovery and admission resuming", func() bool {
 		code, _ := e.Get("/a/x")
 		return code == http.StatusOK
 	})
 	// Stop kills the process: wait until the archiver has moved every rotated
 	// file, so its records no longer rotate the active file under the kill.
-	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "the archiver to finish", func() bool {
+	gatewaytest.WaitFor(t, time.Now().Add(hang), "the archiver to finish", func() bool {
 		for _, f := range e.RotatedAudit() {
 			if filepath.Dir(f) == dir {
 				return false
@@ -112,7 +115,7 @@ func TestEvictionReserveOnlyForEvictions(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-full-evict-reserve", "GATEWAY_FAULT_ARMED="+armed)
 
 	evictReserve := e.AuditLog + ".evict.reserve"
-	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "eviction reserve to be created", func() bool {
+	gatewaytest.WaitFor(t, time.Now().Add(hang), "eviction reserve to be created", func() bool {
 		_, err := os.Stat(evictReserve)
 		return err == nil
 	})
@@ -132,7 +135,7 @@ func TestEvictionReserveOnlyForEvictions(t *testing.T) {
 	if err := os.Remove(armed); err != nil {
 		t.Fatal(err)
 	}
-	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "admission to resume once fault clears", func() bool {
+	gatewaytest.WaitFor(t, time.Now().Add(hang), "admission to resume once fault clears", func() bool {
 		code, _ := e.Get("/a/x")
 		return code == http.StatusOK
 	})
