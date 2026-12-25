@@ -188,7 +188,7 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request, who call
 	}
 	outcome, status := s.control.Activate(r.Context(), t, body.Candidate, body.Checksum, body.ConfirmWithinSeconds)
 	// An activation leaves the confirmed revision as it was.
-	s.writePolicyOutcome(w, r, outcome, status, outcome.RollbackTarget)
+	s.writePolicyOutcome(w, r, who, outcome, status, outcome.RollbackTarget)
 }
 
 // handleResolve confirms or rolls back the provisional revision named in the
@@ -214,7 +214,7 @@ func (s *Server) handleResolve(kind string) adminHandler {
 			return
 		}
 		outcome, status := s.control.Resolve(r.Context(), t, body.Revision)
-		s.writePolicyOutcome(w, r, outcome, status, outcome.Revision)
+		s.writePolicyOutcome(w, r, who, outcome, status, outcome.Revision)
 	}
 }
 

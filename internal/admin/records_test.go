@@ -60,10 +60,13 @@ func TestAdminRecords(t *testing.T) {
 	// A signed-in read the database cannot serve names its administrator.
 	who := caller{admin: store.Administrator{Name: "alice"}, session: created}
 	s.handlePolicy(httptest.NewRecorder(), httptest.NewRequestWithContext(expired, http.MethodGet, "/admin/policy", nil), who)
+	// So does a stale change whose answer needs a read that fails.
+	s.writePolicyOutcome(httptest.NewRecorder(), httptest.NewRequestWithContext(expired, http.MethodPost, "/admin/policy/activate", nil), who, controller.Outcome{}, http.StatusPreconditionFailed, 0)
 	want := []string{
 		`"kind":"admin.read","method":"POST","path":"/admin/access-check"`,
 		`"kind":"admin.rejected","status":503,"method":"GET","path":"/admin/status","reason":"store"`,
 		`"kind":"admin.denied","status":503,"method":"GET","path":"/admin/policy","actor":"alice"`,
+		`"kind":"admin.denied","status":503,"method":"POST","path":"/admin/policy/activate","actor":"alice"`,
 	}
 	if err := c.Audit().Close(t.Context()); err != nil {
 		t.Fatalf("closing the audit log: %v", err)
