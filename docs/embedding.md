@@ -39,13 +39,13 @@ err = gw.Stop(ctx)                             // waits for requests in progress
   - Within a phase the built-in control runs first, then modules in ID order.
   - A module cannot skip a later stage and never forwards anything.
 - A module's settings are the operation member named by its ID.
-  - They are compiled once with the policy; a `Compile` error or panic refuses the draft with `MODULE_FAILED`.
+  - They are compiled once with the policy; a `Compile` error or panic refuses the draft with `MODULE_FAILED`, and the gateway's own log names the module, the operation and the cause (`module did not compile`, with the stack of a panic).
   - A member no module in the build reads is refused with `UNKNOWN_FIELD` naming the member, also in a policy built in code (`Operation.Modules`), so a policy written for another build never loses a check silently.
   - A setting must pass the policy's JSON bounds (nesting, value count); it is stored with its object members sorted, so one meaning has one form.
   - Member names inside a setting may use any case and characters (`maxItems`, `$ref`), as inside a schema; repeated names are still refused.
   - Ingress modules take no settings.
 - A check sees a copy of the method, path, client address, headers (without the bearer token) and the verified subject and roles: no body and no connection.
-  - `Refuse` ends the request with a 4xx status and code; `Fail`, a panic or a missing result ends it with `503 gateway_unavailable`.
+  - `Refuse` ends the request with a 4xx status and code; `Fail`, a panic or a missing result ends it with `503 gateway_unavailable`. The gateway's own log names a panic's module, request ID, value and stack (`panic in module`), at most one line a minute for each module, with the number of panics in `count`.
   - A `Fail` reason is recorded when it is 1 to 128 bytes of printable ASCII, otherwise as `invalid failure reason`; it never holds request data.
   - The header map is copied once per phase and shared by its checks: a check reads it and never changes it.
   - A phase's checks together are bounded by `data.write_timeout`; a phase that runs past it fails the request.

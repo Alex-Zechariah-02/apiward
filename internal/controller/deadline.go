@@ -21,8 +21,8 @@ type deadline struct {
 	// expiring is set while a request-triggered deadline check is pending, so
 	// requests that see an expired generation start at most one.
 	expiring atomic.Bool
-	// life bounds the work the timer starts after the request that armed it
-	// has ended; BeginStop ends it.
+	// life bounds the work the controller starts itself and holds mu for:
+	// the timer's, a retry's and the reconciliation at Open. BeginStop ends it.
 	life context.Context
 	end  context.CancelFunc
 }

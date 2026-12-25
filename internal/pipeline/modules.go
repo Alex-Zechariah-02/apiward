@@ -80,7 +80,7 @@ func (h *Handler) runModules(q *request, r *http.Request, phase module.Phase, v 
 	for c := range checks {
 		request := *view
 		request.Roles = slices.Clone(view.Roles)
-		result := runCheck(ctx, c.Check, &request)
+		result := h.runCheck(ctx, c, &request, q.event.RequestID)
 		if ctx.Err() != nil && r.Context().Err() == nil {
 			q.event.Modules[c.ID] = audit.StageFail
 			q.fail(stage, "module "+c.ID+": the phase ran out of time")
@@ -135,12 +135,14 @@ func moduleRequest(q *request, r *http.Request, v moduleView) *module.Request {
 	return out
 }
 
-// runCheck runs one check; a panic is a failure.
-func runCheck(ctx context.Context, check module.Check, r *module.Request) (result module.Result) {
+// runCheck runs one check for the request with the given ID; a panic is
+// logged and is a failure.
+func (h *Handler) runCheck(ctx context.Context, c compile.ModuleCheck, r *module.Request, id string) (result module.Result) {
 	defer func() {
-		if recover() != nil {
+		if recovered := recover(); recovered != nil {
+			h.panics.report(c.ID, id, recovered)
 			result = module.Fail("panic")
 		}
 	}()
-	return check.Check(ctx, r)
+	return c.Check.Check(ctx, r)
 }

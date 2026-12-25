@@ -86,18 +86,23 @@ func (p *permitTracker) setPermitted(g *compile.Generation) {
 	}
 }
 
+// load adds snap to what was recorded so far, which is not empty when an
+// earlier load failed.
 func (p *permitTracker) load(snap PermitSnapshot, now time.Time) {
 	cutoff := now.Add(-permitUseWindow)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.since = snap.Since
-	p.requests = snap.Requests
-	p.used = map[[2]string]time.Time{}
+	if p.since.IsZero() || (!snap.Since.IsZero() && snap.Since.Before(p.since)) {
+		p.since = snap.Since
+	}
+	p.requests += snap.Requests
+	if p.used == nil {
+		p.used = map[[2]string]time.Time{}
+	}
 	for pair, at := range snap.Used {
-		if at.Before(cutoff) {
-			continue
+		if !at.Before(cutoff) && at.After(p.used[pair]) {
+			p.used[pair] = at
 		}
-		p.used[pair] = at
 	}
 }
 
@@ -117,7 +122,7 @@ func (p *permitTracker) snapshot(now time.Time) PermitSnapshot {
 // SetPermitted updates the permitted (role, operation) pairs tracked for U1.
 func (o *Observations) SetPermitted(g *compile.Generation) { o.permits.setPermitted(g) }
 
-// LoadPermitUse loads persisted permission-use state at startup.
+// LoadPermitUse adds the persisted permission-use state, read once a run.
 func (o *Observations) LoadPermitUse(snap PermitSnapshot, now time.Time) {
 	o.permits.load(snap, now)
 }

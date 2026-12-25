@@ -17,8 +17,8 @@ import (
 // gateway serving no protected request.
 func (c *Controller) reconcile(now time.Time) {
 	// No deadline: nothing is served until reconciliation ends, and the work
-	// is bounded by the history the database keeps.
-	ctx := context.Background()
+	// is bounded by the history the database keeps. A stop ends it.
+	ctx := c.deadline.life
 	a, err := c.store.Load(ctx)
 	if err != nil {
 		c.unavailable(stateStore, err.Error())

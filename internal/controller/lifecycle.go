@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
-	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
@@ -96,45 +95,6 @@ func (c *Controller) Start(admin http.Handler) error {
 	return nil
 }
 
-func (c *Controller) startUseSaver() {
-	stop := make(chan struct{})
-	c.permitStop = stop
-	c.permitWG.Go(func() {
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-stop:
-				return
-			case <-ticker.C:
-				if err := c.savePermitUse(context.Background()); err != nil {
-					c.logger.Error("saving permission use", "error", err)
-				}
-			}
-		}
-	})
-}
-
-// savePermitUse saves the permission use within its own ShutdownWait, which
-// a stop bound already spent does not shorten.
-func (c *Controller) savePermitUse(parent context.Context) error {
-	c.mu.Lock()
-	st := c.store
-	c.mu.Unlock()
-	if st == nil {
-		return nil
-	}
-	now := c.clock.Now()
-	snap := c.observations.PermitUseSnapshot(now)
-	state := store.PermitUseState{Since: snap.Since, Requests: snap.Requests, Used: make([]store.PermitUseRow, 0, len(snap.Used))}
-	for pair, at := range snap.Used {
-		state.Used = append(state.Used, store.PermitUseRow{Role: pair[0], Operation: pair[1], LastUsed: at})
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), ShutdownWait)
-	defer cancel()
-	return st.ReplacePermitUse(ctx, state, now.Add(-monitor.UseWindowDays*24*time.Hour))
-}
-
 // Stop begins the stop (see BeginStop), shuts the Admin API down, waiting at
 // most ShutdownWait for admin requests in progress, then closes the
 // audit log, waiting at most AuditDrainWait for the events queued until then
@@ -162,13 +122,14 @@ func (c *Controller) StopWithin(ctx context.Context) error {
 // end with it. Stop begins with it; the native gateway calls it after its
 // data plane stops accepting connections.
 func (c *Controller) BeginStop() {
+	// Before the lock: the work that holds it may last until its life ends.
+	c.deadline.end()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.stopped() {
 		return
 	}
 	c.phase = phaseStopping
-	c.deadline.end()
 	c.observations.Close()
 	c.serve(stateStopping, nil)
 	if c.deadline.timer != nil {

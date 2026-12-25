@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
+	"log/slog"
 	"maps"
+	"runtime/debug"
 	"slices"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
@@ -56,6 +58,7 @@ func compileModules(op policy.Operation, i int, r *Rule, extensions []module.Con
 		}
 		check, err := CompileModule(c, module.Operation{ID: op.ID, API: op.API, Method: op.Method, Target: op.Target}, raw)
 		if err != nil {
+			slog.Error("module did not compile", "module", info.ID, "operation", op.ID, "error", err)
 			return policy.Invalid("MODULE_FAILED", "operations[%d].%s", i, info.ID)
 		}
 		if check != nil {
@@ -65,11 +68,12 @@ func compileModules(op policy.Operation, i int, r *Rule, extensions []module.Con
 	return nil
 }
 
-// CompileModule calls c's Compile, turning a panic into an error.
+// CompileModule calls c's Compile, turning a panic into an error that holds
+// its stack.
 func CompileModule(c module.Control, op module.Operation, raw json.RawMessage) (check module.Check, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			check, err = nil, fmt.Errorf("module %s: compile panicked", c.Info().ID)
+			check, err = nil, fmt.Errorf("module %s: compile panicked: %v\n%s", c.Info().ID, recovered, debug.Stack())
 		}
 	}()
 	return c.Compile(op, raw)

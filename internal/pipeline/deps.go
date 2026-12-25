@@ -112,6 +112,7 @@ type Handler struct {
 	// ingress the checks of those that run in the Ingress phase.
 	extensions []module.Info
 	ingress    []compile.ModuleCheck
+	panics     panics
 }
 
 // Forward sends an admitted request to the upstream bound in its context

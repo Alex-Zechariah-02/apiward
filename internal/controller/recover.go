@@ -6,10 +6,7 @@
 
 package controller
 
-import (
-	"context"
-	"time"
-)
+import "time"
 
 // The pause before the first retry, and the longest pause: a failure that
 // lasts is retried once a minute, which costs one authority read.
@@ -69,7 +66,7 @@ func (c *Controller) retryAuthority() {
 		return
 	}
 	c.logger.Info("retrying the stored authority", "after", c.mode())
-	ctx := context.Background()
+	ctx := c.deadline.life
 	blocked, err := c.store.BlockedAccounts(ctx)
 	if err != nil {
 		c.unavailable(stateStore, "reading blocked accounts: "+err.Error())

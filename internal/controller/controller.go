@@ -169,6 +169,9 @@ type Controller struct {
 	// worker started by Start and drained by shutdown.
 	permitStop chan struct{}
 	permitWG   sync.WaitGroup
+	// useLoaded is set once the stored permission use was read: a save
+	// replaces the stored rows, so none happens before.
+	useLoaded atomic.Bool
 }
 
 // Prepare checks cfg and builds the controller, opening nothing; its errors
@@ -259,6 +262,7 @@ func (c *Controller) Open() error {
 	}
 	c.ownership, c.audit = ownership, log
 	c.phase = phaseOpen
+	ctx = c.deadline.life // from here the lock is held, so a stop must end the reads
 	if err != nil {
 		c.unavailable(stateStore, err.Error())
 		return nil
@@ -276,14 +280,8 @@ func (c *Controller) Open() error {
 		return nil
 	}
 	c.publishAddresses(addresses)
-	if used, err := st.LoadPermitUse(ctx); err != nil {
+	if err := c.loadPermitUse(ctx, st); err != nil {
 		c.logger.Error("loading persisted permission use", "error", err)
-	} else {
-		snap := monitor.PermitSnapshot{Since: used.Since, Requests: used.Requests, Used: make(map[[2]string]time.Time, len(used.Used))}
-		for _, r := range used.Used {
-			snap.Used[[2]string{r.Role, r.Operation}] = r.LastUsed
-		}
-		c.observations.LoadPermitUse(snap, c.clock.Now())
 	}
 	c.reconcile(c.clock.Now())
 	return nil
