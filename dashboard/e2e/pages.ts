@@ -79,16 +79,24 @@ export async function advanced(page: Page) {
   await expect(editor).toHaveAttribute('open', '')
 }
 
-// startDraft puts the active version, changed by extra trailing blank lines,
-// in the Changes editor and returns its text.
-export async function startDraft(page: Page, lines: number): Promise<string> {
+// bump is the policy document text with its first rate limit raised by more:
+// another document, where other formatting would be the same one.
+export function bump(text: string, more: number): string {
+  const bumped = text.replace(/("count": )(\d+)/, (_, name: string, count: string) => name + (Number(count) + more))
+  expect(bumped).not.toBe(text)
+  return bumped
+}
+
+// startDraft puts the active version, its first rate limit raised by more, in
+// the Changes editor and returns its text.
+export async function startDraft(page: Page, more: number): Promise<string> {
   await go(page, 'Changes')
   const main = page.getByRole('main')
   await advanced(page)
   const editor = main.getByLabel('Complete Policy Document (JSON)')
   await editor.fill('')
   await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
-  const text = (await editor.inputValue()) + '\n'.repeat(lines)
+  const text = bump(await editor.inputValue(), more)
   await editor.fill(text)
   return text
 }

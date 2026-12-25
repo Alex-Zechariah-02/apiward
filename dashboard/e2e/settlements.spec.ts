@@ -9,7 +9,7 @@
 
 import { expect, test } from '@playwright/test'
 import { gate, refusal, strand } from './held'
-import { advanced, go, startDraft } from './pages'
+import { advanced, bump, go, startDraft } from './pages'
 import { admin, finish, open, ready } from './setup'
 
 function draftOf(body: unknown): number {
@@ -49,7 +49,7 @@ test.describe.serial('settled draft saves', () => {
     try {
       await save.click()
       await expect(main.getByText('No answer from the gateway: outcome unknown')).toBeVisible()
-      await editor.fill(first + '\n')
+      await editor.fill(bump(first, 100))
       await save.click()
       await expect(main.getByText('Outcome found:', { exact: true })).toBeVisible()
       await editor.fill(first)
@@ -113,7 +113,7 @@ test.describe.serial('settled draft saves', () => {
       await go(admin, 'Overview')
       await go(admin, 'Changes')
       await advanced(admin)
-      await main.getByLabel('Complete Policy Document (JSON)').fill(first + '\n')
+      await main.getByLabel('Complete Policy Document (JSON)').fill(bump(first, 100))
       await save.click()
       await expect.poll(() => held.length).toBe(2)
       await go(admin, 'Overview')
@@ -199,7 +199,7 @@ test.describe.serial('settled draft saves', () => {
     })
     try {
       await main.getByRole('button', { name: 'Save Draft and Check', exact: true }).click()
-      await main.getByLabel('Complete Policy Document (JSON)').fill(first + '\n')
+      await main.getByLabel('Complete Policy Document (JSON)').fill(bump(first, 100))
       held.open()
       await expect(main.getByText(/^The gateway checked the earlier document: saved as draft change \d+/)).toBeVisible()
       await expect(main.getByText('This answer is about the document you sent earlier, not the one in the editor now.', { exact: true })).toBeVisible()
@@ -224,7 +224,7 @@ test.describe.serial('settled draft saves', () => {
       await route.continue()
     })
     try {
-      await editor.fill(first + '\n')
+      await editor.fill(bump(first, 100))
       await save.click()
       await editor.fill(first)
       held.open()

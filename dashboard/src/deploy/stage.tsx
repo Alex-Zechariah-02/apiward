@@ -13,6 +13,7 @@ import { Confirm } from '../shared/dialogs'
 import { MutationResult, Receipt } from '../shared/replies'
 import type { ViewProps } from '../app/views'
 import { candidateBody, candidateSaveRequest, outstandingSave } from '../policy/candidates'
+import { SavedNotice, useSaved } from './saved'
 
 export function StageForm(props: {
   admin: ViewProps['admin']
@@ -91,6 +92,9 @@ export function StageForm(props: {
   if (phase.state === 'replied' && phase.reply.kind === 'unknown' && !same(phase.request)) mutation.clear()
   const earlier = outstandingSave(useContext(Outcomes), text, base)
   const unresolved = shownUnknown || earlier !== undefined
+  const saved = useSaved(props.admin, text, base)
+  // The answer below already offers the review of the change it names.
+  const answered = phase.state === 'replied' && phase.reply.kind === 'ok' && phase.reply.body.saved === saved?.candidate
   // moved says the answer shown is about a document the editor no longer holds.
   const moved = phase.state === 'replied' && phase.reply.kind !== 'unknown' && !same(phase.request)
   // limit is the gateway's own policy size limit; until it is read, only the gateway checks the size.
@@ -135,7 +139,7 @@ export function StageForm(props: {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (localError || empty) return
+    if (localError || empty || saved) return
     // The document is sent as written, so the gateway's strict decoder sees
     // exactly what the administrator reviewed (repeated members included).
     await mutation.run(candidateSaveRequest(text, base))
@@ -220,7 +224,7 @@ export function StageForm(props: {
             </div>
           ) : null}
           <div className="actions">
-            <button type="submit" className="btn btn-primary" disabled={mutation.pending || base === undefined || empty || unresolved}>
+            <button type="submit" className="btn btn-primary" disabled={mutation.pending || base === undefined || empty || unresolved || saved !== undefined}>
               {mutation.pending ? 'Saving…' : 'Save Draft and Check'}
             </button>
           </div>
@@ -240,6 +244,7 @@ export function StageForm(props: {
               ) : null}
             </div>
           ) : null}
+          {saved && !unresolved && !mutation.pending ? <SavedNotice candidate={saved.candidate} review={answered ? undefined : props.review} /> : null}
           </form>
       </details>
       <Confirm

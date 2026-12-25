@@ -8,7 +8,7 @@
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
-import { activate, advanced, go, shot, trialStep } from './pages'
+import { activate, advanced, bump, go, shot, trialStep } from './pages'
 import { admin, finish, listAll, open, ready } from './setup'
 import { endTrial, saveChange, saveInexact, tryOut } from './elsewhere'
 import { gate, lose, refusal, restore } from './held'
@@ -76,7 +76,7 @@ test.describe.serial('pages after failed reads and lost answers', () => {
     const editor = main.getByLabel('Complete Policy Document (JSON)')
     await editor.fill('')
     await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
-    const text = (await editor.inputValue()) + '\n'
+    const text = bump(await editor.inputValue(), 1)
     await editor.fill(text)
     const before = (await listAll<{ id: number }>('/admin/candidates')).length
     const keys: string[] = []
@@ -109,7 +109,7 @@ test.describe.serial('pages after failed reads and lost answers', () => {
     const editor = main.getByLabel('Complete Policy Document (JSON)')
     await editor.fill('')
     await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
-    await editor.fill((await editor.inputValue()) + '\n\n')
+    await editor.fill(bump(await editor.inputValue(), 2))
     const before = (await listAll<{ id: number }>('/admin/candidates')).length
     const keys: string[] = []
     let stored = 0
@@ -171,7 +171,7 @@ test.describe.serial('pages after failed reads and lost answers', () => {
     const editor = main.getByLabel('Complete Policy Document (JSON)')
     await editor.fill('')
     await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
-    const text = (await editor.inputValue()) + '\n\n\n'
+    const text = bump(await editor.inputValue(), 3)
     await editor.fill(text)
     const before = (await listAll<{ id: number }>('/admin/candidates')).length
     let posts = 0

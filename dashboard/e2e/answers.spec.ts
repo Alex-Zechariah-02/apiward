@@ -5,20 +5,10 @@
 
 import { expect, test } from '@playwright/test'
 import { gate } from './held'
-import { advanced, go } from './pages'
+import { go, startDraft } from './pages'
 import { admin, finish, listAll, open, ready } from './setup'
 
 const unresolved = () => admin.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found|A change was refused after you left its page)$/ })
-
-async function draft(lines: number) {
-  await go(admin, 'Changes')
-  const main = admin.getByRole('main')
-  await advanced(admin)
-  const editor = main.getByLabel('Complete Policy Document (JSON)')
-  await editor.fill('')
-  await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
-  await editor.fill((await editor.inputValue()) + '\n'.repeat(lines))
-}
 
 test.describe.serial('late and found answers', () => {
   test.beforeAll(async ({ browser }) => {
@@ -59,7 +49,7 @@ test.describe.serial('late and found answers', () => {
   })
 
   test('a draft save answered after Changes was left is listed with its receipt', async () => {
-    await draft(1)
+    await startDraft(admin, 1)
     const main = admin.getByRole('main')
     const before = (await listAll<{ id: number }>('/admin/candidates')).length
     const held = gate()
@@ -88,7 +78,7 @@ test.describe.serial('late and found answers', () => {
   })
 
   test('a lost save History confirms is shown as found on Changes too, also after the list entry is dismissed', async () => {
-    await draft(2)
+    await startDraft(admin, 2)
     const main = admin.getByRole('main')
     let posts = 0
     // The gateway stores the change; the answer never reaches the browser. History is readable.

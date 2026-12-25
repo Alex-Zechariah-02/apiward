@@ -1,11 +1,13 @@
-// Shared candidate helpers: validated draft queries, typed selection and save requests.
+// Shared candidate helpers: validated draft queries, typed selection, save requests, and whether a document is saved already.
 
+import { useContext, useEffect } from 'react'
 import type { Candidate, MutationRequest, Page, Reply } from '../shared/api'
 import { decodeCandidate, decodePage, decodeProvisional } from '../shared/decode'
 import { canonical } from '../shared/diff'
-import { useResource } from '../shared/hooks'
+import { useGatewayState } from '../shared/context'
+import { useRereadWhen, useResource } from '../shared/hooks'
 import { newKey, type Admin } from '../shared/http'
-import type { OutcomeRegister, Settled, Unresolved } from '../shared/register'
+import { Outcomes, type OutcomeRegister, type Settled, type Unresolved } from '../shared/register'
 import { jsonProblem } from '../shared/json'
 
 // readCandidates reads every page of the draft list: the gateway keeps more
@@ -25,13 +27,37 @@ async function readCandidates(admin: Admin, signal: AbortSignal): Promise<Reply<
 
 // readStanding reads whether draft change id still stands: it can go on trial, or it is on trial now. The trial is
 // read after the change, so for an activated change no trial, or another one, means that its own has ended.
-export async function readStanding(admin: Admin, id: number, signal: AbortSignal): Promise<Reply<boolean>> {
+async function readStanding(admin: Admin, id: number, signal: AbortSignal): Promise<Reply<boolean>> {
   const change = await admin.get(`/admin/candidates/${id}`, decodeCandidate, signal)
   if (change.kind !== 'ok') return change
   if (change.body.status !== 'established') return { ...change, body: change.body.status === 'validated' }
   const trial = await admin.get('/admin/provisional', decodeProvisional, signal)
   if (trial.kind === 'ok') return { ...trial, body: trial.body.activation.candidate === id }
   return trial.kind === 'refused' && trial.status === 404 ? { ...change, body: false } : trial
+}
+
+// useStanding follows draft change id, which stored an editor's document: gone says a read, or a withdrawal the
+// register knows, showed that it no longer stands, so the document can be saved again. The register keeps that until
+// sign-out, so no editor counts the change again and a later failed read cannot bring it back. A failed read alone
+// changes nothing.
+export function useStanding(admin: Admin, id: number | undefined): { gone: boolean; refresh: () => void } {
+  const outcomes = useContext(Outcomes)
+  const standing = useResource<boolean>(
+    (signal) => (id !== undefined ? readStanding(admin, id, signal) : Promise.resolve({ kind: 'aborted' })),
+    [id],
+  )
+  const reply = standing.reply
+  const gone =
+    id !== undefined &&
+    (outcomes?.gone(id) === true || (reply?.kind === 'ok' && !reply.body) || (reply?.kind === 'refused' && reply.status === 404))
+  useEffect(() => {
+    if (gone) outcomes?.withdraw(id)
+  }, [gone, id, outcomes])
+  // A status change made elsewhere can come with a withdrawal, so the change is read again too.
+  useRereadWhen(useGatewayState().version, () => {
+    if (id !== undefined) standing.refresh()
+  })
+  return { gone, refresh: standing.refresh }
 }
 
 // useValidatedCandidates lists the draft changes the gateway has validated,
@@ -81,21 +107,27 @@ export function outstandingSave(register: OutcomeRegister | null, rawPolicy: str
   return register?.find((request) => request.method === 'POST' && request.path === '/admin/candidates' && request.rawBody === body && request.ifMatch === base)
 }
 
-// savesPolicy picks a draft save of policy on base: a save from the Changes page matches in any formatting.
-function savesPolicy(policy: unknown, base: string | undefined): (request: MutationRequest) => boolean {
-  const wanted = canonical(policy)
-  return (request) => request.method === 'POST' && request.path === '/admin/candidates' && request.ifMatch === base && savedPolicy(request.rawBody) === wanted
+// savesPolicy picks a draft save of rawPolicy on base, in any formatting. A text that JSON.parse reads differently
+// matches only a save of that exact text.
+function savesPolicy(rawPolicy: string, base: string | undefined): (request: MutationRequest) => boolean {
+  const body = candidateBody(rawPolicy)
+  const wanted = savedPolicy(body)
+  return (request) =>
+    request.method === 'POST' &&
+    request.path === '/admin/candidates' &&
+    request.ifMatch === base &&
+    (request.rawBody === body || (wanted !== undefined && savedPolicy(request.rawBody) === wanted))
 }
 
-// outstandingPolicy is outstandingSave for a parsed policy, as the Designer holds it.
-export function outstandingPolicy(register: OutcomeRegister | null, policy: unknown, base: string | undefined): Unresolved | undefined {
-  return register?.find(savesPolicy(policy, base))
+// outstandingPolicy is outstandingSave in any formatting, for the Designer, which holds a parsed policy.
+export function outstandingPolicy(register: OutcomeRegister | null, rawPolicy: string, base: string | undefined): Unresolved | undefined {
+  return register?.find(savesPolicy(rawPolicy, base))
 }
 
-// committedPolicy lists the results that stored a draft change for the signed-in administrator's saves of policy on
-// base, from either editor: each change holds policy, so a new save would store a duplicate. A result found for a dismissed change still counts.
-export function committedPolicy(register: OutcomeRegister | null, policy: unknown, base: string | undefined): Settled[] {
-  const found = register?.results(savesPolicy(policy, base)) ?? []
+// committedPolicy lists the results that stored a draft change for the signed-in administrator's saves of rawPolicy
+// on base, from either editor: each change holds that document, so a new save would store a duplicate. A result found for a dismissed change still counts.
+export function committedPolicy(register: OutcomeRegister | null, rawPolicy: string, base: string | undefined): Settled[] {
+  const found = register?.results(savesPolicy(rawPolicy, base)) ?? []
   return found.map((item) => item.result).filter((result) => result.tone !== 'refused')
 }
 

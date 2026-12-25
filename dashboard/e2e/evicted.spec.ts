@@ -11,8 +11,12 @@ import { go, moreDetail } from './pages'
 import { admin, adminCall, demo, finish, open, ready } from './setup'
 
 // refuse sends count requests without a token: the gateway refuses and records each.
+// Each call has its own client address: the log only counts the refusals of one
+// address past 60 in a minute.
+let round = 1
 async function refuse(count: number) {
-  const replies = await Promise.all(Array.from({ length: count }, () => raw('GET', siteURL + '/reports/summary')))
+  const address = `127.0.0.${++round}`
+  const replies = await Promise.all(Array.from({ length: count }, () => raw('GET', siteURL + '/reports/summary', {}, undefined, address)))
   expect(replies.map((reply) => reply.status)).toEqual(replies.map(() => 401))
 }
 
@@ -31,7 +35,7 @@ test.describe.serial('evicted log files', () => {
 
   test('a search that goes on in an evicted file says the file is gone, and a new search works', async () => {
     // More than one page (50 rows), so the search stops with older rows left.
-    for (let round = 0; round < 4; round++) await refuse(20)
+    for (let page = 0; page < 4; page++) await refuse(20)
     await go(admin, 'Security Log')
     await admin.getByLabel('Decision', { exact: true }).selectOption('refused')
     const answer = admin.waitForResponse((reply) => new URL(reply.url()).pathname === '/admin/security-log')

@@ -8,7 +8,7 @@ import { expect, test, type Locator } from '@playwright/test'
 import { administrator, adminURL } from './env'
 import { drawer, openLink, send } from './drawer'
 import { gate, lookups } from './held'
-import { advanced, enrol, go, signIn } from './pages'
+import { advanced, bump, enrol, go, signIn } from './pages'
 import { admin, adminContext, demo, finish, newContext, open, password, ready, run } from './setup'
 
 // shift puts a block above the page's content, moving it down without a scroll or resize.
@@ -74,7 +74,7 @@ test.describe('lifetimes', () => {
     const editor = main.getByLabel('Complete Policy Document (JSON)')
     await editor.fill('')
     await main.getByRole('button', { name: /^Start from Version \d+$/ }).click()
-    await editor.fill((await editor.inputValue()) + '\n')
+    await editor.fill(bump(await editor.inputValue(), 1))
     const unresolved = page.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found)$/ })
     let posts = 0
     // First send: stored, answer lost. History answers once the resend is on its way; the resend's answer, released

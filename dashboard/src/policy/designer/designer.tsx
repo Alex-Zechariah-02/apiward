@@ -7,7 +7,7 @@ import { useMutation, useRereadWhen, useResource } from '../../shared/hooks'
 import { useQuestion } from '../../shared/question'
 import { useGatewayState } from '../../shared/context'
 import { Outcomes } from '../../shared/register'
-import { committedPolicy, outstandingPolicy, readStanding } from '../candidates'
+import { committedPolicy, outstandingPolicy, useStanding } from '../candidates'
 import { ViewMemory } from '../../shared/memory'
 import { sizeProblem, usePolicyLimit } from '../../shared/limits'
 import { jsonProblem } from '../../shared/json'
@@ -156,31 +156,19 @@ export function Designer({
     if (!outcome || !tracked || key === undefined) return
     step(outcome.tone === 'refused' ? { kind: 'refuse', key } : { kind: 'store', key, document: tracked.document, id: outcome.candidate })
   }, [outcome, tracked, step])
-  const standing = useResource<boolean>(
-    (signal) => (savedId !== undefined ? readStanding(admin, savedId, signal) : Promise.resolve({ kind: 'aborted' })),
-    [savedId],
-  )
-  // A withdrawal that the register knows counts at once, also when the read of the change fails.
-  const savedGone =
-    (savedId !== undefined && outcomes?.gone(savedId) === true) ||
-    (standing.reply?.kind === 'ok' && !standing.reply.body) || (standing.reply?.kind === 'refused' && standing.reply.status === 404)
-  // A change that no longer stands, once read, ends the saved state for good, so a later failed read cannot bring it back.
-  // The register keeps it until sign-out, so no later draft learns that change again.
+  const standing = useStanding(admin, savedId)
+  const savedGone = standing.gone
+  // A change that no longer stands ends the saved state for good.
   useEffect(() => {
-    if (!savedGone || savedId === undefined) return
-    step({ kind: 'withdraw', id: savedId })
-    outcomes?.withdraw(savedId)
-  }, [savedGone, savedId, step, outcomes])
-  // A status change made elsewhere can come with a withdrawal, so the saved change is read again too.
-  useRereadWhen(state.version, () => {
-    if (savedId !== undefined) standing.refresh()
-  })
+    if (savedGone && savedId !== undefined) step({ kind: 'withdraw', id: savedId })
+  }, [savedGone, savedId, step])
   // elsewhere is a save of this same draft on its base version with no definite answer that this draft did not send
   // (the Changes page, or an earlier draft): a new save would store a second draft change, so only that request is
   // offered. Only a draft with no save of its own waiting offers it, and watches it so that its result settles the
   // draft: a draft whose own save waits offers that save alone.
   const revision = draft ? `"r${draft.baseRevision}"` : undefined
-  const outstanding = draft ? outstandingPolicy(outcomes, draft.document, revision) : undefined
+  const written = draft ? JSON.stringify(draft.document) : ''
+  const outstanding = draft ? outstandingPolicy(outcomes, written, revision) : undefined
   const elsewhere = outstanding && save && ready(save) ? outstanding : undefined
   useEffect(() => {
     if (!elsewhere || !draft) return
@@ -192,7 +180,7 @@ export function Designer({
   // withdrawn.
   const learned =
     draft && save && stored === undefined
-      ? committedPolicy(outcomes, draft.document, revision).find((result) => !save.stored.some((item) => item.id !== undefined && item.id === result.candidate))
+      ? committedPolicy(outcomes, written, revision).find((result) => !save.stored.some((item) => item.id !== undefined && item.id === result.candidate))
       : undefined
   useEffect(() => {
     if (!learned || !draft) return
