@@ -5,6 +5,7 @@ package operator
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -27,13 +28,29 @@ func checkDatabaseFile(ctx context.Context, path string, full bool) (err error) 
 		return err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	var check string
 	if full {
-		if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&check); err != nil || check != "ok" {
-			return fmt.Errorf("integrity check failed: %w %s", err, check)
+		if err := intact(ctx, db); err != nil {
+			return fmt.Errorf("integrity check failed: %w", err)
 		}
 	}
 	return store.Verify(ctx, db)
+}
+
+// brokenDatabase is the first finding of SQLite's integrity check.
+type brokenDatabase struct{ finding string }
+
+func (b *brokenDatabase) Error() string { return b.finding }
+
+// intact runs SQLite's integrity check on db.
+func intact(ctx context.Context, db *sql.DB) error {
+	var finding string
+	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&finding); err != nil {
+		return err
+	}
+	if finding != "ok" {
+		return &brokenDatabase{finding}
+	}
+	return nil
 }
 
 // fileDigest reads a regular file through one handle and returns its
@@ -123,7 +140,11 @@ func writeNewFile(path string, value any) (err error) {
 	if err := filecheck.Place(tmp, path); err != nil {
 		return err
 	}
-	return filecheck.SyncDir(dir)
+	if err := filecheck.SyncDir(dir); err != nil {
+		// A file of a failed call would stop the next one.
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
 }
 
 // companionFiles is the one place the operator names a database's SQLite

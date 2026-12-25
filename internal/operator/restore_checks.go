@@ -64,9 +64,8 @@ func checkBackupDatabase(ctx context.Context, backup string, manifest backupMani
 	defer func() { err = errors.Join(err, db.Close()) }()
 	// One connection at a time, so no two checks touch the backup file together.
 	db.SetMaxOpenConns(1)
-	var check string
-	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&check); err != nil || check != "ok" {
-		return fmt.Errorf("the backup fails the integrity check: %w %s", err, check)
+	if err := intact(ctx, db); err != nil {
+		return fmt.Errorf("the backup fails the integrity check: %w", err)
 	}
 	if err := store.Verify(ctx, db); err != nil {
 		return fmt.Errorf("the backup is not usable: %w", err)
