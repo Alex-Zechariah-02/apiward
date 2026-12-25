@@ -114,8 +114,8 @@ func TestConcurrencyAndLockContention(t *testing.T) {
 			t.Errorf("%s waited %s for the lock", command[0], elapsed)
 		}
 	}
-	data, err := os.ReadFile(e.AuditLog)
-	if err != nil || !strings.HasSuffix(string(audit.Content(data)), "\n"+partial) {
+	data, err := audit.ReadContent(e.AuditLog)
+	if err != nil || !strings.HasSuffix(string(data), "\n"+partial) {
 		t.Errorf("a refused operator command wrote to the running gateway's audit log: %q", data[max(0, len(data)-200):])
 	}
 	e.Stop()

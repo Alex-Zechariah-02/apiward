@@ -5,7 +5,6 @@ package integration
 import (
 	"bytes"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -225,11 +224,10 @@ func TestEventsResistInjectionAndLeakage(t *testing.T) {
 		return gatewaytest.CountKind(events, "request.rejected") >= 4 && gatewaytest.CountKind(events, "request.forwarded") == 1
 	})
 
-	raw, err := os.ReadFile(e.AuditLog)
+	raw, err := audit.ReadContent(e.AuditLog)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw = audit.Content(raw)
 	for i, secret := range []string{token, "eyJ", "COOKIE-SECRET", "QWxhZGRpbjpvcGVuIHNlc2FtZQ", "Bearer", "Basic", "access_token"} {
 		if bytes.Contains(raw, []byte(secret)) {
 			t.Errorf("audit log contains secret %d", i)

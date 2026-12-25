@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -256,16 +255,12 @@ func eventsFor(t *testing.T, cfg Config, id, kind string) []audit.Event {
 
 func eventsIn(t *testing.T, path, id, kind string) []audit.Event {
 	t.Helper()
-	file, err := audit.OpenRecords(path)
+	data, err := audit.ReadContent(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := io.ReadAll(file)
-	if err := errors.Join(err, file.Close()); err != nil {
-		t.Fatal(err)
-	}
 	var events []audit.Event
-	lines := bufio.NewScanner(bytes.NewReader(audit.Content(data)))
+	lines := bufio.NewScanner(bytes.NewReader(data))
 	lines.Buffer(nil, audit.MaxRecordBytes)
 	for lines.Scan() {
 		var event audit.Event

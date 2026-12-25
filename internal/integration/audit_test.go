@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -45,21 +44,13 @@ func readAuditFiles(e *gatewaytest.Env) (records []map[string]any, moved bool) {
 	e.T.Helper()
 	files := append(e.RotatedAudit(), e.AuditLog)
 	for _, file := range files {
-		reader, err := audit.OpenRecords(file)
+		data, err := audit.ReadContent(file)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, true
 		}
 		if err != nil {
 			e.T.Fatal(err)
 		}
-		raw, err := io.ReadAll(reader)
-		if closeErr := reader.Close(); err == nil {
-			err = closeErr
-		}
-		if err != nil {
-			e.T.Fatal(err)
-		}
-		data := audit.Content(raw)
 		// Splitting nothing yields one empty line, which is no record.
 		if len(data) == 0 {
 			continue

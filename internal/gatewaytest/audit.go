@@ -90,18 +90,11 @@ func (e *Env) RotatedAudit() []string {
 // ReadAudit reads an audit file's content, decompressing an archived one.
 func ReadAudit(t *testing.T, path string) []byte {
 	t.Helper()
-	reader, err := audit.OpenRecords(path)
+	data, err := audit.ReadContent(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := func() (data []byte, err error) {
-		defer func() { err = errors.Join(err, reader.Close()) }()
-		return io.ReadAll(reader)
-	}()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return audit.Content(data)
+	return data
 }
 
 // auditWait bounds EventsWhen: the writer flushes a batch within

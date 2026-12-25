@@ -17,6 +17,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -117,11 +118,7 @@ func VerifyChain(paths []string, keys map[string]crypto.PublicKey) (ChainReport,
 // and read as empty. Anything but a regular file is refused unopened.
 func (v *verifier) content(path string) ([]byte, error) {
 	if !strings.HasSuffix(path, securitylog.PackedSuffix) {
-		data, err := filecheck.Read(path, MaxAuditBytes, nil)
-		if err != nil {
-			return nil, err
-		}
-		return Content(data), nil
+		return plainContent(path)
 	}
 	var content []byte
 	damage, err := readPacked(path, func(input io.Reader) error {
@@ -136,6 +133,20 @@ func (v *verifier) content(path string) ([]byte, error) {
 		v.report.Problems = append(v.report.Problems, path+": "+damage.Error())
 	}
 	return content, err
+}
+
+// plainContent is ReadContent for a regular uncompressed file of at most
+// MaxAuditBytes.
+func plainContent(path string) (data []byte, err error) {
+	file, info, err := filecheck.OpenRegular(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	if info.Size() > MaxAuditBytes {
+		return nil, fmt.Errorf("%w than %d bytes", filecheck.ErrTooLarge, MaxAuditBytes)
+	}
+	return contentOf(file, info.Size())
 }
 
 // line takes one record with its newline; where names it in problems, and

@@ -11,6 +11,9 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // Content returns the content of data, the bytes of an audit file: up to the
@@ -21,6 +24,48 @@ func Content(data []byte) []byte {
 		return data[:line+i]
 	}
 	return data
+}
+
+// ReadContent reads the content of the audit file at path, plain or
+// compressed. The end is found first: a gateway that writes meanwhile puts its
+// records over the zero tail, and a read in parts up to the end of the file
+// would meet zeros between two records.
+func ReadContent(path string) (data []byte, err error) {
+	if strings.HasSuffix(path, securitylog.PackedSuffix) {
+		return unpacked(path)
+	}
+	file, err := OpenShared(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	return contentOf(file, info.Size())
+}
+
+// unpacked reads the content of a compressed file, which has no zero tail.
+func unpacked(path string) (data []byte, err error) {
+	records, err := OpenRecords(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, records.Close()) }()
+	return io.ReadAll(records)
+}
+
+// contentOf reads the content of r, a file of size bytes that may be written
+// meanwhile.
+func contentOf(r io.ReaderAt, size int64) ([]byte, error) {
+	end, err := endAt(r, size)
+	if err != nil {
+		return nil, err
+	}
+	data := make([]byte, end)
+	_, err = io.ReadFull(io.NewSectionReader(r, 0, end), data)
+	return data, err
 }
 
 // End returns the logical end of file, the length of its Content. It reads

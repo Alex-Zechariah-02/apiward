@@ -10,7 +10,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -68,12 +67,12 @@ func failures(t *testing.T, c *controller.Controller, reason string) string {
 // signInRecord is the one admin.authenticated record in c's security log.
 func signInRecord(t *testing.T, c *controller.Controller) audit.Event {
 	t.Helper()
-	data, err := os.ReadFile(c.Audit().Path())
+	data, err := audit.ReadContent(c.Audit().Path())
 	if err != nil {
 		t.Fatal(err)
 	}
 	var found []audit.Event
-	for line := range strings.Lines(string(audit.Content(data))) {
+	for line := range strings.Lines(string(data)) {
 		var e audit.Event
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			t.Fatalf("record %q: %v", line, err)
