@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
@@ -62,6 +64,7 @@ func (s *DB) enableIncrementalVacuum(ctx context.Context, from int) error {
 	if err := s.validateMigration(ctx, from); err != nil {
 		return err
 	}
+	folder := ""
 	if s.path != "" {
 		realPath, err := filepath.EvalSymlinks(s.path)
 		if err != nil {
@@ -71,8 +74,9 @@ func (s *DB) enableIncrementalVacuum(ctx context.Context, from int) error {
 		if err != nil {
 			return fmt.Errorf("sizing database for auto-vacuum conversion: %w", err)
 		}
+		folder = filepath.Dir(realPath)
 		need := vacuumSpace(info.Size())
-		space, err := securitylog.DiskOf(filepath.Dir(realPath))
+		space, err := securitylog.DiskOf(folder)
 		if err != nil {
 			return fmt.Errorf("checking free space for auto-vacuum conversion: %w", err)
 		}
@@ -83,10 +87,31 @@ func (s *DB) enableIncrementalVacuum(ctx context.Context, from int) error {
 	if _, err := s.db.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
 		return fmt.Errorf("setting auto_vacuum: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx, "VACUUM"); err != nil {
+	if err := s.vacuumIn(ctx, folder); err != nil {
 		return fmt.Errorf("vacuuming database for auto-vacuum conversion: %w", err)
 	}
 	return nil
+}
+
+// tempFolder guards SQLite's temporary folder, one setting for the process.
+var tempFolder sync.Mutex
+
+// vacuumIn runs VACUUM with its temporary copy of the database in folder, not
+// in memory: the copy is as large as the database. The connection then keeps
+// its temporary files in memory again.
+func (s *DB) vacuumIn(ctx context.Context, folder string) (err error) {
+	tempFolder.Lock()
+	defer tempFolder.Unlock()
+	defer func() {
+		_, resetErr := s.db.ExecContext(context.WithoutCancel(ctx), "PRAGMA temp_store_directory = ''; PRAGMA temp_store = MEMORY")
+		err = errors.Join(err, resetErr)
+	}()
+	quoted := "'" + strings.ReplaceAll(folder, "'", "''") + "'"
+	if _, err := s.db.ExecContext(ctx, "PRAGMA temp_store = FILE; PRAGMA temp_store_directory = "+quoted); err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, "VACUUM")
+	return err
 }
 
 // roomFor refuses a conversion that needs need bytes on a disk with less

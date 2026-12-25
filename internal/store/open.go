@@ -34,7 +34,8 @@ const (
 
 // Connect opens the database with the settings every connection must have
 // and takes the exclusive lock at once, so a second process fails here rather
-// than at its first mutation.
+// than at its first mutation. SQLite's temporary files stay in memory, so a
+// host without a writable temporary folder can prune and copy.
 func Connect(ctx context.Context, path, journal string) (*sql.DB, error) {
 	// Only a mode name reaches the DSN, so no caller can add other options.
 	if journal != JournalWAL && journal != JournalDelete {
@@ -45,6 +46,7 @@ func Connect(ctx context.Context, path, journal string) (*sql.DB, error) {
 		"&_pragma=journal_mode(" + journal + ")" +
 		"&_pragma=synchronous(FULL)" +
 		"&_pragma=foreign_keys(ON)" +
+		"&_pragma=temp_store(MEMORY)" +
 		"&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

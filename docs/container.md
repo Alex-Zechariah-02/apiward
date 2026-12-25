@@ -23,6 +23,7 @@ docker build -t apiward:dev .
 - The image runs `apiward run --config /etc/apiward/apiward.json`.
 - Mount the settings, keys and certificates read-only at `/etc/apiward`, with every path in the settings under that folder.
 - The only writable folder is `/var/lib/apiward`, so the settings keep the database and the security log there: mount a local named volume or host folder on it, since SQLite's write-ahead log does not work over a network file system (https://www.sqlite.org/wal.html).
+- The gateway needs no temporary folder: SQLite keeps its temporary files in memory, and `migrate` writes its temporary copy of the database beside the database.
 - Key files must belong to UID 65532 and be readable by it alone (mode 600; for example `sudo chown -R 65532:65532 <folder>`): the gateway refuses a key that others can read.
 - Secrets stay in those files, never in environment variables.
 
