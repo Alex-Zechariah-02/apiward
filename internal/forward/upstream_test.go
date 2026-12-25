@@ -157,6 +157,10 @@ func TestUpstreamConnectCheck(t *testing.T) {
 // https upstreams are verified against the profile's CA pin for the URL's
 // host, and present the profile's client certificate.
 func TestUpstreamTLS(t *testing.T) {
+	// Their first use reads every system certificate, which can outlast the dial bound on a busy host.
+	if _, err := x509.SystemCertPool(); err != nil {
+		t.Fatal(err)
+	}
 	dir, ca := t.TempDir(), newIssuer(t)
 	loopback := []net.IP{net.IPv4(127, 0, 0, 1)}
 	_, _, serverPair := ca.leaf(t, dir, "server", false, loopback)
