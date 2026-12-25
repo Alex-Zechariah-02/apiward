@@ -228,7 +228,9 @@ test.describe('dashboard', () => {
   test('policy timeline entries of kinds this Dashboard does not know are shown by the name the gateway sent', async () => {
     // A display check only: the page asks for the kinds it knows, so the gateway's answer is altered here.
     await go(admin, 'Changes')
-    await admin.route((url) => url.pathname === '/admin/history', async (route) => {
+    // unroute finds a handler by the predicate it was given, so both calls take the same one.
+    const timeline = (url: URL) => url.pathname === '/admin/history'
+    await admin.route(timeline, async (route) => {
       const response = await route.fetch()
       const page: unknown = await response.json()
       list(page, 'items').forEach((item, index) => {
@@ -242,7 +244,7 @@ test.describe('dashboard', () => {
       await expect(entries.nth(0)).toContainText('policy.future')
       await expect(entries.nth(1)).toContainText('constructor')
     } finally {
-      await admin.unroute((url) => url.pathname === '/admin/history')
+      await admin.unroute(timeline)
     }
   })
 

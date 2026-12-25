@@ -101,8 +101,9 @@ func (c *Controller) finishControl(ctx context.Context, cmd command, now time.Ti
 	c.markPublished(ctx, t.ID, now)
 	fault.CrashPoint(fault.AfterReceipt)
 	// A gateway changed only by control changes commits no revision, so
-	// revision pruning alone would never bound its history.
-	if err := c.store.PruneControls(ctx, c.config.HistoryKeep); err != nil {
+	// revision pruning alone would never bound its history. Like the receipt,
+	// the clean-up of a change in force outlives the request.
+	if err := c.store.PruneControls(context.WithoutCancel(ctx), c.config.HistoryKeep); err != nil {
 		c.logger.Error("pruning control history", "error", err)
 	}
 	outcome, status := c.finish(ctx, committedReceipt(t, nil, nil, ""), audit.Event{Kind: t.Kind, Transition: t.ID, Actor: t.Actor, Target: t.Target})

@@ -82,7 +82,7 @@ func (m *mapper) scheme(defined map[string]any, name string) *refusal {
 	if !present {
 		return refuse(CodeSecurity, "", "The security scheme %q is not defined.", policy.Clip(name))
 	}
-	node, refused := follow(m.root, raw, pointer)
+	node, refused := follow(m.root, raw, pointer, nil)
 	if refused != nil {
 		return refused
 	}
@@ -132,7 +132,7 @@ func (m *mapper) parameters(item, object map[string]any, itemPointer, pointer st
 		declared := map[string]bool{}
 		for i, raw := range list {
 			at := located(raw, level.pointer+"/"+strconv.Itoa(i))
-			node, refused := follow(m.root, raw, at)
+			node, refused := follow(m.root, raw, at, nil)
 			if refused != nil {
 				return refused
 			}

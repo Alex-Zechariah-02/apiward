@@ -215,6 +215,39 @@ func TestImportRefusesMistypedResponses(t *testing.T) {
 	}
 }
 
+// What a path item states beside $ref is never dropped in silence: an
+// operation or a parameter there refuses the path, at each step of a chain,
+// and servers are listed as ignored. A summary changes no check.
+func TestImportRefusesPathItemMembersBesideReference(t *testing.T) {
+	t.Parallel()
+	spec := func(entry, first string) string {
+		return `{"openapi":"3.1.0","components":{"pathItems":{"first":` + first + `,
+			"last":{"get":{"operationId":"x","security":[]}}}},"paths":{"/x":` + entry + `}}`
+	}
+	const plain = `{"$ref":"#/components/pathItems/last"}`
+	for member, value := range map[string]string{
+		"post":       `{"operationId":"y","security":[]}`,
+		"parameters": `[{"name":"X-Probe","in":"header","required":true,"schema":{"type":"string"}}]`,
+		"Post":       `{}`,
+	} {
+		beside := `{"$ref":"#/components/pathItems/last","` + member + `":` + value + `}`
+		for name, text := range map[string]string{
+			"in the path":  spec(beside, plain),
+			"in the chain": spec(`{"$ref":"#/components/pathItems/first"}`, beside),
+		} {
+			report := imported(t, text, testOptions())
+			if refusedCode(report, "/x") != CodeKeyword || len(report.Mapped) != 0 {
+				t.Errorf("%s %s: refused %+v, mapped %+v, want %s", member, name, report.Refused, report.Mapped, CodeKeyword)
+			}
+		}
+	}
+	harmless := `{"$ref":"#/components/pathItems/last","summary":"s","description":"d","x-note":1,"servers":[]}`
+	report := imported(t, spec(harmless, plain), testOptions())
+	if len(report.Mapped) != 1 || !slices.Contains(report.Ignored, "servers") {
+		t.Errorf("summary and servers: refused %+v, ignored %v, want it mapped and servers ignored", report.Refused, report.Ignored)
+	}
+}
+
 // A path item may stand behind a chain of references up to a bound, which
 // also ends a loop.
 func TestReferenceChainBound(t *testing.T) {

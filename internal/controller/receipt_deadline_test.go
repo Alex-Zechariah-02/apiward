@@ -5,6 +5,7 @@ package controller
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 	"testing"
 
@@ -64,5 +65,38 @@ func TestPublicationReceiptOutlivesRequestDeadline(t *testing.T) {
 	}
 	if slices.Contains(unpublished, block.ID) {
 		t.Errorf("the block is in force but has no publication receipt: unpublished %v", unpublished)
+	}
+}
+
+// The clean-up after a change in force outlives the request too: otherwise a
+// healthy database is reported as failed and its history grows.
+func TestPruningOutlivesRequestDeadline(t *testing.T) {
+	e := newEnv(t)
+	storetest.Seed(t, e.database, storetest.Protected(), storetest.Options{Administrator: "root"})
+	c := e.own(e.controllerConfig())
+	c.config.HistoryKeep = 1 // below the settings' minimum, so that two changes are enough
+	blocked := func(account string) func() bool {
+		return func() bool {
+			_, found := c.Blocked().Find(account)
+			return found
+		}
+	}
+	for _, account := range []string{"cust-601", "cust-602"} {
+		const reason = "pruning deadline test"
+		request := struct {
+			Reason string `json:"reason"`
+		}{reason}
+		digest, err := store.Digest("account.block", account, sql.NullInt64{}, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		record := store.TransitionRecord{ID: "admin:root:" + account, Kind: "account.block", Actor: "root", Target: account, Digest: digest}
+		c.Block(expiresWhen{Context: t.Context(), ended: blocked(account)}, record, reason)
+		if !blocked(account)() {
+			t.Fatalf("the block of %s was not put in force", account)
+		}
+	}
+	if _, err := c.store.ControlResult(t.Context(), "admin:root:cust-601"); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("the older change was kept past the limit of one: %v", err)
 	}
 }

@@ -39,6 +39,7 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
   const [asked, setAsked] = useState<ProvisionalView | null>(null)
   // The trial the open undo is about, with the ETag read with it: the undo is
   // sent for this trial, and the gateway refuses it once another is on trial.
+  // Like the confirmation, the dialog stays open and says so when its trial ends.
   const [undoing, setUndoing] = useState<{ view: ProvisionalView; etag: string | null } | null>(null)
   // The keep dialog's check: a later check, Cancel or leaving the page aborts its reads.
   const question = useQuestion()
@@ -188,6 +189,11 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
             {undoing.view.activation.revision} ends.
           </p>
           <p className="hint">The Admin API calls this “roll back”.</p>
+          {view?.activation.revision !== undoing.view.activation.revision ? (
+            <p className="notice tone-pending" role="status">
+              The trial of version {undoing.view.activation.revision} has ended, so there is nothing left to undo.
+            </p>
+          ) : null}
         </Confirm>
       ) : null}
     </>
@@ -217,9 +223,9 @@ export function TrialDecision(props: { admin: Admin; manage: boolean; variant: '
     )
   }
 
-  // With no trial nothing is shown, except an open confirmation saying why
-  // it can no longer go ahead.
-  if (none && mutation.phase.state === 'idle' && asking !== 'confirm') return null
+  // With no trial nothing is shown, except an open dialog saying why it can
+  // no longer go ahead.
+  if (none && mutation.phase.state === 'idle' && asking === null) return null
   return (
     <>
       {current.reply && current.reply.kind !== 'ok' && !none && !view ? <Problem reply={current.reply} /> : null}

@@ -21,7 +21,7 @@ func (m *mapper) body(object map[string]any, pointer string, c *candidate, s *sc
 		return nil
 	}
 	at := located(raw, pointer+"/requestBody")
-	node, refused := follow(m.root, raw, at)
+	node, refused := follow(m.root, raw, at, nil)
 	if refused != nil {
 		return refused
 	}

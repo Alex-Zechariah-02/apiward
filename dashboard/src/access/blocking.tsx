@@ -57,16 +57,14 @@ export function BlockingView(props: ViewProps) {
     onSettled: list.refresh,
   })
   const manage = can('manage_subjects')
-  const blockedList = list.reply?.kind === 'ok' ? list.reply.body.items : []
+  // The last list read counts until a newer one arrives. Before the first, no account is known to be blocked or not.
+  const blockedList = list.last?.body.items ?? []
   const blocked = new Map(blockedList.map((b) => [b.subject, b]))
   useHandoff(blockHandoff, (account) => manage && action.openBlock(account))
   useHandoff(addressHandoff, (address) => {
     setView('addresses')
     setHandedAddress({ address })
   })
-  const submit = () => {
-    action.submitBlock(action.target)
-  }
 
   // Every account the gateway knows about in one list: the blocked ones
   // first, newest block first, then the accounts seen in the latest
@@ -77,7 +75,7 @@ export function BlockingView(props: ViewProps) {
     ...[...blockedList].sort((a, b) => b.blocked_at.localeCompare(a.blocked_at)).map((b) => b.subject),
     ...[...seen.keys()].filter((account) => !blocked.has(account)),
   ]
-  const counts = { all: accounts.length, blocked: blocked.size, seen: seen.size }
+  const counts = { all: accounts.length, blocked: list.last ? blocked.size : '–', seen: seen.size }
   const shown = accounts.filter((account) => {
     if (show === 'blocked' && !blocked.has(account)) return false
     if (show === 'seen' && !seen.has(account)) return false
@@ -189,7 +187,9 @@ export function BlockingView(props: ViewProps) {
                             </span>
                           ) : null}
                         </td>
-                        <td>{b ? <Badge tone="refused">Blocked</Badge> : <Badge tone="ok">Active</Badge>}</td>
+                        <td>
+                          {b ? <Badge tone="refused">Blocked</Badge> : list.last ? <Badge tone="ok">Active</Badge> : <Badge tone="neutral">Not Known</Badge>}
+                        </td>
                         <td>
                           {e ? (
                             e.roles.length ? (
@@ -252,7 +252,7 @@ export function BlockingView(props: ViewProps) {
           danger
           disabled={action.block.pending || !action.target.trim() || !action.reason.trim()}
           onCancel={() => action.setBlocking(false)}
-          onConfirm={submit}
+          onConfirm={() => action.submitBlock(action.target)}
         >
           <p>Every request from this account is refused at once, at every endpoint, until it is unblocked.</p>
           <Field id={`${id}-subject`} label="Account ID" hint="As shown in requests, for example cust-002.">

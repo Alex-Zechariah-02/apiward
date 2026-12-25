@@ -171,6 +171,36 @@ func resolve(root map[string]any, ref any, pointer string) (string, any, *refusa
 	return "#/" + fragment, node, nil
 }
 
+// maxHops ends a reference chain that loops; a real description needs one or two.
+const maxHops = 16
+
+// follow resolves a chain of at most maxHops internal references of a
+// non-schema object. beside, when given, may refuse the members beside each
+// $ref; a Reference Object needs none, since OpenAPI ignores its siblings.
+func follow(root map[string]any, node any, pointer string, beside func(map[string]any, string) *refusal) (any, *refusal) {
+	// The last pass reads the node behind the last hop.
+	for range maxHops + 1 {
+		object, ok := node.(map[string]any)
+		if !ok {
+			return node, nil
+		}
+		ref, present := object["$ref"]
+		if !present {
+			return node, nil
+		}
+		if beside != nil {
+			if refused := beside(object, pointer); refused != nil {
+				return nil, refused
+			}
+		}
+		var refused *refusal
+		if pointer, node, refused = resolve(root, ref, pointer); refused != nil {
+			return nil, refused
+		}
+	}
+	return nil, refuse(CodeRefInvalid, pointer, "The reference chain is longer than %d.", maxHops)
+}
+
 // RFC 6901 array indexes are 0, or digits with no leading zero.
 func arrayIndex(text string) (int, bool) {
 	if text == "" || len(text) > 1 && text[0] == '0' {

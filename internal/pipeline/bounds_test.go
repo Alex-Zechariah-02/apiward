@@ -92,11 +92,28 @@ func TestSignerKeyShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rsaPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: rsaDER})
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecDER, err := x509.MarshalPKCS8PrivateKey(ecKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := func(kind string, der []byte) []byte {
+		return pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der})
+	}
+	good := filepath.Join(t.TempDir(), "identity.pem")
+	if err := os.WriteFile(good, block("PRIVATE KEY", ecDER), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadSigner(good); err != nil {
+		t.Fatalf("the key that the other cases change: %v", err)
+	}
 	for name, data := range map[string][]byte{
-		"RSA key":          rsaPEM,
-		"text after block": append(append([]byte{}, rsaPEM...), "more"...),
-		"other block type": pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: rsaDER}),
+		"RSA key":          block("PRIVATE KEY", rsaDER),
+		"text after block": append(block("PRIVATE KEY", ecDER), "more"...),
+		"other block type": block("EC PRIVATE KEY", ecDER),
 	} {
 		path := filepath.Join(t.TempDir(), "identity.pem")
 		if err := os.WriteFile(path, data, 0o600); err != nil {

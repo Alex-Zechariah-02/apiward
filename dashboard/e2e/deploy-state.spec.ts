@@ -1,14 +1,15 @@
 // What the change and temporary-rule pages keep when something else moves:
 // a policy file read that finishes around an edit, a temporary rule dialog
 // whose policy drops the role it showed, an Add button that waits for the policy
-// read of a kept version, and a dialog open when a trial starts.
+// read of a kept version, the fields a refused rule and a later check mark, and
+// a dialog open when a trial starts.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
 import type { Policy } from '../src/shared/api'
-import { endTrial, startTrial } from './elsewhere'
+import { endTrial, keepChange, startTrial } from './elsewhere'
 import { gate } from './held'
-import { advanced, go } from './pages'
+import { advanced, go, moreDetail } from './pages'
 import { admin, adminCall, finish, open, ready } from './setup'
 
 declare global {
@@ -137,6 +138,48 @@ test.describe.serial('deploy state', () => {
     // The held reads end first: a route removed under one is continued by Playwright itself.
     await admin.unrouteAll({ behavior: 'wait' })
     await expect(add).toBeEnabled()
+  })
+
+  test('a refused temporary rule marks its field until the choice changes, and a later check marks its own', async () => {
+    const unlimited = 'reports.summary'
+    const kept = await keepChange((document) => {
+      for (const operation of document.operations) if (operation.id === unlimited) delete operation.rate
+    })
+    await go(admin, 'Temporary Rules')
+    const main = admin.getByRole('main')
+    await expect(main.getByText(`On version ${kept}`, { exact: true })).toBeVisible()
+    const add = main.getByRole('button', { name: 'Add a Temporary Rule', exact: true })
+    await add.click()
+    const wizard = admin.getByRole('dialog', { name: 'Add a Temporary Rule' })
+    const next = wizard.getByRole('button', { name: 'Next', exact: true })
+    const endpoint = wizard.getByLabel('Endpoint', { exact: true })
+    const count = wizard.getByLabel('Temporary Request Count per Window')
+    await wizard.getByRole('radio', { name: 'Allow Temporarily: Raise an Endpoint’s Rate Limit', exact: true }).check()
+    await next.click()
+    // One request raises no limit, so the gateway refuses the count.
+    await endpoint.selectOption('orders.create')
+    await count.fill('1')
+    await next.click()
+    await next.click()
+    await wizard.getByRole('button', { name: 'Add Rule', exact: true }).click()
+    await expect(wizard).toHaveCount(0)
+    await expect(moreDetail(main.getByRole('alert'), 'Error code')).toHaveText('INVALID_VALUE')
+    await add.click()
+    await next.click()
+    await expect(count).toHaveAttribute('aria-invalid', 'true')
+    // An endpoint with no rate limit is refused for the endpoint, not the count.
+    await endpoint.selectOption(unlimited)
+    await expect(count).not.toHaveAttribute('aria-invalid')
+    await next.click()
+    await next.click()
+    await wizard.getByRole('button', { name: 'Check with the Gateway' }).click()
+    await expect(moreDetail(wizard.getByRole('alert'), 'Error code')).toHaveText('INVALID_VALUE')
+    await wizard.getByRole('button', { name: 'Change Choices' }).click()
+    await next.click()
+    await expect(endpoint).toHaveAttribute('aria-invalid', 'true')
+    await expect(count).not.toHaveAttribute('aria-invalid')
+    await admin.keyboard.press('Escape')
+    await expect(wizard).toHaveCount(0)
   })
 
   test('a trial starting closes an open temporary rule dialog', async () => {

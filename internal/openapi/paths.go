@@ -55,7 +55,7 @@ func (m *mapper) operations(paths map[string]any) []*candidate {
 	var found []*candidate
 	for _, path := range sortedKeys(paths) {
 		pointer := "#/paths/" + escape(path)
-		node, refused := follow(m.root, paths[path], pointer)
+		node, refused := follow(m.root, paths[path], pointer, m.beside)
 		item, isObject := node.(map[string]any)
 		if refused == nil && !isObject {
 			refused = refuse(CodeRefInvalid, pointer, "The path item is not an object.")
@@ -80,6 +80,22 @@ func (m *mapper) operations(paths map[string]any) []*candidate {
 		}
 	}
 	return found
+}
+
+// beside refuses a path item that states an operation, a parameter or an
+// unknown member beside $ref: following the reference would drop it, and
+// OpenAPI leaves a conflict with the target undefined.
+func (m *mapper) beside(item map[string]any, pointer string) *refusal {
+	for _, name := range sortedKeys(item) {
+		switch {
+		case name == "$ref", name == "summary", name == "description", strings.HasPrefix(name, "x-"):
+		case name == "servers":
+			m.notice(item, name)
+		default:
+			return refuse(CodeKeyword, pointer+"/"+escape(name), "The member %q beside $ref is not supported.", policy.Clip(name))
+		}
+	}
+	return nil
 }
 
 // unknown adds to the ignored members every member of object that is not
@@ -273,28 +289,4 @@ func suggest(operationID, method, path string, prefix int) string {
 		text = strings.TrimRight(text[:max(limit, 0)], "-")
 	}
 	return text
-}
-
-// maxHops ends a reference chain that loops; a real description needs one or two.
-const maxHops = 16
-
-// follow resolves a chain of at most maxHops internal references of a
-// non-schema object.
-func follow(root map[string]any, node any, pointer string) (any, *refusal) {
-	// The last pass reads the node behind the last hop.
-	for range maxHops + 1 {
-		object, ok := node.(map[string]any)
-		if !ok {
-			return node, nil
-		}
-		ref, present := object["$ref"]
-		if !present {
-			return node, nil
-		}
-		var refused *refusal
-		if _, node, refused = resolve(root, ref, pointer); refused != nil {
-			return nil, refused
-		}
-	}
-	return nil, refuse(CodeRefInvalid, pointer, "The reference chain is longer than %d.", maxHops)
 }

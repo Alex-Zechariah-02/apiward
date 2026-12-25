@@ -35,7 +35,8 @@ function isExpiryChoice(value: string): value is ExpiryChoice {
   return expiries.some((option) => option.value === value)
 }
 
-function resolveExpiry(choice: ExpiryChoice, until: string): { ok: true; expiresAt?: string } | { ok: false } {
+// resolveExpiry is the end a choice gives a block sent at now, the gateway's clock.
+function resolveExpiry(choice: ExpiryChoice, until: string, now: number): { ok: true; expiresAt?: string } | { ok: false } {
   if (choice === 'never') return { ok: true }
   if (choice === 'custom') {
     if (!until) return { ok: false }
@@ -43,7 +44,7 @@ function resolveExpiry(choice: ExpiryChoice, until: string): { ok: true; expires
     return Number.isNaN(date.getTime()) ? { ok: false } : { ok: true, expiresAt: date.toISOString() }
   }
   const ahead = expiries.find((option) => option.value === choice)?.aheadMs
-  return ahead !== undefined ? { ok: true, expiresAt: new Date(Date.now() + ahead).toISOString() } : { ok: false }
+  return ahead !== undefined ? { ok: true, expiresAt: new Date(now + ahead).toISOString() } : { ok: false }
 }
 
 // asRange turns a single address into its one-address range; anything else
@@ -140,8 +141,9 @@ export function AddressesPanel({ admin, can, handed, list }: ViewProps & { hande
     setTook(handed)
     if (manage) openBlock(handed.address)
   }
-  const resolved = resolveExpiry(expiry, until)
+  const resolve = () => resolveExpiry(expiry, until, gatewayNow(list.last))
   const submit = () => {
+    const resolved = resolve()
     if (!resolved.ok) return
     action.submitBlock(asRange(action.target), resolved.expiresAt ? { expires_at: resolved.expiresAt } : undefined)
   }
@@ -233,7 +235,7 @@ export function AddressesPanel({ admin, can, handed, list }: ViewProps & { hande
           title="Block an Address"
           confirmLabel="Block Now"
           danger
-          disabled={action.block.pending || !action.target.trim() || !action.reason.trim() || !resolved.ok}
+          disabled={action.block.pending || !action.target.trim() || !action.reason.trim() || !resolve().ok}
           onCancel={() => action.setBlocking(false)}
           onConfirm={submit}
         >

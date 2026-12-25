@@ -180,6 +180,7 @@ export function TrialTile(props: {
           </p>
         )}
         {result}
+        {dialogs}
       </div>
     )
   }

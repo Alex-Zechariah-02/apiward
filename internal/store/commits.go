@@ -101,7 +101,8 @@ func (s *DB) CommitRevision(ctx context.Context, t TransitionRecord, change Revi
 		return 0, err
 	}
 	if pruned {
-		s.incrementalVacuum(ctx)
+		// The revision is in force: the end of the request must not report a failed clean-up.
+		s.incrementalVacuum(context.WithoutCancel(ctx))
 	}
 	return revision, nil
 }

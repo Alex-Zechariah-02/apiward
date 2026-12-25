@@ -43,7 +43,7 @@ The administrator Dashboard: a React and TypeScript single-page application that
   - A draft that denies every request or removes a whole API is confirmed by typing "deny all" or the API's ID; a first policy by typing "deny all".
   - Past trials are listed with how each ended.
 - **Temporary Rules:** allow or restrict something for a fixed lifetime, checked with the gateway before the rule is added; incident quick actions such as freezing ordering for 10 minutes.
-- **Blocking:** block an account instantly, unblock it, and see the accounts and roles in recent traffic. A block is not a policy change: undoing a change never lifts it.
+- **Blocking:** block an account instantly, unblock it, and see the accounts and roles in recent traffic. A block is not a policy change: undoing a change never lifts it. Until the blocked list is read, an account's status is **Not Known**.
 
 ## Admin
 

@@ -83,7 +83,9 @@ export function AddRule(props: {
   const mutation = useMutation(props.admin, decodeOutcome, props.created)
 
   const { control, type } = kindParts[kind]
-  const lastReply = mutation.phase.state === 'replied' ? mutation.phase.reply : (check ?? undefined)
+  // The answer to a sent rule marks fields only while the choices are the ones it was about; a newer check replaces it.
+  const sent = mutation.phase.state === 'replied' && JSON.stringify(mutation.phase.request.body) === JSON.stringify(body()) ? mutation.phase.reply : undefined
+  const lastReply = check ?? sent
   const errors = {
     operation: fieldError(lastReply, 'operation'),
     role: fieldError(lastReply, 'role'),

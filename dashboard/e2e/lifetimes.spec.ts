@@ -108,13 +108,17 @@ test.describe('lifetimes', () => {
     }
     expect(posts).toBe(2)
     await context.close()
+    // The enrolment restarted the gateway, which ended this page's session too.
+    await ended()
   })
 
   test('a page restored from the back-forward cache whose session ended says so', async () => {
+    await expect(admin.getByText(`Signed in as ${administrator}`)).toBeAttached()
     // Other reads get no answer, so only the restore's session check can learn that the session ended.
     await admin.route(/\/admin\/(?!session)/, (route) => route.abort())
     await adminContext.clearCookies()
     await admin.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+    await expect(admin.getByText('Your session has ended. Sign in again.')).toBeVisible()
     await admin.unrouteAll({ behavior: 'ignoreErrors' })
     await ended()
   })

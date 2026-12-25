@@ -1,8 +1,8 @@
 // What a page keeps when another administrator changes the gateway behind it:
 // a document started on an older version, a JSON edit not yet applied when the
 // policy moves on, the blocked addresses after Refresh, a verdict after a block,
-// a trial undone between two status reads, an unblock of a replaced entry, and
-// what the trial notice, the Designer and a trial receipt say after a trial ends,
+// a trial undone between two status reads, an unblock of a replaced entry, an
+// undo confirmation left open on a trial that ends, and what the trial notice, the Designer and a trial receipt say after a trial ends,
 // the policy, answers and draft list the Access Checker shows meanwhile, and a
 // version holding a number the browser cannot keep exactly.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
@@ -144,6 +144,26 @@ test.describe.serial('changes made elsewhere', () => {
     await endTrial('rollback')
     await expect(notices.getByText(`The trial of version ${revision} ended`, { exact: false })).toBeVisible({ timeout: 10_000 })
     await expect(started).toHaveCount(0)
+  })
+
+  test('an undo confirmation left open on the Overview says its trial ended, and once closed stays closed for the next one', async () => {
+    const tile = admin.locator('.tile-trial')
+    const first = await startTrial()
+    await go(admin, 'Overview')
+    await expect(tile.getByText(`Version ${first}`, { exact: true })).toBeVisible()
+    await tile.getByRole('button', { name: 'Undo Change', exact: true }).click()
+    const dialog = admin.getByRole('dialog')
+    const ended = dialog.getByText(`The trial of version ${first} has ended, so there is nothing left to undo.`)
+    await expect(dialog).toBeVisible()
+    await expect(ended).toHaveCount(0)
+    await endTrial('rollback')
+    await expect(tile).toHaveCount(0)
+    await expect(ended).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    const second = await startTrial()
+    await expect(tile.getByText(`Version ${second}`, { exact: true })).toBeVisible()
+    await expect(dialog).toHaveCount(0)
+    await endTrial('rollback')
   })
 
   test('the Designer stops reporting a trial that another administrator undid', async () => {
