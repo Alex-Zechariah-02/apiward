@@ -18,9 +18,6 @@ const (
 	markName = ".test-archive"
 	// adopters is how many logs adopt one folder at once.
 	adopters = 4
-	// attempts is how often each claims: one that met another at the damaged
-	// file claims again, as a log does at its next probe.
-	attempts = 200
 )
 
 // archiveIn is the archive folder dir of a new log in a folder of its own.
@@ -36,16 +33,6 @@ func readFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
-}
-
-// claimUntil claims until it succeeds.
-func claimUntil(a *securitylog.Archive) (err error) {
-	for range attempts {
-		if err = a.Claim(); err == nil {
-			return nil
-		}
-	}
-	return err
 }
 
 func TestAdoptersShareOneIdentity(t *testing.T) {
@@ -67,13 +54,19 @@ func TestAdoptersShareOneIdentity(t *testing.T) {
 				for _, log := range logs {
 					group.Go(func() {
 						<-start
-						if err := claimUntil(log); err != nil {
-							t.Errorf("claiming: %v", err)
+						if err := log.Claim(); err != nil {
+							t.Logf("met another log: %v", err)
 						}
 					})
 				}
 				close(start)
 				group.Wait()
+				// One that met another at the damaged file claims again at its next pass.
+				for _, log := range logs {
+					if err := log.Claim(); err != nil {
+						t.Errorf("claiming again: %v", err)
+					}
+				}
 				id := readFile(t, filepath.Join(dir, markName))
 				for _, log := range logs {
 					if err := log.Check(); err != nil {
