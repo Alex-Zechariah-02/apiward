@@ -214,6 +214,7 @@ function FirstBase(props: { recovery: boolean; manage: boolean; goChanges: () =>
       <ol className="setup-steps">
         <li>Save a draft change: a complete policy that denies every endpoint and gives no permissions.</li>
         <li>Establish it as the {props.recovery ? 'starting policy after the restore' : 'first policy'}. Requests are still refused, but the gateway is ready.</li>
+        {props.recovery ? <li>Block again each account and address that the restore command listed: the backup does not hold these blocks.</li> : null}
         <li>Save the policy you want as a draft, put it on trial, check its effect, then keep it.</li>
       </ol>
       {props.manage ? (

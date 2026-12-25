@@ -11,6 +11,8 @@ export default defineConfig({
   globalSetup: './e2e/prepare.ts',
   workers: 1,
   fullyParallel: false,
+  // A committed test.only would skip every other test and still pass; use -g to run one test.
+  forbidOnly: true,
   // Tests drive a real gateway through several policy steps; 3 minutes bounds a hung one.
   timeout: 180_000,
   // An answer the page waits for arrives within seconds; 15 s allows a busy runner.

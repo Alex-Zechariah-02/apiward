@@ -250,6 +250,7 @@ test.describe.serial('dashboard', () => {
     await expect(main.getByText('Restored from a backup: every request is refused until an administrator establishes a starting policy after the restore (Changes).')).toBeVisible()
     const restoreCard = admin.getByRole('region', { name: 'Establish a starting policy after the restore' })
     await expect(restoreCard).toBeVisible()
+    await expect(restoreCard.getByRole('listitem').filter({ hasText: 'the restore command listed' })).toBeVisible()
     await expect(strip(admin)).toContainText('None yet')
     await shot(admin, '32b-overview-recovery')
     expect(await status()).toMatchObject({ state: 'recovery_required', admission: 'recovery_required' })
