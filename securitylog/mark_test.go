@@ -10,11 +10,20 @@ import (
 func TestSecondIdentityGivesWay(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	first, err := placeMark(dir, ".mark")
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second, err := placeMark(dir, ".mark"); err != nil || second != first {
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	first, err := placeMark(root, ".mark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second, err := placeMark(root, ".mark"); err != nil || second != first {
 		t.Errorf("the second process got %q (%v), want %q, which was there first", second, err, first)
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {

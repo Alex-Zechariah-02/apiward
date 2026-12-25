@@ -168,14 +168,11 @@ func (c *Controller) publish(ctx context.Context, t store.TransitionRecord, poli
 // stays committed and is reported as such, with the outcome event pending.
 func (c *Controller) finish(ctx context.Context, result Outcome, event audit.Event) (Outcome, int) {
 	fault.CancelPoint(ctx, "cancel-before-outcome")
-	if err := c.commitAudit(ctx, event); err != nil {
+	if err := c.settleAudit(ctx, result.Transition, event); err != nil {
 		c.logger.Error("outcome event not recorded", "transition", result.Transition, "error", err)
 		c.unavailable(StateReconcile, fmt.Sprintf("outcome event for %s not recorded: %v", result.Transition, err))
 		result.Reason = reasonOutcomePending
 		return result, http.StatusServiceUnavailable
-	}
-	if err := c.store.MarkAudited(context.WithoutCancel(ctx), result.Transition, c.clock.Now()); err != nil {
-		c.logger.Error("recording audit receipt", "error", err)
 	}
 	fault.CrashPoint(fault.AfterOutcome)
 	return result, http.StatusOK

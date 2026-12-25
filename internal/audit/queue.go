@@ -83,7 +83,9 @@ func (a *AuditLog) Commit(ctx context.Context, e Event) error {
 		a.saves.observe(time.Since(start))
 		return err
 	case <-ctx.Done():
-		entry.state.CompareAndSwap(entryQueued, entryWithdrawn)
+		if !entry.state.CompareAndSwap(entryQueued, entryWithdrawn) && e.Transition != "" {
+			a.late.add(entry)
+		}
 		return ErrTimedOut
 	}
 }

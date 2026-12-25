@@ -191,12 +191,18 @@ func (c *Controller) settleIntents(ctx context.Context, records []store.Transiti
 	if c.generation() == nil {
 		wanted := make(map[string]audit.TransitionMatch, len(records))
 		for _, t := range records {
-			wanted[t.ID] = audit.TransitionMatch{Kind: audit.TransitionIntent}
+			wanted[t.ID] = audit.TransitionMatch{Kind: audit.TransitionIntent, After: c.pending[t.ID]}
 		}
+		mark := c.audit.Mark()
 		var err error
 		recorded, err = c.audit.FindTransitions(ctx, wanted)
 		if err != nil {
 			return err
+		}
+		for id, trace := range recorded {
+			if trace == audit.TraceAbsent {
+				c.pending[id] = mark
+			}
 		}
 	}
 	for _, t := range records {

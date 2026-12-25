@@ -51,7 +51,7 @@ func TestRotationPassesASlowListing(t *testing.T) {
 	a.archive.halt(t.Context())
 	listing, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	a.lister = func(active, archive string) (Listing, error) {
+	a.lister = func(_ context.Context, active, archive string) (Listing, error) {
 		once.Do(func() {
 			close(listing)
 			<-release
@@ -61,7 +61,7 @@ func TestRotationPassesASlowListing(t *testing.T) {
 	var files []securitylog.File
 	done := make(chan error, 1)
 	go func() {
-		done <- a.Snapshot(func(s Snapshot) error {
+		done <- a.Snapshot(t.Context(), func(s Snapshot) error {
 			files = s.Files
 			return s.Active.Close()
 		})
@@ -93,7 +93,7 @@ func TestSnapshotKeepsItsFiles(t *testing.T) {
 	}
 	rotated := stored(t, path, "", filepath.Dir(path))[0]
 	moved := make(chan error, 1)
-	err := a.Snapshot(func(s Snapshot) error {
+	err := a.Snapshot(t.Context(), func(s Snapshot) error {
 		go func() { moved <- a.archive.archive(rotated) }()
 		select {
 		case err := <-moved:
@@ -155,7 +155,7 @@ func TestSnapshotWaitsForTheNextFile(t *testing.T) {
 			opened := make(chan bool, 1)
 			failed := make(chan error, 1)
 			go func() {
-				failed <- a.Snapshot(func(s Snapshot) error {
+				failed <- a.Snapshot(t.Context(), func(s Snapshot) error {
 					opened <- s.Active != nil
 					if s.Active == nil {
 						return nil

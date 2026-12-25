@@ -71,7 +71,7 @@ func (a *AuditLog) resume() {
 	if from != healthDown && from != healthNoSpace {
 		return
 	}
-	if err := a.flushStartup(); err != nil {
+	if err := a.flushStartup(internalBatch); err != nil {
 		return
 	}
 	since := a.spaceSince

@@ -10,12 +10,8 @@
 package audit
 
 import (
-	"bufio"
-	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -23,7 +19,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -42,92 +37,52 @@ func (s stoppable) Read(p []byte) (int, error) {
 	return s.Reader.Read(p)
 }
 
-// describe reads a rotated file once: its size, SHA-256 and the times of its
-// first and last records, as an event of kind.
-func describe(ctx context.Context, name, kind string) (e Event, err error) {
-	file, err := OpenShared(name)
+// pack is packInto for the folder dir.
+func pack(ctx context.Context, src, dir string, room int64) (e Event, err error) {
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return Event{}, err
 	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	end, err := End(file)
-	if err != nil {
-		return Event{}, err
-	}
-	sum := sha256.New()
-	reader := bufio.NewReaderSize(io.TeeReader(stoppable{ctx, io.NewSectionReader(file, 0, end)}, sum), MaxRecordBytes)
-	e = Event{Kind: kind, File: filepath.Base(name)}
-	for {
-		line, err := reader.ReadSlice('\n')
-		e.Bytes += int64(len(line))
-		if len(line) > 0 && err == nil {
-			if at, ok := recordTime(line); ok {
-				if e.First.IsZero() {
-					e.First = at
-				}
-				e.Last = at
-			}
-		}
-		if err == io.EOF {
-			break
-		}
-		// A line longer than the buffer is no record; its bytes still count.
-		if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
-			return Event{}, err
-		}
-	}
-	e.Digest = hex.EncodeToString(sum.Sum(nil))
-	return e, nil
+	defer func() { err = errors.Join(err, root.Close()) }()
+	return packInto(ctx, src, root, room)
 }
 
-// recordTime reads a record's time without decoding the rest of it.
-func recordTime(line []byte) (time.Time, bool) {
-	_, rest, found := bytes.Cut(line, []byte(`"time":"`))
-	if !found {
-		return time.Time{}, false
-	}
-	text, _, found := bytes.Cut(rest, []byte(`"`))
-	if !found {
-		return time.Time{}, false
-	}
-	at, err := time.Parse(time.RFC3339Nano, string(text))
-	return at, err == nil
-}
-
-func pack(ctx context.Context, src, dir string, room int64) (Event, error) {
+// packInto publishes the file src compressed in root, when that takes at most
+// room bytes.
+func packInto(ctx context.Context, src string, root *os.Root, room int64) (Event, error) {
 	e, err := describe(ctx, src, KindArchived)
 	if err != nil {
 		return Event{}, err
 	}
-	target := filepath.Join(dir, filepath.Base(src)+securitylog.PackedSuffix)
-	if err := published(ctx, src, target, e.Digest); err != nil {
+	name := filepath.Base(src) + securitylog.PackedSuffix
+	if err := published(ctx, src, root, name, e.Digest); err != nil {
 		return Event{}, err
 	}
-	temporary := target + ".tmp"
-	if err := os.Remove(temporary); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	temporary := name + ".tmp"
+	if err := root.Remove(temporary); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return Event{}, err
 	}
-	stored, err := writePacked(ctx, src, temporary, e)
+	stored, err := writePacked(ctx, src, root, temporary, e)
 	if err != nil {
-		return Event{}, errors.Join(err, os.Remove(temporary))
+		return Event{}, errors.Join(err, root.Remove(temporary))
 	}
 	if stored > room {
-		if err := os.Remove(temporary); err != nil {
+		if err := root.Remove(temporary); err != nil {
 			return Event{}, err
 		}
 		return Event{}, errArchiveFull
 	}
 	fault.CrashPoint("audit-pack-before-rename")
-	if err := securitylog.Rename(temporary, target); err != nil {
-		return Event{}, errors.Join(err, os.Remove(temporary))
+	if err := securitylog.RenameIn(root, temporary, name); err != nil {
+		return Event{}, errors.Join(err, root.Remove(temporary))
 	}
 	e.Archived = stored
-	return e, securitylog.SyncDir(dir)
+	return e, securitylog.SyncRoot(root)
 }
 
-// writePacked writes src compressed to temporary, with e's description in
+// writePacked writes src compressed to temporary in root, with e's description in
 // the header, syncs it and returns its size.
-func writePacked(ctx context.Context, src, temporary string, e Event) (stored int64, err error) {
+func writePacked(ctx context.Context, src string, root *os.Root, temporary string, e Event) (stored int64, err error) {
 	in, err := OpenShared(src)
 	if err != nil {
 		return 0, err
@@ -138,8 +93,7 @@ func writePacked(ctx context.Context, src, temporary string, e Event) (stored in
 		return 0, err
 	}
 	// 0600 keeps an archived file readable only by the gateway's user.
-	// #nosec G304 -- a temporary in the configured audit folder
-	out, err := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
+	out, err := root.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
 	if err != nil {
 		return 0, err
 	}
@@ -163,12 +117,17 @@ func ReadPacked(path string) (h securitylog.Header, err error) {
 		return securitylog.Header{}, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
+	return packedHeader(file)
+}
+
+// packedHeader is ReadPacked for the open file.
+func packedHeader(file *os.File) (h securitylog.Header, err error) {
 	zr, err := gzip.NewReader(file)
 	if err != nil {
 		return securitylog.Header{}, err
 	}
 	defer func() { err = errors.Join(err, zr.Close()) }()
-	return readPackedHeader(filepath.Base(path), zr)
+	return readPackedHeader(filepath.Base(file.Name()), zr)
 }
 
 func readPackedHeader(name string, zr *gzip.Reader) (securitylog.Header, error) {

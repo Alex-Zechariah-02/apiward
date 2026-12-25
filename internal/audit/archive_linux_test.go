@@ -12,6 +12,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -176,7 +177,7 @@ func TestEvictionCountsUnsyncedFile(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores the folder's mode bits")
 	}
-	a, path, archive := archiving(t, Settings{MaxBytes: 4 << 10, MaxFiles: 64, WhenFull: FullEvict})
+	a, path, archive := archiving(t, Settings{MaxBytes: 4 << 10, MaxFiles: 64, WhenFull: FullEvict, Append: true})
 	t.Cleanup(func() {
 		if err := errors.Join(os.Chmod(archive, 0o700), a.Close(context.Background())); err != nil {
 			t.Error(err)
@@ -186,10 +187,20 @@ func TestEvictionCountsUnsyncedFile(t *testing.T) {
 	a.archive.halt(t.Context())
 	a.archive.ctx = t.Context()
 	oldest := stored(t, path, archive, archive)[0]
+	// The mode changes once the folder is open and the record is written.
+	a.removal.Lock()
+	done := make(chan error, 1)
+	go func() {
+		done <- a.archive.evict(securitylog.Eviction{File: oldest, Reason: evictPressure, Seen: 3})
+	}()
+	waitFor(t, time.Now().Add(20*time.Second), "the record", func() bool {
+		return slices.ContainsFunc(records(t, path), func(e Event) bool { return e.Kind == KindEvicted && e.File == oldest.Plain() })
+	})
 	if err := os.Chmod(archive, 0o300); err != nil {
-		t.Fatal(err)
+		t.Error(err)
 	}
-	err := a.archive.evict(securitylog.Eviction{File: oldest, Reason: evictPressure, Seen: 3})
+	a.removal.Unlock()
+	err := <-done
 	if err == nil || fileExists(oldest.Path()) {
 		t.Fatalf("eviction error %v, file present %v; want a failed folder sync after the unlink", err, fileExists(oldest.Path()))
 	}

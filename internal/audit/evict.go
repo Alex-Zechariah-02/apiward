@@ -12,11 +12,8 @@ package audit
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -56,7 +53,7 @@ func (r *archiver) trim() {
 			}},
 		},
 		Evict:  evict,
-		Report: reportEviction,
+		Report: r.reportEviction,
 	})
 	if err != nil {
 		return
@@ -66,9 +63,13 @@ func (r *archiver) trim() {
 
 // reportEviction logs a file the pass could not evict: an unreadable one
 // stays, any other failure ends the pass; both are retried at the next pass.
-func reportEviction(f securitylog.File, err error) {
+func (r *archiver) reportEviction(f securitylog.File, err error) {
 	if errors.Is(err, securitylog.ErrUnreadable) {
 		slog.Error("a security log file cannot be described; it stays and is retried at the next pass", "file", f.Name, "error", err)
+		return
+	}
+	if errors.Is(err, securitylog.ErrAway) {
+		r.note(err) // says it once; the next pass finds the archive away too
 		return
 	}
 	if errors.Is(err, errSettled) {
@@ -144,17 +145,17 @@ func (r *archiver) underPressure(files []securitylog.File, seen uint64) security
 
 // evict records picked.File and deletes it; a file newer than another still
 // present leaves a tombstone first. The eviction counts once the file is
-// gone, also when the folder sync then fails.
-func (r *archiver) evict(picked securitylog.Eviction) error {
+// gone, also when the folder sync then fails. Its folder stays open from the
+// description to the deletion: the file of that name on another disk that takes
+// the archive's path is never the one deleted.
+func (r *archiver) evict(picked securitylog.Eviction) (err error) {
 	f := picked.File
-	e, err := describeStored(r.ctx, f)
-	if r.ctx.Err() != nil {
-		return r.ctx.Err()
-	}
+	root, err := r.folder(f)
 	if err != nil {
-		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
+		return err
 	}
-	digest, err := fileDigest(r.ctx, f.Path())
+	defer func() { err = errors.Join(err, root.Close()) }()
+	e, digest, err := describeEvicted(r.ctx, root, f)
 	if r.ctx.Err() != nil {
 		return r.ctx.Err()
 	}
@@ -163,8 +164,8 @@ func (r *archiver) evict(picked securitylog.Eviction) error {
 	}
 	where := placeLive
 	if f.Archived {
-		// The disk can go after the listing. Checked before the record, which
-		// must not announce a deletion that does not follow.
+		// The disk can go while the file is read. Checked before the record,
+		// which must not announce a deletion that does not follow.
 		if err := r.own.Check(); err != nil {
 			return err
 		}
@@ -184,7 +185,7 @@ func (r *archiver) evict(picked securitylog.Eviction) error {
 			return err
 		}
 	}
-	if err := r.discard(f); err != nil {
+	if err := r.discard(root, f); err != nil {
 		return err
 	}
 	r.spaceSeen = picked.Seen
@@ -197,15 +198,23 @@ func (r *archiver) evict(picked securitylog.Eviction) error {
 	} else {
 		r.log.liveChanged()
 	}
-	return securitylog.SyncDir(f.Dir)
+	return securitylog.SyncRoot(root)
 }
 
-// discard deletes an evicted file as remove does and notes its name for the
+// folder opens the folder of f: the log's own archive, or the log folder.
+func (r *archiver) folder(f securitylog.File) (*os.Root, error) {
+	if f.Archived {
+		return r.own.Open()
+	}
+	return os.OpenRoot(f.Dir)
+}
+
+// discard deletes an evicted file in root, its folder, as remove does and notes its name for the
 // readers that listed it.
-func (r *archiver) discard(f securitylog.File) error {
+func (r *archiver) discard(root *os.Root, f securitylog.File) error {
 	r.log.removal.Lock()
 	defer r.log.removal.Unlock()
-	if err := os.Remove(f.Path()); err != nil {
+	if err := root.Remove(f.Name); err != nil {
 		return err
 	}
 	last, known := securitylog.Parse(r.log.newest, r.log.path)
@@ -221,33 +230,6 @@ func (r *archiver) recordEviction(e Event, answers uint64) error {
 	ctx, cancel := context.WithTimeout(context.Background(), recordWait)
 	defer cancel()
 	return r.log.commitEviction(ctx, e, answers)
-}
-
-// describeStored describes a file: from its gzip header when compressed,
-// else by reading it.
-func describeStored(ctx context.Context, f securitylog.File) (Event, error) {
-	if !f.Packed {
-		return describe(ctx, f.Path(), "")
-	}
-	p, err := ReadPacked(f.Path())
-	if err != nil {
-		return Event{}, err
-	}
-	return Event{File: f.Plain(), Bytes: p.Bytes, Digest: p.Digest, First: p.First, Last: p.Last}, nil
-}
-
-// fileDigest is the SHA-256 of the file as stored.
-func fileDigest(ctx context.Context, path string) (digest string, err error) {
-	file, err := OpenShared(path)
-	if err != nil {
-		return "", err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	sum := sha256.New()
-	if _, err := io.Copy(sum, stoppable{ctx, file}); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
 // tombstone writes the empty, synced file <name>.evicted in dir.

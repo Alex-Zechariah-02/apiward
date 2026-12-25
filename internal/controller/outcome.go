@@ -72,6 +72,22 @@ func (c *Controller) commitAudit(ctx context.Context, e audit.Event) error {
 	return c.audit.Commit(ctx, e)
 }
 
+// settleAudit records e, the outcome of the stored transition id, and then its
+// receipt. The error is that of the record. While either is missing, pending
+// tells the next reconciliation how far back the record can be.
+func (c *Controller) settleAudit(ctx context.Context, id string, e audit.Event) error {
+	c.pending[id] = c.audit.Mark()
+	if err := c.commitAudit(ctx, e); err != nil {
+		return err
+	}
+	if err := c.store.MarkAudited(context.WithoutCancel(ctx), id, c.clock.Now()); err != nil {
+		c.logger.Error("recording audit receipt", "error", err)
+		return nil
+	}
+	delete(c.pending, id)
+	return nil
+}
+
 // Outcome is the controller receipt for a mutation. For a provisional base,
 // Revision is the active base after the transition, Provisional the revision
 // the lifecycle concerns and RollbackTarget the confirmed revision it returns
@@ -129,14 +145,11 @@ func (c *Controller) reject(ctx context.Context, t store.TransitionRecord, reaso
 	if err := c.store.RecordRejection(ctx, t, now); err != nil {
 		return c.storeFailure(t.ID, err)
 	}
-	if err := c.commitAudit(ctx, event); err != nil {
+	if err := c.settleAudit(ctx, t.ID, event); err != nil {
 		c.logger.Error("rejection event not recorded", "transition", t.ID, "error", err)
 		c.unavailable(StateReconcile, fmt.Sprintf("rejection event for %s not recorded: %v", t.ID, err))
 		result.Reason = reasonOutcomePending
 		return result, http.StatusServiceUnavailable
-	}
-	if err := c.store.MarkAudited(context.WithoutCancel(ctx), t.ID, c.clock.Now()); err != nil {
-		c.logger.Error("recording audit receipt", "error", err)
 	}
 	return result, rejectionStatus(reason)
 }

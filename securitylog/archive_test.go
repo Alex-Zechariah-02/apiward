@@ -114,6 +114,55 @@ func TestClaimDeletesLeftovers(t *testing.T) {
 	}
 }
 
+// A leftover that cannot be deleted, here a folder that is not empty, keeps no
+// log from an archive whose ID it can read.
+func TestStuckLeftoverKeepsTheArchive(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := archiveIn(t, dir).Claim(); err != nil {
+		t.Fatal(err)
+	}
+	stuck := filepath.Join(dir, markName+".123.tmp")
+	if err := os.Mkdir(stuck, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(stuck, "held"), "")
+	log := archiveIn(t, dir)
+	if err := log.Claim(); err != nil {
+		t.Errorf("claiming: %v", err)
+	}
+	if err := log.Check(); err != nil {
+		t.Errorf("checking: %v", err)
+	}
+}
+
+// The open folder stays the archive that was checked, whatever its path names
+// later.
+func TestOpenChecksTheFolderItOpens(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	log := archiveIn(t, dir)
+	if err := log.Claim(); err != nil {
+		t.Fatal(err)
+	}
+	root, err := log.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "a.tmp"), "new")
+	writeFile(t, filepath.Join(dir, "a"), "old")
+	if err := errors.Join(securitylog.RenameIn(root, "a.tmp", "a"), securitylog.SyncRoot(root), root.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(dir, "a")); got != "new" {
+		t.Errorf("the renamed file holds %q, want %q", got, "new")
+	}
+	writeFile(t, filepath.Join(dir, markName), strings.Repeat("0", 32)+"\n")
+	if root, err := log.Open(); !errors.Is(err, securitylog.ErrAway) {
+		t.Errorf("opened %v (%v), want %v", root, err, securitylog.ErrAway)
+	}
+}
+
 // An ID file that is damaged under a log that already uses the folder is not
 // replaced: another log may use the ID it held.
 func TestDamagedIdentityOfAnAdoptedFolderIsAway(t *testing.T) {

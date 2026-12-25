@@ -95,13 +95,14 @@ func (c *Controller) reconcileAudit(ctx context.Context, now time.Time) error {
 		if !found {
 			return fmt.Errorf("transition %s is listed as unaudited but not stored", id)
 		}
-		match := audit.TransitionMatch{Kind: outcomeKind(t), Since: t.Committed}
+		match := audit.TransitionMatch{Kind: outcomeKind(t), Since: t.Committed, After: c.pending[id]}
 		if t.Outcome == store.OutcomeRejected {
 			match.Kind, match.Reason = rejectionKind(t.Kind), t.Reason
 		}
 		wanted[id] = match
 		records = append(records, t)
 	}
+	mark := c.audit.Mark()
 	found, err := c.audit.FindTransitions(ctx, wanted)
 	if err != nil {
 		return err
@@ -109,9 +110,10 @@ func (c *Controller) reconcileAudit(ctx context.Context, now time.Time) error {
 	for _, t := range records {
 		switch found[t.ID] {
 		case audit.TraceUnknown:
-			c.logger.Warn("the archive folder that may hold this outcome lists no files; the outcome stays pending until a start with the archive back", "transition", t.ID)
+			c.logger.Warn("the archive folder that may hold this outcome lists no files; the outcome stays pending until a start with that archive, or with a file in a new one", "transition", t.ID)
 			continue
 		case audit.TraceAbsent:
+			c.pending[t.ID] = mark // the search found no older record
 			if err := c.backfillAudit(ctx, t); err != nil {
 				return err
 			}
@@ -120,6 +122,7 @@ func (c *Controller) reconcileAudit(ctx context.Context, now time.Time) error {
 		if err := c.store.MarkAudited(ctx, t.ID, now); err != nil {
 			return err
 		}
+		delete(c.pending, t.ID)
 	}
 	return nil
 }

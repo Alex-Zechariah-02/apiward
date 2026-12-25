@@ -31,7 +31,7 @@ func (a *AuditLog) run() {
 		case entry := <-a.evictCh:
 			// A record its caller withdrew is never written: the file stays.
 			if entry.state.CompareAndSwap(entryQueued, entryTaken) {
-				entry.done <- a.writeEviction(entry)
+				entry.done <- a.writeMaintenance(entry)
 			}
 		case entry, open := <-a.queue:
 			if !open {
@@ -193,7 +193,7 @@ func (a *AuditLog) write(batch []*auditEntry, scope batchScope) error {
 		}
 	case healthWriting:
 	}
-	if err := a.flushStartup(); err != nil {
+	if err := a.flushStartup(internalBatch); err != nil {
 		a.lost.Add(scope.refused(batch))
 		return err
 	}

@@ -20,7 +20,7 @@ func TestOpenReadDoesNotWaitForWriter(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		file, err := openRead(path)
+		file, err := os.OpenFile(path, readFlags, 0)
 		if err == nil {
 			err = file.Close()
 		}

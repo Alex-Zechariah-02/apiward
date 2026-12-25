@@ -14,6 +14,20 @@ import (
 
 func TestPlaceWithoutHardLinks(t *testing.T) {
 	t.Parallel()
+	for name, rename := range map[string]func(oldname, newname string) error{
+		"rename that refuses a name": renameNew,
+		"no such rename":             func(string, string) error { return unix.EINVAL },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			placeTwice(t, rename)
+		})
+	}
+}
+
+// placeTwice places a file at a free name and another at the same name.
+func placeTwice(t *testing.T, rename func(oldname, newname string) error) {
+	t.Helper()
 	dir := t.TempDir()
 	from, to := filepath.Join(dir, "new"), filepath.Join(dir, "current")
 	if err := os.WriteFile(from, []byte("new"), 0o600); err != nil {
@@ -22,16 +36,40 @@ func TestPlaceWithoutHardLinks(t *testing.T) {
 	refuse := func(oldname, newname string) error {
 		return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: unix.EPERM}
 	}
-	if err := place(from, to, refuse); err != nil {
+	if err := place(from, to, refuse, rename); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(from, []byte("newer"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := place(from, to, refuse); !errors.Is(err, fs.ErrExist) {
+	if err := place(from, to, refuse, rename); !errors.Is(err, fs.ErrExist) {
 		t.Errorf("placing over a file: %v, want %v", err, fs.ErrExist)
 	}
 	if got, err := os.ReadFile(to); err != nil || string(got) != "new" {
 		t.Errorf("the placed file holds %q (%v), want the first content", got, err)
+	}
+}
+
+// Another process discards the empty file and places its own while the rename
+// fails.
+func TestReplaceEmptyKeepsAnotherFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	from, to := filepath.Join(dir, "new"), filepath.Join(dir, "current")
+	fail := func(before func() error) func(string, string) error {
+		return func(string, string) error { return errors.Join(before(), unix.EIO) }
+	}
+	if err := replaceEmpty(from, to, fail(func() error { return nil })); !errors.Is(err, unix.EIO) {
+		t.Errorf("a failed rename: %v, want %v", err, unix.EIO)
+	}
+	if _, err := os.Stat(to); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the empty file is still there (%v)", err)
+	}
+	other := func() error { return errors.Join(os.Remove(to), os.WriteFile(to, []byte("other"), 0o600)) }
+	if err := replaceEmpty(from, to, fail(other)); !errors.Is(err, unix.EIO) {
+		t.Errorf("a failed rename beside another process: %v, want %v", err, unix.EIO)
+	}
+	if got, err := os.ReadFile(to); err != nil || string(got) != "other" {
+		t.Errorf("the other process's file holds %q (%v), want it kept", got, err)
 	}
 }

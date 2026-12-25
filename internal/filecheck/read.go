@@ -23,7 +23,10 @@ var ErrNotRegular = errors.New("the path must name a regular file")
 // but a regular file (a directory, pipe, device or socket) without opening
 // it.
 func Regular(path string) (os.FileInfo, error) {
-	info, err := os.Stat(path)
+	return regular(os.Stat(path))
+}
+
+func regular(info os.FileInfo, err error) (os.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -36,11 +39,19 @@ func Regular(path string) (os.FileInfo, error) {
 // OpenRegular opens the regular file at path after verifying it is regular
 // before opening and that the opened descriptor still refers to the same file.
 func OpenRegular(path string) (*os.File, os.FileInfo, error) {
-	named, err := Regular(path)
+	return openChecked(
+		func() (os.FileInfo, error) { return os.Stat(path) },
+		// #nosec G304 -- callers pass operator-configured paths
+		func() (*os.File, error) { return os.OpenFile(path, readFlags, 0) })
+}
+
+// openChecked is OpenRegular for the file that stat and open name.
+func openChecked(stat func() (os.FileInfo, error), open func() (*os.File, error)) (*os.File, os.FileInfo, error) {
+	named, err := regular(stat())
 	if err != nil {
 		return nil, nil, err
 	}
-	file, err := openRead(path)
+	file, err := open()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -56,18 +67,34 @@ func OpenRegular(path string) (*os.File, os.FileInfo, error) {
 
 // Read reads the regular file at path, refusing one larger than limit bytes
 // unread, after check, when given, accepted the opened file's information.
-func Read(path string, limit int64, check func(os.FileInfo) error) (data []byte, err error) {
-	// The bounded read below reads one byte past limit.
-	if limit < 0 || limit == math.MaxInt64 {
-		return nil, fmt.Errorf("read limit %d is outside 0 to %d", limit, int64(math.MaxInt64-1))
-	}
+func Read(path string, limit int64, check func(os.FileInfo) error) ([]byte, error) {
 	file, info, err := OpenRegular(path)
 	if err != nil {
 		return nil, err
 	}
+	return readOpened(file, info, limit, check)
+}
+
+// ReadIn is Read without a check, for the file name in root.
+func ReadIn(root *os.Root, name string, limit int64) ([]byte, error) {
+	file, info, err := openChecked(
+		func() (os.FileInfo, error) { return root.Stat(name) },
+		func() (*os.File, error) { return root.OpenFile(name, readFlags, 0) })
+	if err != nil {
+		return nil, err
+	}
+	return readOpened(file, info, limit, nil)
+}
+
+// readOpened is Read for the open file with info, which it closes.
+func readOpened(file *os.File, info os.FileInfo, limit int64, check func(os.FileInfo) error) (data []byte, err error) {
 	defer func() {
 		err = errors.Join(err, file.Close())
 	}()
+	// The bounded read below reads one byte past limit.
+	if limit < 0 || limit == math.MaxInt64 {
+		return nil, fmt.Errorf("read limit %d is outside 0 to %d", limit, int64(math.MaxInt64-1))
+	}
 	if check != nil {
 		if err := check(info); err != nil {
 			return nil, err

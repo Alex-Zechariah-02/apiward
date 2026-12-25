@@ -21,13 +21,34 @@ var errArchiveFull = errors.New("audit archive capacity exhausted")
 
 var errNameTaken = errors.New("audit archive holds a different file of that name")
 
-func (r *archiver) store(f securitylog.File, dir string) (Event, error) {
-	name := f.Name
-	compress := !f.Packed && !r.plain
-	if compress {
-		name += securitylog.PackedSuffix
+// deliver copies f into the archive folder, which stays open meanwhile: another
+// disk at its path gets nothing. copied is false without an error when the
+// archive folder is the log folder, which holds f already.
+func (r *archiver) deliver(f securitylog.File) (e Event, copied bool, err error) {
+	root, err := r.own.Open()
+	if err != nil {
+		return Event{}, false, err
 	}
-	occupied, err := archiveSize(filepath.Join(dir, name))
+	defer func() {
+		err = errors.Join(err, root.Close())
+		copied = copied && err == nil
+	}()
+	same, err := securitylog.SameFolder(root.Name(), r.live)
+	if err != nil || same {
+		return Event{}, false, err
+	}
+	e, err = r.store(f, root)
+	if err == nil {
+		// A copy in a folder that is no longer the archive does not count.
+		err = r.own.Check()
+	}
+	return e, err == nil, err
+}
+
+func (r *archiver) store(f securitylog.File, root *os.Root) (Event, error) {
+	name := r.copyName(f)
+	compress := name != f.Name
+	occupied, err := archiveSize(root, name)
 	if err != nil {
 		return Event{}, err
 	}
@@ -35,9 +56,9 @@ func (r *archiver) store(f securitylog.File, dir string) (Event, error) {
 	var e Event
 	switch {
 	case compress && room > 0:
-		e, err = pack(r.ctx, f.Path(), dir, room)
+		e, err = packInto(r.ctx, f.Path(), root, room)
 	case !compress && f.Bytes <= room:
-		e, err = place(r.ctx, f, dir)
+		e, err = place(r.ctx, f, root)
 	default:
 		return Event{}, errArchiveFull
 	}
@@ -49,25 +70,25 @@ func (r *archiver) store(f securitylog.File, dir string) (Event, error) {
 }
 
 // published reports whether the copy of src with SHA-256 digest may be published
-// at target: neither target nor its other form, plain or packed, holds a
+// in root as name: neither name nor its other form, plain or packed, holds a
 // different file, as the two forms are one file to every reader. src itself may
 // be the other form, when it is packed in place.
-func published(ctx context.Context, src, target, digest string) error {
-	other, packed := strings.CutSuffix(target, securitylog.PackedSuffix)
+func published(ctx context.Context, src string, root *os.Root, name, digest string) error {
+	other, packed := strings.CutSuffix(name, securitylog.PackedSuffix)
 	if !packed {
 		other += securitylog.PackedSuffix
 	}
-	if other != src {
-		if err := vacant(ctx, other, digest); err != nil {
+	if filepath.Join(root.Name(), other) != src {
+		if err := vacant(ctx, root, other, digest); err != nil {
 			return err
 		}
 	}
-	return vacant(ctx, target, digest)
+	return vacant(ctx, root, name, digest)
 }
 
-// vacant reports whether a copy of the original with SHA-256 digest may be published at target: the name is free, or it holds a copy of the same original.
-func vacant(ctx context.Context, target, digest string) error {
-	info, err := os.Lstat(target)
+// vacant reports whether a copy of the original with SHA-256 digest may be published in root as name: the name is free, or it holds a copy of the same original.
+func vacant(ctx context.Context, root *os.Root, name, digest string) error {
+	info, err := root.Lstat(name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil
@@ -77,7 +98,12 @@ func vacant(ctx context.Context, target, digest string) error {
 		// A directory or other special file holds the name: the copy cannot be published there, so the rotation stays in the log folder.
 		return errNameTaken
 	}
-	held, err := describeStored(ctx, securitylog.File{Name: filepath.Base(target), Dir: filepath.Dir(target), Packed: strings.HasSuffix(target, securitylog.PackedSuffix)})
+	var held Event
+	file, err := root.Open(name)
+	if err == nil {
+		held, err = describeFile(ctx, file, strings.HasSuffix(name, securitylog.PackedSuffix))
+		err = errors.Join(err, file.Close())
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -90,8 +116,8 @@ func vacant(ctx context.Context, target, digest string) error {
 	return nil
 }
 
-func archiveSize(path string) (int64, error) {
-	info, err := os.Lstat(path)
+func archiveSize(root *os.Root, name string) (int64, error) {
+	info, err := root.Lstat(name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return 0, nil
@@ -104,37 +130,35 @@ func archiveSize(path string) (int64, error) {
 	}
 }
 
-// place copies f into dir under the same name (temporary name, sync,
+// place copies f into root under the same name (temporary name, sync,
 // rename, folder sync) and returns its description.
-func place(ctx context.Context, f securitylog.File, dir string) (Event, error) {
+func place(ctx context.Context, f securitylog.File, root *os.Root) (Event, error) {
 	e, err := describeStored(ctx, f)
 	if err != nil {
 		return Event{}, err
 	}
-	target := filepath.Join(dir, f.Name)
-	if err := published(ctx, f.Path(), target, e.Digest); err != nil {
+	if err := published(ctx, f.Path(), root, f.Name, e.Digest); err != nil {
 		return Event{}, err
 	}
-	temporary := target + ".tmp"
-	if err := copyFile(ctx, f.Path(), temporary); err != nil {
-		return Event{}, errors.Join(err, os.Remove(temporary))
+	temporary := f.Name + ".tmp"
+	if err := copyFile(ctx, f.Path(), root, temporary); err != nil {
+		return Event{}, errors.Join(err, root.Remove(temporary))
 	}
-	if err := securitylog.Rename(temporary, target); err != nil {
-		return Event{}, errors.Join(err, os.Remove(temporary))
+	if err := securitylog.RenameIn(root, temporary, f.Name); err != nil {
+		return Event{}, errors.Join(err, root.Remove(temporary))
 	}
 	e.Archived = f.Bytes
-	return e, securitylog.SyncDir(dir)
+	return e, securitylog.SyncRoot(root)
 }
 
-func copyFile(ctx context.Context, src, dst string) (err error) {
+func copyFile(ctx context.Context, src string, root *os.Root, name string) (err error) {
 	in, err := OpenShared(src)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, in.Close()) }()
 	// 0600 keeps an archived file readable only by the gateway's user.
-	// #nosec G304 -- a copy in the configured archive folder
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, fileMode)
+	out, err := root.OpenFile(name, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, fileMode)
 	if err != nil {
 		return err
 	}

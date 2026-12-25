@@ -130,17 +130,18 @@ func TestHoldOpensOnlyWhatTheScanReaches(t *testing.T) {
 			var used ledger
 			used.watch(w)
 			result, err := w.search(t.Context(), nil, Query{}, tc.limit, scan)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if result.Next == nil || result.Next.File != tc.next {
-				t.Fatalf("next %+v, want %s", result.Next, tc.next)
+			if err != nil || result.Next == nil || result.Next.File != tc.next {
+				t.Fatalf("next %+v (%v), want %s", result.Next, err, tc.next)
 			}
 			if err := w.renew(&result); err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Equal(used.opened, tc.opened) || used.bytes != int64(len(tc.opened))*size || used.open != 0 {
-				t.Errorf("opened %v, read %d bytes, %d left open; want %v, each of %d bytes, and none", used.opened, used.bytes, used.open, tc.opened, size)
+			read := int64(len(tc.opened)) * size
+			if slices.Contains(tc.opened, tc.next) {
+				read += size // the first record of the file it stopped in, which a read of so small a file takes whole
+			}
+			if !slices.Equal(used.opened, tc.opened) || used.bytes != read || used.open != 0 {
+				t.Errorf("opened %v, read %d bytes, %d left open; want %v, %d bytes and none", used.opened, used.bytes, used.open, tc.opened, read)
 			}
 		})
 	}

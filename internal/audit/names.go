@@ -79,15 +79,27 @@ func RotatedFiles(active, archive string) ([]securitylog.File, error) {
 // the configured archive folder from being listed (its files are then
 // missing). A folder that does not exist counts: its disk may be away. Hidden
 // holds each file left out because it, or the listed file of its plain name in
-// the same folder, cannot be read, so the two may differ.
+// the same folder, cannot be read, so the two may differ. Compared is how many
+// bytes of content a listing for a snapshot read to tell copies, and Copies are
+// the files left out as copies.
 type Listing struct {
 	Files    []securitylog.File
 	Hidden   []securitylog.File
 	Unlisted error
+	Compared int64
+	Copies   []securitylog.File
 }
 
 // ListFiles is RotatedFiles that also reports an unlisted archive folder.
 func ListFiles(active, archive string) (Listing, error) {
+	return listFiles(active, archive, func(kept, f securitylog.File) (bool, error) {
+		return sameContent(context.Background(), kept, f)
+	})
+}
+
+// listFiles is ListFiles in which compare tells whether two files of one plain
+// name are copies.
+func listFiles(active, archive string, compare func(kept, f securitylog.File) (bool, error)) (Listing, error) {
 	live := filepath.Dir(active)
 	files, err := securitylog.Scan(live, active)
 	if err != nil {
@@ -114,18 +126,23 @@ func ListFiles(active, archive string) (Listing, error) {
 			cmp.Compare(boolRank(a.Dir != live), boolRank(b.Dir != live)))
 	})
 	listed := make([]securitylog.File, 0, len(files))
-	var hidden []securitylog.File
+	var hidden, copies []securitylog.File
 	for _, f := range files {
 		plain := f.Plain()
 		drop := false
 		for i := len(listed) - 1; i >= 0 && listed[i].Plain() == plain; i-- {
-			same, err := sameContent(listed[i], f)
+			same, err := compare(listed[i], f)
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return Listing{}, err
+			}
 			// One of a folder's two forms that cannot be read is taken for the
 			// unfinished copy of the other.
 			if same || err != nil && listed[i].Dir == f.Dir {
 				drop = true
 				if err != nil {
 					hidden = append(hidden, f)
+				} else {
+					copies = append(copies, f)
 				}
 				break
 			}
@@ -134,21 +151,7 @@ func ListFiles(active, archive string) (Listing, error) {
 			listed = append(listed, f)
 		}
 	}
-	return Listing{Files: listed, Hidden: hidden, Unlisted: unlisted}, nil
-}
-
-// sameContent reports whether two files of one plain name hold the same
-// content: describeStored gives each the digest of its original.
-func sameContent(kept, f securitylog.File) (bool, error) {
-	a, err := describeStored(context.Background(), kept)
-	if err != nil {
-		return false, err
-	}
-	b, err := describeStored(context.Background(), f)
-	if err != nil {
-		return false, err
-	}
-	return a.Digest == b.Digest, nil
+	return Listing{Files: listed, Hidden: hidden, Unlisted: unlisted, Copies: copies}, nil
 }
 
 // startFiles lists the rotated files at a start and the history the start
@@ -207,11 +210,24 @@ func Tombstones(active string) (map[string]bool, error) {
 	return names, nil
 }
 
+// nameTime is at as a rotated name holds it, to the millisecond.
+func nameTime(at time.Time) time.Time { return at.UTC().Truncate(time.Millisecond) }
+
+// Mark is the time in the newest rotated name, or that of the start before the
+// first rotation. A record committed later goes to a file whose name holds a
+// later time, whatever the clock does meanwhile.
+func (a *AuditLog) Mark() time.Time {
+	a.turn.Lock()
+	defer a.turn.Unlock()
+	return a.lastName
+}
+
 // freeName is the name a file rotated at at gets: later than the last name
 // used, and a millisecond later for each name taken in the log or archive
 // folder, plain or compressed, so a name never repeats and an eviction
 // record never names two files.
 func (a *AuditLog) freeName(at time.Time) (string, error) {
+	at = nameTime(at)
 	if !at.After(a.lastName) {
 		at = a.lastName.Add(time.Millisecond)
 	}

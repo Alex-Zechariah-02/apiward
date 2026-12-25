@@ -89,7 +89,7 @@ func TestArchiveRefusesTheOtherFormOfAName(t *testing.T) {
 			rotated := securitylog.RotatedName(filepath.Join(live, "audit.log"), at)
 			seedEvents(t, rotated, Event{Kind: RequestForwarded, RequestID: "b", Time: at})
 			r := &archiver{log: &AuditLog{}, dir: archive, plain: plain, ctx: t.Context()}
-			if _, err := r.store(securitylog.File{Name: filepath.Base(rotated), Dir: live}, archive); !errors.Is(err, errNameTaken) {
+			if _, err := r.store(securitylog.File{Name: filepath.Base(rotated), Dir: live}, opened(t, archive)); !errors.Is(err, errNameTaken) {
 				t.Fatalf("storing beside a different file of that name: %v, want %v", err, errNameTaken)
 			}
 			if entries, err := os.ReadDir(archive); err != nil || len(entries) != 1 {

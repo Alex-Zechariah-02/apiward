@@ -77,11 +77,26 @@ func (a *Archive) Claim() error {
 	return nil
 }
 
+// Open opens the archive folder and makes sure, as Check does, that the open
+// folder is the log's own. Work through the root stays in that folder when
+// another disk takes its path. Close it after each operation: an open folder
+// blocks an unmount, and a rename on Windows.
+func (a *Archive) Open() (*os.Root, error) {
+	id, err := a.known()
+	if err != nil {
+		return nil, err
+	}
+	if id == "" {
+		return openFolder(a.Dir)
+	}
+	return a.open(id)
+}
+
 // Check returns an error while the archive folder is not the log's own, and
 // writes nothing. A folder that the log has not adopted yet passes. After a
 // Claim its ID counts for the rest of the run: a deleted Link has effect at the
-// next start. Call it before and after a listing of the folder or a copy into
-// it, as the disk can go meanwhile.
+// next start. Call it before and after a listing of the folder, and after a copy
+// into it, as the disk can go meanwhile.
 func (a *Archive) Check() error {
 	id, err := a.known()
 	if err != nil || id == "" {
@@ -116,25 +131,81 @@ func (a *Archive) known() (string, error) {
 
 // verify returns an error unless Dir is the folder with the ID id.
 func (a *Archive) verify(id string) error {
-	var found string
-	// Links resolve first: joining the ID file's name to live/link/.. would name live.
-	folder, err := filepath.EvalSymlinks(a.Dir)
-	if err == nil {
-		found, err = readMark(folder, a.Mark)
-	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errDamaged) {
+	root, err := a.open(id)
+	if err != nil {
 		return err
 	}
-	if found == id {
-		return nil
-	}
-	return fmt.Errorf("%w: %s is not the folder that %s names; connect the archive's disk, or, to use a new disk, delete that file and start again", ErrAway, a.Dir, a.Link)
+	return root.Close()
 }
 
-// note writes Link through a synced temporary file, so a crash leaves the old
-// file or the whole new one. The log folder has one owner, so the temporary
-// name is fixed and the next note removes a leftover.
+// open opens Dir, which must be the folder with the ID id.
+func (a *Archive) open(id string) (*os.Root, error) {
+	root, err := openFolder(a.Dir)
+	if err == nil {
+		var found string
+		found, err = readMark(root, a.Mark)
+		if err == nil && found == id {
+			return root, nil
+		}
+		err = errors.Join(err, root.Close())
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errDamaged) {
+		return nil, err
+	}
+	return nil, fmt.Errorf("%w: %s is not the folder that %s names; connect the archive's disk, or, to use a new disk, delete that file and start again", ErrAway, a.Dir, a.Link)
+}
+
+// openFolder opens dir with its links resolved first, so that the root's name
+// names the same folder: a name joined to live/link/.. would name live.
+func openFolder(dir string) (*os.Root, error) {
+	folder, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, err
+	}
+	return os.OpenRoot(folder)
+}
+
+// note writes id and Dir to Link.
 func (a *Archive) note(id string) error {
+	return a.noteWith(id+"\n"+a.Dir+"\n", a.replaceLink)
+}
+
+// oneBlock is the smallest unit of a disk: a file that holds anything has room
+// for a text of this length.
+const oneBlock = 512
+
+// noteWith writes text to Link with replace, or, when it fits, into the block
+// that Link has when a full disk has no room for a second file: files can then
+// still move to a new archive.
+func (a *Archive) noteWith(text string, replace func(text string) error) error {
+	err := replace(text)
+	if !NoSpace(err) || len(text) > oneBlock {
+		return err
+	}
+	// 0 creates nothing: a log without a Link needs room for one.
+	file, failure := os.OpenFile(a.Link, os.O_WRONLY, 0)
+	if errors.Is(failure, fs.ErrNotExist) {
+		return err
+	}
+	if failure != nil {
+		return errors.Join(err, failure)
+	}
+	// The old text names another path, so what a crash leaves is damaged or names
+	// another path or the new one: no other disk passes for the archive.
+	_, err = file.WriteString(text)
+	if err == nil {
+		err = file.Truncate(int64(len(text)))
+	}
+	if err == nil {
+		err = file.Sync()
+	}
+	return errors.Join(err, file.Close())
+}
+
+// replaceLink writes text to Link through a synced temporary file, so a crash
+// leaves the old file or the whole new one. The log folder has one owner, so the
+// temporary name is fixed and the next note removes a leftover.
+func (a *Archive) replaceLink(text string) error {
 	temporary := a.Link + ".tmp"
 	if err := os.Remove(temporary); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -145,7 +216,7 @@ func (a *Archive) note(id string) error {
 	if err != nil {
 		return err
 	}
-	err = fill(file, id+"\n"+a.Dir+"\n")
+	err = fill(file, text)
 	if err == nil {
 		err = Rename(temporary, a.Link)
 	}

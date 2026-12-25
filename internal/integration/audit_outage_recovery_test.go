@@ -29,7 +29,7 @@ func TestOutcomeAuditFailureRecoversWithoutRestart(t *testing.T) {
 	e.Status()
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 
-	code, staged, body := e.Stage(harness, e.CpaCandidate(), `"r1"`, "cr83-stage-candidate")
+	code, staged, body := e.Stage(harness, e.CpaCandidate(), `"r1"`, "outage-stage-candidate")
 	if code != http.StatusCreated {
 		t.Fatalf("staging: %d %s", code, body)
 	}
@@ -38,7 +38,7 @@ func TestOutcomeAuditFailureRecoversWithoutRestart(t *testing.T) {
 	if err := os.WriteFile(armed, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, outcome, body := e.Activate(harness, candidate, 60, `"r1"`, "cr83-outcome-recover")
+	code, outcome, body := e.Activate(harness, candidate, 60, `"r1"`, "outage-outcome-recover")
 	if code != http.StatusServiceUnavailable || outcome.Outcome != "committed" || outcome.Reason != "OUTCOME_AUDIT_PENDING" {
 		t.Fatalf("activate with outcome failure: %d %s", code, body)
 	}
@@ -79,7 +79,7 @@ func TestExpiryDuringAuditOutageRecovers(t *testing.T) {
 	e.Status()
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 
-	o := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 2), `"r1"`, "cr83-expiry-create")
+	o := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 2), `"r1"`, "outage-expiry-create")
 	if err := os.WriteFile(armed, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -119,11 +119,11 @@ func TestRevocationDuringAuditOutageStaysIncomplete(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-full", "GATEWAY_FAULT_ARMED="+armed)
 	e.Status()
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
-	o := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 600), `"r1"`, "cr83-revoke-create")
+	o := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 600), `"r1"`, "outage-revoke-create")
 	if err := os.WriteFile(armed, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, outcome, body := revokeOverride(e, harness, o.Override, "cr83-revoke-fail")
+	code, outcome, body := revokeOverride(e, harness, o.Override, "outage-revoke-fail")
 	if code != http.StatusServiceUnavailable || outcome.Reason != "AUDIT_UNAVAILABLE" {
 		t.Fatalf("revocation during audit outage: %d %s", code, body)
 	}

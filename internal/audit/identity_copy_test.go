@@ -1,5 +1,6 @@
-// The two identity checks around a copy into the archive folder: the disk can go
+// The two identity checks around a copy into the archive folder: its ID can change
 // after the last probe or during the copy, and the original then stays.
+// identity_swap_test.go puts another folder at the path.
 
 package audit
 

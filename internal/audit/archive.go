@@ -13,6 +13,7 @@ package audit
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"log/slog"
 	"os"
@@ -80,8 +81,9 @@ type archiver struct {
 	pause         time.Duration
 	// own tells whether dir is the log's archive, and away whether the last
 	// failure noted was that it is not; both are the archiver's.
-	own  *securitylog.Archive
-	away bool
+	own      *securitylog.Archive
+	away     bool
+	recorded recorded // the file of the last receipt while it is not deleted
 }
 
 func newArchiver(log *AuditLog, s Storage) *archiver {
@@ -161,7 +163,10 @@ func (r *archiver) pass() {
 			if r.ctx.Err() != nil {
 				return
 			}
-			slog.Error("archiving a security log file; retried at the next pass", "file", f.Name, "error", err)
+			// note has already said that the archive is away.
+			if !errors.Is(err, securitylog.ErrAway) {
+				slog.Error("archiving a security log file; retried at the next pass", "file", f.Name, "error", err)
+			}
 			break
 		}
 	}
@@ -176,41 +181,28 @@ func (r *archiver) pass() {
 
 // archive keeps the original until its new copy has been recorded.
 func (r *archiver) archive(f securitylog.File) error {
+	if r.recorded.of(f) && r.copied() {
+		return r.release(f)
+	}
+	original, err := os.Lstat(f.Path())
+	if err != nil {
+		return err
+	}
 	var e Event
-	var err error
 	where := placeLive
 	if r.usable.Load() {
-		if err := r.own.Check(); err != nil {
+		var copied bool
+		e, copied, err = r.deliver(f)
+		switch {
+		case r.ctx.Err() != nil && err != nil:
+			return err
+		case copied:
+			where = placeArchive
+		case errors.Is(err, errNameTaken):
+			slog.Warn("security log file stays in the log folder: the archive holds a different file of that name", "file", f.Name)
+		case err != nil && !errors.Is(err, errArchiveFull):
 			r.note(err)
 			return err
-		}
-		dir, err := resolveFolder(r.dir)
-		if err != nil {
-			r.note(err)
-			return err
-		}
-		same, err := securitylog.SameFolder(dir, r.live)
-		if err != nil {
-			r.note(err)
-			return err
-		}
-		if !same {
-			e, err = r.store(f, dir)
-			if err == nil {
-				// The disk can go during the copy, which is then not in the archive.
-				err = r.own.Check()
-			}
-			switch {
-			case r.ctx.Err() != nil && err != nil:
-				return err
-			case err == nil:
-				where = placeArchive
-			case errors.Is(err, errNameTaken):
-				slog.Warn("security log file stays in the log folder: the archive holds a different file of that name", "file", f.Name)
-			case !errors.Is(err, errArchiveFull):
-				r.note(err)
-				return err
-			}
 		}
 	}
 	if where == placeLive {
@@ -226,19 +218,10 @@ func (r *archiver) archive(f securitylog.File) error {
 	if err := r.record(e); err != nil {
 		return err
 	}
+	r.recorded = recorded{name: f.Name, copy: r.copyName(f), bytes: e.Archived, archived: where == placeArchive,
+		size: original.Size(), changed: original.ModTime()}
 	fault.CrashPoint("audit-archive-before-delete")
-	if err := r.remove(f); err != nil {
-		return err
-	}
-	r.log.liveChanged()
-	return securitylog.SyncDir(r.live)
-}
-
-// remove deletes a rotated file once no Snapshot needs it to stay.
-func (r *archiver) remove(f securitylog.File) error {
-	r.log.removal.Lock()
-	defer r.log.removal.Unlock()
-	return os.Remove(f.Path())
+	return r.release(f)
 }
 
 // record writes e through the writer and waits until it is synced. The
@@ -247,7 +230,7 @@ func (r *archiver) remove(f securitylog.File) error {
 func (r *archiver) record(e Event) error {
 	ctx, cancel := context.WithTimeout(context.Background(), recordWait)
 	defer cancel()
-	return r.log.Commit(ctx, e)
+	return r.log.commitReceipt(ctx, e)
 }
 
 // room is how many bytes a copy may take in the archive: any size while the
@@ -263,15 +246,21 @@ func (r *archiver) room(occupied int64) int64 {
 
 // probe checks that the archive folder is the log's own, can be listed
 // and takes a synced write: unlisted files escape the archive budget and eviction.
-func (r *archiver) probe() error {
+func (r *archiver) probe() (err error) {
 	if err := r.own.Claim(); err != nil {
 		return err
 	}
 	if err := r.measureArchive(); err != nil {
 		return err
 	}
+	root, err := r.own.Open()
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
 	// A new name: a fixed one may be the active file when the archive folder is the log folder.
-	file, err := os.CreateTemp(r.dir, ".probe-*")
+	name := ".probe-" + rand.Text()
+	file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
 	if err != nil {
 		return err
 	}
@@ -279,7 +268,7 @@ func (r *archiver) probe() error {
 	if err == nil {
 		err = file.Sync()
 	}
-	return errors.Join(err, file.Close(), os.Remove(file.Name()))
+	return errors.Join(err, file.Close(), root.Remove(name))
 }
 
 // note publishes the archive's health, nil err meaning usable, and logs each

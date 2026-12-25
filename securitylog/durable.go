@@ -3,7 +3,11 @@
 
 package securitylog
 
-import "github.com/Alex-Zechariah-02/apiward/internal/filecheck"
+import (
+	"os"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
+)
 
 // Rename replaces the file at newpath with the file at oldpath. On Windows
 // the rename is on disk when it returns; on other systems it is durable
@@ -17,4 +21,15 @@ func Rename(oldpath, newpath string) error {
 // removal is on disk only once NTFS writes its log.
 func SyncDir(dir string) error {
 	return filecheck.SyncDir(dir)
+}
+
+// RenameIn is Rename for two names in the open folder root, as Archive.Open
+// returns it; SyncRoot is its SyncDir.
+func RenameIn(root *os.Root, oldname, newname string) error {
+	return filecheck.RenameIn(root, oldname, newname)
+}
+
+// SyncRoot is SyncDir for the open folder root.
+func SyncRoot(root *os.Root) error {
+	return filecheck.SyncRoot(root)
 }

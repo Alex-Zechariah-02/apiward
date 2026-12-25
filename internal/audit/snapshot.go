@@ -5,6 +5,7 @@
 package audit
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -31,8 +32,9 @@ type Snapshot struct {
 // Snapshot calls read with the files of one moment. The archiver removes none
 // of them until read returns, which delays its deletions for disk space too, so
 // a long reader takes the listing only and opens each file later. read closes
-// Active. The writer waits only while the active file is opened.
-func (a *AuditLog) Snapshot(read func(Snapshot) error) error {
+// Active. The writer waits only while the active file is opened. The listing
+// ends with ctx's error when ctx ends.
+func (a *AuditLog) Snapshot(ctx context.Context, read func(Snapshot) error) error {
 	a.removal.Lock()
 	defer a.removal.Unlock()
 	a.turn.Lock()
@@ -42,7 +44,7 @@ func (a *AuditLog) Snapshot(read func(Snapshot) error) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	s, err := a.list(active, last)
+	s, err := a.list(ctx, active, last)
 	if err != nil {
 		if active != nil {
 			err = errors.Join(err, active.Close())
@@ -55,8 +57,8 @@ func (a *AuditLog) Snapshot(read func(Snapshot) error) error {
 
 // list completes the snapshot of the moment active was opened, when last was
 // the time in the newest rotated name.
-func (a *AuditLog) list(active *os.File, last time.Time) (Snapshot, error) {
-	found, err := a.rotations()
+func (a *AuditLog) list(ctx context.Context, active *os.File, last time.Time) (Snapshot, error) {
+	found, err := a.rotations(ctx)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -75,7 +77,7 @@ func (a *AuditLog) list(active *os.File, last time.Time) (Snapshot, error) {
 	if rotated {
 		// The first listing can hold the archived copy of active without the
 		// file itself; a removal waits, so this one holds the file.
-		if s.Listing, err = a.rotations(); err != nil {
+		if s.Listing, err = a.rotations(ctx); err != nil {
 			return s, err
 		}
 		s.Files, err = olderFiles(s.Files, active)
@@ -84,11 +86,11 @@ func (a *AuditLog) list(active *os.File, last time.Time) (Snapshot, error) {
 }
 
 // rotations lists the rotated files of this moment.
-func (a *AuditLog) rotations() (Listing, error) {
+func (a *AuditLog) rotations(ctx context.Context) (Listing, error) {
 	if a.archive == nil {
-		return a.lister(a.path, "")
+		return a.lister(ctx, a.path, "")
 	}
-	return a.archive.files(a.lister)
+	return a.archive.files(func(active, archive string) (Listing, error) { return a.lister(ctx, active, archive) })
 }
 
 // olderFiles returns the files, listed oldest first, that rotated before

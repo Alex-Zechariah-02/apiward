@@ -16,8 +16,9 @@ import (
 
 // An outcome recorded in an archived file but not yet settled is not recorded
 // again while the archive is away: the start serves, the transition stays
-// pending, and the first start with the archive back settles it. An outcome
-// that no file away can hold is recorded at once.
+// pending, and the first start with the archive back settles it. So does one that
+// was never recorded: its time, which a clock set back leaves ahead of the
+// log's, does not prove that no file away holds it.
 func TestRestartWhileArchiveIsAway(t *testing.T) {
 	t.Parallel()
 	for name, listable := range map[string]bool{"unlisted": false, "empty mount point": true} {
@@ -76,10 +77,11 @@ func TestRestartWhileArchiveIsAway(t *testing.T) {
 			if away.State() != store.ModeNormal || away.Current() == nil {
 				t.Fatalf("state %q while the archive is away, want a served policy", away.State())
 			}
-			if record, found, err := away.store.Transition(t.Context(), archived.ID); err != nil || !found || record.Audited {
-				t.Errorf("the archived outcome: %+v, found %t, %v; want it pending", record, found, err)
+			for _, id := range []string{archived.ID, unrecorded.ID} {
+				if record, found, err := away.store.Transition(t.Context(), id); err != nil || !found || record.Audited {
+					t.Errorf("the outcome %s: %+v, found %t, %v; want it pending", id, record, found, err)
+				}
 			}
-			assertAudited(t, away, unrecorded.ID, store.OutcomeRejected)
 			stopController(t, away)
 
 			// Files that rotate now stay in the log folder, so a later start knows as little.
@@ -112,6 +114,7 @@ func TestRestartWhileArchiveIsAway(t *testing.T) {
 			}
 			back := e.own(cfg)
 			assertAudited(t, back, archived.ID, store.OutcomeRejected)
+			assertAudited(t, back, unrecorded.ID, store.OutcomeRejected)
 			stopController(t, back)
 			for _, id := range []string{archived.ID, unrecorded.ID} {
 				if got := eventsFor(t, cfg, id, audit.TransitionRejected); len(got) != 1 {

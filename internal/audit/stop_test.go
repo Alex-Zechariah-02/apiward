@@ -68,9 +68,10 @@ func TestStoppedCopyLeavesNoPart(t *testing.T) {
 			}
 			f := securitylog.File{Name: filepath.Base(path), Dir: live, Bytes: 3 << 20}
 			r := &archiver{log: &AuditLog{}, dir: archive, plain: plain}
+			root := opened(t, archive)
 			for looks := int64(0); ; looks += 5 {
 				r.ctx = ending(t, looks)
-				_, err := r.store(f, archive)
+				_, err := r.store(f, root)
 				if err == nil {
 					if looks < 50 {
 						t.Errorf("the copy looked at the stop only %d times", looks)

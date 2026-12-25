@@ -55,7 +55,7 @@ func TestArchiveKeepsDifferentFileOfSameName(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := &archiver{log: &AuditLog{}, dir: archive, plain: mode == "plain", ctx: t.Context()}
-			if _, err := r.store(securitylog.File{Name: name, Dir: live, Bytes: info.Size()}, r.dir); !errors.Is(err, errNameTaken) {
+			if _, err := r.store(securitylog.File{Name: name, Dir: live, Bytes: info.Size()}, opened(t, r.dir)); !errors.Is(err, errNameTaken) {
 				t.Fatalf("storing over a different archived file: %v, want %v", err, errNameTaken)
 			}
 			after, err := os.ReadFile(target)

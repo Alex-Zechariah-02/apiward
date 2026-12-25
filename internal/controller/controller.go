@@ -167,6 +167,11 @@ type Controller struct {
 
 	generations generationRing
 
+	// pending holds, for each transition with a record that this process still
+	// has to write or settle, a Mark of the log that every such record follows;
+	// guarded by mu.
+	pending map[string]time.Time
+
 	// permitStop and permitWG own the once-a-minute permit-use persistence
 	// worker started by Start and drained by shutdown.
 	permitStop chan struct{}
@@ -202,6 +207,7 @@ func Prepare(cfg Config, logger *slog.Logger) (*Controller, error) {
 	c := &Controller{
 		config:       cfg,
 		start:        rand.Text(),
+		pending:      map[string]time.Time{},
 		clock:        compile.NewClock(),
 		observations: monitor.New(cfg.Limits.Window, cfg.Limits.APIs),
 		sessions:     session.New(cfg.AdminIdleTimeout, cfg.AdminSessionLifetime, cfg.AdminSessions),

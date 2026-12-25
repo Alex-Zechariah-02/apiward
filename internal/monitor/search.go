@@ -40,9 +40,12 @@ func decodeRecord(line []byte) (audit.Event, bool) {
 }
 
 // Cursor is where a search stopped: lines before Offset in File are still to
-// be read, all of them when it is -1. A rotation renames the active file, so a
-// cursor to that one also holds the ID of its first record in First and the
-// file rotated before it in Prior. Archived is the folder of a rotated file.
+// be read, all of them when it is -1. First is the ID of the file's first
+// record, which proves the file after it has moved or a different one has taken
+// its place; it is empty for a rotated file that is still unread and shares its
+// name with no other. A rotation renames the active file, so a cursor to that
+// one also holds the file rotated before it in Prior. Archived is the folder of
+// a rotated file.
 // Gap says that the search has found files missing so far.
 type Cursor struct {
 	File     string `json:"f"`

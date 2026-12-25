@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"io"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -96,7 +97,7 @@ func (a *AuditLog) reconcile(incomplete int64, files ...securitylog.File) error 
 		a.repair = &auditEntry{event: a.stamp(tornRecord(filepath.Base(a.path), incomplete))}
 	}
 	if a.outcomeWindow <= 0 {
-		return a.flushStartup()
+		return a.flushStartup(internalBatch)
 	}
 	pending, unreadable, closed, err := unfinished(a.file, a.path, end, a.outcomeWindow, files...)
 	if err != nil {
@@ -116,20 +117,20 @@ func (a *AuditLog) reconcile(incomplete int64, files ...securitylog.File) error 
 		entry := &auditEntry{event: a.stamp(Event{Kind: "audit.reconciled", Counts: counts})}
 		a.startup = append(a.startup, entry)
 	}
-	return a.flushStartup()
+	return a.flushStartup(internalBatch)
 }
 
-func (a *AuditLog) flushStartup() error {
+func (a *AuditLog) flushStartup(scope batchScope) error {
 	if a.repair != nil {
 		// Alone: it skips the rotation, so what passes the size bound stays small.
-		if err := a.writeBatch(nil, internalBatch); err != nil {
+		if err := a.writeBatch(nil, scope); err != nil {
 			return err
 		}
 	}
 	for len(a.startup) > 0 {
 		count := min(len(a.startup), BatchSize)
 		batch := a.startup[:count]
-		if err := a.writeBatch(batch, internalBatch); err != nil {
+		if err := a.writeBatch(batch, scope); err != nil {
 			return err
 		}
 		clear(batch)
@@ -143,8 +144,24 @@ func (a *AuditLog) retryStartup() {
 	if a.repair == nil && len(a.startup) == 0 {
 		return
 	}
-	if err := a.flushStartup(); err != nil {
+	if err := a.flushStartup(internalBatch); err != nil {
 		return
 	}
 	a.moveHealth(healthFull, healthWriting)
+}
+
+// chainBytes is more than one chain record takes.
+const chainBytes = 512
+
+// fitsOwed reports whether receipt and all the startup records owed before it
+// fit in a full log's file. Some of them alone would hide the others.
+func (a *AuditLog) fitsOwed(receipt *auditEntry) bool {
+	if len(a.startup) == 0 {
+		return true
+	}
+	mark := a.seq
+	size := len(a.encode(nil, a.lost.Load(), append(slices.Clone(a.startup), receipt)))
+	a.seq = mark
+	batches := len(a.startup)/BatchSize + 3 // the torn line's, a part of a batch and the receipt's
+	return a.size+int64(size+batches*chainBytes) <= receiptBound(a.maxBytes)
 }

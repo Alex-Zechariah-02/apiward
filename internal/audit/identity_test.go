@@ -89,7 +89,7 @@ func TestAwayArchiveTakesNoFile(t *testing.T) {
 			if state, _ := a.Archive(); state.Usable {
 				t.Error("the archive counts as usable")
 			}
-			if err := a.Snapshot(func(found Snapshot) error {
+			if err := a.Snapshot(t.Context(), func(found Snapshot) error {
 				if found.Unlisted == nil {
 					t.Error("a snapshot does not say that the archive is away")
 				}

@@ -21,7 +21,7 @@ import (
 // written at the end of the active file is skipped. The search stops with
 // ctx's error when ctx ends, such as when the client that asked has gone.
 func SearchLog(ctx context.Context, log *audit.AuditLog, start *Cursor, query Query, limit int, scan int64) (Result, error) {
-	w := &walk{snapshot: log.Snapshot, open: audit.OpenLog}
+	w := &walk{open: audit.OpenLog, snapshot: func(read func(audit.Snapshot) error) error { return log.Snapshot(ctx, read) }}
 	result, err := w.search(ctx, start, query, limit, scan)
 	if err != nil || result.Next == nil {
 		return result, err

@@ -106,6 +106,10 @@ func (r *archiver) measureArchive() error {
 	for _, f := range files {
 		stored += f.Bytes
 	}
+	// The disk can go during the listing, which then counts another folder.
+	if err := r.own.Check(); err != nil {
+		return err
+	}
 	r.stored.Store(stored)
 	return nil
 }

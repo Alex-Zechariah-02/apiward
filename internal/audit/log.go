@@ -4,6 +4,7 @@
 package audit
 
 import (
+	"context"
 	"crypto/sha256"
 	"log/slog"
 	"os"
@@ -41,9 +42,10 @@ type AuditLog struct {
 	maxBytes int64
 	maxFiles int
 	opener   func(string, int, os.FileMode) (*os.File, error)
-	lister   lister   // lists a Snapshot's files; never changes
-	file     *os.File // used only by the writer, which closes it as it ends
-	size     int64    // logical size of the active file; used only by the writer
+	// lister lists a Snapshot's files; never changes.
+	lister func(ctx context.Context, active, archive string) (Listing, error)
+	file   *os.File // used only by the writer, which closes it as it ends
+	size   int64    // logical size of the active file; used only by the writer
 	// prefill zero-fills the active file ahead of the writer up to filled,
 	// its physical size (see fill.go); used only by the writer.
 	prefill bool
@@ -84,6 +86,7 @@ type AuditLog struct {
 	// until then the next batch starts with the line's terminator and it.
 	repair  *auditEntry
 	evictCh chan *auditEntry
+	late    lateEntries
 	// moved tells the writer a rotated file left the active folder.
 	moved  chan struct{}
 	health atomic.Int32 // logHealth: writing, full, down, noSpace, or terminal failed
@@ -104,8 +107,8 @@ type AuditLog struct {
 	// only by the writer.
 	fresh    bool
 	replaced time.Time
-	// lastName is the time in the last rotated name, which only rises;
-	// written only by the writer, under turn.
+	// lastName is the time in the last rotated name, or of the start before
+	// the first one. It only rises; written only by the writer, under turn.
 	lastName time.Time
 	// reservePath is the general reserve file ("" for none); evictReservePath
 	// is the eviction reserve file used only by commitEviction under noSpace.

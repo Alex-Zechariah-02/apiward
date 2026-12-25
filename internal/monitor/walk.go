@@ -27,9 +27,10 @@ type walk struct {
 	snapshot func(read func(audit.Snapshot) error) error
 	open     func(path string) (audit.LogReader, error)
 	log      audit.Snapshot
-	files    []securitylog.File // newest first, the active one included
-	at       int                // the file that the scan reads
-	file     audit.LogReader    // that file while it is open
+	files    []securitylog.File  // newest first, the active one included
+	ids      map[string]identity // by path, of the files that share a name
+	at       int                 // the file that the scan reads
+	file     audit.LogReader     // that file while it is open
 }
 
 // entries lists the files of s newest first, the active one first when it is
@@ -64,17 +65,20 @@ func (w *walk) search(ctx context.Context, start *Cursor, query Query, limit int
 	if w.log.Active == nil {
 		result.miss(filepath.Base(w.log.Path))
 	}
+	spent := w.log.Compared + w.identify()*headBytes
 	offset := int64(-1) // -1 reads a file from its end
 	if start != nil {
 		offset, result.Gap = start.Offset, start.Gap
-		w.at, err = locate(w.log, w.files, *start, func(f securitylog.File) (audit.LogReader, error) { return w.acquire(f, &result) })
+		w.at, err = locate(w.log, w.files, *start, w.opener(&result))
 		if err != nil {
 			return result, err
 		}
-		if start.File == filepath.Base(w.log.Path) && !w.active(w.files[w.at]) {
-			scan -= headBytes // locate read the head of a rotated file
+		if !start.unproven() && !w.active(w.files[w.at]) {
+			spent += headBytes // locate read the head of a rotated file
 		}
 	}
+	// At least one window stays, so that every page gets on.
+	scan = max(scan-spent, min(scan, securityLogWindow))
 	return result, w.scan(ctx, offset, query, limit, scan, &result)
 }
 
@@ -84,7 +88,7 @@ func (w *walk) scan(ctx context.Context, offset int64, query Query, limit int, b
 		if w.at > first && ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if budget <= 0 || w.at-first == maxFiles {
+		if w.at > first && (budget <= 0 || w.at-first == maxFiles) {
 			return w.stop(offset, result)
 		}
 		found, err := w.enter(result)
@@ -143,20 +147,20 @@ func (w *walk) leave() error {
 // opened again there, where no deletion runs. When the log has neither, the
 // error is fs.ErrNotExist.
 func (w *walk) acquire(f securitylog.File, result *Result) (audit.LogReader, error) {
-	file, err := w.open(f.Path())
+	file, err := w.openFile(f, f.Path())
 	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrPermission) {
 		return file, err
 	}
 	listing := w.again(result, func(s audit.Snapshot) error {
-		err = fs.ErrNotExist
-		for _, moved := range s.Files {
-			if moved.Path() == f.Path() || moved.Plain() == f.Plain() && !slices.ContainsFunc(w.files, func(r securitylog.File) bool { return r.Path() == moved.Path() }) {
-				file, err = w.open(moved.Path())
-				break
-			}
+		var at int
+		if at, err = w.find(s.Files, f); err == nil && at < 0 {
+			err = fs.ErrNotExist
+		}
+		if err == nil {
+			file, err = w.open(s.Files[at].Path())
 		}
 		if errors.Is(err, fs.ErrNotExist) {
-			result.lose(s, f)
+			w.lose(s, f, result)
 		}
 		return nil
 	})
@@ -164,6 +168,11 @@ func (w *walk) acquire(f securitylog.File, result *Result) (audit.LogReader, err
 		return nil, errors.Join(listing, closeOpen(file))
 	}
 	return file, err
+}
+
+// opener is acquire for result.
+func (w *walk) opener(result *Result) opener {
+	return func(f securitylog.File) (audit.LogReader, error) { return w.acquire(f, result) }
 }
 
 func closeOpen(file audit.LogReader) error {
@@ -184,18 +193,30 @@ func (w *walk) again(result *Result, read func(audit.Snapshot) error) error {
 	})
 }
 
-// stop sets the cursor to offset in the file at w.at, which stays unread when
-// the scan has not reached it. The active file is open and gives its identity
-// now, as it can be listed before its first record.
+// stop sets the cursor to offset in the file at w.at, or, when offset is -1, to
+// the first file from there on that the log still has: the scan has not reached
+// it. A file read in part is open and gives its identity now, as the active one
+// can be listed before its first record.
 func (w *walk) stop(offset int64, result *Result) error {
-	f := w.files[w.at]
-	next := result.cursor(f, offset)
-	if w.active(f) {
-		head, err := readHead(w.file)
-		if err != nil {
+	if offset < 0 {
+		for ; w.at < len(w.files); w.at++ {
+			next, err := result.unread(w.files, w.at, w.opener(result))
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			result.Next = next
 			return err
 		}
-		next.First = head.ID
+		return nil
+	}
+	f := w.files[w.at]
+	head, err := readHead(w.file)
+	if err != nil {
+		return err
+	}
+	next := result.cursor(f, offset)
+	next.First = head.ID
+	if w.active(f) {
 		if n := len(w.log.Files); n > 0 {
 			next.Prior = w.log.Files[n-1].Plain()
 		} else if _, ok := securitylog.Parse(head.previous(), w.log.Path); ok {

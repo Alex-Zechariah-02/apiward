@@ -3,6 +3,7 @@
 package audit
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ func TestSnapshotListingStraddlesArchive(t *testing.T) {
 	live := filepath.Dir(path)
 	moved := make(chan error, 1)
 	first := true
-	a.lister = func(active, dir string) (Listing, error) {
+	list := func(active, dir string) (Listing, error) {
 		if !first {
 			return ListFiles(active, dir)
 		}
@@ -41,7 +42,8 @@ func TestSnapshotListingStraddlesArchive(t *testing.T) {
 		}
 		return Listing{Files: append(before, after...)}, err
 	}
-	err := a.Snapshot(func(s Snapshot) error {
+	a.lister = func(_ context.Context, active, dir string) (Listing, error) { return list(active, dir) }
+	err := a.Snapshot(t.Context(), func(s Snapshot) error {
 		if len(s.Files) != 0 {
 			t.Errorf("snapshot lists %v, the archived copy of its own active file", s.Files)
 		}

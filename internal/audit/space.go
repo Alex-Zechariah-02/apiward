@@ -55,6 +55,18 @@ func (a *AuditLog) commitEviction(ctx context.Context, e Event, answers uint64) 
 	if e.Kind != KindEvicted {
 		return errAuditFailed
 	}
+	return a.submit(ctx, &auditEntry{event: a.stamp(e), done: make(chan error, 1), answers: answers})
+}
+
+// commitReceipt writes and syncs the record of an archived file, also while the
+// log folder is full: its original leaves the folder only after the record.
+func (a *AuditLog) commitReceipt(ctx context.Context, e Event) error {
+	return a.submit(ctx, &auditEntry{event: a.stamp(e), done: make(chan error, 1)})
+}
+
+// submit hands a record of the archiver to the writer, past the queue of the
+// requests, and waits until it is synced.
+func (a *AuditLog) submit(ctx context.Context, entry *auditEntry) error {
 	if a.currentHealth() == healthFailed {
 		return errAuditFailed
 	}
@@ -64,7 +76,6 @@ func (a *AuditLog) commitEviction(ctx context.Context, e Event, answers uint64) 
 	if closing {
 		return errAuditFailed
 	}
-	entry := &auditEntry{event: a.stamp(e), done: make(chan error, 1), answers: answers}
 	// Close closes only the queue, so this send needs no lock, and it can wait
 	// for as long as the writer is held.
 	select {
@@ -82,6 +93,26 @@ func (a *AuditLog) commitEviction(ctx context.Context, e Event, answers uint64) 
 		// The writer took the record; its answer decides whether the file may go.
 		return <-entry.done
 	}
+}
+
+// writeMaintenance writes a record that submit handed over.
+func (a *AuditLog) writeMaintenance(entry *auditEntry) error {
+	if entry.event.Kind == KindEvicted {
+		return a.writeEviction(entry)
+	}
+	batch := []*auditEntry{entry}
+	if a.currentHealth() == healthFull && !a.leaveFull() {
+		// The next start looks back from the last record, so a receipt before the
+		// startup records still owed would hide the admissions they are about.
+		if !a.fitsOwed(entry) {
+			return errStorageFull
+		}
+		if err := a.flushStartup(receiptBatch); err != nil {
+			return err
+		}
+		return a.writeBatch(batch, receiptBatch)
+	}
+	return a.write(batch, receiptBatch)
 }
 
 // Only the archiver's eviction record may spend the eviction reserve.
@@ -113,7 +144,7 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 		return errAuditFailed
 	}
 	if a.repair != nil {
-		if err := a.flushStartup(); err != nil {
+		if err := a.flushStartup(internalBatch); err != nil {
 			return err
 		}
 	}
