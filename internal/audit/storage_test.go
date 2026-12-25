@@ -44,7 +44,7 @@ func TestQueuedSpaceFailuresEachSelectOneFile(t *testing.T) {
 	log := &AuditLog{}
 	log.health.Store(int32(healthNoSpace))
 	log.spaceFails.Store(3)
-	r := &archiver{live: dir, log: log, ctx: t.Context()}
+	r := &archiver{live: dir, log: log, own: archiveOf(log.path, ""), ctx: t.Context()}
 	files := []securitylog.File{{Dir: dir, Name: "oldest"}, {Dir: dir, Name: "older"}, {Dir: dir, Name: "newer"}, {Dir: dir, Name: "newest"}}
 	for i := range 3 {
 		seen := uint64(i)

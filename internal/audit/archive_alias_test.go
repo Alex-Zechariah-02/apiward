@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func TestArchiveAliasKeepsRotatedFile(t *testing.T) {
@@ -45,14 +47,14 @@ func TestSameFolderUnknownIdentity(t *testing.T) {
 	t.Run("spelled", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		same, err := sameFolder(dir, dir+string(filepath.Separator))
+		same, err := securitylog.SameFolder(dir, dir+string(filepath.Separator))
 		if err != nil || !same {
-			t.Fatalf("sameFolder(%q, %q) = %v, %v; want true, nil", dir, dir+string(filepath.Separator), same, err)
+			t.Fatalf("securitylog.SameFolder(%q, %q) = %v, %v; want true, nil", dir, dir+string(filepath.Separator), same, err)
 		}
 	})
 	t.Run("unknown", func(t *testing.T) {
 		t.Parallel()
-		if _, err := sameFolder(t.TempDir(), p); err == nil {
+		if _, err := securitylog.SameFolder(t.TempDir(), p); err == nil {
 			t.Fatal("a missing folder reported no error")
 		}
 	})

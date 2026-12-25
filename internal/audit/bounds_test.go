@@ -82,7 +82,7 @@ func TestLiveBoundCountsActiveFile(t *testing.T) {
 	// The rotated files alone fill the bound of two files exactly.
 	size := a.snapshot().active
 	a.maxBytes, a.maxFiles = size, 2
-	r := &archiver{live: dir, log: a, ctx: t.Context()}
+	r := &archiver{live: dir, log: a, own: archiveOf(a.path, ""), ctx: t.Context()}
 	files := []securitylog.File{{Name: "a", Dir: dir, Bytes: size}, {Name: "b", Dir: dir, Bytes: size}}
 	if got := r.overLive(files, 0, 0); got != securitylog.Take(0, 0) {
 		t.Fatalf("three files of %d bytes, one active, under a bound of two: picked %+v, want %+v", size, got, securitylog.Take(0, 0))

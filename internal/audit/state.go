@@ -5,7 +5,6 @@ package audit
 
 import (
 	"log/slog"
-	"os"
 	"sync/atomic"
 	"time"
 
@@ -86,7 +85,7 @@ func (r *archiver) measure() {
 	if r.dir == "" {
 		return
 	}
-	same, err := sameFolder(r.dir, r.live)
+	same, err := securitylog.SameFolder(r.dir, r.live)
 	if err != nil || same {
 		return
 	}
@@ -148,29 +147,4 @@ func (r *archiver) keepReserve() {
 		held += item.size
 	}
 	r.held.Store(held)
-}
-
-// sameFolder reports whether a and b name one folder, also through a link, a junction or another spelling. An identity it cannot read is an error, never a different folder: the archiver would copy a file onto itself and delete the copy.
-func sameFolder(a, b string) (bool, error) {
-	// Links resolve first: a path such as live/link/.. names the link target's parent, not live.
-	a, err := resolveFolder(a)
-	if err != nil {
-		return false, err
-	}
-	b, err = resolveFolder(b)
-	if err != nil {
-		return false, err
-	}
-	if a == b {
-		return true, nil
-	}
-	ia, err := os.Stat(a)
-	if err != nil {
-		return false, err
-	}
-	ib, err := os.Stat(b)
-	if err != nil {
-		return false, err
-	}
-	return os.SameFile(ia, ib), nil
 }

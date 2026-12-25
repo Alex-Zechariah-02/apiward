@@ -36,12 +36,6 @@ func checkDatabaseFile(ctx context.Context, path string, full bool) (err error) 
 	return store.Verify(ctx, db)
 }
 
-func sameFile(a, b string) bool {
-	first, err1 := os.Stat(a)
-	second, err2 := os.Stat(b)
-	return err1 == nil && err2 == nil && os.SameFile(first, second)
-}
-
 // fileDigest reads a regular file through one handle and returns its
 // SHA-256, size and identity, which samePath checks again later.
 func fileDigest(path string) (digest string, size int64, info os.FileInfo, err error) {

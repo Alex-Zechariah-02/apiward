@@ -39,11 +39,11 @@ const defaultReservePause = time.Minute
 // left for the next pass.
 const recordWait = 30 * time.Second
 
-// placeLive labels the active folder in audit records.
-const placeLive = "live"
-
-// placeArchive labels the archive folder in audit records.
-const placeArchive = "archive"
+// The labels of the active and the archive folder in audit records.
+const (
+	placeLive    = "live"
+	placeArchive = "archive"
+)
 
 type archiver struct {
 	log            *AuditLog
@@ -78,15 +78,16 @@ type archiver struct {
 	released      atomic.Pointer[time.Time]
 	evictReleased atomic.Pointer[time.Time]
 	pause         time.Duration
-	// id is the identity of the archive folder in this run, nil until the log
-	// has one (identity.go); only the archiver stores it.
-	id atomic.Pointer[string]
+	// own tells whether dir is the log's archive, and away whether the last
+	// failure noted was that it is not; both are the archiver's.
+	own  *securitylog.Archive
+	away bool
 }
 
 func newArchiver(log *AuditLog, s Storage) *archiver {
 	ctx, cancel := context.WithCancel(context.Background())
 	general, evict := securitylog.SplitReserve(s.Reserve)
-	r := &archiver{log: log, live: filepath.Dir(log.path), dir: s.Archive, budget: s.ArchiveBytes, plain: s.Plain,
+	r := &archiver{log: log, own: archiveOf(log.path, s.Archive), live: filepath.Dir(log.path), dir: s.Archive, budget: s.ArchiveBytes, plain: s.Plain,
 		minFree: float64(s.MinFree) / 100, reserve: s.Reserve, generalReserve: general, evictReserve: evict, pause: defaultReservePause, wake: make(chan struct{}, 1), stop: make(chan struct{}),
 		done: make(chan struct{}), ctx: ctx, cancel: cancel}
 	r.usable.Store(true)
@@ -179,7 +180,7 @@ func (r *archiver) archive(f securitylog.File) error {
 	var err error
 	where := placeLive
 	if r.usable.Load() {
-		if err := r.check(); err != nil {
+		if err := r.own.Check(); err != nil {
 			r.note(err)
 			return err
 		}
@@ -188,7 +189,7 @@ func (r *archiver) archive(f securitylog.File) error {
 			r.note(err)
 			return err
 		}
-		same, err := sameFolder(dir, r.live)
+		same, err := securitylog.SameFolder(dir, r.live)
 		if err != nil {
 			r.note(err)
 			return err
@@ -197,7 +198,7 @@ func (r *archiver) archive(f securitylog.File) error {
 			e, err = r.store(f, dir)
 			if err == nil {
 				// The disk can go during the copy, which is then not in the archive.
-				err = r.check()
+				err = r.own.Check()
 			}
 			switch {
 			case r.ctx.Err() != nil && err != nil:
@@ -260,11 +261,10 @@ func (r *archiver) room(occupied int64) int64 {
 	return max(0, r.budget-r.stored.Load()) + occupied
 }
 
-// probe checks that the archive folder is the log's own (claim), can be listed
-// and takes a synced write: files that cannot be listed escape the archive budget
-// and eviction.
+// probe checks that the archive folder is the log's own, can be listed
+// and takes a synced write: unlisted files escape the archive budget and eviction.
 func (r *archiver) probe() error {
-	if err := r.claim(); err != nil {
+	if err := r.own.Claim(); err != nil {
 		return err
 	}
 	if err := r.measureArchive(); err != nil {
@@ -282,13 +282,17 @@ func (r *archiver) probe() error {
 	return errors.Join(err, file.Close(), os.Remove(file.Name()))
 }
 
-// note publishes the archive's health, nil err meaning usable, and logs
-// each change once with its cause.
+// note publishes the archive's health, nil err meaning usable, and logs each
+// change once with its cause. An archive that turns out to be away after
+// another failure is a change too: only that cause says what the operator does.
 func (r *archiver) note(err error) {
 	usable := err == nil
 	wasUsable := r.usable.Swap(usable)
+	away := errors.Is(err, securitylog.ErrAway)
+	changed := away != r.away
+	r.away = away
 	switch {
-	case !usable && wasUsable:
+	case !usable && (wasUsable || changed):
 		slog.Error("security log archive folder unavailable; rotated files are compressed in the log folder until it works", "archive", r.dir, "error", err)
 	case usable && !wasUsable:
 		slog.Info("security log archive folder available again", "archive", r.dir)

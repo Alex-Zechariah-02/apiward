@@ -59,16 +59,17 @@ func (a *AuditLog) commitEviction(ctx context.Context, e Event, answers uint64) 
 		return errAuditFailed
 	}
 	a.mu.RLock()
-	if a.closing {
-		a.mu.RUnlock()
+	closing := a.closing
+	a.mu.RUnlock()
+	if closing {
 		return errAuditFailed
 	}
 	entry := &auditEntry{event: a.stamp(e), done: make(chan error, 1), answers: answers}
+	// Close closes only the queue, so this send needs no lock, and it can wait
+	// for as long as the writer is held.
 	select {
 	case a.evictCh <- entry:
-		a.mu.RUnlock()
 	case <-ctx.Done():
-		a.mu.RUnlock()
 		return ctx.Err()
 	}
 	select {

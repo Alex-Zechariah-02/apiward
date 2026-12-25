@@ -125,7 +125,7 @@ func (r *archiver) underPressure(files []securitylog.File, seen uint64) security
 		{r.dir, archiveDisk, archiveErr, false},
 	} {
 		state := r.log.currentHealth()
-		same, err := sameFolder(root.dir, r.live)
+		same, err := securitylog.SameFolder(root.dir, r.live)
 		full := err == nil && same && (state == healthNoSpace || state == healthDown) && fails > answered
 		if root.err != nil || !full && !root.space.Below(r.minFree, floor) {
 			continue
@@ -163,6 +163,11 @@ func (r *archiver) evict(picked securitylog.Eviction) error {
 	}
 	where := placeLive
 	if f.Archived {
+		// The disk can go after the listing. Checked before the record, which
+		// must not announce a deletion that does not follow.
+		if err := r.own.Check(); err != nil {
+			return err
+		}
 		where = placeArchive
 	}
 	e.Kind, e.File, e.Bytes, e.Digest, e.Reason, e.Target, e.Archived = KindEvicted, f.Plain(), f.Bytes, digest, picked.Reason, where, 0

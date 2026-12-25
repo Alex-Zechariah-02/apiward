@@ -67,9 +67,12 @@ func RotatedFiles(active, archive string) ([]securitylog.File, error) {
 
 // Listing is the rotated files of a log and, in Unlisted, the error that kept
 // the configured archive folder from being listed (its files are then
-// missing). A folder that does not exist counts: its disk may be away.
+// missing). A folder that does not exist counts: its disk may be away. Hidden
+// holds each file left out because it, or the listed file of its plain name in
+// the same folder, cannot be read, so the two may differ.
 type Listing struct {
 	Files    []securitylog.File
+	Hidden   []securitylog.File
 	Unlisted error
 }
 
@@ -101,6 +104,7 @@ func ListFiles(active, archive string) (Listing, error) {
 			cmp.Compare(boolRank(a.Dir != live), boolRank(b.Dir != live)))
 	})
 	listed := make([]securitylog.File, 0, len(files))
+	var hidden []securitylog.File
 	for _, f := range files {
 		plain := f.Plain()
 		drop := false
@@ -110,6 +114,9 @@ func ListFiles(active, archive string) (Listing, error) {
 			// unfinished copy of the other.
 			if same || err != nil && listed[i].Dir == f.Dir {
 				drop = true
+				if err != nil {
+					hidden = append(hidden, f)
+				}
 				break
 			}
 		}
@@ -117,7 +124,7 @@ func ListFiles(active, archive string) (Listing, error) {
 			listed = append(listed, f)
 		}
 	}
-	return Listing{Files: listed, Unlisted: unlisted}, nil
+	return Listing{Files: listed, Hidden: hidden, Unlisted: unlisted}, nil
 }
 
 // sameContent reports whether two files of one plain name hold the same
@@ -145,10 +152,13 @@ func startFiles(active, archive string) (files, history []securitylog.File, err 
 	if archive == "" {
 		found, err = ListFiles(active, "")
 	} else {
-		found, err = listOwn(active, archive, ListFiles, func() error { return checkLinked(active, archive) })
+		found, err = listOwn(active, archiveOf(active, archive), ListFiles)
 	}
 	if err != nil {
 		return nil, nil, err
+	}
+	for _, f := range found.Hidden {
+		slog.Warn("two security log files share one name in one folder and one of them cannot be read: searches leave this one out", "file", f.Path())
 	}
 	history = found.Files
 	// ENOTDIR (a file in the path) is an error although Windows also reports it as ErrNotExist.

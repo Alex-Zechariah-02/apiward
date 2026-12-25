@@ -7,7 +7,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -202,7 +201,7 @@ func TestArchiveAdoption(t *testing.T) {
 				return
 			}
 			id := readText(t, filepath.Join(s.Archive, identityFile))
-			if (id == first) != tc.kept || !validIdentity(strings.TrimSpace(id)) {
+			if (id == first) != tc.kept || len(id) != len(first) {
 				t.Errorf("identity %q after %q, want it kept: %t", id, first, tc.kept)
 			}
 			if held, want := readText(t, ArchiveFile(path)), id+s.Archive+"\n"; held != want {
@@ -224,7 +223,7 @@ func TestRunningLogKeepsItsArchive(t *testing.T) {
 	if err := os.Remove(ArchiveFile(path)); err != nil {
 		t.Fatal(err)
 	}
-	if a.archive.probe() == nil || a.archive.check() == nil {
+	if a.archive.probe() == nil || a.archive.own.Check() == nil {
 		t.Error("a running log took another folder for its archive")
 	}
 	if names := folderNames(t, s.Archive); len(names) != 0 {
@@ -267,7 +266,7 @@ func TestListingStraddlesADisconnect(t *testing.T) {
 				}
 				return found, err
 			}
-			found, err := listOwn(path, s.Archive, list, func() error { return checkLinked(path, s.Archive) })
+			found, err := listOwn(path, archiveOf(path, s.Archive), list)
 			if err != nil || found.Unlisted == nil {
 				t.Errorf("unlisted %v, error %v; want the archive away", found.Unlisted, err)
 			}

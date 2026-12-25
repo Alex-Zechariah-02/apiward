@@ -35,7 +35,7 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 	if backup == "" {
 		return 1, errors.New("--backup is required")
 	}
-	if sameFile(backup, live) {
+	if filecheck.SameFile(backup, live) {
 		return 1, errors.New("the backup cannot be the live database")
 	}
 	manifest, checked, err := checkBackup(o.ctx, backup)

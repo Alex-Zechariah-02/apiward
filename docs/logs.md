@@ -6,6 +6,7 @@ What the gateway records, when a record is waited for, and how to read the log. 
 
 - The active file is `gateway.audit_log`; a rotated file is named by the UTC time it was rotated, to the millisecond (`audit-2026-11-19T08-22-33.123.log` for `audit.log`), so names sort by age and never repeat.
 - Rotated files are compressed to `<name>.gz` in the archive folder (`gateway.audit_archive`), in 1 MiB gzip members; `gzip -dc` reads one, and its gzip header comment holds the first and last record times and the SHA-256 of the uncompressed content.
+- When one folder holds a rotated file both plain and compressed and one of the two cannot be read, only the plain one is listed and searched, and `files_missing` does not name the other. The gateway logs a warning with its path at each start.
 - Each line is one JSON record with `schema`, `event_id`, `time`, `seq` and `kind`, plus the fields of its kind.
 - `seq` numbers one run's records in file order, rising by one; records refused for lack of room leave no gap and are counted in `audit.loss`.
 - A record never exceeds 64 KiB: one that would is replaced by `audit.unwritable` with its request ID, decision and status, `target` its kind and `reason` `too_large`.

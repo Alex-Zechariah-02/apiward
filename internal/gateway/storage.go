@@ -1,5 +1,5 @@
 // The security log's storage settings: the archive folder and its bound,
-// compression, the free-space threshold and the reserve file , each with its default and range.
+// compression, the free-space threshold and the reserve file, each with its default and range.
 
 package gateway
 
@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 )
 
 // Defaults and ranges of the storage settings. 10 GiB holds about a day and
@@ -36,8 +37,12 @@ func auditStorage(g gatewaySettings) (audit.Storage, error) {
 		if !filepath.IsAbs(*g.AuditArchive) {
 			return audit.Storage{}, refuseCause("gateway.audit_archive", errRelativePath, errors.New("gateway.audit_archive must be an absolute path"))
 		}
-		if filepath.Clean(*g.AuditArchive) == filepath.Clean(audit.ArchiveFile(g.AuditLog)) {
-			return audit.Storage{}, refuseCause("gateway.audit_archive", errAuditName, fmt.Errorf("gateway.audit_archive must not be %s: the gateway keeps a file of that name beside the security log", audit.ArchiveFile(g.AuditLog)))
+		note, err := filepath.Abs(audit.ArchiveFile(g.AuditLog))
+		if err != nil {
+			return audit.Storage{}, err
+		}
+		if filecheck.Within(*g.AuditArchive, note) {
+			return audit.Storage{}, refuseCause("gateway.audit_archive", errAuditName, fmt.Errorf("gateway.audit_archive must not be %s or a folder below it: the gateway keeps a file of that name beside the security log", audit.ArchiveFile(g.AuditLog)))
 		}
 		s.Archive = *g.AuditArchive
 	}

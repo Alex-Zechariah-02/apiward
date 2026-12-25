@@ -144,6 +144,11 @@ func TestNativeConfigRefusals(t *testing.T) {
 			section["audit_log"] = filepath.Join(dir, "audit.log")
 			section["audit_archive"] = filepath.Join(dir, "audit.log.archive")
 		})), cause: errAuditName, setting: "gateway.audit_archive"},
+		{name: "archive below the file of its identity", document: string(configDocument(t, dir, func(s map[string]any) {
+			section := gatewaytest.Section(s, "gateway")
+			section["audit_log"] = filepath.Join(dir, "audit.log")
+			section["audit_archive"] = filepath.Join(dir, "audit.log.archive", "2026")
+		})), cause: errAuditName, setting: "gateway.audit_archive"},
 	}...)
 	// Without a key file the configuration serves only with the explicit
 	// opt-out; operator commands, which create the key, still read it.

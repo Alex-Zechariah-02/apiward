@@ -26,7 +26,7 @@ func (r *archiver) hidden(files []securitylog.File) bool {
 	if r == nil || r.dir == "" || slices.ContainsFunc(files, func(f securitylog.File) bool { return f.Archived }) {
 		return false
 	}
-	same, err := sameFolder(r.dir, r.live)
+	same, err := securitylog.SameFolder(r.dir, r.live)
 	return err != nil || !same
 }
 

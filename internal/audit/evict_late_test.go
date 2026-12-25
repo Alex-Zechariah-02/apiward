@@ -31,7 +31,7 @@ func TestRecoveryStopsALateEviction(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.spaceFails.Store(1)
-	r := &archiver{live: dir, log: a, ctx: t.Context()}
+	r := &archiver{live: dir, log: a, own: archiveOf(a.path, ""), ctx: t.Context()}
 	picked := securitylog.Eviction{File: securitylog.File{Name: filepath.Base(name), Dir: dir, Bytes: 3}, Reason: evictPressure, Seen: 1}
 	a.spaceSettled.Store(1) // the recovery between the pick and its record
 	if err := r.evict(picked); err == nil {

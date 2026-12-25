@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"runtime"
-	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 )
@@ -20,10 +18,7 @@ func pathsAlias(a, b string) (bool, error) {
 	if b, err = filepath.Abs(b); err != nil {
 		return false, err
 	}
-	if runtime.GOOS == "windows" && strings.EqualFold(a, b) || a == b {
-		return true, nil
-	}
-	return sameFile(a, b), nil
+	return filecheck.SamePath(a, b), nil
 }
 
 // CheckPaths refuses a deployment whose files (the configuration at

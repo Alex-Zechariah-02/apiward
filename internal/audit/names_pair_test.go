@@ -4,9 +4,12 @@
 package audit
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +36,34 @@ func TestListingShowsBothFilesOfOneName(t *testing.T) {
 				t.Errorf("listed %v (%v), want %d", files, err, tc.want)
 			}
 		})
+	}
+}
+
+// A packed file that cannot be read may differ from the plain one of its name:
+// the listing keeps the plain one, and a start logs the file it leaves out.
+func TestListingNamesTheFileItHides(t *testing.T) {
+	// Serial: temporarily owns the process-wide default logger.
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	path := filepath.Join(t.TempDir(), "audit.log")
+	at := time.Now().UTC()
+	plain := securitylog.RotatedName(path, at)
+	seedEvents(t, plain, Event{Kind: RequestForwarded, RequestID: "a", Time: at})
+	damaged := plain + securitylog.PackedSuffix
+	if err := os.WriteFile(damaged, []byte("damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	found, err := ListFiles(path, "")
+	if err != nil || len(found.Files) != 1 || found.Files[0].Path() != plain {
+		t.Errorf("listed %v (%v), want %s alone", found.Files, err, plain)
+	}
+	if len(found.Hidden) != 1 || found.Hidden[0].Path() != damaged {
+		t.Errorf("left out %v, want %s", found.Hidden, damaged)
+	}
+	if _, _, err := startFiles(path, ""); err != nil || !strings.Contains(output.String(), filepath.Base(damaged)) {
+		t.Errorf("a start logged %q (%v), want a line that names %s", output.String(), err, damaged)
 	}
 }
 
