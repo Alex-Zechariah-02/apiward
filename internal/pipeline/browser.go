@@ -100,7 +100,12 @@ func (a *apiWriter) apply() {
 				delete(h, name)
 			}
 		}
-		for name, values := range a.cors.Response(a.origin) {
+		allowed := a.cors.Response(a.origin)
+		if allowed == nil {
+			// A cache must not give this answer to an allowed origin.
+			h.Add("Vary", "Origin")
+		}
+		for name, values := range allowed {
 			if name == "Vary" {
 				for _, v := range values {
 					h.Add(name, v)

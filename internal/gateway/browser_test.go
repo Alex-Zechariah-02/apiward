@@ -124,6 +124,14 @@ func TestCORS(t *testing.T) {
 		h.Get("Referrer-Policy") != "same-origin" || h.Get("Strict-Transport-Security") != "" {
 		t.Fatalf("actual response %d %v", resp.StatusCode, h)
 	}
+	// An answer without the headers still depends on the origin: a cache must
+	// not give it to an allowed one.
+	for _, other := range [][]string{nil, {"Origin", "https://evil.example"}} {
+		resp, _ := e.Exchange(http.MethodGet, "/a/x", "", "", other...)
+		if resp.Header.Get("Access-Control-Allow-Origin") != "" || !slices.Contains(resp.Header.Values("Vary"), "Origin") {
+			t.Errorf("request with %v answered %v", other, resp.Header)
+		}
+	}
 	// A refusal carries them too; another origin gets no CORS header.
 	refusal, _ := e.Exchange(http.MethodPost, "/a/item", "application/json", "[]", origin...)
 	if refusal.StatusCode != http.StatusBadRequest || refusal.Header.Get("Access-Control-Allow-Origin") != "https://shop.example" {
