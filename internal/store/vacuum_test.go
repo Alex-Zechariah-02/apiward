@@ -107,11 +107,11 @@ func TestMigrateConvertsAutoVacuum(t *testing.T) {
 	}
 }
 
-func TestPruneReturnsPages(t *testing.T) {
-	t.Parallel()
+// seedHistory makes a database at path with total published revisions of about
+// 4 KB, each with its audited transition, the last one confirmed.
+func seedHistory(t *testing.T, path string, total int, now time.Time) (*DB, []byte) {
+	t.Helper()
 	ctx := t.Context()
-	now := time.Now().UTC()
-	path := filepath.Join(t.TempDir(), "prune.db")
 	s, err := CreateStore(ctx, path, strings.Repeat("d", 32),
 		Enrolment{Name: "admin", Secret: strings.Repeat("e", 64), Permissions: PermAll, ExpiresAt: now.Add(time.Hour)},
 		TransitionRecord{ID: "install-1", Kind: "operator.install", Actor: "op", Target: "admin", Digest: "d"},
@@ -119,15 +119,13 @@ func TestPruneReturnsPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
-
+	t.Cleanup(func() { s.Close() })
 	doc := []byte(`{"pad":"` + strings.Repeat("x", 4000) + `"}`)
 	checksum := DocumentChecksum(doc)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const total = 2000
 	for i := 1; i <= total; i++ {
 		ts := now.Add(time.Duration(i) * time.Millisecond).UnixMilli()
 		if _, err := tx.ExecContext(ctx, `INSERT INTO revision (id, origin, document, checksum, actor, created_at) VALUES (?, 'publish', ?, ?, 'admin', ?)`, i, doc, checksum, ts); err != nil {
@@ -149,6 +147,14 @@ func TestPruneReturnsPages(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
 		t.Fatal(err)
 	}
+	return s, doc
+}
+
+func TestPruneReturnsPages(t *testing.T) {
+	t.Parallel()
+	ctx, now := t.Context(), time.Now().UTC()
+	path := filepath.Join(t.TempDir(), "prune.db")
+	s, doc := seedHistory(t, path, 2000, now)
 	infoBefore, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -169,5 +175,58 @@ func TestPruneReturnsPages(t *testing.T) {
 	}
 	if infoAfter.Size() >= infoBefore.Size() {
 		t.Fatalf("database did not shrink after pruning: before=%d after=%d", infoBefore.Size(), infoAfter.Size())
+	}
+}
+
+// After a much lower limit each commit deletes a bounded part of the surplus,
+// oldest first, until the limit holds.
+func TestLowerLimitPrunesInParts(t *testing.T) {
+	t.Parallel()
+	const keep, surplus = 100, 2*maxPruned + 7
+	ctx, now := t.Context(), time.Now().UTC()
+	s, doc := seedHistory(t, filepath.Join(t.TempDir(), "limit.db"), keep+surplus, now)
+	for i, want := range []int{keep + surplus + 1 - maxPruned, keep + surplus + 2 - 2*maxPruned, keep, keep} {
+		at := now.Add(time.Duration(i+1) * time.Minute)
+		if _, err := s.CommitRevision(ctx,
+			TransitionRecord{ID: fmt.Sprintf("t-limit-%d", i), Kind: "policy.publish", Actor: "admin", Target: "t", Digest: "d"},
+			RevisionChange{Origin: "publish", Document: doc, Actor: "admin", Mode: ModeNormal, Keep: keep}, at); err != nil {
+			t.Fatal(err)
+		}
+		var held, newest, oldest int
+		if err := s.db.QueryRowContext(ctx, "SELECT count(*), max(id), min(id) FROM revision").Scan(&held, &newest, &oldest); err != nil {
+			t.Fatal(err)
+		}
+		if held != want || newest-oldest+1 != held {
+			t.Errorf("after commit %d: %d revisions from %d to %d, want the newest %d", i+1, held, oldest, newest, want)
+		}
+	}
+}
+
+// One change deletes at most maxPruned old control transitions.
+func TestPruneControlsInParts(t *testing.T) {
+	t.Parallel()
+	const keep, changes = 3, maxPruned + 13
+	ctx, now := t.Context(), time.Now().UTC()
+	s, _ := seedHistory(t, filepath.Join(t.TempDir(), "controls.db"), 1, now)
+	for i := range changes {
+		id := fmt.Sprintf("t-block-%d", i)
+		if err := s.CommitControl(ctx, TransitionRecord{ID: id, Kind: "account.block", Actor: "admin", Target: "t", Digest: "d"}, []byte("{}"), nil, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.MarkAudited(ctx, id, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, want := range []int{changes - maxPruned, keep, keep} {
+		if err := s.PruneControls(ctx, keep); err != nil {
+			t.Fatal(err)
+		}
+		var held int
+		if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM transition WHERE kind = 'account.block'").Scan(&held); err != nil {
+			t.Fatal(err)
+		}
+		if held != want {
+			t.Errorf("%d control transitions left, want %d", held, want)
+		}
 	}
 }

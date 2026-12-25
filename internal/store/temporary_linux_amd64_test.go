@@ -109,7 +109,7 @@ func pruneWithoutFolder(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	const last = 60
+	const last = 50 // one commit prunes no more
 	var revision int64
 	for i := 1; i <= last; i++ {
 		keep := last

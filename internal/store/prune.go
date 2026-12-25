@@ -79,19 +79,30 @@ func pruning() []pruneStep {
 	}
 }
 
+// maxPruned bounds the revisions, or the control transitions, that one change
+// deletes, oldest first. Each delete reads the tables that may name the row, so
+// the surplus after a much lower limit would outlast the time of a change. The
+// changes after it delete the rest.
+const maxPruned = 50
+
 // prune keeps the newest keep revisions and deletes what only older ones
-// need; keep 0 deletes nothing. It reports whether any row was deleted. A row
+// need, at most maxPruned revisions; keep 0 deletes nothing. It reports
+// whether any row was deleted. A row
 // in use (the schema's *_kept triggers name them) is never deleted, nor
 // anything it references.
 func prune(ctx context.Context, tx *sql.Tx, keep int) (bool, error) {
 	if keep <= 0 {
 		return false, nil
 	}
-	var oldest, created int64
-	err := tx.QueryRowContext(ctx, `SELECT id, created_at FROM revision ORDER BY id DESC LIMIT 1 OFFSET ?`, keep-1).Scan(&oldest, &created)
-	if errors.Is(err, sql.ErrNoRows) {
+	var held int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM revision`).Scan(&held); err != nil {
+		return false, fmt.Errorf("pruning history: %w", err)
+	}
+	if held < keep {
 		return false, nil
 	}
+	var oldest, created int64
+	err := tx.QueryRowContext(ctx, `SELECT id, created_at FROM revision ORDER BY id LIMIT 1 OFFSET ?`, min(held-keep, maxPruned)).Scan(&oldest, &created)
 	if err != nil {
 		return false, fmt.Errorf("pruning history: %w", err)
 	}
@@ -114,13 +125,15 @@ func prune(ctx context.Context, tx *sql.Tx, keep int) (bool, error) {
 	return deleted, nil
 }
 
-// spareControl uses the same commit order as history, even after a clock reset.
-const spareControl = `
+// spareControl selects the oldest removable control transitions before ?1, at
+// most ?2, in the commit order of the history, even after a clock reset.
+const spareControl = `SELECT id FROM transition WHERE
 	result_revision IS NULL AND result_candidate IS NULL AND rowid < ?1
-	AND ` + removableTransition
+	AND ` + removableTransition + ` ORDER BY rowid LIMIT ?2`
 
 // PruneControls keeps the newest keep control transitions with their
-// recorded answers and deletes older ones; keep 0 deletes nothing. A gateway
+// recorded answers and deletes older ones, at most maxPruned; keep 0 deletes
+// nothing. A gateway
 // changed only by control changes (blocks, keys, administrators) commits no
 // revision, so revision pruning alone would never bound them.
 func (s *DB) PruneControls(ctx context.Context, keep int) (err error) {
@@ -143,10 +156,10 @@ func (s *DB) PruneControls(ctx context.Context, keep int) (err error) {
 	}
 	deleted := false
 	for _, query := range []string{
-		`DELETE FROM control_result WHERE transition IN (SELECT id FROM transition WHERE` + spareControl + `)`,
-		`DELETE FROM transition WHERE` + spareControl,
+		`DELETE FROM control_result WHERE transition IN (` + spareControl + `)`,
+		`DELETE FROM transition WHERE id IN (` + spareControl + `)`,
 	} {
-		res, err := tx.ExecContext(ctx, query, bound)
+		res, err := tx.ExecContext(ctx, query, bound, maxPruned)
 		if err != nil {
 			return fmt.Errorf("pruning control history: %w", err)
 		}
