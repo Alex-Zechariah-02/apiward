@@ -186,6 +186,10 @@ func CreateStore(ctx context.Context, path, installation string, first Enrolment
 		err = Verify(context.WithoutCancel(ctx), db)
 	}
 	if err != nil {
+		// An open transaction keeps the file open, and Windows then refuses its removal.
+		if undo := tx.Rollback(); !errors.Is(undo, sql.ErrTxDone) {
+			err = errors.Join(err, undo)
+		}
 		return nil, removeDatabase(path, errors.Join(err, db.Close()))
 	}
 	return &DB{db: db, path: path}, nil

@@ -230,3 +230,25 @@ func TestPruneControlsInParts(t *testing.T) {
 		}
 	}
 }
+
+// An install that fails inside its transaction leaves no file, so it can be
+// run again.
+func TestFailedInstallLeavesNoFile(t *testing.T) {
+	t.Parallel()
+	path, now := filepath.Join(t.TempDir(), "gateway.db"), time.Now().UTC()
+	install := func(permissions Permission) error {
+		s, err := CreateStore(t.Context(), path, strings.Repeat("d", 32),
+			Enrolment{Name: "admin", Secret: strings.Repeat("e", 64), Permissions: permissions, ExpiresAt: now.Add(time.Hour)},
+			TransitionRecord{ID: "install-1", Kind: "operator.install", Actor: "op", Target: "admin", Digest: "d"}, now)
+		if err != nil {
+			return err
+		}
+		return s.Close()
+	}
+	if err := install(0); err == nil {
+		t.Fatal("an administrator without a permission was accepted")
+	}
+	if err := install(PermAll); err != nil {
+		t.Fatalf("the next install: %v", err)
+	}
+}
