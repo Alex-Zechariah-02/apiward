@@ -1,7 +1,7 @@
 // The editor for one box of the draft: its ID, its fields, its permissions and its deletion.
 
 import { useEffect, useEffectEvent, useId, useState } from 'react'
-import { upstreamAddress, type Policy } from '../../shared/api'
+import { upstreamAddress, type Policy, type Upstream } from '../../shared/api'
 import { deleteReason, findBox, kindNames, patchApi, patchOperation, rename, sections, splitKey, type BoxKey } from './model'
 import type { Stage } from '../../shared/checks'
 import { capital } from '../../shared/rules'
@@ -39,9 +39,13 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
   // The typed ID is applied only while it names no other object of its kind:
   // renaming onto an existing ID would merge the two objects' references.
   const [idText, setIdText] = useState(id)
+  // kept holds the last TLS settings of the service address while its text is no https URL, which the draft stores
+  // without them, so retyping the address keeps them. Discard and Apply JSON remount this form.
+  const [kept, setKept] = useState<Pick<Upstream, 'tls' | 'host'>>({})
   const [shown, setShown] = useState(selection)
   if (shown !== selection) {
     setShown(selection)
+    setKept({})
     setIdText(id)
     setSection(undefined)
   }
@@ -164,7 +168,11 @@ export function ObjectForm({ selection, inPanel = false, ...props }: FormProps &
               'dial',
               'Address',
               upstreamAddress(box.item),
-              (address) => onChange(withAddress(policy, id, address)),
+              (address) => {
+                const { tls, host } = secure(upstreamAddress(box.item)) ? box.item : kept
+                setKept({ tls, host })
+                onChange(withAddress(policy, id, address, { tls, host }))
+              },
               'A service address on this computer (127.0.0.1:9504) or a URL such as https://orders.internal:8443.',
             )}
             {secure(upstreamAddress(box.item)) ? (

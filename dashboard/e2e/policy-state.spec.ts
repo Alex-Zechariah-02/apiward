@@ -1,7 +1,8 @@
 // What the policy pages keep after the gateway or the page moves on: a
 // Connect an API request left before the Policy page was ready, the draft
 // list behind Advice after Refresh, the temporary rules beside a role on
-// Versions, and a role chosen on Versions after a role link.
+// Versions, a role chosen on Versions after a role link, a copy the browser
+// refuses, and a search for a rule or a version.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
@@ -55,6 +56,51 @@ test.describe.serial('policy state', () => {
     await expect(node('role:CUSTOMER', admin)).toBeVisible()
     await expect(admin.locator('.designer-bar button', { hasText: 'Connect an API' })).toBeVisible()
     await expect(flow(admin)).toHaveCount(0)
+  })
+
+  test('Copy on the JSON tab says when the browser refuses it or has no clipboard', async () => {
+    await go(admin, 'Policy')
+    await admin.getByRole('tab', { name: 'JSON', exact: true }).click()
+    const editor = admin.getByLabel('Complete Policy Document (JSON)', { exact: true })
+    const original = await editor.inputValue()
+    const failed = admin.getByRole('button', { name: 'Copy Failed', exact: true })
+    try {
+      for (const offered of [true, false]) {
+        await admin.evaluate((present) => {
+          const value = present ? { writeText: () => Promise.reject(new Error('refused')) } : undefined
+          Object.defineProperty(navigator, 'clipboard', { configurable: true, value })
+        }, offered)
+        // A new text clears the result of the copy before it.
+        await editor.fill(`${original}${offered ? '\n' : '\n\n'}`)
+        await expect(failed).toHaveCount(0)
+        await admin.getByRole('button', { name: 'Copy', exact: true }).click()
+        await expect(failed).toBeVisible()
+      }
+    } finally {
+      await admin.evaluate(() => Reflect.deleteProperty(navigator, 'clipboard'))
+    }
+    await editor.fill(original)
+  })
+
+  test('a search for a rule or a version opens its page on that item', async () => {
+    const rule = await addRule()
+    const search = admin.getByRole('searchbox', { name: 'Search', exact: true })
+    try {
+      await go(admin, 'Overview')
+      await search.fill(`rule ${rule}`)
+      await search.press('Enter')
+      await expect(admin.getByRole('heading', { level: 1, name: 'Temporary Rules', exact: true })).toBeVisible()
+      await expect(admin.locator('[data-target="true"] td').first()).toHaveText(String(rule))
+      await search.fill('version 1')
+      await search.press('Enter')
+      await expect(admin.getByRole('heading', { level: 1, name: 'Versions', exact: true })).toBeVisible()
+      await expect(admin.getByRole('button', { name: 'Inspect version 1', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await search.fill('version 99999999999999999999')
+      await search.press('Enter')
+      await expect(admin.getByText('No version has a number that large.')).toBeVisible()
+    } finally {
+      await revokeRule(rule)
+    }
   })
 
   test("Advice's Refresh reads the draft changes again", async () => {

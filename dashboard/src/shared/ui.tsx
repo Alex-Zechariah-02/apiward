@@ -51,27 +51,30 @@ export function Arrowed({ text }: { text: string }) {
 
 // CopyButton copies one exact value, such as a code or an ID, and says whether
 // it worked: a browser may refuse clipboard access or not offer it at all.
-export function CopyButton(props: { value: string; label: string }) {
-  // The result stays shown: it describes the last copy, and the next press replaces it.
-  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+export function CopyButton(props: { value: string; label?: string; disabled?: boolean }) {
+  // The result of the last copy stays shown while its value is the one offered; the next press replaces it.
+  const [last, setLast] = useState<{ value: string; copied: boolean } | null>(null)
+  const { value } = props
   const copy = () => {
     if (!navigator.clipboard) {
-      setState('failed')
+      setLast({ value, copied: false })
       return
     }
-    navigator.clipboard.writeText(props.value).then(
-      () => setState('copied'),
-      () => setState('failed'),
+    navigator.clipboard.writeText(value).then(
+      () => setLast({ value, copied: true }),
+      () => setLast({ value, copied: false }),
     )
   }
   return (
     <button
       type="button"
-      className="btn btn-small btn-copy"
+      // With a label it stands in a line of text, where it is less tall.
+      className={props.label ? 'btn btn-small btn-copy' : 'btn btn-small'}
+      disabled={props.disabled}
       onClick={copy}
     >
-      {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy Failed' : 'Copy'}
-      <span className="visually-hidden"> {props.label}</span>
+      {last?.value !== value ? 'Copy' : last.copied ? 'Copied' : 'Copy Failed'}
+      {props.label ? <span className="visually-hidden"> {props.label}</span> : null}
     </button>
   )
 }

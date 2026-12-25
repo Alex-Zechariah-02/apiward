@@ -134,6 +134,15 @@ export function localIssues(policy: Policy): Issue[] {
   policy.apis.forEach((api, index) => {
     if (!policy.upstreams.some((upstream) => upstream.id === api.upstream))
       issues.push({ id: 'reference', field: `apis[${index}].upstream`, message: 'Choose a service address in this document.', box: `api:${api.id}` })
+    api.cors?.methods.forEach((method, place) => {
+      if (!policy.operations.some((operation) => operation.api === api.id && operation.method === method))
+        issues.push({
+          id: 'reference',
+          field: `apis[${index}].cors.methods[${place}]`,
+          message: `No endpoint of this API uses ${method} any more: clear it under Allowed Methods.`,
+          box: `api:${api.id}`,
+        })
+    })
   })
   policy.upstreams.forEach((upstream, index) => {
     if (!upstream.dial && !upstream.url)

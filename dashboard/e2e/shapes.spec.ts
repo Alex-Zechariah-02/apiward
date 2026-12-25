@@ -1,12 +1,13 @@
 // Policy documents in the shapes the gateway writes: omitted lists come back
 // as null, endpoints may carry members of compiled-in modules, and lists
 // whose order carries no meaning may come back reordered. Also the documents
-// the page and the gateway must judge alike: nesting, schema keywords, wildcards.
+// the page and the gateway must judge alike: nesting, schema keywords, wildcards,
+// and a browser method no endpoint uses.
 
 import { expect, test } from '@playwright/test'
 import type { Policy } from '../src/shared/api'
 import { maxNesting, schemaKeywords } from '../src/shared/contract'
-import { api, applyJson, baseline, designer, discard, finish, formItem, open, page, ready, vary } from './designer'
+import { api, applyJson, baseline, designer, discard, finish, formItem, open, page, ready, stagedDraft, vary } from './designer'
 import { dialogButton } from './pages'
 
 // The gateway's own answer is reused, so it differs only by the edit.
@@ -132,6 +133,33 @@ test.describe.serial('Policy document shapes', () => {
       ['tags', 'body', 'array', 'optional', '1 to 3 items'],
       ['tags[]', 'body', 'object', 'every element', 'no other members'],
     ])
+    await discard()
+  })
+
+  test('a browser method that no endpoint uses any more is an issue until it is cleared', async () => {
+    const document: Policy = structuredClone(baseline)
+    const last = document.operations.find(({ id }) => id === 'inventory.stock.adjust')
+    const entry = document.apis.find(({ id }) => id === last?.api)
+    if (!last || !entry) throw new Error('expected inventory.stock.adjust in baseline')
+    entry.cors = { origins: ['https://shop.example.com'], methods: ['GET', last.method] }
+    document.operations = document.operations.filter(({ id, api: owner, method }) => id === last.id || owner !== last.api || method !== last.method)
+    document.permits = document.permits.filter((permit) => document.operations.some(({ id }) => id === permit.operation))
+    await applyJson(document)
+    await page.getByRole('tab', { name: 'Form', exact: true }).click()
+    const issue = page.getByRole('region', { name: 'Issues' }).getByText(`No endpoint of this API uses ${last.method} any more`, { exact: false })
+    await formItem(`Endpoint ${last.id}`)
+    await expect(issue).toHaveCount(0)
+    await page.getByRole('button', { name: 'Delete endpoint', exact: true }).click()
+    await dialogButton(page, 'Delete Box').click()
+    await expect(issue).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save Changes', exact: true })).toBeDisabled()
+    await formItem(`API ${entry.id}`)
+    const method = page.getByRole('checkbox', { name: `${last.method} (no endpoint uses it)`, exact: true })
+    await expect(method).toBeChecked()
+    await method.click()
+    await expect(method).toHaveCount(0)
+    await expect(issue).toHaveCount(0)
+    await stagedDraft()
     await discard()
   })
 

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Revision } from '../../shared/api'
 import type { DesignerDraft } from './model'
-import { CodeBlock, Field } from '../../shared/ui'
+import { CodeBlock, CopyButton, Field } from '../../shared/ui'
 import type { Mode } from './panels'
 import { readPolicy } from '../../shared/limits'
 
@@ -12,8 +12,6 @@ import { readPolicy } from '../../shared/limits'
 // inexact is a number in the shown version that this browser rounded: a copy or a download would carry the rounded
 // number, so both are off.
 function JsonTools(props: { text: string; name: string; editable: boolean; limit: number | undefined; inexact?: string; onLoad: (text: string) => void }) {
-  // copied is the text last copied: Copied shows only while that text is the one shown.
-  const [copied, setCopied] = useState<string | null>(null)
   const [fileProblem, setFileProblem] = useState('')
   const file = useRef<HTMLInputElement>(null)
   // reads counts file choices and changes of the shown text: a file read
@@ -37,19 +35,7 @@ function JsonTools(props: { text: string; name: string; editable: boolean; limit
   }
   return (
     <div className="json-tools">
-      <button
-        type="button"
-        className="btn btn-small"
-        disabled={props.inexact !== undefined}
-        onClick={() =>
-          navigator.clipboard.writeText(props.text).then(
-            () => setCopied(props.text),
-            () => setCopied(null),
-          )
-        }
-      >
-        {copied === props.text ? 'Copied' : 'Copy'}
-      </button>
+      <CopyButton value={props.text} disabled={props.inexact !== undefined} />
       <button type="button" className="btn btn-small" disabled={props.inexact !== undefined} onClick={download}>
         Download JSON
       </button>

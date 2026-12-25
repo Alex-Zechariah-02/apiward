@@ -143,7 +143,8 @@ export function ApiFields(props: { api: ApiEntry; policy: Policy; editable: bool
             )}
             <fieldset className="designer-choice field-wide">
               <legend>Allowed Methods</legend>
-              {methods.map((method) => (
+              {/* A listed method that no endpoint uses any more is refused on saving, so it stays here to be cleared. */}
+              {[...new Set([...methods, ...corsRule.methods])].map((method) => (
                 <label key={method}>
                   <input
                     type="checkbox"
@@ -154,6 +155,7 @@ export function ApiFields(props: { api: ApiEntry; policy: Policy; editable: bool
                     }
                   />{' '}
                   {method}
+                  {methods.includes(method) ? null : <span className="muted"> (no endpoint uses it)</span>}
                 </label>
               ))}
             </fieldset>

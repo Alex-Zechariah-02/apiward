@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test'
-import { api, applyJson, baseline, discard, finish, flow, next, open, page, ready, stagedDraft } from './designer'
+import { decodePolicy } from '../src/shared/decode-policy'
+import { api, applyJson, baseline, discard, finish, flow, formItem, next, open, page, ready, stagedDraft } from './designer'
 import { dialogButton, go, moreDetail, shot } from './pages'
 
-// Service addresses on other hosts: a URL shows its TLS settings, the gateway
+// Service addresses on other hosts: a URL shows its TLS settings and keeps them while it is retyped, the gateway
 // compiles a private https address and refuses a cloud metadata address, and
 // the Team page lists the gateway's TLS profiles.
 
@@ -50,6 +51,44 @@ test.describe.serial('Service addresses on other hosts', () => {
     await expect(moreDetail(refusal, 'Error code')).toHaveText('INVALID_UPSTREAM')
     await expect(moreDetail(refusal, 'Field')).toHaveText(`upstreams[${upstreams.length - 1}].url`)
     await shot(page, 'upstreams-metadata-refused')
+    await discard()
+  })
+
+  test('retyping an https address keeps its TLS profile and Host header; an address that is not https is stored without them', async () => {
+    const upstreams = [...baseline.upstreams, { id: 'billing-svc', url: 'https://billing.internal:8443', tls: 'corp', host: 'inbound' as const }]
+    await applyJson({ ...baseline, schema_version: 5, upstreams })
+    const form = () => page.getByRole('tab', { name: 'Form', exact: true }).click()
+    const address = page.getByLabel('Address', { exact: true })
+    const stored = async () => {
+      await page.getByRole('tab', { name: 'JSON', exact: true }).click()
+      const text = await page.getByLabel('Complete Policy Document (JSON)', { exact: true }).inputValue()
+      const policy = decodePolicy(JSON.parse(text))
+      return policy.ok ? policy.value.upstreams.find(({ id }) => id === 'billing-svc') : policy
+    }
+    await form()
+    await formItem('Service address billing-svc')
+    await address.fill('')
+    await address.pressSequentially('https://ledger.internal:8443')
+    await expect(page.getByLabel('TLS Profile', { exact: true })).toHaveValue('corp')
+    expect(await stored()).toEqual({ id: 'billing-svc', url: 'https://ledger.internal:8443', tls: 'corp', host: 'inbound' })
+    await form()
+    await formItem('Service address billing-svc')
+    await address.fill('127.0.0.1:9700')
+    expect(await stored()).toEqual({ id: 'billing-svc', dial: '127.0.0.1:9700' })
+    await discard()
+  })
+
+  test('TLS settings kept while one address is retyped never reach another service address', async () => {
+    const [service] = baseline.upstreams
+    const upstreams = [...baseline.upstreams, { id: 'billing-svc', url: 'https://billing.internal:8443', tls: 'corp', host: 'inbound' as const }]
+    await applyJson({ ...baseline, schema_version: 5, upstreams })
+    await page.getByRole('tab', { name: 'Form', exact: true }).click()
+    await formItem('Service address billing-svc')
+    const address = page.getByLabel('Address', { exact: true })
+    await address.fill('127.0.0.1:9700')
+    await formItem(`Service address ${service.id}`)
+    await address.fill('https://ledger.internal:8443')
+    await expect(page.getByLabel('TLS Profile', { exact: true })).toHaveValue('')
     await discard()
   })
 

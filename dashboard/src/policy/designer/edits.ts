@@ -145,9 +145,9 @@ export function withUpstreamSchema(policy: Policy, upstreams: Upstream[]): Polic
   return { ...policy, upstreams, schema_version: urls ? Math.max(policy.schema_version, 5) : policy.schema_version }
 }
 
-// withAddress gives one service address a new address, keeping its TLS
-// settings unless new ones are given; TLS settings apply only to https.
-export function withAddress(policy: Policy, id: string, address: string, transport?: Pick<Upstream, 'tls' | 'host'>): Policy {
-  const upstreams = policy.upstreams.map((upstream) => (upstream.id === id ? upstreamFrom(id, address, transport ?? upstream) : upstream))
+// withAddress gives one service address a new address and, when it is https,
+// the TLS settings of transport.
+export function withAddress(policy: Policy, id: string, address: string, transport: Pick<Upstream, 'tls' | 'host'>): Policy {
+  const upstreams = policy.upstreams.map((upstream) => (upstream.id === id ? upstreamFrom(id, address, transport) : upstream))
   return withUpstreamSchema(structuredClone(policy), upstreams)
 }

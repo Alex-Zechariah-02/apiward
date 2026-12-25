@@ -6,7 +6,7 @@ import { useContext, useState, type ReactNode } from 'react'
 import { Can, Navigate } from '../shared/context'
 import { ViewMemory } from '../shared/memory'
 import { searchLog, type LogFilter } from '../shared/links'
-import { parseFullRef, refAddress } from './views'
+import { parseFullRef, refAddress, to } from './views'
 
 // subjectForm is the gateway's account ID grammar (policy.IsSubjectID) and
 // idForm its endpoint ID grammar (policy.CheckID). Every endpoint ID is also
@@ -67,8 +67,16 @@ function GlobalSearch() {
       if (!Number.isSafeInteger(candidate)) return 'No draft change has a number that large.'
       navigate?.('changes', { candidate })
     }
-    else if (/^(?:temporary\s+)?rule\s*#?\d+$/i.test(value)) navigate?.('temporary-rules')
-    else if (/^version\s*#?\d+$/i.test(value)) navigate?.('versions')
+    else if ((match = /^(?:temporary\s+)?rule\s*#?(\d+)$/i.exec(value))) {
+      const rule = Number(match[1])
+      if (!Number.isSafeInteger(rule)) return 'No temporary rule has a number that large.'
+      window.location.hash = to('temporary-rules', { rule })
+    }
+    else if ((match = /^version\s*#?(\d+)$/i.exec(value))) {
+      const version = Number(match[1])
+      if (!Number.isSafeInteger(version)) return 'No version has a number that large.'
+      window.location.hash = to('versions', { version })
+    }
     else if (idForm.test(value)) {
       if (!can('read_history')) return denied
       setChoice(value)
