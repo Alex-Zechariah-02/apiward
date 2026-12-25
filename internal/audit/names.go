@@ -43,6 +43,16 @@ func CheckName(active string) error {
 	return nil
 }
 
+// Companions are the files with fixed names that the log at active writes
+// beside itself, each under a temporary name first.
+func Companions(active string) []string {
+	var paths []string
+	for _, path := range []string{reserveName(active), evictReserveName(active), ArchiveFile(active)} {
+		paths = append(paths, path, path+".tmp")
+	}
+	return paths
+}
+
 // DefaultArchive is the archive folder of the log at active when none is
 // configured.
 func DefaultArchive(active string) string {

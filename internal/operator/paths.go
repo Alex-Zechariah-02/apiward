@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 )
 
@@ -42,6 +43,12 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 			name, path string
 			readOnly   bool
 		}{"database " + file.name, cfg.Database + file.suffix, false})
+	}
+	for _, path := range audit.Companions(cfg.AuditLog) {
+		protected = append(protected, struct {
+			name, path string
+			readOnly   bool
+		}{"security log's own file", path, false})
 	}
 	for _, file := range cfg.KeyFiles {
 		protected = append(protected, struct {
