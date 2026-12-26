@@ -1,0 +1,3 @@
+{"schema":9,"event_id":"94b2fbaf21ea9420-7","time":"2026-12-26T17:11:30.5628853Z","seq":7,"kind":"audit.rotated","file":"audit-2026-12-26T17-11-30.561.log"}
+{"schema":9,"event_id":"94b2fbaf21ea9420-8","time":"2026-12-26T17:11:30.5617596Z","seq":8,"kind":"request.forwarded","request_id":"a0000000000000000000000000000001","decision":"forwarded","status":200,"method":"GET","path":"/orders","operation":"orders.list","api":"orders","subject":"cust-001","client_address":"192.0.2.10","generation":"g1"}
+{"schema":9,"event_id":"94b2fbaf21ea9420-9","time":"2026-12-26T17:11:30.5628853Z","seq":9,"kind":"audit.chain","sha256":"d9023529b162c800c7926d0e95f8ec0034d432a4bc11765e5e560139f672f8c5"}

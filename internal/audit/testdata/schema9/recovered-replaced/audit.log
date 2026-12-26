@@ -1,0 +1,5 @@
+{"schema":9,"event_id":"9ad91cd467ee2343-7","time":"2026-12-26T17:11:29.5289764Z","seq":7,"kind":"audit.rotated","file":"audit-2026-12-26T17-11-28.532.log"}
+{"schema":9,"event_id":"9ad91cd467ee2343-8","time":"2026-12-26T17:11:29.5289764Z","seq":8,"kind":"audit.recovered","duration_ms":997.2371,"reason":"sync_failed","file":"audit-2026-12-26T17-11-28.532.log","offset":1347}
+{"schema":9,"event_id":"9ad91cd467ee2343-9","time":"2026-12-26T17:11:29.5289764Z","seq":9,"kind":"audit.chain","sha256":"5f3826c5eb25aa23af07d3bae423672eb8c84866ab2fc7bab64b91ab3b371e37"}
+{"schema":9,"event_id":"9ad91cd467ee2343-10","time":"2026-12-26T17:11:29.5335837Z","seq":10,"kind":"request.forwarded","request_id":"a0000000000000000000000000000001","decision":"forwarded","status":200,"method":"GET","path":"/orders","operation":"orders.list","api":"orders","subject":"cust-001","client_address":"192.0.2.10","generation":"g1"}
+{"schema":9,"event_id":"9ad91cd467ee2343-11","time":"2026-12-26T17:11:29.5335837Z","seq":11,"kind":"audit.chain","sha256":"a2cbd552022bfae0d843068c0c5dd4620be7978445d2d3c1da8e77a672f2fc9e"}

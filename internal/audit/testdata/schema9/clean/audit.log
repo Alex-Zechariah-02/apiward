@@ -1,0 +1,6 @@
+{"schema":9,"event_id":"c1ac159b45d7c313-1","time":"2026-12-26T17:11:28.3949501Z","seq":1,"kind":"request.admitted","request_id":"a0000000000000000000000000000001","method":"GET","path":"/orders","operation":"orders.list","api":"orders","subject":"cust-001","client_address":"192.0.2.10","generation":"g1"}
+{"schema":9,"event_id":"c1ac159b45d7c313-2","time":"2026-12-26T17:11:28.3954933Z","seq":2,"kind":"audit.chain","sha256":"91ff7d37ac663deae0a0253a45e9df43bd17eff00d4567464e2e58b272db4f33"}
+{"schema":9,"event_id":"c1ac159b45d7c313-3","time":"2026-12-26T17:11:28.4002485Z","seq":3,"kind":"request.forwarded","request_id":"a0000000000000000000000000000001","decision":"forwarded","status":200,"method":"GET","path":"/orders","operation":"orders.list","api":"orders","subject":"cust-001","client_address":"192.0.2.10","generation":"g1"}
+{"schema":9,"event_id":"c1ac159b45d7c313-4","time":"2026-12-26T17:11:28.4002485Z","seq":4,"kind":"audit.chain","sha256":"e83ad1f9b8193a5ded1d6e04804d812466910ba58f2d8d658fcf1021d56a137a"}
+{"schema":9,"event_id":"c1ac159b45d7c313-5","time":"2026-12-26T17:11:28.4045107Z","seq":5,"kind":"audit.closed"}
+{"schema":9,"event_id":"c1ac159b45d7c313-6","time":"2026-12-26T17:11:28.4045107Z","seq":6,"kind":"audit.chain","sha256":"0ec6b4cd00aa9289d0778d26f70c95d1cc72487e04b62848511a1c91f6acadf2"}

@@ -1,0 +1,6 @@
+{"schema":9,"event_id":"0958e04a55f845f1-11","time":"2026-12-26T17:11:28.4391742Z","seq":11,"kind":"audit.rotated","file":"audit-2026-12-26T17-11-28.433.log"}
+{"schema":9,"event_id":"0958e04a55f845f1-12","time":"2026-12-26T17:11:28.4339352Z","seq":12,"kind":"request.admitted","request_id":"b0000000000000000000000000000001","method":"GET","path":"/orders","operation":"orders.list","api":"orders","subject":"cust-001","client_address":"192.0.2.10","generation":"g1"}
+{"schema":9,"event_id":"0958e04a55f845f1-13","time":"2026-12-26T17:11:28.5012524Z","seq":13,"kind":"audit.chain","sha256":"15d8989adfb30e40a00065aa1fb04eca9e2e34b635e70b4e8b6467135320b9f8"}
+{"schema":9,"event_id":"0958e04a55f845f1-14","time":"2026-12-26T17:11:28.502835Z","seq":14,"kind":"audit.checkpoint","target":"fixture-key","sha256":"15d8989adfb30e40a00065aa1fb04eca9e2e34b635e70b4e8b6467135320b9f8","signature":"JOJHZb37rbFXdt6ZB_1rz3m0hSLQMSAOOHggRI9smSYJ5LSctvoASVEHi-SZ-M04lIq0uR1iqYAySq1Lwe2wAw"}
+{"schema":9,"event_id":"0958e04a55f845f1-15","time":"2026-12-26T17:11:28.502835Z","seq":15,"kind":"audit.closed"}
+{"schema":9,"event_id":"0958e04a55f845f1-16","time":"2026-12-26T17:11:28.502835Z","seq":16,"kind":"audit.chain","sha256":"f8bf783abf1fa00b525204873e7a3f98492ba3916631f94067f0a1ef00241b78"}

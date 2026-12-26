@@ -1,0 +1,8 @@
+{"schema":9,"event_id":"1105cf146c0fa4f8-1","time":"2026-12-26T17:11:28.5286287Z","seq":1,"kind":"transition.committed","actor":"root","transition":"kept","revision":2}
+{"schema":9,"event_id":"1105cf146c0fa4f8-2","time":"2026-12-26T17:11:28.5286287Z","seq":2,"kind":"audit.chain","sha256":"ab2da730669ee23b6efb5ab1dc955c0bc18e4556da550a98b047913fa7f01371"}
+{"schema":9,"event_id":"1105cf146c0fa4f8-3","time":"2026-12-26T17:11:28.5301961Z","seq":3,"kind":"request.admitted","request_id":"a0000000000000000000000000000001","method":"GET","path":"/orders","operation":"orders.list","api":"orders","subject":"cust-001","client_address":"192.0.2.10","generation":"g1"}
+{"schema":9,"event_id":"1105cf146c0fa4f8-4","time":"2026-12-26T17:11:28.5301961Z","seq":4,"kind":"audit.chain","sha256":"0b6edda31efafe4e2564782c75899ca608ba9092f50f3b563bf3b79b3fc63e26"}
+{"schema":9,"event_id":"1105cf146c0fa4f8-5","time":"2026-12-26T17:11:28.5307236Z","seq":5,"kind":"request.admitted","request_id":"b0000000000000000000000000000001","method":"GET","path":"/orders","operation":"orders.list","api":"orders","subject":"cust-001","client_address":"192.0.2.10","generation":"g1"}
+{"schema":9,"event_id":"1105cf146c0fa4f8-6","time":"2026-12-26T17:11:28.5307236Z","seq":6,"kind":"audit.chain","sha256":"4e9d250beecf9cfe55037ab2b03c8bf1a2e95c6373cabf4be426b088532fcfec"}
+{"schema":9,"event_id":"1105cf146c0fa4f8-7","time":"2026-12-26T17:11:28.5317393Z","seq":7,"kind":"transition.committed","actor":"root","transition":"voided","revision":2}
+{"schema":9,"event_id":"1105cf146c0fa4f8-8","time":"2026-12-26T17:11:28.5317393Z","seq":8,"kind":"audit.chain","sha256":"f69323654f854d3c34694a6a2a723a01a6cdeda7494e28f05e82f084adfb9235"}

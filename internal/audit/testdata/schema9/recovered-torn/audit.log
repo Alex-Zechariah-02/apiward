@@ -1,0 +1,12 @@
+{"schema":9,"event_id":"8ac7b647abc8469c-1","time":"2026-12-26T17:11:30.5474625Z","seq":1,"kind":"transition.committed","actor":"root","transition":"kept","revision":2}
+{"schema":9,"event_id":"8ac7b647abc8469c-2","time":"2026-12-26T17:11:30.5474625Z","seq":2,"kind":"audit.chain","sha256":"f666e39f2e66ef9fe803fa26d1a82ac16789ceac2903b30d6d699226eba2ef2d"}
+{"schema":9,"event_id":"8ac7b647abc8469c-3","time":"2026-12-26T17:11:30.549116Z","seq":3,"kind":"request.admitted","request_id":"a0000000000000000000000000000001","method":"GET","path":"/orders","operation":"orders.list","api":"orders","subject":"cust-001","client_address":"192.0.2.10","generation":"g1"}
+{"schema":9,"event_id":"8ac7b647abc8469c-4","time":"2026-12-26T17:11:30.549116Z","seq":4,"kind":"audit.chain","sha256":"ee4856e55596f245b6da076ccba49ab25668ab556646642c2587ce8f87e193b5"}
+{"schema":9,"event_id":"8ac7b647abc8469c-5","time":"2026-12-26T17:11:30.5502447Z","seq":5,"kind":"transition.committed","actor":"root","transition":"voided","revision":2}
+{"schema":9,"event_id":"4249ab89dde94e03-1","time":"2026-12-26T17:11:30.5552304Z","seq":1,"kind":"audit.recovered","file":"audit.log","offset":850}
+{"schema":9,"event_id":"4249ab89dde94e03-2","time":"2026-12-26T17:11:30.5552304Z","seq":2,"kind":"audit.chain","sha256":"971e77309a6892f1b23503862f8f540b1e3c6fcbc79a9294ce7fcd54ba24ff33"}
+{"schema":9,"event_id":"4249ab89dde94e03-3","time":"2026-12-26T17:11:30.5552304Z","seq":3,"kind":"request.outcome_unknown","request_id":"a0000000000000000000000000000001","decision":"unknown","method":"GET","path":"/orders","operation":"orders.list","api":"orders","subject":"cust-001","client_address":"192.0.2.10","generation":"g1","reason":"unclean_stop"}
+{"schema":9,"event_id":"4249ab89dde94e03-4","time":"2026-12-26T17:11:30.5552304Z","seq":4,"kind":"audit.reconciled","counts":{"outcome_unknown":1}}
+{"schema":9,"event_id":"4249ab89dde94e03-5","time":"2026-12-26T17:11:30.5563193Z","seq":5,"kind":"audit.chain","sha256":"ef4ca12e1b5b47d43c94774637a99b6613fbd6dcd0f3686c2fd6d6d309279286"}
+{"schema":9,"event_id":"4249ab89dde94e03-6","time":"2026-12-26T17:11:30.5574026Z","seq":6,"kind":"audit.closed"}
+{"schema":9,"event_id":"4249ab89dde94e03-7","time":"2026-12-26T17:11:30.5574026Z","seq":7,"kind":"audit.chain","sha256":"5a59b1ba0243962d268966ca1b0ce2475e38f4f7fc76a0756a518191b3feae62"}
