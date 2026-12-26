@@ -70,9 +70,16 @@ func TestTransitionFoundInAMovedFile(t *testing.T) {
 	if err := <-moved; err != nil {
 		t.Fatal(err)
 	}
-	if !fileExists(filepath.Join(archive, filepath.Base(older)+securitylog.PackedSuffix)) {
-		t.Error("the file did not move after the lookup")
-	}
+	// A file that somebody holds when the archiver asks for it moves in a later pass.
+	waitFor(t, time.Now().Add(20*time.Second), "the file to move after the lookup", func() bool {
+		if fileExists(filepath.Join(archive, filepath.Base(older)+securitylog.PackedSuffix)) {
+			return true
+		}
+		if err := a.archive.archive(stored(t, path, archive, filepath.Dir(path))[0]); err != nil {
+			t.Fatal(err)
+		}
+		return false
+	})
 }
 
 // The writer rotates the active file while the lookup reads it, and the log

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
@@ -17,10 +18,11 @@ import (
 func hideArchive(t *testing.T, archive string, listable bool) (restore func()) {
 	t.Helper()
 	aside := archive + "-aside"
-	err := os.Rename(archive, aside)
-	if err == nil && listable {
+	untilFree(t, func() error { return os.Rename(archive, aside) })
+	var err error
+	if listable {
 		err = os.Mkdir(archive, 0o700)
-	} else if err == nil {
+	} else {
 		err = os.WriteFile(archive, nil, 0o600)
 	}
 	if err != nil {
@@ -28,13 +30,25 @@ func hideArchive(t *testing.T, archive string, listable bool) (restore func()) {
 	}
 	return func() {
 		t.Helper()
-		if err := os.Remove(archive); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(aside, archive); err != nil {
-			t.Fatal(err)
-		}
+		untilFree(t, func() error { return os.Remove(archive) })
+		untilFree(t, func() error { return os.Rename(aside, archive) })
 	}
+}
+
+// untilFree repeats act until it succeeds: Windows refuses to move or delete a
+// folder while the archiver has it open.
+func untilFree(t *testing.T, act func() error) {
+	t.Helper()
+	var last error
+	defer func() {
+		if last != nil {
+			t.Logf("last answer: %v", last)
+		}
+	}()
+	waitFor(t, time.Now().Add(20*time.Second), "the archive folder to be free", func() bool {
+		last = act()
+		return last == nil
+	})
 }
 
 // named is the file that the marker at the head of f names.
