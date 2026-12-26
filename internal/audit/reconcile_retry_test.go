@@ -34,7 +34,7 @@ func TestFullStartupRetryKeepsFailure(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if err := a.reconcile(incomplete); !errors.Is(err, errStorageFull) {
+	if err := a.reconcile(incomplete, nil); !errors.Is(err, errStorageFull) {
 		t.Fatalf("recovery in a full folder: %v", err)
 	}
 	if !a.Failed() {
@@ -130,7 +130,7 @@ func TestReplacedTornFileIsNamedByItsRepair(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if err := a.reconcile(offset); err != nil && !errors.Is(err, errDown) {
+	if err := a.reconcile(offset, nil); err != nil && !errors.Is(err, errDown) {
 		t.Fatal(err)
 	}
 	if a.Failed() {

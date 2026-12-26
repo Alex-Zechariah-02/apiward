@@ -144,7 +144,11 @@ func TestPackedKeepsSingleEmptyMember(t *testing.T) {
 	if content, err := io.ReadAll(member); err != nil || len(content) != 0 {
 		t.Errorf("gzip reads %d bytes (%v), want none", len(content), err)
 	}
-	reader, err := openPacked(path)
+	file, err := OpenShared(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := openPacked(file)
 	if err != nil {
 		t.Fatal(err)
 	}

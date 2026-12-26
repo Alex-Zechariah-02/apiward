@@ -64,8 +64,8 @@ func DefaultArchive(active string) string {
 // while a file is being compressed both copies exist in the log folder and
 // the original is listed, and an archived copy of the same content is not
 // listed twice; a different file that shares the plain name stays listed, in
-// the same folder too.
-// Between copies in the same format, the live one takes precedence.
+// the same folder too. Between copies in the same format, the live one takes
+// precedence, unless it is damaged and the archived one is whole.
 // An archive folder that cannot be listed adds nothing: the archiver's probe marks it unavailable.
 func RotatedFiles(active, archive string) ([]securitylog.File, error) {
 	found, err := ListFiles(active, archive)
@@ -79,12 +79,14 @@ func RotatedFiles(active, archive string) ([]securitylog.File, error) {
 // the configured archive folder from being listed (its files are then
 // missing). A folder that does not exist counts: its disk may be away. Hidden
 // holds each file left out because it, or the listed file of its plain name in
-// the same folder, cannot be read, so the two may differ. Compared is how many
-// bytes of content a listing for a snapshot read to tell copies, and Copies are
-// the files left out as copies.
+// the same folder, cannot be read, so the two may differ, or because it is damaged
+// and the archived file of its name is whole. Unproven holds those of the last
+// kind that nothing proves a copy: their records may be in no listed file. Copies
+// are those left out as copies, and Compared the content bytes read to tell them.
 type Listing struct {
 	Files    []securitylog.File
 	Hidden   []securitylog.File
+	Unproven []securitylog.File
 	Unlisted error
 	Compared int64
 	Copies   []securitylog.File
@@ -92,33 +94,39 @@ type Listing struct {
 
 // ListFiles is RotatedFiles that also reports an unlisted archive folder.
 func ListFiles(active, archive string) (Listing, error) {
+	if archive == "" {
+		return listWhole(active, nil)
+	}
+	found, err := listWhole(active, func() (*os.Root, error) {
+		dir, err := resolveFolder(archive)
+		if err != nil {
+			return nil, err
+		}
+		return os.OpenRoot(dir)
+	})
+	return proven(context.Background(), found), err
+}
+
+// listWhole is ListFiles for the archive folder that archive opens, nil for none.
+func listWhole(active string, archive folder) (Listing, error) {
 	return listFiles(active, archive, func(kept, f securitylog.File) (bool, error) {
-		return sameContent(context.Background(), kept, f)
+		return sameContent(context.Background(), kept, f, describeStored)
 	})
 }
 
-// listFiles is ListFiles in which compare tells whether two files of one plain
+// listFiles is listWhole in which compare tells whether two files of one plain
 // name are copies.
-func listFiles(active, archive string, compare func(kept, f securitylog.File) (bool, error)) (Listing, error) {
+func listFiles(active string, archive folder, compare func(kept, f securitylog.File) (bool, error)) (Listing, error) {
 	live := filepath.Dir(active)
 	files, err := securitylog.Scan(live, active)
 	if err != nil {
 		return Listing{}, err
 	}
 	var unlisted error
-	if archive != "" {
-		dir, err := resolveFolder(archive)
-		if err == nil {
-			var archived []securitylog.File
-			archived, err = securitylog.Scan(dir, active)
-			if err == nil {
-				for i := range archived {
-					archived[i].Archived = true
-				}
-				files = append(files, archived...)
-			}
-		}
-		unlisted = err
+	if archive != nil {
+		var archived []securitylog.File
+		archived, unlisted = scanArchive(archive, active)
+		files = append(files, archived...)
 	}
 	slices.SortFunc(files, func(a, b securitylog.File) int {
 		return cmp.Or(securitylog.LowFirst.Compare(a, b),
@@ -154,26 +162,46 @@ func listFiles(active, archive string, compare func(kept, f securitylog.File) (b
 	return Listing{Files: listed, Hidden: hidden, Unlisted: unlisted, Copies: copies}, nil
 }
 
+// scanArchive lists the archived files in the folder that archive opens.
+func scanArchive(archive folder, active string) (files []securitylog.File, err error) {
+	root, err := archive()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	files, err = securitylog.ScanIn(root, active)
+	for i := range files {
+		files[i].Archived = true
+	}
+	return files, err
+}
+
 // startFiles lists the rotated files at a start and the history the start
 // reconciliation reads. An archive folder that is there and cannot be listed
 // leaves no history: an archived file may hold the outcome of an admission in
 // a live one, while the active file follows every rotated file. So does one that
-// is not the log's own. A folder that does not exist does not when the log
-// names no archive yet, as at the first start, which makes it.
+// is not the log's own, and an unproven file leaves only the history after it. A
+// folder that does not exist does not when the log names no archive yet, as at
+// the first start, which makes it.
 func startFiles(active, archive string) (files, history []securitylog.File, err error) {
 	var found Listing
 	if archive == "" {
 		found, err = ListFiles(active, "")
 	} else {
-		found, err = listOwn(active, archiveOf(active, archive), ListFiles)
+		found, err = listOwn(active, archiveOf(active, archive), listWhole)
+		found = proven(context.Background(), found)
 	}
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, f := range found.Hidden {
-		slog.Warn("two security log files share one name in one folder and one of them cannot be read: searches leave this one out", "file", f.Path())
+		slog.Warn("two security log files share one name and this one is damaged or cannot be read: searches leave it out", "file", f.Path())
 	}
-	history = found.Files
+	history = slices.Clone(found.Files)
+	for _, lost := range found.Unproven {
+		slog.Error("a damaged security log file and the archived one of its name may differ: the start reconciliation reads the files after it only", "file", lost.Path())
+		history = slices.DeleteFunc(history, func(f securitylog.File) bool { return securitylog.LowFirst.Compare(f, lost) <= 0 })
+	}
 	// ENOTDIR (a file in the path) is an error although Windows also reports it as ErrNotExist.
 	if found.Unlisted != nil && (!errors.Is(found.Unlisted, fs.ErrNotExist) || errors.Is(found.Unlisted, syscall.ENOTDIR)) {
 		slog.Error("audit archive folder not listed: the start reconciliation reads the active file only", "archive", archive, "error", found.Unlisted)

@@ -108,15 +108,12 @@ type packedLog struct {
 	data   []byte
 }
 
-// openPacked indexes the members of the compressed file at path.
-func openPacked(path string) (*packedLog, error) {
-	file, err := OpenShared(path)
-	if err != nil {
-		return nil, err
-	}
+// openPacked indexes the members of the compressed file, which it closes on an
+// error.
+func openPacked(file *os.File) (*packedLog, error) {
 	p := &packedLog{file: file, cached: -1}
 	if err := p.index(); err != nil {
-		return nil, errors.Join(fmt.Errorf("%s: %w", path, err), file.Close())
+		return nil, errors.Join(fmt.Errorf("%s: %w", file.Name(), err), file.Close())
 	}
 	return p, nil
 }
@@ -228,17 +225,22 @@ func (p plainLog) End() (int64, error) { return End(p.File) }
 
 // OpenLog opens an audit file, plain or compressed, for reading at offsets.
 func OpenLog(path string) (LogReader, error) {
-	if strings.HasSuffix(path, securitylog.PackedSuffix) {
-		packed, err := openPacked(path)
-		if err != nil {
-			// A nil *packedLog in a LogReader compares unequal to nil.
-			return nil, err
-		}
-		return packed, nil
-	}
 	file, err := OpenShared(path)
 	if err != nil {
 		return nil, err
 	}
-	return plainLog{file}, nil
+	return logOf(file, strings.HasSuffix(path, securitylog.PackedSuffix))
+}
+
+// logOf reads the open file at offsets of its content.
+func logOf(file *os.File, packed bool) (LogReader, error) {
+	if !packed {
+		return plainLog{file}, nil
+	}
+	log, err := openPacked(file)
+	if err != nil {
+		// A nil *packedLog in a LogReader compares unequal to nil.
+		return nil, err
+	}
+	return log, nil
 }

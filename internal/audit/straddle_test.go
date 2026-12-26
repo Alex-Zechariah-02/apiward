@@ -20,9 +20,9 @@ func TestSnapshotListingStraddlesArchive(t *testing.T) {
 	live := filepath.Dir(path)
 	moved := make(chan error, 1)
 	first := true
-	list := func(active, dir string) (Listing, error) {
+	list := func(active string, dir folder) (Listing, error) {
 		if !first {
-			return ListFiles(active, dir)
+			return listWhole(active, dir)
 		}
 		first = false
 		before, err := securitylog.Scan(live, active)
@@ -42,7 +42,7 @@ func TestSnapshotListingStraddlesArchive(t *testing.T) {
 		}
 		return Listing{Files: append(before, after...)}, err
 	}
-	a.lister = func(_ context.Context, active, dir string) (Listing, error) { return list(active, dir) }
+	a.lister = func(_ context.Context, active string, dir folder) (Listing, error) { return list(active, dir) }
 	err := a.Snapshot(t.Context(), func(s Snapshot) error {
 		if len(s.Files) != 0 {
 			t.Errorf("snapshot lists %v, the archived copy of its own active file", s.Files)

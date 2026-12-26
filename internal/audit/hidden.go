@@ -62,6 +62,25 @@ func (r *archiver) forget(name string) {
 	slog.Error("removing a security log tombstone", "name", name, "error", err)
 }
 
+// rise makes later rotated names follow those of files and the one that the active
+// file names, which an archive that is away can hold: the clock can have been set
+// back since the last run.
+func (a *AuditLog) rise(files []securitylog.File) error {
+	named, err := predecessor(a.path)
+	if err != nil {
+		return err
+	}
+	if f, ok := securitylog.Parse(named, a.path); ok {
+		files = append(slices.Clone(files), f)
+	}
+	for _, f := range files {
+		if f.Rotated.After(a.lastName) {
+			a.lastName = f.Rotated
+		}
+	}
+	return nil
+}
+
 // predecessor is the file that the first record of the file at path names as
 // rotated before it, or "".
 func predecessor(path string) (name string, err error) {

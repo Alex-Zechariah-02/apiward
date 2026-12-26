@@ -28,7 +28,12 @@ const (
 
 // MaxAuditBytes is the largest file size gateway.audit_max_bytes accepts, and
 // so the largest uncompressed size a compressed file's header may state.
+// Ordinary records stop below it by what receipts need (receiptRoom).
 const MaxAuditBytes = 1 << 30
+
+// largestFile is the largest file that readers take: an earlier version could
+// end one of MaxAuditBytes with the chain record of its last batch.
+const largestFile = MaxAuditBytes + MaxRecordBytes
 
 // Settings bound the log: the size of each file, how many files the log
 // folder holds, what it does when its storage is full (FullRefuse or
@@ -86,7 +91,7 @@ func newLog(path string, s Settings) *AuditLog {
 	return &AuditLog{
 		boot:          NewRequestID()[:16],
 		path:          path,
-		maxBytes:      s.MaxBytes,
+		maxBytes:      receiptBound(s.MaxBytes) - receiptRoom,
 		maxFiles:      s.MaxFiles,
 		opener:        os.OpenFile,
 		lister:        listEnds,
@@ -109,8 +114,11 @@ func newLog(path string, s Settings) *AuditLog {
 func (a *AuditLog) start(s Settings) {
 	incomplete, err := a.open()
 	var files, history []securitylog.File
-	if err == nil && (a.size == 0 || a.outcomeWindow > 0) {
+	if err == nil {
 		files, history, err = startFiles(a.path, s.Archive)
+	}
+	if err == nil {
+		err = a.rise(files)
 	}
 	if err != nil {
 		if a.file != nil {
@@ -133,7 +141,7 @@ func (a *AuditLog) start(s Settings) {
 	if s.Archive != "" && !s.Passive {
 		a.archive = newArchiver(a, s.Storage)
 	}
-	if err := a.reconcile(incomplete, history...); err != nil && !refusal(err) {
+	if err := a.reconcile(incomplete, archiveOf(a.path, s.Archive), history...); err != nil && !refusal(err) {
 		a.openErr = err
 		a.Fail(fmt.Errorf("reconciling the audit log: %w", err))
 	}
@@ -209,6 +217,7 @@ func (a *AuditLog) open() (int64, error) {
 		return -1, err
 	}
 	a.size, a.filled = end, end
+	a.floor = end
 	a.publishUsage()
 	return incomplete, nil
 }
@@ -265,7 +274,7 @@ func (a *AuditLog) rotate() error {
 	if a.downReason == "" {
 		a.suspect, a.suspectEnd = name, closed
 	}
-	a.size, a.filled = 0, 0
+	a.size, a.filled, a.floor, a.spare = 0, 0, 0, false
 	a.publishUsage()
 	// 0600 keeps a new audit file readable and writable only by the gateway's user.
 	file, err := a.openFile(a.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, fileMode)

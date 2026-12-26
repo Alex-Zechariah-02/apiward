@@ -113,7 +113,7 @@ func VerifyChain(paths []string, keys map[string]crypto.PublicKey) (ChainReport,
 	return v.report, nil
 }
 
-// content reads a file's records: a plain one of at most MaxAuditBytes, a
+// content reads a file's records: a plain one of at most largestFile, a
 // compressed one whole through gzip, with a changed or damaged one reported
 // and read as empty. Anything but a regular file is refused unopened.
 func (v *verifier) content(path string) ([]byte, error) {
@@ -136,15 +136,15 @@ func (v *verifier) content(path string) ([]byte, error) {
 }
 
 // plainContent is ReadContent for a regular uncompressed file of at most
-// MaxAuditBytes.
+// largestFile.
 func plainContent(path string) (data []byte, err error) {
 	file, info, err := filecheck.OpenRegular(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	if info.Size() > MaxAuditBytes {
-		return nil, fmt.Errorf("%w than %d bytes", filecheck.ErrTooLarge, MaxAuditBytes)
+	if info.Size() > largestFile {
+		return nil, fmt.Errorf("%w than %d bytes", filecheck.ErrTooLarge, largestFile)
 	}
 	return contentOf(file, info.Size())
 }

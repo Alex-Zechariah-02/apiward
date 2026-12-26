@@ -76,6 +76,7 @@ const (
 	KindRecovered       = "audit.recovered"
 	KindEvicted         = "audit.evicted"
 	KindArchived        = "audit.archived"
+	KindLoss            = "audit.loss"
 	KindClosed          = "audit.closed" // the last record of a log stopped cleanly
 )
 

@@ -256,11 +256,11 @@ func TestListingStraddlesADisconnect(t *testing.T) {
 				change()
 				change = func() { hideArchive(t, s.Archive, true) }
 			}
-			list := func(active, archive string) (Listing, error) {
-				if archive != "" && goes {
+			list := func(active string, archive folder) (Listing, error) {
+				if archive != nil && goes {
 					change()
 				}
-				found, err := ListFiles(active, archive)
+				found, err := listWhole(active, archive)
 				if !goes {
 					change()
 				}

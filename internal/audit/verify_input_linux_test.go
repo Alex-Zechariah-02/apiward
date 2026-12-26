@@ -30,7 +30,7 @@ func TestVerifyRefusesIrregularAndHugeInput(t *testing.T) {
 	if err := os.WriteFile(huge, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Truncate(huge, MaxAuditBytes+1); err != nil {
+	if err := os.Truncate(huge, largestFile+1); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{fifo, gzFifo, huge} {
@@ -42,7 +42,7 @@ func TestVerifyRefusesIrregularAndHugeInput(t *testing.T) {
 		select {
 		case err := <-done:
 			if path == huge {
-				if want := fmt.Sprintf("the file is larger than %d bytes", MaxAuditBytes); err == nil || err.Error() != want {
+				if want := fmt.Sprintf("the file is larger than %d bytes", largestFile); err == nil || err.Error() != want {
 					t.Errorf("%s: got %v, want %q", filepath.Base(path), err, want)
 				}
 			} else if err == nil {

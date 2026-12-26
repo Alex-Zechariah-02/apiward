@@ -51,25 +51,44 @@ func rotatedFiles(path string, limit int64) (rotatedSet, error) {
 // their size. It counts the files again first, so files
 // moved away free room without a restart. Under FullEvict it never refuses;
 // the archiver keeps the folder within the bound.
-func (a *AuditLog) makeRoom() error {
+func (a *AuditLog) makeRoom() error { return a.roomFor(2) }
+
+// roomFor is makeRoom with the room that count files take.
+func (a *AuditLog) roomFor(count int64) error {
 	set, err := rotatedFiles(a.path, a.maxBytes)
 	if err != nil {
 		return err
 	}
 	a.rotated, a.rotatedBytes = set.count, set.bytes
-	if a.evict || set.room+2*a.maxBytes <= a.budget() {
+	if a.evict || set.room+count*a.maxBytes <= a.budget() {
 		return nil
 	}
 	return fmt.Errorf("%w: rotated files take %d of %d bytes, leaving no room for another file; move rotated files away and writing resumes", errFull, set.room, a.budget())
 }
 
 // leaveFull moves a full log back to writing once its folder has room for
-// another file, and reports whether it did. Only the writer calls it.
+// another file, or for the active one when that is spare, and reports whether
+// it did. Only the writer calls it.
 func (a *AuditLog) leaveFull() bool {
-	if a.currentHealth() != healthFull || a.makeRoom() != nil {
+	count := int64(2)
+	if a.spare {
+		count = 1
+	}
+	if a.currentHealth() != healthFull || a.roomFor(count) != nil {
 		return false
 	}
+	a.spare = false
 	return a.moveHealth(healthFull, healthWriting)
+}
+
+// closeFull closes the active file of a full log, which stays full, and opens
+// another, so that receipts can empty the folder.
+func (a *AuditLog) closeFull() error {
+	if err := a.rotate(); err != nil {
+		return a.failWrite(err, reasonRotation)
+	}
+	a.spare = true
+	return nil
 }
 
 // liveChanged tells the writer that a rotated file left the active folder;

@@ -31,7 +31,7 @@ const (
 
 // trim evicts until every bound holds or nothing is left to evict.
 func (r *archiver) trim() {
-	found, err := r.files(ListFiles)
+	found, err := r.files(listWhole)
 	if err != nil {
 		slog.Error("listing security log files for eviction", "error", err)
 		return
@@ -61,11 +61,11 @@ func (r *archiver) trim() {
 	r.sweep(left)
 }
 
-// reportEviction logs a file the pass could not evict: an unreadable one
-// stays, any other failure ends the pass; both are retried at the next pass.
+// reportEviction logs a file the pass could not evict: one that cannot be read or
+// deleted stays, any other failure ends the pass; both are retried at the next pass.
 func (r *archiver) reportEviction(f securitylog.File, err error) {
 	if errors.Is(err, securitylog.ErrUnreadable) {
-		slog.Error("a security log file cannot be described; it stays and is retried at the next pass", "file", f.Name, "error", err)
+		slog.Error("a security log file cannot be read or deleted, so it is not evicted; retried at the next pass", "file", f.Name, "error", err)
 		return
 	}
 	if errors.Is(err, securitylog.ErrAway) {
@@ -155,6 +155,14 @@ func (r *archiver) evict(picked securitylog.Eviction) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
+	// A record of a deletion that cannot follow would come at each pass.
+	if err := deletable(f); err != nil {
+		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
+	}
+	seen, err := root.Lstat(f.Name)
+	if err != nil {
+		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
+	}
 	e, digest, err := describeEvicted(r.ctx, root, f)
 	if r.ctx.Err() != nil {
 		return r.ctx.Err()
@@ -185,7 +193,7 @@ func (r *archiver) evict(picked securitylog.Eviction) (err error) {
 			return err
 		}
 	}
-	if err := r.discard(root, f); err != nil {
+	if err := r.discard(root, f, seen); err != nil {
 		return err
 	}
 	r.spaceSeen = picked.Seen
@@ -210,10 +218,17 @@ func (r *archiver) folder(f securitylog.File) (*os.Root, error) {
 }
 
 // discard deletes an evicted file in root, its folder, as remove does and notes its name for the
-// readers that listed it.
-func (r *archiver) discard(root *os.Root, f securitylog.File) error {
+// readers that listed it. Another file than seen, which the record names, stays.
+func (r *archiver) discard(root *os.Root, f securitylog.File, seen os.FileInfo) error {
 	r.log.removal.Lock()
 	defer r.log.removal.Unlock()
+	now, err := root.Lstat(f.Name)
+	if err != nil {
+		return err
+	}
+	if err := securitylog.Unchanged(seen, now); err != nil {
+		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
+	}
 	if err := root.Remove(f.Name); err != nil {
 		return err
 	}

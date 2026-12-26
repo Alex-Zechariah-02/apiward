@@ -12,22 +12,22 @@ import (
 )
 
 // sameContent reports whether two files of one plain name hold the same
-// content: describeStored gives each the digest of its original.
-func sameContent(ctx context.Context, kept, f securitylog.File) (bool, error) {
-	a, err := describeStored(ctx, kept)
+// content: describe gives each the digest of its original.
+func sameContent(ctx context.Context, kept, f securitylog.File, describe func(context.Context, securitylog.File) (Event, error)) (bool, error) {
+	a, err := describe(ctx, kept)
 	if err != nil {
 		return false, err
 	}
-	b, err := describeStored(ctx, f)
+	b, err := describe(ctx, f)
 	if err != nil {
 		return false, err
 	}
 	return a.Digest == b.Digest, nil
 }
 
-// listEnds is ListFiles for a snapshot: it tells copies by sameEnds, so it
+// listEnds is listWhole for a snapshot: it tells copies by sameEnds, so it
 // reads little however large the files are, and stops with ctx.
-func listEnds(ctx context.Context, active, archive string) (Listing, error) {
+func listEnds(ctx context.Context, active string, archive folder) (Listing, error) {
 	var compared int64
 	found, err := listFiles(active, archive, func(kept, f securitylog.File) (bool, error) {
 		same, read, err := sameEnds(ctx, kept, f)
@@ -51,7 +51,7 @@ func sameEnds(ctx context.Context, kept, f securitylog.File) (same bool, read in
 		return false, 0, err
 	}
 	if kept.Packed && f.Packed {
-		same, err = sameContent(ctx, kept, f) // reads the headers only
+		same, err = sameContent(ctx, kept, f, describeStored) // reads the headers only
 		return same, 0, err
 	}
 	a, err := os.Stat(kept.Path())

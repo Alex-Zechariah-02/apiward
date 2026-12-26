@@ -51,12 +51,12 @@ func TestRotationPassesASlowListing(t *testing.T) {
 	a.archive.halt(t.Context())
 	listing, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	a.lister = func(_ context.Context, active, archive string) (Listing, error) {
+	a.lister = func(ctx context.Context, active string, archive folder) (Listing, error) {
 		once.Do(func() {
 			close(listing)
 			<-release
 		})
-		return ListFiles(active, archive)
+		return listEnds(ctx, active, archive)
 	}
 	var files []securitylog.File
 	done := make(chan error, 1)

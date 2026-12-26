@@ -43,13 +43,19 @@ type AuditLog struct {
 	maxFiles int
 	opener   func(string, int, os.FileMode) (*os.File, error)
 	// lister lists a Snapshot's files; never changes.
-	lister func(ctx context.Context, active, archive string) (Listing, error)
+	lister func(ctx context.Context, active string, archive folder) (Listing, error)
 	file   *os.File // used only by the writer, which closes it as it ends
 	size   int64    // logical size of the active file; used only by the writer
 	// prefill zero-fills the active file ahead of the writer up to filled,
 	// its physical size (see fill.go); used only by the writer.
 	prefill bool
 	filled  int64
+	// floor is where the active file's records other than receipts end, which
+	// can be past maxBytes; used only by the writer.
+	floor int64
+	// spare marks an active file that a full log opened (closeFull) and that
+	// has no ordinary record yet; used only by the writer.
+	spare   bool
 	rotated int // rotated files in the active folder; used only by the writer
 	// rotatedBytes is their total size; used only by the writer.
 	rotatedBytes int64

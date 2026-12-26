@@ -17,7 +17,7 @@ func TestUnfinishedCountsUnreadableLines(t *testing.T) {
 	content := fmt.Sprintf("{\"kind\":%q,\"request_id\":\"r1\",\"time\":%q}\nnot a record\n{\"kind\":%q,\"request_id\":\"r2\",\"time\":%q}\n",
 		RequestAdmitted, at, RequestAdmitted, at)
 	path := filepath.Join(t.TempDir(), "audit.log")
-	pending, unreadable, closed, err := unfinished(strings.NewReader(content), path, int64(len(content)), time.Minute)
+	pending, unreadable, closed, err := unfinished(strings.NewReader(content), path, int64(len(content)), time.Minute, nil)
 	if err != nil || closed {
 		t.Fatalf("unfinished: closed %v, err %v", closed, err)
 	}

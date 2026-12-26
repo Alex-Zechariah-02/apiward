@@ -104,7 +104,7 @@ func TestStartupTornRecordWaitsForDurableRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.file = readOnly
-	recovery := a.reconcile(offset)
+	recovery := a.reconcile(offset, nil)
 	if err := readOnly.Close(); err != nil {
 		t.Fatal(err)
 	}

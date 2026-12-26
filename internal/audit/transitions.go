@@ -14,7 +14,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -44,7 +43,7 @@ const (
 	// TraceFound: a retained file holds it.
 	TraceFound
 	// TraceUnknown: no file read holds it, but the archive folder may be
-	// away with a file that does.
+	// away with a file that does, or a damaged file may hold it.
 	TraceUnknown
 )
 
@@ -53,6 +52,7 @@ type transitionScan struct {
 	found  map[string]bool
 	ends   map[string]int64
 	heads  map[string]fileHead // by plain name
+	files  *Opener
 }
 
 // fileHead is the time of a file's first record and the file it names as
@@ -85,12 +85,17 @@ func (a *AuditLog) FindTransitions(ctx context.Context, wanted map[string]Transi
 		if a.currentHealth() == healthDown || a.recoveries.Load() != replaced {
 			return errDown
 		}
-		scan := transitionScan{wanted: wanted, found: make(map[string]bool, len(wanted)), ends: map[string]int64{}, heads: map[string]fileHead{}}
-		if err := scan.files(ctx, s); err != nil {
+		scan := transitionScan{wanted: wanted, found: make(map[string]bool, len(wanted)), ends: map[string]int64{}, heads: map[string]fileHead{}, files: a.Opener()}
+		defer func() { err = errors.Join(err, scan.files.Close()) }()
+		if err := scan.all(ctx, s); err != nil {
 			return err
 		}
+		// A damaged file that nothing proves a copy may hold the event.
+		read := func(match TransitionMatch) bool {
+			return !slices.ContainsFunc(s.Unproven, func(f securitylog.File) bool { return !match.after(f.Rotated) })
+		}
 		if !a.archive.hidden(s.Files) {
-			traces = scan.traces(func(TransitionMatch) bool { return true })
+			traces = scan.traces(read)
 			return nil
 		}
 		from, unread := scan.reach(filepath.Base(a.path))
@@ -100,18 +105,20 @@ func (a *AuditLog) FindTransitions(ctx context.Context, wanted map[string]Transi
 			// ahead of the records: it proves nothing about a file known to be
 			// away.
 			if named {
-				return match.after(older.Rotated)
+				return read(match) && match.after(older.Rotated)
 			}
-			return s.Unlisted == nil && !match.Since.Before(from)
+			return read(match) && s.Unlisted == nil && !match.Since.Before(from)
 		})
 		return nil
 	})
 	return traces, err
 }
 
-// files reads the files of snapshot, newest first, until every event is found
-// or no older file can hold one that is not.
-func (s *transitionScan) files(ctx context.Context, snapshot Snapshot) error {
+// all reads the files of snapshot, newest first, until every event is found
+// or no older file can hold one that is not. An archived file that cannot be
+// proven ends the lookup: the listing of the next one tells whether the archive is
+// away.
+func (s *transitionScan) all(ctx context.Context, snapshot Snapshot) error {
 	active := io.NewSectionReader(snapshot.Active, 0, snapshot.Synced)
 	if err := s.read(ctx, active, filepath.Base(snapshot.Path)); err != nil {
 		return fmt.Errorf("reading active audit log: %w", err)
@@ -137,7 +144,7 @@ func (s *transitionScan) copies(ctx context.Context, file securitylog.File, copi
 		if other.Plain() != file.Plain() || len(s.found) == len(s.wanted) {
 			continue
 		}
-		same, err := sameContent(ctx, file, other)
+		same, err := sameContent(ctx, file, other, s.files.describe)
 		if err != nil && other.Dir == file.Dir && ctx.Err() == nil {
 			continue // as the listing hides an unreadable form of a listed file
 		}
@@ -195,18 +202,18 @@ func (s *transitionScan) traces(covered func(TransitionMatch) bool) map[string]T
 }
 
 func (s *transitionScan) rotated(ctx context.Context, rotation securitylog.File) (err error) {
-	name := rotation.Plain()
-	if rotation.Packed {
-		damage, err := readPacked(rotation.Path(), func(input io.Reader) error {
-			return s.read(ctx, input, name)
-		})
-		return errors.Join(damage, err)
-	}
-	file, info, err := filecheck.OpenRegular(rotation.Path())
+	file, info, err := s.files.regular(rotation)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
+	name := rotation.Plain()
+	if rotation.Packed {
+		damage, err := unpack(file, func(input io.Reader) error {
+			return s.read(ctx, input, name)
+		})
+		return errors.Join(damage, err)
+	}
 	return s.read(ctx, io.NewSectionReader(file, 0, info.Size()), name)
 }
 

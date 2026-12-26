@@ -44,7 +44,11 @@ func TestPackedReadAtRefusesNegativeOffset(t *testing.T) {
 	if err := os.WriteFile(path, packed.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p, err := openPacked(path)
+	file, err := OpenShared(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := openPacked(file)
 	if err != nil {
 		t.Fatal(err)
 	}

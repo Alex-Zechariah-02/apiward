@@ -13,11 +13,11 @@ package audit
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
+	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -83,18 +83,24 @@ type archiver struct {
 	// failure noted was that it is not; both are the archiver's.
 	own      *securitylog.Archive
 	away     bool
-	recorded recorded // the file of the last receipt while it is not deleted
+	recorded map[string]*recorded // by name, the files of the log folder that a pass did not finish
+	// failed is why copies into the archive fail, nil while they work, and missed
+	// the file whose copy failed last, "" after one that worked.
+	failed error
+	missed string
+	// known is what the readers must know of those files; stored by the archiver.
+	known atomic.Pointer[map[string]bool]
 }
 
 func newArchiver(log *AuditLog, s Storage) *archiver {
 	ctx, cancel := context.WithCancel(context.Background())
 	general, evict := securitylog.SplitReserve(s.Reserve)
 	r := &archiver{log: log, own: archiveOf(log.path, s.Archive), live: filepath.Dir(log.path), dir: s.Archive, budget: s.ArchiveBytes, plain: s.Plain,
-		minFree: float64(s.MinFree) / 100, reserve: s.Reserve, generalReserve: general, evictReserve: evict, pause: defaultReservePause, wake: make(chan struct{}, 1), stop: make(chan struct{}),
+		recorded: map[string]*recorded{}, minFree: float64(s.MinFree) / 100, reserve: s.Reserve, generalReserve: general, evictReserve: evict, pause: defaultReservePause, wake: make(chan struct{}, 1), stop: make(chan struct{}),
 		done: make(chan struct{}), ctx: ctx, cancel: cancel}
 	r.usable.Store(true)
 	// The first probe starts from usable so note logs a failure once.
-	r.note(r.probe())
+	r.check()
 	return r
 }
 
@@ -145,12 +151,18 @@ func (r *archiver) halt(ctx context.Context) (ended bool) {
 
 // pass archives what is waiting, keeps the reserve, then evicts.
 func (r *archiver) pass() {
-	r.note(r.probe())
+	r.check()
 	// A failed listing skips only the archiving: eviction lists again, and
 	// the reserve and the disks need no list.
-	found, err := r.files(ListFiles)
+	found, err := r.files(listWhole)
 	if err != nil {
 		slog.Error("listing security log files; archived at the next pass", "error", err)
+	} else {
+		r.prune(found.Files)
+		r.judge(found)
+		if !slices.ContainsFunc(found.Files, func(f securitylog.File) bool { return f.Dir == r.live }) {
+			r.works() // no file is left whose copy failed
+		}
 	}
 	for _, f := range found.Files {
 		if r.ctx.Err() != nil {
@@ -165,7 +177,7 @@ func (r *archiver) pass() {
 			}
 			// note has already said that the archive is away.
 			if !errors.Is(err, securitylog.ErrAway) {
-				slog.Error("archiving a security log file; retried at the next pass", "file", f.Name, "error", err)
+				slog.Error("archiving security log files; retried at the next pass", "file", f.Name, "error", err)
 			}
 			break
 		}
@@ -179,49 +191,68 @@ func (r *archiver) pass() {
 	}
 }
 
-// archive keeps the original until its new copy has been recorded.
+// archive gives f its turn and returns an error only when the pass must end.
 func (r *archiver) archive(f securitylog.File) error {
-	if r.recorded.of(f) && r.copied() {
-		return r.release(f)
+	p, rests, err := r.begin(f)
+	if rests {
+		return nil
 	}
-	original, err := os.Lstat(f.Path())
-	if err != nil {
-		return err
+	if err == nil {
+		err = r.attempt(f, p)
 	}
-	var e Event
+	return r.decide(f, p, err)
+}
+
+// attempt takes f as far as it can go: a copy, its receipt, then the deletion of
+// f. No step reads or writes while f cannot be deleted, so a file that somebody
+// holds costs no receipt at any start.
+func (r *archiver) attempt(f securitylog.File, p *recorded) error {
+	if p.state == fileRecorded && r.copied(p) {
+		if done, err := r.retry(f, p); done || err != nil {
+			return err
+		}
+	}
+	// Only a file that changes its form can stay in the log folder.
+	moves := f.Packed || r.plain
+	var e placed
 	where := placeLive
-	if r.usable.Load() {
+	if r.takes(moves) {
 		var copied bool
+		var err error
 		e, copied, err = r.deliver(f)
 		switch {
-		case r.ctx.Err() != nil && err != nil:
-			return err
 		case copied:
 			where = placeArchive
-		case errors.Is(err, errNameTaken):
-			slog.Warn("security log file stays in the log folder: the archive holds a different file of that name", "file", f.Name)
-		case err != nil && !errors.Is(err, errArchiveFull):
-			r.note(err)
-			return err
+			r.works()
+		case err == nil, errors.Is(err, errArchiveFull), errors.Is(err, errNameTaken) && !moves:
+		default:
+			return fmt.Errorf("%w: %w", errStore, err)
 		}
 	}
 	if where == placeLive {
-		if f.Packed || r.plain {
+		if moves {
 			return nil
 		}
+		if err := deletable(f); err != nil {
+			return err
+		}
+		var err error
 		e, err = pack(r.ctx, f.Path(), r.live, unboundedArchive)
 		if err != nil {
 			return err
 		}
 	}
-	e.Kind, e.File, e.Target = KindArchived, f.Plain(), where
-	if err := r.record(e); err != nil {
-		return err
+	// The file can have been opened while it was copied.
+	if err := securitylog.Deletable(f.Path()); err != nil {
+		return fmt.Errorf("%w: %w", errUndeleted, err)
 	}
-	r.recorded = recorded{name: f.Name, copy: r.copyName(f), bytes: e.Archived, archived: where == placeArchive,
-		size: original.Size(), changed: original.ModTime()}
+	e.Kind, e.File, e.Target = KindArchived, f.Plain(), where
+	if err := r.record(e.Event); err != nil {
+		return fmt.Errorf("%w: %w", errReceipt, err)
+	}
+	p.state, p.copy, p.stored, p.archived, p.digest = fileRecorded, r.copyName(f), e.file, where == placeArchive, e.Digest
 	fault.CrashPoint("audit-archive-before-delete")
-	return r.release(f)
+	return r.release(f, p)
 }
 
 // record writes e through the writer and waits until it is synced. The
@@ -242,48 +273,4 @@ func (r *archiver) room(occupied int64) int64 {
 		return unboundedArchive
 	}
 	return max(0, r.budget-r.stored.Load()) + occupied
-}
-
-// probe checks that the archive folder is the log's own, can be listed
-// and takes a synced write: unlisted files escape the archive budget and eviction.
-func (r *archiver) probe() (err error) {
-	if err := r.own.Claim(); err != nil {
-		return err
-	}
-	if err := r.measureArchive(); err != nil {
-		return err
-	}
-	root, err := r.own.Open()
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, root.Close()) }()
-	// A new name: a fixed one may be the active file when the archive folder is the log folder.
-	name := ".probe-" + rand.Text()
-	file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
-	if err != nil {
-		return err
-	}
-	_, err = file.Write([]byte{'\n'})
-	if err == nil {
-		err = file.Sync()
-	}
-	return errors.Join(err, file.Close(), root.Remove(name))
-}
-
-// note publishes the archive's health, nil err meaning usable, and logs each
-// change once with its cause. An archive that turns out to be away after
-// another failure is a change too: only that cause says what the operator does.
-func (r *archiver) note(err error) {
-	usable := err == nil
-	wasUsable := r.usable.Swap(usable)
-	away := errors.Is(err, securitylog.ErrAway)
-	changed := away != r.away
-	r.away = away
-	switch {
-	case !usable && (wasUsable || changed):
-		slog.Error("security log archive folder unavailable; rotated files are compressed in the log folder until it works", "archive", r.dir, "error", err)
-	case usable && !wasUsable:
-		slog.Info("security log archive folder available again", "archive", r.dir)
-	}
 }

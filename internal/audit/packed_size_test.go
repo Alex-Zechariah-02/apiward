@@ -36,7 +36,7 @@ func TestReadPackedRefusesBadSize(t *testing.T) {
 		if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if packed, err := ReadPacked(path); !errors.Is(err, securitylog.SizeError{Limit: MaxAuditBytes}) {
+		if packed, err := ReadPacked(path); !errors.Is(err, securitylog.SizeError{Limit: largestFile}) {
 			t.Errorf("bytes=%s: ReadPacked gave %v, size %d", size, err, packed.Bytes)
 		}
 		report, err := VerifyChain([]string{path}, nil)

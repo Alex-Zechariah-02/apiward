@@ -105,7 +105,7 @@ func describeFile(ctx context.Context, file *os.File, packed bool) (Event, error
 // describeEvicted describes f in root, its folder, and gives the SHA-256 of the
 // file as stored.
 func describeEvicted(ctx context.Context, root *os.Root, f securitylog.File) (e Event, digest string, err error) {
-	file, err := root.Open(f.Name)
+	file, _, err := securitylog.OpenIn(root, f.Name)
 	if err != nil {
 		return Event{}, "", err
 	}

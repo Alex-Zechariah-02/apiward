@@ -4,7 +4,11 @@
 
 package audit
 
-import "github.com/Alex-Zechariah-02/apiward/securitylog"
+import (
+	"os"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
+)
 
 const (
 	// identityFile names the ID file in the archive folder.
@@ -27,24 +31,25 @@ func (r *archiver) files(list lister) (Listing, error) {
 	return listOwn(r.log.path, r.own, list)
 }
 
-// lister lists a log's rotated files.
-type lister func(active, archive string) (Listing, error)
+// folder opens the archive folder for one listing.
+type folder func() (*os.Root, error)
+
+// lister lists a log's rotated files, those of archive (nil for none) included.
+type lister func(active string, archive folder) (Listing, error)
 
 // listOwn lists with list the log's files, those of archive only when it is the
-// log's own before and after the listing: its disk can go, or come back,
-// meanwhile.
+// log's own: the open folder is checked, and so is the path after the listing, as
+// the disk can go meanwhile.
 func listOwn(active string, archive *securitylog.Archive, list lister) (Listing, error) {
+	found, err := list(active, archive.Open)
+	if err != nil || found.Unlisted != nil {
+		return found, err
+	}
 	away := archive.Check()
 	if away == nil {
-		found, err := list(active, archive.Dir)
-		if err != nil || found.Unlisted != nil {
-			return found, err
-		}
-		if away = archive.Check(); away == nil {
-			return found, nil
-		}
+		return found, nil
 	}
-	found, err := list(active, "")
+	found, err = list(active, nil)
 	found.Unlisted = away
 	return found, err
 }

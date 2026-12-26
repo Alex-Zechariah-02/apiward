@@ -11,7 +11,9 @@ package audit
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"time"
@@ -91,7 +93,8 @@ func recordKind(line []byte) (string, bool) {
 }
 
 // Recovery work survives a storage outage instead of entering the lossy queue.
-func (a *AuditLog) reconcile(incomplete int64, files ...securitylog.File) error {
+// files are the rotated ones, those of the archive folder own included.
+func (a *AuditLog) reconcile(incomplete int64, own *securitylog.Archive, files ...securitylog.File) error {
 	end := a.size
 	if incomplete >= 0 {
 		a.repair = &auditEntry{event: a.stamp(tornRecord(filepath.Base(a.path), incomplete))}
@@ -99,7 +102,7 @@ func (a *AuditLog) reconcile(incomplete int64, files ...securitylog.File) error 
 	if a.outcomeWindow <= 0 {
 		return a.flushStartup(internalBatch)
 	}
-	pending, unreadable, closed, err := unfinished(a.file, a.path, end, a.outcomeWindow, files...)
+	pending, unreadable, closed, err := a.unfinishedOwn(end, own, files)
 	if err != nil {
 		return err
 	}
@@ -118,6 +121,29 @@ func (a *AuditLog) reconcile(incomplete int64, files ...securitylog.File) error 
 		a.startup = append(a.startup, entry)
 	}
 	return a.flushStartup(internalBatch)
+}
+
+// unfinishedOwn is unfinished for files, which are listed and read once more when
+// the archive folder own does not open: no later start looks back past a clean stop.
+// When it still does not, no rotated file counts, as in startFiles.
+func (a *AuditLog) unfinishedOwn(end int64, own *securitylog.Archive, files []securitylog.File) (pending []scanned, unreadable int, closed bool, err error) {
+	pending, unreadable, closed, err = unfinished(a.file, a.path, end, a.outcomeWindow, own, files...)
+	if !errors.Is(err, securitylog.ErrAway) {
+		return pending, unreadable, closed, err
+	}
+	slog.Warn("audit archive folder gone during the start: its files are listed and read once more", "archive", own.Dir, "error", err)
+	found, listing := listOwn(a.path, own, listWhole)
+	if listing != nil {
+		return nil, 0, false, listing
+	}
+	if found.Unlisted == nil {
+		pending, unreadable, closed, err = unfinished(a.file, a.path, end, a.outcomeWindow, own, found.Files...)
+	}
+	if errors.Is(err, securitylog.ErrAway) {
+		slog.Error("audit archive folder still gone: the start reconciliation reads the active file only", "archive", own.Dir, "error", err)
+		return unfinished(a.file, a.path, end, a.outcomeWindow, nil)
+	}
+	return pending, unreadable, closed, err
 }
 
 func (a *AuditLog) flushStartup(scope batchScope) error {
@@ -153,15 +179,20 @@ func (a *AuditLog) retryStartup() {
 // chainBytes is more than one chain record takes.
 const chainBytes = 512
 
-// fitsOwed reports whether receipt and all the startup records owed before it
-// fit in a full log's file. Some of them alone would hide the others.
-func (a *AuditLog) fitsOwed(receipt *auditEntry) bool {
-	if len(a.startup) == 0 {
-		return true
-	}
+// flushOwed writes the startup records that a full log owes before receipt. It
+// first closes a file that would pass what a compressed file's header may state.
+func (a *AuditLog) flushOwed(receipt *auditEntry) error {
 	mark := a.seq
-	size := len(a.encode(nil, a.lost.Load(), append(slices.Clone(a.startup), receipt)))
+	end := a.size + chainBytes // the receipt's own batch
+	for batch := range slices.Chunk(append(slices.Clone(a.startup), receipt), BatchSize) {
+		end += int64(len(a.encode(nil, a.lost.Load(), batch))) + chainBytes
+	}
 	a.seq = mark
-	batches := len(a.startup)/BatchSize + 3 // the torn line's, a part of a batch and the receipt's
-	return a.size+int64(size+batches*chainBytes) <= receiptBound(a.maxBytes)
+	due := len(a.startup) > 0 || end <= max(a.maxBytes, a.floor)+receiptRoom
+	if due && end > receiptBound(MaxAuditBytes) {
+		if err := a.closeFull(); err != nil {
+			return err
+		}
+	}
+	return a.flushStartup(owedBatch)
 }

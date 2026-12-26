@@ -97,6 +97,9 @@ func (a *AuditLog) resume() {
 	}
 	a.spaceSettled.Store(a.spaceFails.Load())
 	if replacement {
+		// Not before: an eviction that fails in a file just opened would wake the
+		// archiver to try again at once.
+		a.archive.signal()
 		slog.Info("audit file replaced; protected admission resumed", "suspect", e.File, "synced_end", e.Offset)
 		return
 	}
@@ -129,11 +132,10 @@ func (a *AuditLog) reopen() error {
 	if err := securitylog.SyncDir(filepath.Dir(a.path)); err != nil {
 		return errors.Join(err, file.Close())
 	}
-	a.file, a.size, a.filled = file, 0, 0
+	a.file, a.size, a.filled, a.floor, a.spare = file, 0, 0, 0, false
 	a.boot = NewRequestID()[:16]
 	clear(a.head[:])
 	a.publishUsage()
-	a.archive.signal()
 	return nil
 }
 

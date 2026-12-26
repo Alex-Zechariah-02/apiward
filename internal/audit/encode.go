@@ -15,7 +15,7 @@ func (a *AuditLog) encode(buffer []byte, lost uint64, batch []*auditEntry) []byt
 		buffer = a.appendEvent(buffer, a.repair.event)
 	}
 	if lost > 0 {
-		buffer = a.appendEvent(buffer, a.stamp(Event{Kind: "audit.loss", Lost: lost}))
+		buffer = a.appendEvent(buffer, a.stamp(Event{Kind: KindLoss, Lost: lost}))
 	}
 	for _, entry := range batch {
 		buffer = a.appendEvent(buffer, entry.event)

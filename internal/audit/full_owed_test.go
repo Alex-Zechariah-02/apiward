@@ -13,15 +13,12 @@ import (
 
 func TestReceiptFollowsTheOwedStartupRecords(t *testing.T) {
 	t.Parallel()
-	for name, tc := range map[string]struct {
-		maxBytes int64
-		fit      bool
-	}{"they fit": {4 << 10, true}, "too many to fit": {receiptRoom, false}} {
+	for name, maxBytes := range map[string]int64{"few": 4 << 10, "more than the room of receipts": receiptRoom} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			path := filepath.Join(t.TempDir(), "audit.log")
 			start := func() *AuditLog {
-				return OpenAudit(path, Settings{MaxBytes: tc.maxBytes, MaxFiles: 3, WhenFull: FullRefuse, Append: true, OutcomeWindow: time.Hour})
+				return OpenAudit(path, Settings{MaxBytes: maxBytes, MaxFiles: 3, WhenFull: FullRefuse, Append: true, OutcomeWindow: time.Hour})
 			}
 			end := func(a *AuditLog) {
 				if err := a.Close(context.Background()); !errors.Is(err, errStorageFull) {
@@ -37,8 +34,8 @@ func TestReceiptFollowsTheOwedStartupRecords(t *testing.T) {
 			b := start()
 			err := b.commitReceipt(t.Context(), Event{Kind: KindArchived, File: "audit-1.log", Target: placeArchive})
 			end(b)
-			if tc.fit != (err == nil) || !tc.fit && !errors.Is(err, errStorageFull) {
-				t.Fatalf("the receipt: %v, want it written %t", err, tc.fit)
+			if err != nil {
+				t.Fatalf("the receipt: %v", err)
 			}
 			unknown, reconciled := uint64(0), false
 			for _, e := range records(t, path) {
@@ -53,10 +50,63 @@ func TestReceiptFollowsTheOwedStartupRecords(t *testing.T) {
 					}
 				}
 			}
-			if !tc.fit && unknown != 0 {
-				t.Errorf("%d owed records written of %d: the next start would not find the others", unknown, admitted)
+			if unknown != admitted {
+				t.Errorf("%d owed outcomes written, want %d", unknown, admitted)
 			}
 		})
+	}
+}
+
+// A crash with every request open that the largest data.max_in_flight allows, in
+// a full folder: the start owes a record for each, and the archive empties it.
+func TestFullLogRecoversEveryOpenRequest(t *testing.T) {
+	t.Parallel()
+	const open = 65536
+	dir := t.TempDir()
+	path, archive := filepath.Join(dir, "audit.log"), filepath.Join(dir, "archive")
+	a := newLog(path, Settings{MaxBytes: DefaultAuditBytes, MaxFiles: 3, WhenFull: FullRefuse, Append: true})
+	if _, err := a.open(); err != nil {
+		t.Fatal(err)
+	}
+	batch := make([]*auditEntry, BatchSize)
+	admit := func() {
+		for i := range batch {
+			batch[i] = &auditEntry{event: a.stamp(Event{Kind: RequestAdmitted, RequestID: NewRequestID()})}
+		}
+		if err := a.writeBatch(batch, internalBatch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		admit()
+		if err := a.rotate(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range open/BatchSize - 2 {
+		admit()
+	}
+	if err := a.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b := OpenAudit(path, Settings{MaxBytes: 4 << 10, MaxFiles: 3, WhenFull: FullRefuse, Append: true, OutcomeWindow: time.Hour, Storage: Storage{Archive: archive}})
+	waitFor(t, time.Now().Add(2*time.Minute), "admission to resume", func() bool {
+		return b.Commit(t.Context(), Event{Kind: RequestForwarded}) == nil
+	})
+	if err := b.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	unknown, counted := 0, uint64(0)
+	for _, e := range logRecords(t, path, archive) {
+		switch e.Kind {
+		case RequestUnknown:
+			unknown++
+		case "audit.reconciled":
+			counted += e.Counts["outcome_unknown"]
+		}
+	}
+	if unknown != open || counted != open {
+		t.Errorf("%d outcomes written and %d counted, want %d", unknown, counted, open)
 	}
 }
 
@@ -68,5 +118,20 @@ func TestReceiptBoundStaysWithinTheHeaders(t *testing.T) {
 	}
 	if got := receiptBound(MaxAuditBytes - 1); got+MaxRecordBytes > MaxAuditBytes {
 		t.Errorf("the largest file takes receipts up to %d, too near %d", got, MaxAuditBytes)
+	}
+}
+
+// Ordinary records of the largest file leave receipts their whole room.
+func TestLargestFileKeepsReceiptRoom(t *testing.T) {
+	t.Parallel()
+	a := OpenAudit(filepath.Join(t.TempDir(), "audit.log"), Settings{MaxBytes: MaxAuditBytes, MaxFiles: 2, WhenFull: FullRefuse, Append: true})
+	t.Cleanup(func() {
+		if err := a.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	_, limit, _, _ := a.Usage()
+	if room := receiptBound(limit) - limit; room != receiptRoom {
+		t.Errorf("records up to %d leave receipts %d bytes, want %d", limit, room, receiptRoom)
 	}
 }

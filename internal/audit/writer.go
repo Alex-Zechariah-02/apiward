@@ -4,6 +4,7 @@ package audit
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"time"
 )
@@ -197,7 +198,21 @@ func (a *AuditLog) write(batch []*auditEntry, scope batchScope) error {
 		a.lost.Add(scope.refused(batch))
 		return err
 	}
+	a.renew(batch)
 	return a.writeBatch(batch, scope)
+}
+
+// renew signs the checkpoint of batch again when startup records written since it
+// was made have moved the chain's head.
+func (a *AuditLog) renew(batch []*auditEntry) {
+	for _, entry := range batch {
+		if entry.event.Kind != KindCheckpoint || entry.event.Digest == hex.EncodeToString(a.head[:]) {
+			continue
+		}
+		if e, ok := a.checkpoint(a.head); ok {
+			entry.event = e
+		}
+	}
 }
 
 func (a *AuditLog) checkpointFrom(e Event) *Checkpoint {

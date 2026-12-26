@@ -88,9 +88,13 @@ func (a *AuditLog) list(ctx context.Context, active *os.File, last time.Time) (S
 // rotations lists the rotated files of this moment.
 func (a *AuditLog) rotations(ctx context.Context) (Listing, error) {
 	if a.archive == nil {
-		return a.lister(ctx, a.path, "")
+		return a.lister(ctx, a.path, nil)
 	}
-	return a.archive.files(func(active, archive string) (Listing, error) { return a.lister(ctx, active, archive) })
+	found, err := a.archive.files(func(active string, archive folder) (Listing, error) { return a.lister(ctx, active, archive) })
+	if known := a.archive.known.Load(); known != nil {
+		found = prefer(ctx, found, *known)
+	}
+	return found, err
 }
 
 // olderFiles returns the files, listed oldest first, that rotated before

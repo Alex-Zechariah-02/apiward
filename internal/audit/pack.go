@@ -15,7 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,51 +37,62 @@ func (s stoppable) Read(p []byte) (int, error) {
 }
 
 // pack is packInto for the folder dir.
-func pack(ctx context.Context, src, dir string, room int64) (e Event, err error) {
+func pack(ctx context.Context, src, dir string, room int64) (e placed, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return Event{}, err
+		return placed{}, err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	return packInto(ctx, src, root, room)
 }
 
 // packInto publishes the file src compressed in root, when that takes at most
-// room bytes.
-func packInto(ctx context.Context, src string, root *os.Root, room int64) (Event, error) {
+// room bytes. It replaces a copy there only when the new one holds what its header
+// says: the second reading of src may differ from the first.
+func packInto(ctx context.Context, src string, root *os.Root, room int64) (placed, error) {
 	e, err := describe(ctx, src, KindArchived)
 	if err != nil {
-		return Event{}, err
+		return placed{}, unreadable(err)
 	}
 	name := filepath.Base(src) + securitylog.PackedSuffix
-	if err := published(ctx, src, root, name, e.Digest); err != nil {
-		return Event{}, err
-	}
-	temporary := name + ".tmp"
-	if err := root.Remove(temporary); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return Event{}, err
-	}
-	stored, err := writePacked(ctx, src, root, temporary, e)
+	old, err := published(ctx, src, root, name, e.Digest)
 	if err != nil {
-		return Event{}, errors.Join(err, root.Remove(temporary))
+		return placed{}, err
+	}
+	out, err := securitylog.Temporary(root, name)
+	if err != nil {
+		return placed{}, err
+	}
+	temporary := filepath.Base(out.Name())
+	stored, err := writePacked(ctx, src, out, e)
+	if err != nil {
+		return placed{}, errors.Join(err, root.Remove(temporary))
 	}
 	if stored > room {
 		if err := root.Remove(temporary); err != nil {
-			return Event{}, err
+			return placed{}, err
 		}
-		return Event{}, errArchiveFull
+		return placed{}, errArchiveFull
 	}
 	fault.CrashPoint("audit-pack-before-rename")
-	if err := securitylog.RenameIn(root, temporary, name); err != nil {
-		return Event{}, errors.Join(err, root.Remove(temporary))
+	if old != nil {
+		err = intact(ctx, root, temporary, true, e)
+	}
+	var file os.FileInfo
+	if err == nil {
+		file, err = publish(root, temporary, name, old)
+	}
+	if err != nil {
+		return placed{}, errors.Join(err, root.Remove(temporary))
 	}
 	e.Archived = stored
-	return e, securitylog.SyncRoot(root)
+	return placed{e, file}, securitylog.SyncRoot(root)
 }
 
-// writePacked writes src compressed to temporary in root, with e's description in
-// the header, syncs it and returns its size.
-func writePacked(ctx context.Context, src string, root *os.Root, temporary string, e Event) (stored int64, err error) {
+// writePacked writes src compressed to out, with e's description in the header,
+// syncs and closes out and returns its size.
+func writePacked(ctx context.Context, src string, out *os.File, e Event) (stored int64, err error) {
+	defer func() { err = errors.Join(err, out.Close()) }()
 	in, err := OpenShared(src)
 	if err != nil {
 		return 0, err
@@ -92,22 +102,11 @@ func writePacked(ctx context.Context, src string, root *os.Root, temporary strin
 	if err != nil {
 		return 0, err
 	}
-	// 0600 keeps an archived file readable only by the gateway's user.
-	out, err := root.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
-	if err != nil {
-		return 0, err
-	}
 	stored, err = writeBlocks(out, stoppable{ctx, io.NewSectionReader(in, 0, end)}, gzip.Header{Name: filepath.Base(src), Comment: securitylog.Header{First: e.First, Last: e.Last, Digest: e.Digest, Bytes: e.Bytes}.Comment(), ModTime: e.Last})
-	if err == nil {
-		err = out.Sync()
-	}
-	if closeErr := out.Close(); err == nil {
-		err = closeErr
-	}
 	if err != nil {
 		return 0, err
 	}
-	return stored, nil
+	return stored, out.Sync()
 }
 
 // ReadPacked reads the description in the header of the compressed file path.
@@ -131,7 +130,7 @@ func packedHeader(file *os.File) (h securitylog.Header, err error) {
 }
 
 func readPackedHeader(name string, zr *gzip.Reader) (securitylog.Header, error) {
-	h, err := securitylog.ParseComment(zr.Comment, MaxAuditBytes)
+	h, err := securitylog.ParseComment(zr.Comment, largestFile)
 	if err != nil {
 		return securitylog.Header{}, fmt.Errorf("%s: %w", name, err)
 	}

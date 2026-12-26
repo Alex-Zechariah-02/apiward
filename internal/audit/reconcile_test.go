@@ -266,7 +266,7 @@ func TestCleanStopSkipsFullDecode(t *testing.T) {
 		}
 	})
 	counted := &countedReader{ReaderAt: file}
-	pending, _, closed, err := unfinished(counted, path, size, time.Minute)
+	pending, _, closed, err := unfinished(counted, path, size, time.Minute, nil)
 	if err != nil || !closed || len(pending) != 0 {
 		t.Fatalf("unfinished: pending %d closed %v err %v", len(pending), closed, err)
 	}

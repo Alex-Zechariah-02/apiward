@@ -86,7 +86,8 @@ func (r *archiver) measure() {
 		return
 	}
 	same, err := securitylog.SameFolder(r.dir, r.live)
-	if err != nil || same {
+	// While the archive folder is missing, the files wait in the log folder.
+	if err == nil && same {
 		return
 	}
 	files, err := RotatedFiles(r.log.path, "")

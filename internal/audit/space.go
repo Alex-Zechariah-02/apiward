@@ -104,10 +104,7 @@ func (a *AuditLog) writeMaintenance(entry *auditEntry) error {
 	if a.currentHealth() == healthFull && !a.leaveFull() {
 		// The next start looks back from the last record, so a receipt before the
 		// startup records still owed would hide the admissions they are about.
-		if !a.fitsOwed(entry) {
-			return errStorageFull
-		}
-		if err := a.flushStartup(receiptBatch); err != nil {
+		if err := a.flushOwed(entry); err != nil {
 			return err
 		}
 		return a.writeBatch(batch, receiptBatch)
@@ -149,7 +146,7 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 		}
 	}
 	mark := a.seq
-	buffer := a.encode(a.encoded[:0], 0, []*auditEntry{entry})
+	buffer, cp := a.anchor(a.encode(a.encoded[:0], 0, []*auditEntry{entry}))
 	// The reserve for ordinary records stays: only its own was released.
 	keep := func() bool { return false }
 	if err := a.extend(buffer, mark, keep); err != nil {
@@ -160,6 +157,9 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 			return failure
 		}
 		return err
+	}
+	if cp != nil {
+		a.lastCheckpoint.Store(cp)
 	}
 	return nil
 }

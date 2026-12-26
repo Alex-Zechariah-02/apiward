@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
@@ -21,12 +22,17 @@ func readPacked(path string, read func(io.Reader) error) (damage, err error) {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
+	return unpack(file, read)
+}
+
+// unpack is readPacked for the open file.
+func unpack(file *os.File, read func(io.Reader) error) (damage, err error) {
 	zr, err := gzip.NewReader(file)
 	if err != nil {
 		return err, nil
 	}
 	defer func() { err = errors.Join(err, zr.Close()) }()
-	header, err := readPackedHeader(filepath.Base(path), zr)
+	header, err := readPackedHeader(filepath.Base(file.Name()), zr)
 	if err != nil {
 		return err, nil
 	}
