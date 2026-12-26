@@ -51,7 +51,7 @@ func TestOverrideSetAtBound(t *testing.T) {
 		t.Fatalf("with %d active: %q, want OVERRIDE_LIMIT", len(full), code)
 	}
 	a.Overrides = full[:len(full)-1]
-	if _, code, _, _ := proposeOverride(a, 1, request, "admin", time.Now()); code == "OVERRIDE_LIMIT" {
-		t.Fatalf("with %d active: refused at the bound", len(a.Overrides))
+	if o, code, _, _ := proposeOverride(a, 1, request, "admin", time.Now()); code != "" || o.Role != "READER" || o.Operation != "write-a" {
+		t.Fatalf("with %d active: %q and %+v, want the override", len(a.Overrides), code, o)
 	}
 }

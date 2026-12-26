@@ -109,13 +109,17 @@ func TestProvisionalAnswerReadsOneState(t *testing.T) {
 		t.Fatal("the rollback never ran between the reads")
 	}
 	var answer struct {
-		Activation struct {
+		Activation *struct {
+			Revision    int64  `json:"revision"`
 			Disposition string `json:"disposition"`
 		} `json:"activation"`
 		Generation string `json:"generation"`
 	}
 	if reply.Code != http.StatusOK || json.Unmarshal(reply.Body.Bytes(), &answer) != nil {
 		t.Fatalf("provisional: %d %s", reply.Code, reply.Body)
+	}
+	if answer.Activation == nil || answer.Activation.Revision != before.Provisional {
+		t.Fatalf("the answer does not name the activation of revision %d: %s", before.Provisional, reply.Body)
 	}
 	if answer.Activation.Disposition != "" {
 		t.Fatalf("an active provisional base answered with disposition %q", answer.Activation.Disposition)

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
@@ -73,5 +74,41 @@ func TestHealthCommandKeepsRedirect(t *testing.T) {
 	var logs gatewaytest.LogBuffer
 	if code := checkHealth(path, slog.New(slog.NewJSONHandler(&logs, nil))); code != exitFailed || !strings.Contains(logs.String(), `"status":302`) {
 		t.Fatalf("exit %d: %s", code, logs.String())
+	}
+}
+
+// The health command asks the health listener when one is set, whatever the
+// metrics listener answers.
+func TestHealthCommandAsksTheHealthListener(t *testing.T) {
+	t.Parallel()
+	for _, health := range []int{http.StatusOK, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(health), func(t *testing.T) {
+			t.Parallel()
+			answering := func(status int, asked *atomic.Int32) string {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					asked.Add(1)
+					w.WriteHeader(status)
+				}))
+				t.Cleanup(server.Close)
+				return server.Listener.Addr().String()
+			}
+			var probed, scraped atomic.Int32
+			dir := t.TempDir()
+			path := filepath.Join(dir, "settings.json")
+			document := configDocument(t, dir, func(s map[string]any) {
+				gatewaytest.Section(s, "gateway")["health_listen"] = answering(health, &probed)
+				gatewaytest.Section(s, "gateway")["metrics_listen"] = answering(http.StatusOK+http.StatusServiceUnavailable-health, &scraped)
+			})
+			if err := os.WriteFile(path, document, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			want := exitFailed
+			if health == http.StatusOK {
+				want = exitStopped
+			}
+			if code := checkHealth(path, slog.New(slog.DiscardHandler)); code != want || probed.Load() != 1 || scraped.Load() != 0 {
+				t.Fatalf("exit %d, want %d; %d requests to the health listener and %d to the metrics listener", code, want, probed.Load(), scraped.Load())
+			}
+		})
 	}
 }

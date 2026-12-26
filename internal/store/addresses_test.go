@@ -6,6 +6,7 @@ package store_test
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -35,7 +36,7 @@ func fullList() store.BlockedAddresses {
 func scan(list store.BlockedAddresses, addr netip.Addr, now time.Time) bool {
 	addr = addr.Unmap()
 	for entry := range list.All() {
-		if entry.Prefix.Contains(addr) && entry.Active(now) {
+		if entry.Prefix.Contains(addr) && (entry.ExpiresAt == nil || entry.ExpiresAt.After(now)) {
 			return true
 		}
 	}
@@ -43,17 +44,19 @@ func scan(list store.BlockedAddresses, addr netip.Addr, now time.Time) bool {
 }
 
 // The index answers as a test of every entry would, for covered and
-// uncovered addresses of both families, IPv4-mapped addresses and an entry
-// past its expiry.
+// uncovered addresses of both families, IPv4-mapped addresses, an entry past
+// its expiry, at it and a millisecond before it, and a block that still runs
+// inside one that has ended.
 func TestBlocksMatchesScan(t *testing.T) {
 	entries := fullList()
-	now := time.Now()
-	past, future := now.Add(-time.Minute), now.Add(time.Minute)
-	for text, until := range map[string]*time.Time{"192.0.2.0/24": &past, "198.51.100.7/32": &future, "0.0.0.0/1": &past, "2001:db8::/32": &past} {
+	now := time.Now().Truncate(time.Millisecond) // the store's unit, so an entry can end at now
+	past, future, next := now.Add(-time.Minute), now.Add(time.Minute), now.Add(time.Millisecond)
+	for text, until := range map[string]*time.Time{"192.0.2.0/24": &past, "198.51.100.7/32": &future, "0.0.0.0/1": &past, "2001:db8::/32": &past,
+		"203.0.113.0/24": &now, "203.0.113.64/26": &next} {
 		entries = entries.With(store.BlockedAddress{Prefix: netip.MustParsePrefix(text), ExpiresAt: until})
 	}
 	list := store.NewAddressIndex(entries)
-	for _, text := range []string{"10.0.0.0", "10.0.1.2", "10.0.1.3", "172.16.5.9", "172.31.255.1", "192.0.2.10", "198.51.100.7",
+	for _, text := range []string{"10.0.0.0", "10.0.1.2", "10.0.1.3", "172.16.5.9", "172.31.255.1", "192.0.2.10", "198.51.100.7", "203.0.113.5", "203.0.113.70",
 		"::ffff:198.51.100.7", "::ffff:172.16.5.9", "2001:db8:0:5::1", "2001:db8:ffff::1", "8.8.8.8", "fe80::1%eth0"} {
 		addr := netip.MustParseAddr(text)
 		want := scan(entries, addr, now)
@@ -93,13 +96,20 @@ func TestBlockedAddressesChangeCopies(t *testing.T) {
 	ended := store.BlockedAddress{Prefix: netip.MustParsePrefix("192.0.2.0/24"), ExpiresAt: new(now.Add(-time.Minute))}
 	kept := store.BlockedAddress{Prefix: netip.MustParsePrefix("198.51.100.0/24")}
 	list := store.BlockedAddresses{}.With(ended).With(kept)
-	for name, changed := range map[string]store.BlockedAddresses{
-		"With":    list.With(store.BlockedAddress{Prefix: netip.MustParsePrefix("203.0.113.0/24")}),
-		"Without": list.Without(kept.Prefix.String()),
-		"Active":  list.Active(now),
+	for name, tc := range map[string]struct {
+		changed store.BlockedAddresses
+		want    []string
+	}{
+		"With":    {list.With(store.BlockedAddress{Prefix: netip.MustParsePrefix("203.0.113.0/24")}), []string{"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24"}},
+		"Without": {list.Without(kept.Prefix.String()), []string{"192.0.2.0/24"}},
+		"Active":  {list.Active(now), []string{"198.51.100.0/24"}},
 	} {
-		if changed.Len() == 2 {
-			t.Errorf("%s changed nothing", name)
+		var got []string
+		for entry := range tc.changed.All() {
+			got = append(got, entry.Range)
+		}
+		if slices.Sort(got); !slices.Equal(got, tc.want) {
+			t.Errorf("%s holds %v, want %v", name, got, tc.want)
 		}
 	}
 	for _, entry := range []store.BlockedAddress{ended, kept} {

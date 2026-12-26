@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -36,6 +37,9 @@ type setup struct {
 	forward Forward
 	// gone makes every response body write fail, as for a client that went away.
 	gone bool
+	// held keeps the log's writer in the signature of its checkpoint while the
+	// requests run, so no record is saved meanwhile. It needs a synctest bubble.
+	held bool
 }
 
 // goneWriter is the response to a client that went away: every body write fails.
@@ -62,7 +66,14 @@ func exchange(t *testing.T, s setup, requests ...*http.Request) (*httptest.Respo
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "audit.log")
-	log := audit.OpenAudit(path, audit.Settings{MaxBytes: 1 << 20, MaxFiles: 2})
+	settings := audit.Settings{MaxBytes: 1 << 20, MaxFiles: 2}
+	if s.held {
+		settings.Signer = func([]byte) (string, []byte, error) {
+			<-time.After(time.Second)
+			return "test", nil, nil
+		}
+	}
+	log := audit.OpenAudit(path, settings)
 	if s.forward == nil {
 		s.forward = func(w http.ResponseWriter, _ *http.Request) error {
 			w.WriteHeader(http.StatusOK)
@@ -72,6 +83,9 @@ func exchange(t *testing.T, s setup, requests ...*http.Request) (*httptest.Respo
 	h, err := New(Deps{Authority: keyedAuthority{fixedAuthority{g}, KeySnapshot{Signer: s.signer}}, Audit: log, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), AuditTimeout: time.Second, Limits: s.limits, Forward: s.forward})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if s.held {
+		synctest.Sleep(audit.CheckpointInterval)
 	}
 	var rec *httptest.ResponseRecorder
 	var recovered any

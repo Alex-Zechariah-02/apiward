@@ -38,7 +38,7 @@ func TestNativeStopUnderLoad(t *testing.T) {
 	var mu sync.Mutex
 	var refusals []string
 	var interrupted atomic.Bool
-	var premature atomic.Int64
+	var premature, unnamed atomic.Int64
 	stopped := make(chan struct{})
 	var wg sync.WaitGroup
 	stop := sync.OnceFunc(func() {
@@ -86,7 +86,12 @@ func TestNativeStopUnderLoad(t *testing.T) {
 					}
 					continue
 				}
-				if _, id := gatewaytest.RequestID(gatewaytest.Reply{StatusCode: resp.StatusCode}, string(body)); id != "" {
+				if status, id := gatewaytest.RequestID(gatewaytest.Reply{StatusCode: resp.StatusCode}, string(body)); id == "" {
+					// Only an answer of the upstream names no request.
+					if status != http.StatusOK {
+						unnamed.Add(1)
+					}
+				} else {
 					mu.Lock()
 					refusals = append(refusals, id)
 					mu.Unlock()
@@ -127,6 +132,9 @@ func TestNativeStopUnderLoad(t *testing.T) {
 		t.Fatalf("exit status %d\n%s", code, e.Output)
 	} else if premature.Load() != 0 {
 		t.Fatalf("%d request errors before the interrupt", premature.Load())
+	}
+	if unnamed.Load() != 0 || len(refusals) == 0 {
+		t.Fatalf("%d refusals without a request_id, %d with one", unnamed.Load(), len(refusals))
 	}
 	events := e.AuditEvents()
 	admitted, forwarded := map[string]int{}, map[string]int{}

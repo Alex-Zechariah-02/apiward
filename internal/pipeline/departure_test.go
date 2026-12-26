@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
@@ -22,36 +23,43 @@ func (departed) Err() error { return context.Canceled }
 
 func TestUnsentRequestIsRejected(t *testing.T) {
 	t.Parallel()
-	left, cancel := context.WithCancel(t.Context())
-	cancel()
-	late, done := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
-	defer done()
 	for _, tc := range []struct {
 		name                 string
-		ctx                  context.Context
+		leave                func(context.Context) context.Context
+		held                 bool // the record is not saved before the wait for it ends
 		stage, reason, retry string
 	}{
-		{"left during the save", left, "AUDIT", "client_cancelled", ""},
-		{"left after the save", departed{context.Background()}, "BIND", "client_cancelled", ""},
-		{"save past its deadline", late, "AUDIT", "audit_timeout", "1"},
+		{"left during the save", func(ctx context.Context) context.Context {
+			ctx, cancel := context.WithCancel(ctx)
+			cancel()
+			return ctx
+		}, true, "AUDIT", "client_cancelled", ""},
+		{"left after the save", func(ctx context.Context) context.Context { return departed{context.WithoutCancel(ctx)} }, false, "BIND", "client_cancelled", ""},
+		{"save past its deadline", func(ctx context.Context) context.Context {
+			ctx, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+			cancel()
+			return ctx
+		}, true, "AUDIT", "audit_timeout", "1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			sent := false
-			rec, records, _ := exchange(t, setup{ops: []policy.Operation{public(http.MethodGet, "/a/x")},
-				forward: func(http.ResponseWriter, *http.Request) error {
-					sent = true
-					return nil
-				}}, httptest.NewRequestWithContext(tc.ctx, http.MethodGet, "/a/x", nil))
-			if sent {
-				t.Error("the request was handed to the forwarder")
-			}
-			if e := last(records); e["kind"] != "request.rejected" || e["stage"] != tc.stage || e["reason"] != tc.reason {
-				t.Errorf("recorded as %v", e)
-			}
-			if got := rec.Header().Get("Retry-After"); rec.Code != http.StatusServiceUnavailable || got != tc.retry {
-				t.Errorf("answer %d with Retry-After %q, want 503 with %q", rec.Code, got, tc.retry)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				sent := false
+				rec, records, _ := exchange(t, setup{ops: []policy.Operation{public(http.MethodGet, "/a/x")}, held: tc.held,
+					forward: func(http.ResponseWriter, *http.Request) error {
+						sent = true
+						return nil
+					}}, httptest.NewRequestWithContext(tc.leave(t.Context()), http.MethodGet, "/a/x", nil))
+				if sent {
+					t.Error("the request was handed to the forwarder")
+				}
+				if e := last(records); e["kind"] != "request.rejected" || e["stage"] != tc.stage || e["reason"] != tc.reason {
+					t.Errorf("recorded as %v", e)
+				}
+				if got := rec.Header().Get("Retry-After"); rec.Code != http.StatusServiceUnavailable || got != tc.retry {
+					t.Errorf("answer %d with Retry-After %q, want 503 with %q", rec.Code, got, tc.retry)
+				}
+			})
 		})
 	}
 }

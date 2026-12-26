@@ -146,7 +146,8 @@ func TestReadsNilBeforeOpenAndAfterStop(t *testing.T) {
 	}
 }
 
-// A published address list always comes with its lookup: a reader never sees a list without an index.
+// A published address list always comes with its own lookup: a reader never sees
+// a list without an index, or with the index of another list.
 func TestAddressesAndIndexPublishTogether(t *testing.T) {
 	block := func(text string) store.BlockedAddress {
 		return store.BlockedAddress{Prefix: netip.MustParsePrefix(text)}
@@ -154,6 +155,16 @@ func TestAddressesAndIndexPublishTogether(t *testing.T) {
 	first := store.BlockedAddresses{}.With(block("192.0.2.1/32"))
 	second := store.BlockedAddresses{}.With(block("198.51.100.1/32")).With(block("203.0.113.1/32"))
 	c := &Controller{}
+	// paired reports whether one snapshot's index blocks its list and no other address.
+	paired := func(s *addressSnapshot) bool {
+		for _, text := range []string{"192.0.2.1", "198.51.100.1", "203.0.113.1", "192.0.2.2"} {
+			_, listed := s.list.Find(text + "/32")
+			if s.index.Blocks(netip.MustParseAddr(text), time.Now()) != listed {
+				return false
+			}
+		}
+		return true
+	}
 	const rounds = 500
 	start := make(chan struct{})
 	torn := atomic.Bool{}
@@ -163,6 +174,9 @@ func TestAddressesAndIndexPublishTogether(t *testing.T) {
 			<-start
 			for range rounds {
 				if c.Addresses() != nil && c.AddressIndex() == nil {
+					torn.Store(true)
+				}
+				if s := c.addresses.Load(); s != nil && !paired(s) {
 					torn.Store(true)
 				}
 				runtime.Gosched()
@@ -181,7 +195,10 @@ func TestAddressesAndIndexPublishTogether(t *testing.T) {
 	close(start)
 	wg.Wait()
 	if torn.Load() {
-		t.Fatal("a published address list had no index")
+		t.Fatal("a published address list had no index, or another list's")
+	}
+	if last := c.addresses.Load(); last == nil || last.list.Len() == 0 || !paired(last) {
+		t.Fatalf("the last publication is %+v, want a list with its index", last)
 	}
 }
 

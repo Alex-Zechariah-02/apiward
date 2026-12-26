@@ -76,7 +76,7 @@ func TestMembershipChangesUnderLoad(t *testing.T) {
 	generation := e.Status().Generation
 	token := gatewaytest.Issuer.TokenFor(t, "bob")
 	stop := make(chan struct{})
-	var unexpected, reads atomic.Int64
+	var unexpected, blocked, empty atomic.Int64
 	var wg sync.WaitGroup
 	// One kept connection per worker, as in TestRepeatedSwapsUnderLoad.
 	transport := &http.Transport{MaxIdleConnsPerHost: 8}
@@ -129,7 +129,11 @@ func TestMembershipChangesUnderLoad(t *testing.T) {
 			if len(page.Items) == 1 && (page.Items[0].Subject != "bob" || page.Items[0].Reason != "contain under load" || page.Items[0].BlockedBy != gatewaytest.HarnessAdmin || page.Items[0].BlockedAt.IsZero()) {
 				unexpected.Add(1)
 			}
-			reads.Add(1)
+			if len(page.Items) == 1 {
+				blocked.Add(1)
+			} else {
+				empty.Add(1)
+			}
 		}
 	})
 	// halt ends the workers once, also when an assertion ends the test early.
@@ -149,6 +153,12 @@ func TestMembershipChangesUnderLoad(t *testing.T) {
 			if code, body := unblockAccount(e, writer, "bob", key); code != http.StatusOK {
 				t.Fatalf("unblock: %d %s", code, body)
 			}
+		}
+		// The first block and its end each last until the reader has met them.
+		if i < 2 {
+			met := []*atomic.Int64{&blocked, &empty}[i]
+			before := met.Load()
+			gatewaytest.WaitFor(t, time.Now().Add(20*time.Second), "a read of the list after the change", func() bool { return met.Load() > before })
 		}
 	}
 	halt()
@@ -173,8 +183,8 @@ func TestMembershipChangesUnderLoad(t *testing.T) {
 			}
 		}
 	}
-	if forwarded == 0 || refused == 0 || reads.Load() == 0 {
-		t.Fatalf("load did not exercise all paths: %d allowed, %d refused, %d reads", forwarded, refused, reads.Load())
+	if forwarded == 0 || refused == 0 {
+		t.Fatalf("load did not exercise all paths: %d allowed, %d refused", forwarded, refused)
 	}
 	if n := gatewaytest.QueryInt(t, e.Database, `SELECT count(*) FROM transition WHERE kind IN ('account.block','account.unblock') AND outcome='committed' AND audited_at IS NOT NULL`); n != toggles {
 		t.Fatalf("durable toggles: %d", n)

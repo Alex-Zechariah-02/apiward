@@ -116,7 +116,7 @@ func sortedWindowKeys(counters map[windowKey]*counter) []string {
 	return keys
 }
 
-func sortedKeys(counters map[counterKey]*counter) []string {
+func sortedKeys(counters map[counterKey]*tally) []string {
 	keys := make([]string, 0, len(counters))
 	for key := range counters {
 		keys = append(keys, key.operation+"/"+key.keyType+"/"+key.key)
@@ -125,15 +125,33 @@ func sortedKeys(counters map[counterKey]*counter) []string {
 	return keys
 }
 
+// tally is the reference's own count of one key, apart from the limiter's
+// counter: the requests admitted in each bucket, and the latest bucket.
+type tally struct {
+	window, latest int64
+	admitted       map[int64]int64
+}
+
+func newTally(window, now int64) *tally {
+	return &tally{window: window, latest: now / window, admitted: map[int64]int64{}}
+}
+
+// covered is how much a window that ends at now holds, times its length: the
+// latest bucket whole, the one before it by the part that the window overlaps.
+func (c *tally) covered(now int64) int64 {
+	overlap := min(c.latest*c.window-(now-c.window), c.window)
+	return c.admitted[c.latest]*c.window + c.admitted[c.latest-1]*overlap
+}
+
 // referenceLimiter is the original limiter: one map, swept in full.
 type referenceLimiter struct {
-	counters   map[counterKey]*counter
+	counters   map[counterKey]*tally
 	admissions int
 	capacity   int
 }
 
 func newReferenceLimiter() *referenceLimiter {
-	return &referenceLimiter{counters: map[counterKey]*counter{}, capacity: policy.DefaultRateCounters}
+	return &referenceLimiter{counters: map[counterKey]*tally{}, capacity: policy.DefaultRateCounters}
 }
 
 func (l *referenceLimiter) admit(key counterKey, rule *compile.RateRule, now int64) rateDecision {
@@ -145,18 +163,19 @@ func (l *referenceLimiter) admit(key counterKey, rule *compile.RateRule, now int
 		if len(l.counters) >= l.capacity {
 			return rateNoCapacity
 		}
-		c = &counter{window: rule.Window(), bucket: now / rule.Window()}
+		c = newTally(rule.Window(), now)
 		l.counters[key] = c
 	}
-	c.roll(now)
+	c.latest = max(c.latest, now/c.window)
 	if c.window != rule.Window() {
-		used := (c.usage(now) + c.window - 1) / c.window
-		*c = counter{window: rule.Window(), bucket: now / rule.Window(), current: used}
+		used := (c.covered(now) + c.window - 1) / c.window
+		*c = *newTally(rule.Window(), now)
+		c.admitted[c.latest] = used
 	}
-	if c.usage(now)+rule.Window() > rule.Count()*rule.Window() {
+	if c.covered(now)+rule.Window() > rule.Count()*rule.Window() {
 		return rateExceeded
 	}
-	c.current++
+	c.admitted[c.latest]++
 	l.admissions++
 	if l.admissions%compile.SweepInterval == 0 {
 		l.sweep(now)
@@ -166,7 +185,7 @@ func (l *referenceLimiter) admit(key counterKey, rule *compile.RateRule, now int
 
 func (l *referenceLimiter) sweep(now int64) {
 	for key, c := range l.counters {
-		if now/c.window >= c.bucket+2 {
+		if now/c.window >= c.latest+2 {
 			delete(l.counters, key)
 		}
 	}
