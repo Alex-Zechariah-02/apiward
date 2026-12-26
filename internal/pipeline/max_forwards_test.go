@@ -3,6 +3,7 @@
 package pipeline
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -50,7 +51,11 @@ func TestMaxForwardsAfterAdmissionChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := audit.OpenAudit(t.TempDir()+"/audit.log", audit.Settings{MaxBytes: 1 << 20, MaxFiles: 2})
-	t.Cleanup(func() { _ = log.Close(t.Context()) })
+	t.Cleanup(func() {
+		if err := log.Close(context.Background()); err != nil {
+			t.Logf("close audit log: %v", err)
+		}
+	})
 	h, err := New(Deps{
 		Authority:    fixedAuthority{g},
 		Audit:        log,

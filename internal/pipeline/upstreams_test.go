@@ -3,6 +3,7 @@
 package pipeline
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -40,7 +41,11 @@ func TestUpstreamSlotBeforeAssertion(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := audit.OpenAudit(filepath.Join(t.TempDir(), "audit.log"), audit.Settings{MaxBytes: 1 << 20, MaxFiles: 2})
-	t.Cleanup(func() { log.Close(t.Context()) })
+	t.Cleanup(func() {
+		if err := log.Close(context.Background()); err != nil {
+			t.Logf("close audit log: %v", err)
+		}
+	})
 	held, release := make(chan struct{}), make(chan struct{})
 	h, err := New(Deps{
 		Authority:    keyedAuthority{fixedAuthority{g}, KeySnapshot{Signer: signer}},
