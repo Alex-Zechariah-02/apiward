@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -28,9 +29,22 @@ func TestCheckpointFollowsTheOwedStartupRecords(t *testing.T) {
 		for a.Commit(t.Context(), Event{Kind: RequestAdmitted, RequestID: NewRequestID()}) == nil {
 			synctest.Sleep(time.Millisecond)
 		}
-		// The files as a crash leaves them.
-		if err := os.CopyFS(filepath.Dir(second), os.DirFS(filepath.Dir(first))); err != nil {
+		// The files as a crash leaves them (skip the held .lock file on Windows).
+		entries, err := os.ReadDir(filepath.Dir(first))
+		if err != nil {
 			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || strings.HasSuffix(entry.Name(), ".lock") {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(filepath.Dir(first), entry.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(filepath.Dir(second), entry.Name()), data, 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if err := a.Close(t.Context()); err == nil {
 			t.Log("the full log had room for its last records")

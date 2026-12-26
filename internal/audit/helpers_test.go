@@ -46,7 +46,7 @@ func holdHugeReserve(r *archiver) {
 func openWith(path string, s Settings, opener func(string, int, os.FileMode) (*os.File, error)) *AuditLog {
 	a := newLog(path, s)
 	a.opener = opener
-	a.start(s)
+	a.start(s, nil)
 	return a
 }
 

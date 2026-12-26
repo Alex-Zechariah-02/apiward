@@ -183,8 +183,8 @@ func (r *rig) image(next string) error {
 		if entry.IsDir() {
 			return os.MkdirAll(filepath.Join(next, name), 0o700)
 		}
-		if strings.HasSuffix(name, ".tmp") {
-			return nil // an unfinished copy, which the archiver holds open
+		if strings.HasSuffix(name, ".tmp") || strings.HasSuffix(name, ".lock") {
+			return nil // an unfinished copy or active lock file
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // usageState records the active file's bytes in active, the active folder's
@@ -150,9 +152,42 @@ type AuditLog struct {
 	newest string
 	// turn is held while the active file is renamed and replaced, and by a
 	// Snapshot while it opens that file.
-	turn    sync.Mutex
-	done    chan struct{} // closed when the writer has ended
-	fileErr error         // the result of closing the file; set by the writer before done
+	turn      sync.Mutex
+	done      chan struct{} // closed when the writer has ended
+	fileErr   error         // the result of closing the file; set by the writer before done
+	owner     *securitylog.Owner
+	ownerOnce sync.Once
+	ownerErr  error
+	ownerFree atomic.Bool
+}
+
+func (a *AuditLog) checkOwner() error {
+	if a.owner == nil {
+		return nil
+	}
+	return a.owner.Check()
+}
+
+// releaseOwner releases the log family's lock once both the writer and archiver
+// have returned; calling it while either worker can still touch files is a no-op.
+func (a *AuditLog) releaseOwner() error {
+	if a.owner == nil {
+		return nil
+	}
+	if !a.Closed() || !a.archive.closed() {
+		return nil
+	}
+	a.ownerOnce.Do(func() {
+		a.ownerErr = a.owner.Close()
+		a.ownerFree.Store(true)
+	})
+	return a.ownerErr
+}
+
+// Released reports whether the log's ownership lock has been released (or was
+// never acquired).
+func (a *AuditLog) Released() bool {
+	return a.owner == nil || a.ownerFree.Load()
 }
 
 // Fail stops admission until a restart: for a log that never opened, or an

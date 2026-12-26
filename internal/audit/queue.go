@@ -236,13 +236,18 @@ func (a *AuditLog) Close(ctx context.Context) error {
 			return &drainTimeout{accepted: events, refused: lost, archiving: !halted}
 		}
 	}
+	if !a.archive.closed() {
+		events, lost := a.Unconfirmed()
+		return &drainTimeout{accepted: events, refused: lost, archiving: true}
+	}
+	ownerErr := a.releaseOwner()
 	if a.openErr != nil {
-		return fmt.Errorf("%w: %w", errStartFailed, a.openErr)
+		return errors.Join(fmt.Errorf("%w: %w", errStartFailed, a.openErr), ownerErr)
 	}
 	if events, lost := a.Unconfirmed(); events > 0 || lost > 0 {
-		return &incompleteError{accepted: events, refused: lost}
+		return errors.Join(&incompleteError{accepted: events, refused: lost}, ownerErr)
 	}
-	return a.fileErr
+	return errors.Join(a.fileErr, ownerErr)
 }
 
 // Unconfirmed returns the number of accepted events not yet written and

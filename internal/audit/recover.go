@@ -22,6 +22,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -71,6 +72,9 @@ func (a *AuditLog) resume() {
 	if from != healthDown && from != healthNoSpace {
 		return
 	}
+	if err := a.checkOwner(); err != nil {
+		return
+	}
 	if err := a.flushStartup(internalBatch); err != nil {
 		return
 	}
@@ -113,6 +117,9 @@ func (a *AuditLog) resume() {
 func (a *AuditLog) reopen() error {
 	a.turn.Lock()
 	defer a.turn.Unlock()
+	if err := a.checkOwner(); err != nil {
+		return err
+	}
 	if a.file != nil {
 		err := a.file.Close()
 		a.file = nil
@@ -127,6 +134,11 @@ func (a *AuditLog) reopen() error {
 	file, err := a.openFile(a.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, fileMode)
 	if err != nil {
 		return err
+	}
+	if a.owner != nil {
+		if err := a.owner.Accept(file); err != nil {
+			return errors.Join(err, file.Close())
+		}
 	}
 	a.fresh = true
 	if err := securitylog.SyncDir(filepath.Dir(a.path)); err != nil {
@@ -169,5 +181,64 @@ func (a *AuditLog) setAside() error {
 	}
 	a.rotated++
 	a.rotatedBytes += info.Size()
+	return nil
+}
+
+// rotate trims the active file to its logical end, closes it, renames it to
+// the next rotated name, opens a new active file and wakes the archiver;
+// makeRoom has checked there is room for it. Every batch was synced when written, so closing loses nothing,
+// and the trim is synced before the rename, so a rotated file never carries
+// a zero tail.
+func (a *AuditLog) rotate() error {
+	a.turn.Lock()
+	defer a.turn.Unlock()
+	if err := a.checkOwner(); err != nil {
+		return err
+	}
+	closed := a.size
+	if err := a.trim(closed); err != nil {
+		return err
+	}
+	err := a.file.Close()
+	a.file = nil
+	if err != nil {
+		return err
+	}
+	rotated, err := a.freeName(time.Now())
+	if err != nil {
+		return err
+	}
+	if err := securitylog.Rename(a.path, rotated); err != nil {
+		return err
+	}
+	fault.CrashPoint("audit-after-rename")
+	// From the rename on the closed file is rotated whatever follows: counted,
+	// named by the next file's marker and, should the next file fail, the
+	// file the recovery names, every batch in it synced.
+	name := filepath.Base(rotated)
+	a.rotated++
+	a.rotatedBytes += closed
+	a.marker = name
+	if a.downReason == "" {
+		a.suspect, a.suspectEnd = name, closed
+	}
+	a.size, a.filled, a.floor, a.spare = 0, 0, 0, false
+	a.publishUsage()
+	// 0600 keeps a new audit file readable and writable only by the gateway's user.
+	file, err := a.openFile(a.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, fileMode)
+	if err != nil {
+		return err
+	}
+	if a.owner != nil {
+		if err := a.owner.Accept(file); err != nil {
+			return errors.Join(err, file.Close())
+		}
+	}
+	a.file, a.fresh = file, true
+	// The rename and the new file are durable before any record goes in it.
+	if err := securitylog.SyncDir(filepath.Dir(a.path)); err != nil {
+		return err
+	}
+	a.archive.signal()
 	return nil
 }

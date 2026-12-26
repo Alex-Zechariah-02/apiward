@@ -207,6 +207,9 @@ func (r *archiver) release(f securitylog.File, p *recorded) error {
 func (r *archiver) remove(f securitylog.File, p *recorded) error {
 	r.log.removal.Lock()
 	defer r.log.removal.Unlock()
+	if err := r.log.checkOwner(); err != nil {
+		return err
+	}
 	// Looked at last, so only a change in this instant is missed.
 	if err := r.unchanged(f, p); err != nil {
 		return err

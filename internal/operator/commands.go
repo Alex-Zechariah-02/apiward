@@ -20,6 +20,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/session"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // Local operator commands. They run only on the gateway host, never over
@@ -68,6 +69,7 @@ type operatorContext struct {
 	ctx    context.Context
 	config Config
 	audit  *audit.AuditLog
+	owner  *securitylog.Owner
 	actor  string
 }
 
@@ -90,7 +92,12 @@ func (o *operatorContext) openAudit() error {
 	if err != nil {
 		return fmt.Errorf("loading the checkpoint signer: %w", err)
 	}
-	o.audit = audit.OpenAudit(o.config.AuditLog, o.config.auditSettings(signer))
+	settings := o.config.auditSettings(signer)
+	if o.owner != nil {
+		o.audit = audit.OpenOwned(o.owner, settings)
+	} else {
+		o.audit = audit.OpenAudit(o.config.AuditLog, settings)
+	}
 	return nil
 }
 
@@ -236,11 +243,28 @@ func Run(command string, cfg Config, flags map[string]string) (code int, err err
 		return 1, err
 	}
 	defer func() {
+		if o.audit != nil && !o.audit.Released() {
+			return
+		}
 		if closeErr := lock.Close(); code == 0 && closeErr != nil {
 			slog.Error("deployment lock not closed completely", "error", closeErr)
 			code = 1
 		}
 	}()
-	defer o.close()
+	owner, err := securitylog.Own(o.config.AuditLog)
+	if err != nil {
+		return 1, err
+	}
+	o.owner = owner
+	defer func() {
+		o.close()
+		if o.audit == nil && o.owner != nil {
+			if closeErr := o.owner.Close(); code == 0 && closeErr != nil {
+				slog.Error("security log lock not closed completely", "error", closeErr)
+				code = 1
+			}
+			o.owner = nil
+		}
+	}()
 	return c.run(o, flags)
 }

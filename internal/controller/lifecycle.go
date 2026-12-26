@@ -6,10 +6,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 var (
@@ -184,10 +186,53 @@ func (c *Controller) shutdown(ctx context.Context) error {
 	if c.store != nil {
 		errs = append(errs, c.store.Close())
 	}
-	if c.ownership != nil {
+	if c.ownership != nil && (c.audit == nil || c.audit.Released()) {
 		errs = append(errs, c.ownership.Close())
 	}
 	return errors.Join(errs...)
+}
+
+// ownLog acquires exclusive log ownership; fatal ownership errors (ErrHeld,
+// ErrUnsafe) abort startup, while recoverable errors (missing folder,
+// permission or storage error) leave the gateway running with the log unavailable.
+func ownLog(path string) (*securitylog.Owner, error) {
+	owner, err := securitylog.Own(path)
+	if err == nil {
+		return owner, nil
+	}
+	if errors.Is(err, securitylog.ErrHeld) || errors.Is(err, securitylog.ErrUnsafe) {
+		return nil, err
+	}
+	return nil, nil
+}
+
+func closeOwner(owner *securitylog.Owner) error {
+	if owner == nil {
+		return nil
+	}
+	return owner.Close()
+}
+
+func openAuditLog(owner *securitylog.Owner, path string, s audit.Settings) *audit.AuditLog {
+	if owner != nil {
+		return audit.OpenOwned(owner, s)
+	}
+	return audit.OpenAudit(path, s)
+}
+
+// failOpen closes resources opened before an aborted Open in reverse lock order:
+// security log first, then database, then deployment lock (only once log released).
+func (c *Controller) failOpen(cause error, log *audit.AuditLog, st *store.DB, ownership *os.File) error {
+	drain, cancel := context.WithTimeout(context.Background(), audit.AuditDrainWait)
+	defer cancel()
+	closed := []error{cause, log.Close(drain)}
+	if st != nil {
+		closed = append(closed, st.Close())
+	}
+	if log.Released() {
+		closed = append(closed, ownership.Close())
+	}
+	return errors.Join(closed...)
 }
 
 // unavailable withdraws the published generation. code becomes

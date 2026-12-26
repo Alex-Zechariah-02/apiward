@@ -34,7 +34,7 @@ func LockDeployment(database string) (*os.File, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("%s: %w", path, err), file.Close())
 	}
-	if err := lockFile(file); err != nil {
+	if err := filecheck.Lock(file); err != nil {
 		return nil, errors.Join(fmt.Errorf("database %q is %w: %w", database, ErrHeld, err), file.Close())
 	}
 	return file, nil

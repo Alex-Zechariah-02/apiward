@@ -25,6 +25,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/operator"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // Kinds of lifecycle failure. Every error returned while loading, opening,
@@ -196,7 +197,7 @@ func openController(cfg controller.Config, ui string, logger *slog.Logger) (*con
 	}
 	logger.Info("dashboard files", "source", source)
 	if err := c.Open(); err != nil {
-		if errors.Is(err, store.ErrHeld) {
+		if errors.Is(err, store.ErrHeld) || errors.Is(err, securitylog.ErrHeld) {
 			return nil, nil, classify(ErrLocked, err)
 		}
 		return nil, nil, classify(ErrStorage, err)

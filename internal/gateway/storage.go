@@ -37,12 +37,14 @@ func auditStorage(g gatewaySettings) (audit.Storage, error) {
 		if !filepath.IsAbs(*g.AuditArchive) {
 			return audit.Storage{}, refuseCause("gateway.audit_archive", errRelativePath, errors.New("gateway.audit_archive must be an absolute path"))
 		}
-		note, err := filepath.Abs(audit.ArchiveFile(g.AuditLog))
-		if err != nil {
-			return audit.Storage{}, err
-		}
-		if filecheck.Within(*g.AuditArchive, note) {
-			return audit.Storage{}, refuseCause("gateway.audit_archive", errAuditName, fmt.Errorf("gateway.audit_archive must not be %s or a folder below it: the gateway keeps a file of that name beside the security log", audit.ArchiveFile(g.AuditLog)))
+		for _, comp := range audit.Companions(g.AuditLog) {
+			note, err := filepath.Abs(comp)
+			if err != nil {
+				return audit.Storage{}, err
+			}
+			if filecheck.Within(*g.AuditArchive, note) {
+				return audit.Storage{}, refuseCause("gateway.audit_archive", errAuditName, fmt.Errorf("gateway.audit_archive must not be %s or a folder below it: the gateway keeps a file of that name beside the security log", comp))
+			}
 		}
 		s.Archive = *g.AuditArchive
 	}

@@ -4,7 +4,8 @@ What the gateway records, when a record is waited for, and how to read the log. 
 
 ## Files
 
-- The active file is `gateway.audit_log`; a rotated file is named by the UTC time it was rotated, to the millisecond (`audit-2026-11-19T08-22-33.123.log` for `audit.log`), so names sort by age and never repeat.
+- The active file is `gateway.audit_log`; the gateway takes an exclusive lock on `<audit_log>.lock` (mode `0600`, left in place) after the deployment lock, resolves links in the parent folder before deriving names, and checks live-folder and lock-file identity before rotating, replacing or recovering. Another process holding the log, an unsafe active or lock file (link, reparse point, hard link, directory or pipe), or unsupported locking stops the start with exit status `1`.
+- A rotated file is named by the UTC time it was rotated, to the millisecond (`audit-2026-11-19T08-22-33.123.log` for `audit.log`), so names sort by age and never repeat.
 - Rotated files are compressed to `<name>.gz` in the archive folder (`gateway.audit_archive`), in 1 MiB gzip members; `gzip -dc` reads one, and its gzip header comment holds the first and last record times and the SHA-256 of the uncompressed content.
 - When one folder holds a rotated file both plain and compressed and one of the two cannot be read, only the plain one is listed and searched, and `files_missing` does not name the other. The gateway logs a warning with its path at each start.
 - Each line is one JSON record with `schema`, `event_id`, `time`, `seq` and `kind`, plus the fields of its kind.

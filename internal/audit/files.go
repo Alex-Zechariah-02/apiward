@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -82,7 +81,14 @@ type Storage struct {
 // which refuses every acknowledgement and therefore every admission.
 func OpenAudit(path string, s Settings) *AuditLog {
 	a := newLog(path, s)
-	a.start(s)
+	a.start(s, nil)
+	return a
+}
+
+// OpenOwned opens the security log using an already-acquired exclusive owner.
+func OpenOwned(owner *securitylog.Owner, s Settings) *AuditLog {
+	a := newLog(owner.Path(), s)
+	a.start(s, owner)
 	return a
 }
 
@@ -111,8 +117,19 @@ func newLog(path string, s Settings) *AuditLog {
 
 // start opens the file, recovers what an earlier run left and starts the
 // archiver and the writer; a failure leaves the log in the failed state.
-func (a *AuditLog) start(s Settings) {
-	incomplete, err := a.open()
+func (a *AuditLog) start(s Settings, owner *securitylog.Owner) {
+	var err error
+	if owner == nil {
+		owner, err = securitylog.Own(a.path)
+	}
+	if err == nil {
+		a.owner = owner
+		a.path = owner.Path()
+	}
+	var incomplete int64
+	if err == nil {
+		incomplete, err = a.open()
+	}
 	var files, history []securitylog.File
 	if err == nil {
 		files, history, err = startFiles(a.path, s.Archive)
@@ -128,6 +145,8 @@ func (a *AuditLog) start(s Settings) {
 		a.openErr = err
 		a.Fail(fmt.Errorf("opening audit log: %w", err))
 		close(a.done)
+		err = errors.Join(err, a.releaseOwner())
+		a.openErr = err
 		return
 	}
 	if a.size == 0 && len(files) > 0 {
@@ -161,6 +180,9 @@ func (a *AuditLog) openFile(name string, flag int, perm os.FileMode) (*os.File, 
 // holds an incomplete record from a crash. Its offset is returned, or -1
 // when the file is complete.
 func (a *AuditLog) open() (int64, error) {
+	if err := a.checkOwner(); err != nil {
+		return -1, err
+	}
 	info, err := os.Lstat(a.path)
 	exists := err == nil
 	if exists {
@@ -187,6 +209,11 @@ func (a *AuditLog) open() (int64, error) {
 	file, err := a.openFile(a.path, os.O_CREATE|os.O_RDWR, fileMode)
 	if err != nil {
 		return -1, err
+	}
+	if a.owner != nil {
+		if err := a.owner.Accept(file); err != nil {
+			return -1, errors.Join(err, file.Close())
+		}
 	}
 	opened, err := file.Stat()
 	if err != nil {
@@ -237,55 +264,4 @@ func incompleteRecord(file io.ReaderAt, end int64) (int64, error) {
 		return -1, nil
 	}
 	return start + int64(bytes.LastIndexByte(tail, '\n')+1), nil
-}
-
-// rotate trims the active file to its logical end, closes it, renames it to
-// the next rotated name, opens a new active file and wakes the archiver;
-// makeRoom has checked there is room for it. Every batch was synced when written, so closing loses nothing,
-// and the trim is synced before the rename, so a rotated file never carries
-// a zero tail.
-func (a *AuditLog) rotate() error {
-	a.turn.Lock()
-	defer a.turn.Unlock()
-	closed := a.size
-	if err := a.trim(closed); err != nil {
-		return err
-	}
-	err := a.file.Close()
-	a.file = nil
-	if err != nil {
-		return err
-	}
-	rotated, err := a.freeName(time.Now())
-	if err != nil {
-		return err
-	}
-	if err := securitylog.Rename(a.path, rotated); err != nil {
-		return err
-	}
-	fault.CrashPoint("audit-after-rename")
-	// From the rename on the closed file is rotated whatever follows: counted,
-	// named by the next file's marker and, should the next file fail, the
-	// file the recovery names, every batch in it synced.
-	name := filepath.Base(rotated)
-	a.rotated++
-	a.rotatedBytes += closed
-	a.marker = name
-	if a.downReason == "" {
-		a.suspect, a.suspectEnd = name, closed
-	}
-	a.size, a.filled, a.floor, a.spare = 0, 0, 0, false
-	a.publishUsage()
-	// 0600 keeps a new audit file readable and writable only by the gateway's user.
-	file, err := a.openFile(a.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, fileMode)
-	if err != nil {
-		return err
-	}
-	a.file, a.fresh = file, true
-	// The rename and the new file are durable before any record goes in it.
-	if err := securitylog.SyncDir(filepath.Dir(a.path)); err != nil {
-		return err
-	}
-	a.archive.signal()
-	return nil
 }

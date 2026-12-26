@@ -28,6 +28,9 @@ func evictReserveName(active string) string {
 // releaseEvictReserve deletes the eviction reserve file and syncs its folder
 // so commitEviction can write an audit.evicted record while in noSpace.
 func (a *AuditLog) releaseEvictReserve() bool {
+	if err := a.checkOwner(); err != nil {
+		return false
+	}
 	var released *atomic.Pointer[time.Time]
 	if a.archive != nil {
 		released = &a.archive.evictReleased
@@ -39,6 +42,9 @@ func (a *AuditLog) releaseEvictReserve() bool {
 // be tried again, and reports whether one was deleted. Only the writer
 // calls it.
 func (a *AuditLog) releaseReserve() bool {
+	if err := a.checkOwner(); err != nil {
+		return false
+	}
 	var released *atomic.Pointer[time.Time]
 	if a.archive != nil {
 		released = &a.archive.released

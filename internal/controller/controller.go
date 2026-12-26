@@ -23,6 +23,7 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/session"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/module"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 const (
@@ -230,14 +231,18 @@ func (c *Controller) Open() error {
 		return err
 	}
 	cfg := c.config
-	// Lock before opening the log so a second gateway cannot write to it.
+	// Lock deployment first, then the security log.
 	ownership, err := store.LockDeployment(cfg.Database)
 	if err != nil {
 		return c.abandonOpen(err)
 	}
+	logOwner, err := ownLog(cfg.AuditLog)
+	if err != nil {
+		return c.abandonOpen(errors.Join(err, ownership.Close()))
+	}
 	st, err := store.OpenStore(ctx, cfg.Database)
 	if err != nil && !errors.Is(err, store.ErrUnavailable) {
-		return c.abandonOpen(errors.Join(err, ownership.Close()))
+		return c.abandonOpen(errors.Join(err, closeOwner(logOwner), ownership.Close()))
 	}
 	auditSigner := cfg.AuditSigner
 	if auditSigner == nil && c.Signer() != nil {
@@ -245,13 +250,13 @@ func (c *Controller) Open() error {
 			return c.Signer().Checkpoint(message)
 		}
 	}
-	log := audit.OpenAudit(cfg.AuditLog, audit.Settings{MaxBytes: cfg.AuditMaxBytes, MaxFiles: cfg.AuditMaxFiles, WhenFull: cfg.AuditWhenFull, Queue: cfg.AuditQueue, Window: cfg.AuditSyncWindow, Append: cfg.AuditAppend, Privacy: cfg.AuditPrivacy, OutcomeWindow: cfg.AuditOutcomeWindow, Signer: auditSigner, Storage: cfg.AuditStorage})
+	log := openAuditLog(logOwner, cfg.AuditLog, audit.Settings{MaxBytes: cfg.AuditMaxBytes, MaxFiles: cfg.AuditMaxFiles, WhenFull: cfg.AuditWhenFull, Queue: cfg.AuditQueue, Window: cfg.AuditSyncWindow, Append: cfg.AuditAppend, Privacy: cfg.AuditPrivacy, OutcomeWindow: cfg.AuditOutcomeWindow, Signer: auditSigner, Storage: cfg.AuditStorage})
+	if openErr := log.OpenErr(); errors.Is(openErr, securitylog.ErrHeld) || errors.Is(openErr, securitylog.ErrUnsafe) {
+		return c.abandonOpen(c.failOpen(openErr, log, st, ownership))
+	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// A stop that began while the files were opened wins: nothing is
-	// published. Its shutdown closes what Open opened, or Open closes it when
-	// that shutdown has already run.
 	if c.stopped() {
 		if c.phase != phaseStopped {
 			c.ownership, c.audit = ownership, log
@@ -260,13 +265,7 @@ func (c *Controller) Open() error {
 			}
 			return ErrStopped
 		}
-		drain, cancel := context.WithTimeout(context.Background(), audit.AuditDrainWait)
-		defer cancel()
-		closed := []error{ErrStopped, log.Close(drain), ownership.Close()}
-		if err == nil {
-			closed = append(closed, st.Close())
-		}
-		return errors.Join(closed...)
+		return c.failOpen(ErrStopped, log, st, ownership)
 	}
 	c.ownership, c.audit = ownership, log
 	c.phase = phaseOpen

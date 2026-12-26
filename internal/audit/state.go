@@ -142,6 +142,9 @@ func (r *archiver) keepReserve() {
 		if err != nil || (d.Total > 0 && (d.Below(r.minFree, 2*r.reserve) || d.Free-item.size < int64(r.minFree*float64(d.Total)))) {
 			continue
 		}
+		if err := r.log.checkOwner(); err != nil {
+			return
+		}
 		if err := filecheck.Reserve(r.ctx, item.path, item.size); err != nil {
 			if r.ctx.Err() != nil {
 				return

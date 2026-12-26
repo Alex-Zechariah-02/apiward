@@ -11,7 +11,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -23,35 +22,6 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
-
-// evictedSuffix ends an empty tombstone naming a file evicted while older
-// files remained; reserveSuffix ends both reserve files' names.
-const (
-	evictedSuffix = ".evicted"
-	reserveSuffix = ".reserve"
-)
-
-// CheckName refuses an active file name ending as the log's own files do: a
-// compressed file's suffix hides rotated files from the listing and makes the
-// active file read as gzip; a tombstone's or reserve's makes it read as one.
-func CheckName(active string) error {
-	for _, suffix := range []string{securitylog.PackedSuffix, evictedSuffix, reserveSuffix} {
-		if strings.HasSuffix(filepath.Base(active), suffix) {
-			return fmt.Errorf("the file name must not end with %q", suffix)
-		}
-	}
-	return nil
-}
-
-// Companions are the files with fixed names that the log at active writes
-// beside itself, each under a temporary name first.
-func Companions(active string) []string {
-	var paths []string
-	for _, path := range []string{reserveName(active), evictReserveName(active), ArchiveFile(active)} {
-		paths = append(paths, path, path+".tmp")
-	}
-	return paths
-}
 
 // DefaultArchive is the archive folder of the log at active when none is
 // configured.

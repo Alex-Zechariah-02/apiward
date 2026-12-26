@@ -31,6 +31,9 @@ const (
 
 // trim evicts until every bound holds or nothing is left to evict.
 func (r *archiver) trim() {
+	if r.log.checkOwner() != nil {
+		return
+	}
 	found, err := r.files(listWhole)
 	if err != nil {
 		slog.Error("listing security log files for eviction", "error", err)
@@ -188,6 +191,9 @@ func (r *archiver) evict(picked securitylog.Eviction) (err error) {
 	if err := r.recordEviction(e, answers); err != nil {
 		return err
 	}
+	if err := r.log.checkOwner(); err != nil {
+		return err
+	}
 	if picked.Older {
 		if err := tombstone(r.live, f.Plain()); err != nil {
 			return err
@@ -222,6 +228,9 @@ func (r *archiver) folder(f securitylog.File) (*os.Root, error) {
 func (r *archiver) discard(root *os.Root, f securitylog.File, seen os.FileInfo) error {
 	r.log.removal.Lock()
 	defer r.log.removal.Unlock()
+	if err := r.log.checkOwner(); err != nil {
+		return err
+	}
 	now, err := root.Lstat(f.Name)
 	if err != nil {
 		return err
@@ -262,6 +271,9 @@ func tombstone(dir, name string) error {
 // those older than the oldest file present, whose gap is never checked. While
 // the archive may hide older files, those stay.
 func (r *archiver) sweep(files []securitylog.File) {
+	if r.log.checkOwner() != nil {
+		return
+	}
 	names, err := Tombstones(r.log.path)
 	if err != nil {
 		slog.Error("listing security log tombstones; swept at the next pass", "error", err)

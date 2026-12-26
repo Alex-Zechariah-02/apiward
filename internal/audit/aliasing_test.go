@@ -7,6 +7,7 @@ package audit
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,7 +28,7 @@ func TestStampKeepsCallerAddresses(t *testing.T) {
 func TestOpenCopiesPrivacyKey(t *testing.T) {
 	key := []byte(strings.Repeat("k", MinAddressKey))
 	a := OpenAudit(filepath.Join(t.TempDir(), "audit.log"), Settings{MaxBytes: 1 << 20, MaxFiles: 2, Privacy: Privacy{Mode: AddressHash, Key: key}})
-	t.Cleanup(func() { a.Close(t.Context()) })
+	t.Cleanup(func() { _ = a.Close(context.Background()) })
 	before := a.privacy.address("192.0.2.10")
 	key[0] = 'x'
 	if after := a.privacy.address("192.0.2.10"); after != before {

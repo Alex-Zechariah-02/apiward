@@ -149,8 +149,24 @@ func (r *archiver) halt(ctx context.Context) (ended bool) {
 	}
 }
 
+// closed reports whether the archiver goroutine has returned (or never ran).
+func (r *archiver) closed() bool {
+	if r == nil {
+		return true
+	}
+	select {
+	case <-r.done:
+		return true
+	default:
+		return false
+	}
+}
+
 // pass archives what is waiting, keeps the reserve, then evicts.
 func (r *archiver) pass() {
+	if err := r.log.checkOwner(); err != nil {
+		return
+	}
 	r.check()
 	// A failed listing skips only the archiving: eviction lists again, and
 	// the reserve and the disks need no list.
@@ -165,7 +181,7 @@ func (r *archiver) pass() {
 		}
 	}
 	for _, f := range found.Files {
-		if r.ctx.Err() != nil {
+		if r.ctx.Err() != nil || r.log.checkOwner() != nil {
 			return
 		}
 		if f.Dir != r.live {
@@ -182,8 +198,11 @@ func (r *archiver) pass() {
 			break
 		}
 	}
+	if r.log.checkOwner() != nil {
+		return
+	}
 	r.keepReserve()
-	if r.log.evict {
+	if r.log.evict && r.log.checkOwner() == nil {
 		r.trim()
 	}
 	if r.ctx.Err() == nil {
@@ -207,6 +226,9 @@ func (r *archiver) archive(f securitylog.File) error {
 // f. No step reads or writes while f cannot be deleted, so a file that somebody
 // holds costs no receipt at any start.
 func (r *archiver) attempt(f securitylog.File, p *recorded) error {
+	if err := r.log.checkOwner(); err != nil {
+		return err
+	}
 	if p.state == fileRecorded && r.copied(p) {
 		if done, err := r.retry(f, p); done || err != nil {
 			return err

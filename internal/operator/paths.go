@@ -13,13 +13,29 @@ import (
 
 func pathsAlias(a, b string) (bool, error) {
 	var err error
-	if a, err = filepath.Abs(a); err != nil {
+	if a, err = resolveParent(a); err != nil {
 		return false, err
 	}
-	if b, err = filepath.Abs(b); err != nil {
+	if b, err = resolveParent(b); err != nil {
 		return false, err
 	}
 	return filecheck.SamePath(a, b), nil
+}
+
+func resolveParent(p string) (string, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	return resolveParentDir(abs), nil
+}
+
+func resolveParentDir(abs string) string {
+	dir, err := filecheck.ResolveDir(filepath.Dir(abs))
+	if err != nil {
+		return abs
+	}
+	return filepath.Join(dir, filepath.Base(abs))
 }
 
 // CheckPaths refuses a deployment whose files (the configuration at
@@ -49,6 +65,12 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 			name, path string
 			readOnly   bool
 		}{"security log's own file", path, false})
+	}
+	if cfg.AuditStorage.Archive != "" {
+		protected = append(protected, struct {
+			name, path string
+			readOnly   bool
+		}{"archive identity file", filepath.Join(cfg.AuditStorage.Archive, ".apiward-archive"), false})
 	}
 	for _, file := range cfg.KeyFiles {
 		protected = append(protected, struct {
