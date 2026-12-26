@@ -162,11 +162,18 @@ func (u *unit) expect(t *rapid.T) {
 		lines = append(lines, v[name].lines...)
 	}
 	var last line
+	var newest time.Time // of the last record that shows a gateway at work
 	open := map[string]time.Time{}
 	var order []string
 	for _, record := range lines {
 		if record.Kind != KindChain {
 			last = record
+		}
+		switch record.Kind {
+		case RequestUnknown, KindRecovered, KindRotated, KindCheckpoint, KindChain, KindEvicted, KindLoss:
+			// A start can write these while it still has admissions to mark.
+		default:
+			newest = record.Time
 		}
 		switch record.Kind {
 		case KindClosed:
@@ -181,7 +188,6 @@ func (u *unit) expect(t *rapid.T) {
 	if len(lines) == 0 || last.Kind == KindClosed {
 		return
 	}
-	newest := lines[len(lines)-1].Time
 	for _, id := range order {
 		if at, waits := open[id]; waits && !at.Before(newest.Add(-outcomeLimit)) && !at.After(newest) {
 			u.owed = append(u.owed, id)
