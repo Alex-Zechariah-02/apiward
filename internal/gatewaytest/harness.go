@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -228,6 +229,10 @@ func ChildEnv() []string {
 func (e *Env) Launch(binary string, args []string, extraEnv ...string) {
 	e.T.Helper()
 	e.Stop()
+	// On a stalled host a kept connection to the last gateway still looks open, and a sign-in lost on it is not sent again.
+	if kept, ok := http.DefaultTransport.(*http.Transport); ok {
+		kept.CloseIdleConnections()
+	}
 	cmd := exec.Command(binary, args...)
 	cmd.Env = ChildEnv()
 	if Binaries.race {
