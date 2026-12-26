@@ -169,6 +169,16 @@ func TestPortBlockChild(t *testing.T) {
 	}
 }
 
+// A process in WSL and one on Windows run side by side and cannot see each
+// other's claims, so their shares must differ.
+func TestSystemsUseSeparateShares(t *testing.T) {
+	t.Parallel()
+	windows, linux := firstShare("windows"), firstShare("linux")
+	if max(windows, linux)-min(windows, linux) < portShares/2 {
+		t.Errorf("shares from %d on Windows and from %d on Linux overlap: each system has %d", windows, linux, portShares/2)
+	}
+}
+
 // TestClaimPortsRejectsANarrowBlock: a block under twice the shares cannot
 // give each share a lock port and one to draw, so it must be refused rather
 // than leave the share loop with a span under 2.

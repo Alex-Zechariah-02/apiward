@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -133,10 +134,20 @@ func freeOffset(t testing.TB, addresses []netip.AddrPort) int {
 	return 0
 }
 
-// portShares is how many processes of one test package can hold ports at
-// once: a package's tests run from two shells, or on Windows and in WSL,
-// whose loopback ports are shared, each take one share of its block.
+// portShares is how many shares a test package's block has. Each process of
+// the package holds one, so its tests can run from several shells at once.
 const portShares = 10
+
+// firstShare is the first of the portShares/2 shares that processes on system
+// use. WSL forwards its loopback listeners to Windows and sees no Windows
+// port, so a claim in Linux succeeds although a Windows process holds the
+// share: the two systems never use the same ones.
+func firstShare(system string) int {
+	if system == "linux" {
+		return portShares / 2
+	}
+	return 0
+}
 
 type narrowBlockError struct {
 	first, last, minimum int
@@ -146,8 +157,8 @@ func (e narrowBlockError) Error() string {
 	return fmt.Sprintf("test port block %d-%d is narrower than the minimum of %d ports", e.first, e.last, e.minimum)
 }
 
-// claimPorts gives this process the first share of first-last whose first
-// port no other process holds, and draws from the rest of that share. The
+// claimPorts gives this process the first of its system's shares of first-last
+// whose first port no other process holds, and draws from the rest of it. The
 // listener it returns holds that first port; the operating system releases
 // it when the process ends, even after a crash, so no share stays claimed.
 func claimPorts(first, last int) (net.Listener, error) {
@@ -156,7 +167,8 @@ func claimPorts(first, last int) (net.Listener, error) {
 		return nil, narrowBlockError{first: first, last: last, minimum: 2 * portShares}
 	}
 	span := (last - first + 1) / portShares
-	for start := first; start+span-1 <= last; start += span {
+	for share := range portShares / 2 {
+		start := first + (firstShare(runtime.GOOS)+share)*span
 		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", start))
 		if err != nil {
 			continue // another process holds this share, or the host reserves the port
