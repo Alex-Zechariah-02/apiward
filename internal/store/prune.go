@@ -28,14 +28,30 @@ func (s *DB) incrementalVacuum(ctx context.Context) {
 	}
 }
 
+// The conditions below test membership of a set that is read once, because the
+// history has thousands of rows and no index on the columns that name others.
+
+const unauditedChange = `(SELECT id FROM transition WHERE audited_at IS NULL)`
+
+// finishedActivation and finishedOverride hold for a row before revision ?1
+// that has ended and that neither audit recovery nor a new ID needs: the
+// override table numbers new rows from the highest ID present.
+const (
+	finishedActivation = ` disposition IS NOT NULL AND revision < ?1
+		AND revision NOT IN (SELECT result_revision FROM transition WHERE audited_at IS NULL AND result_revision IS NOT NULL)
+		AND resolution NOT IN ` + unauditedChange
+	finishedOverride = ` status <> 'active' AND base < ?1 AND id < (SELECT max(id) FROM override)
+		AND creation NOT IN ` + unauditedChange + ` AND resolution NOT IN ` + unauditedChange
+)
+
 // spareRevision holds for a revision r that no remaining row needs: not a
 // base, not named by an activation or an override, not the result of a kept
 // transition. Parent links are cleared before the delete, so they do not count.
 const spareRevision = `
-	NOT EXISTS (SELECT 1 FROM base WHERE confirmed = r.id OR provisional = r.id)
-	AND NOT EXISTS (SELECT 1 FROM activation AS a WHERE a.revision = r.id OR a.rollback_target = r.id)
-	AND NOT EXISTS (SELECT 1 FROM override AS o WHERE o.base = r.id)
-	AND NOT EXISTS (SELECT 1 FROM transition AS t WHERE t.result_revision = r.id)`
+	r.id NOT IN (SELECT confirmed FROM base WHERE confirmed IS NOT NULL UNION SELECT provisional FROM base WHERE provisional IS NOT NULL
+		UNION SELECT revision FROM activation UNION SELECT rollback_target FROM activation
+		UNION SELECT base FROM override
+		UNION SELECT result_revision FROM transition WHERE result_revision IS NOT NULL)`
 
 // removableTransition requires an audit receipt and no reference from a kept
 // activation or override.
@@ -45,9 +61,11 @@ const removableTransition = `audited_at IS NOT NULL
 	AND id NOT IN (SELECT resolution FROM override WHERE resolution IS NOT NULL)`
 
 // spareTransition selects removable transitions before the oldest kept
-// revision (?1), using its creation time (?2) for transitions without a revision.
+// revision (?1). Those without a revision go by its creation time (?2), the
+// oldest ?3 in commit order.
 const spareTransition = `
-	(result_revision < ?1 OR result_revision IS NULL AND committed_at < ?2)
+	(result_revision < ?1 OR rowid IN (SELECT rowid FROM transition
+		WHERE result_revision IS NULL AND committed_at < ?2 AND ` + removableTransition + ` ORDER BY rowid LIMIT ?3))
 	AND ` + removableTransition
 
 type pruneStep struct {
@@ -58,16 +76,11 @@ type pruneStep struct {
 // pruning runs oldest reference first, so no delete meets a row that still
 // points at what it removes. The newest override and candidate always stay:
 // their tables number new rows from the highest ID present, and an ID is
-// never given out twice. byTime marks the steps that also take ?2.
-// Audit recovery and replay need the lifecycle records until both receipts exist.
+// never given out twice. byTime marks the steps that also take ?2 and ?3.
 func pruning() []pruneStep {
 	return []pruneStep{
-		{`DELETE FROM activation WHERE disposition IS NOT NULL AND revision < ?1
-		AND NOT EXISTS (SELECT 1 FROM transition AS t WHERE t.audited_at IS NULL
-			AND (t.result_revision = activation.revision OR t.id = activation.resolution))`, false},
-		{`DELETE FROM override WHERE status <> 'active' AND base < ?1 AND id < (SELECT max(id) FROM override)
-		AND NOT EXISTS (SELECT 1 FROM transition AS t WHERE t.audited_at IS NULL
-			AND t.id IN (override.creation, override.resolution))`, false},
+		{`DELETE FROM activation WHERE` + finishedActivation, false},
+		{`DELETE FROM override WHERE` + finishedOverride, false},
 		{`DELETE FROM control_result WHERE transition IN (SELECT id FROM transition WHERE` + spareTransition + `)`, true},
 		{`DELETE FROM transition WHERE` + spareTransition, true},
 		{`DELETE FROM candidate WHERE parent < ?1 AND id < (SELECT max(id) FROM candidate)
@@ -79,17 +92,38 @@ func pruning() []pruneStep {
 	}
 }
 
-// maxPruned bounds the revisions, or the control transitions, that one change
+// firstLater selects, of the revisions before ?1 that pruning up to ?1 deletes
+// or takes a row from, the one after the oldest ?2. The rows that stay hold
+// what they name, as they do when the steps of pruning run.
+const firstLater = `
+	WITH ended_activation (revision) AS MATERIALIZED (SELECT revision FROM activation WHERE` + finishedActivation + `),
+	ended_override (id) AS MATERIALIZED (SELECT id FROM override WHERE` + finishedOverride + `),
+	open_activation AS MATERIALIZED (SELECT * FROM activation WHERE revision NOT IN ended_activation),
+	open_override AS MATERIALIZED (SELECT * FROM override WHERE id NOT IN ended_override),
+	spent (id, revision) AS MATERIALIZED (SELECT id, result_revision FROM transition WHERE result_revision < ?1 AND audited_at IS NOT NULL
+		AND id NOT IN (SELECT resolution FROM open_activation WHERE resolution IS NOT NULL UNION SELECT creation FROM open_override
+			UNION SELECT resolution FROM open_override WHERE resolution IS NOT NULL))
+	SELECT revision FROM ended_activation
+	UNION SELECT base FROM override WHERE id IN ended_override
+	UNION SELECT revision FROM spent
+	UNION SELECT id FROM revision WHERE id < ?1 AND id NOT IN (
+		SELECT confirmed FROM base WHERE confirmed IS NOT NULL UNION SELECT provisional FROM base WHERE provisional IS NOT NULL
+		UNION SELECT revision FROM open_activation UNION SELECT rollback_target FROM open_activation
+		UNION SELECT base FROM open_override
+		UNION SELECT result_revision FROM transition WHERE result_revision IS NOT NULL AND id NOT IN (SELECT id FROM spent))
+	ORDER BY 1 LIMIT 1 OFFSET ?2`
+
+// maxPruned bounds the revisions, and the transitions without one, that one change
 // deletes, oldest first. Each delete reads the tables that may name the row, so
 // the surplus after a much lower limit would outlast the time of a change. The
 // changes after it delete the rest.
 const maxPruned = 50
 
 // prune keeps the newest keep revisions and deletes what only older ones
-// need, at most maxPruned revisions; keep 0 deletes nothing. It reports
-// whether any row was deleted. A row
-// in use (the schema's *_kept triggers name them) is never deleted, nor
-// anything it references.
+// need, for at most maxPruned revisions; keep 0 deletes nothing. It reports
+// whether any row was deleted. A row in use (the schema's *_kept triggers name
+// them) is never deleted, nor anything it references, and does not hold back
+// the newer rows that may go.
 func prune(ctx context.Context, tx *sql.Tx, keep int) (bool, error) {
 	if keep <= 0 {
 		return false, nil
@@ -102,15 +136,23 @@ func prune(ctx context.Context, tx *sql.Tx, keep int) (bool, error) {
 		return false, nil
 	}
 	var oldest, created int64
-	err := tx.QueryRowContext(ctx, `SELECT id, created_at FROM revision ORDER BY id LIMIT 1 OFFSET ?`, min(held-keep, maxPruned)).Scan(&oldest, &created)
+	err := tx.QueryRowContext(ctx, `SELECT id FROM revision ORDER BY id LIMIT 1 OFFSET ?`, held-keep).Scan(&oldest)
 	if err != nil {
+		return false, fmt.Errorf("pruning history: %w", err)
+	}
+	// Without a row the whole surplus fits in this change, and oldest stays.
+	err = tx.QueryRowContext(ctx, firstLater, oldest, maxPruned).Scan(&oldest)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("pruning history: %w", err)
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT created_at FROM revision WHERE id = ?`, oldest).Scan(&created); err != nil {
 		return false, fmt.Errorf("pruning history: %w", err)
 	}
 	deleted := false
 	for _, step := range pruning() {
 		args := []any{oldest}
 		if step.byTime {
-			args = append(args, created)
+			args = append(args, created, maxPruned)
 		}
 		res, err := tx.ExecContext(ctx, step.query, args...)
 		if err != nil {
