@@ -29,15 +29,21 @@ const (
 	evictPressure = "disk_pressure"
 )
 
-// trim evicts until every bound holds or nothing is left to evict.
-func (r *archiver) trim() {
+func (r *archiver) trim() { r.trimListed(nil) }
+
+func (r *archiver) trimListed(cached *Listing) {
 	if r.log.checkOwner() != nil {
 		return
 	}
-	found, err := r.files(listWhole)
-	if err != nil {
-		slog.Error("listing security log files for eviction", "error", err)
-		return
+	found := Listing{}
+	if cached != nil {
+		found = *cached
+	} else {
+		var err error
+		if found, err = r.files(listWhole); err != nil {
+			slog.Error("listing security log files for eviction", "error", err)
+			return
+		}
 	}
 	files, evict := found.Files, r.evict
 	if r.hidden(files) {

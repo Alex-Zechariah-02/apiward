@@ -149,7 +149,6 @@ func (r *archiver) halt(ctx context.Context) (ended bool) {
 	}
 }
 
-// closed reports whether the archiver goroutine has returned (or never ran).
 func (r *archiver) closed() bool {
 	if r == nil {
 		return true
@@ -164,22 +163,21 @@ func (r *archiver) closed() bool {
 
 // pass archives what is waiting, keeps the reserve, then evicts.
 func (r *archiver) pass() {
-	if err := r.log.checkOwner(); err != nil {
+	if r.log.checkOwner() != nil {
 		return
 	}
 	r.check()
-	// A failed listing skips only the archiving: eviction lists again, and
-	// the reserve and the disks need no list.
-	found, err := r.files(listWhole)
-	if err != nil {
-		slog.Error("listing security log files; archived at the next pass", "error", err)
+	found, listErr := r.files(listWhole)
+	if listErr != nil {
+		slog.Error("listing security log files; archived at the next pass", "error", listErr)
 	} else {
 		r.prune(found.Files)
 		r.judge(found)
 		if !slices.ContainsFunc(found.Files, func(f securitylog.File) bool { return f.Dir == r.live }) {
-			r.works() // no file is left whose copy failed
+			r.works()
 		}
 	}
+	archived := false
 	for _, f := range found.Files {
 		if r.ctx.Err() != nil || r.log.checkOwner() != nil {
 			return
@@ -187,11 +185,11 @@ func (r *archiver) pass() {
 		if f.Dir != r.live {
 			continue
 		}
+		archived = true
 		if err := r.archive(f); err != nil {
 			if r.ctx.Err() != nil {
 				return
 			}
-			// note has already said that the archive is away.
 			if !errors.Is(err, securitylog.ErrAway) {
 				slog.Error("archiving security log files; retried at the next pass", "file", f.Name, "error", err)
 			}
@@ -203,7 +201,11 @@ func (r *archiver) pass() {
 	}
 	r.keepReserve()
 	if r.log.evict && r.log.checkOwner() == nil {
-		r.trim()
+		if listErr == nil && !archived {
+			r.trimListed(&found)
+		} else {
+			r.trimListed(nil)
+		}
 	}
 	if r.ctx.Err() == nil {
 		r.measure()
