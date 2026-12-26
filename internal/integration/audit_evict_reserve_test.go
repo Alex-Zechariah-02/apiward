@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // hang bounds each wait; a busy disk needs many seconds for the same steps.
@@ -37,7 +38,14 @@ func TestEvictionReserveRecoversFullDisk(t *testing.T) {
 	generalReserve := e.AuditLog + ".reserve"
 	evictReserve := e.AuditLog + ".evict.reserve"
 
-	stored := func() int { return len(e.RotatedAudit()) }
+	// A file that moves to the archive is in both folders for a moment and counts once.
+	stored := func() int {
+		names := map[string]bool{}
+		for _, f := range e.RotatedAudit() {
+			names[securitylog.File{Name: filepath.Base(f)}.Plain()] = true
+		}
+		return len(names)
+	}
 	for range 300 {
 		if code, body := e.Get("/a/x"); code != http.StatusOK {
 			t.Fatalf("GET /a/x before fault: %d %s", code, body)
