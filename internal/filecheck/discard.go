@@ -13,9 +13,10 @@ import (
 // Discard deletes the file name in dir unless keep accepts its content, of
 // which it reads at most limit bytes. It never deletes a file that another
 // process put in the place of the one it judged, if every process deletes
-// through Discard: a lock on the file itself orders them and ends with the
-// process that holds it. A lock already held is an error. A file that is
-// missing or was replaced is none: the caller reads the name again.
+// through Discard and places through Place: a lock on the file itself orders
+// them and ends with the process that holds it. A lock already held is an error.
+// A file that is missing or was replaced is none: the caller reads the name
+// again.
 func Discard(dir, name string, limit int64, keep func([]byte) bool) (err error) {
 	// On Windows a file opened through a Root can be deleted while it is open.
 	root, err := os.OpenRoot(dir)

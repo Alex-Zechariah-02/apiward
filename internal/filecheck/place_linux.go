@@ -6,6 +6,7 @@ package filecheck
 
 import (
 	"errors"
+	"fmt"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -41,8 +42,10 @@ func place(oldpath, newpath string, link, rename func(oldname, newname string) e
 }
 
 // replaceEmpty takes the name newpath with an empty file, which fails when the
-// name exists, and renames oldpath over it with rename. A crash between the two
-// leaves the empty file.
+// name exists, and renames oldpath over it with rename. It holds the lock of
+// Discard meanwhile, so no process deletes the empty file as a damaged one and
+// places its own, which the rename would replace. A crash between the two leaves
+// the empty file.
 func replaceEmpty(oldpath, newpath string, rename func(oldname, newname string) error) (err error) {
 	// #nosec G304 -- a name beside a file the gateway wrote
 	file, err := os.OpenFile(newpath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -51,17 +54,46 @@ func replaceEmpty(oldpath, newpath string, rename func(oldname, newname string) 
 	}
 	// Open until the end, so that no other file can get its inode number.
 	defer func() { err = errors.Join(err, file.Close()) }()
+	if err := claim(file, newpath); err != nil {
+		return err
+	}
 	failure := rename(oldpath, newpath)
 	if failure == nil {
 		return nil
 	}
-	made, err := file.Stat()
-	if err != nil {
+	if err := holds(file, newpath); err != nil {
 		return errors.Join(failure, err)
 	}
-	// Another process may have discarded the empty file and placed its own.
-	if named, err := os.Lstat(newpath); err != nil || !os.SameFile(made, named) {
-		return failure
-	}
 	return errors.Join(failure, os.Remove(newpath))
+}
+
+// claim locks file, just made at path, and makes sure that it is still there:
+// Discard may have deleted it before the lock.
+func claim(file *os.File, path string) error {
+	err := lock(file)
+	if errors.Is(err, unix.EWOULDBLOCK) {
+		// The process that holds the lock deletes the file.
+		return fmt.Errorf("placing %s: another process deletes the file there: %w", path, err)
+	}
+	if err != nil {
+		// Without locks Discard deletes nothing, so the name is still this call's.
+		return errors.Join(fmt.Errorf("locking %s: %w", path, err), os.Remove(path))
+	}
+	return holds(file, path)
+}
+
+// holds returns an error unless path names the open file.
+func holds(file *os.File, path string) error {
+	made, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	named, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(made, named) {
+		return fmt.Errorf("placing %s: another process put a file there", path)
+	}
+	return nil
 }

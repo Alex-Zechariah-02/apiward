@@ -101,21 +101,23 @@ func TestClaimDeletesLeftovers(t *testing.T) {
 				}
 			}
 			writeFile(t, filepath.Join(dir, markName+".123.tmp"), "half")
-			kept := filepath.Join(dir, "other.tmp")
-			writeFile(t, kept, "")
+			kept := []string{"other.tmp", markName + ".tmp", markName + ".notes.tmp", markName + ".0123.tmp", markName + ".4294967296.tmp"}
+			for _, name := range kept {
+				writeFile(t, filepath.Join(dir, name), "")
+			}
 			if err := archiveIn(t, dir).Claim(); err != nil {
 				t.Fatal(err)
 			}
 			entries, err := os.ReadDir(dir)
-			if err != nil || len(entries) != 2 {
+			if err != nil || len(entries) != 1+len(kept) {
 				t.Errorf("the folder holds %v (%v), want the ID file and %s", entries, err, kept)
 			}
 		})
 	}
 }
 
-// A leftover that cannot be deleted, here a folder that is not empty, keeps no
-// log from an archive whose ID it can read.
+// A leftover that cannot be deleted keeps no log from an archive whose ID it can
+// read.
 func TestStuckLeftoverKeepsTheArchive(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -123,10 +125,23 @@ func TestStuckLeftoverKeepsTheArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	stuck := filepath.Join(dir, markName+".123.tmp")
-	if err := os.Mkdir(stuck, 0o700); err != nil {
+	writeFile(t, stuck, "half")
+	// Opened so, the file cannot be deleted on Windows; elsewhere the folder's mode refuses it.
+	file, err := os.Open(stuck)
+	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(stuck, "held"), "")
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := errors.Join(file.Close(), os.Chmod(dir, 0o700)); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := os.Remove(stuck); err == nil {
+		t.Skip("root ignores the folder's mode bits")
+	}
 	log := archiveIn(t, dir)
 	if err := log.Claim(); err != nil {
 		t.Errorf("claiming: %v", err)

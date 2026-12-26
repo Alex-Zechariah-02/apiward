@@ -50,6 +50,72 @@ func placeTwice(t *testing.T, rename func(oldname, newname string) error) {
 	}
 }
 
+// Another process finds the empty file and takes it for a damaged one before the
+// rename: it cannot place its own, which the rename would replace.
+func TestReplaceEmptyHoldsItsName(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	first, second, to := filepath.Join(dir, "first"), filepath.Join(dir, "second"), filepath.Join(dir, "current")
+	if err := errors.Join(os.WriteFile(first, []byte("first"), 0o600), os.WriteFile(second, []byte("second"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	whole := func(data []byte) bool { return len(data) > 0 }
+	placed := false
+	err := replaceEmpty(first, to, func(oldpath, newpath string) error {
+		if Discard(dir, "current", 16, whole) == nil {
+			placed = replaceEmpty(second, to, os.Rename) == nil
+		}
+		return os.Rename(oldpath, newpath)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(to); err != nil || placed || string(got) != "first" {
+		t.Errorf("the file holds %q (%v), the second process placed its own %t; want the first alone", got, err, placed)
+	}
+	if err := replaceEmpty(second, to, os.Rename); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("placing over the first: %v, want %v", err, fs.ErrExist)
+	}
+}
+
+// Another process discards the empty file before its maker locks it, and may
+// place its own: the maker gives way.
+func TestClaimNeedsItsOwnFile(t *testing.T) {
+	t.Parallel()
+	for name, other := range map[string]bool{"name free": false, "name taken": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "current")
+			file, err := os.Create(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := file.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			if err := claim(file, path); err != nil {
+				t.Errorf("claiming the own file: %v", err)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if other {
+				if err := os.WriteFile(path, []byte("other"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := claim(file, path); err == nil {
+				t.Error("claimed a name that holds no file of its own")
+			}
+			if _, err := os.Stat(path); (err == nil) != other {
+				t.Errorf("the other process's file: %v, want it there %t", err, other)
+			}
+		})
+	}
+}
+
 // Another process discards the empty file and places its own while the rename
 // fails.
 func TestReplaceEmptyKeepsAnotherFile(t *testing.T) {

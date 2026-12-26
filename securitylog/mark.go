@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,9 +21,6 @@ const (
 	markDigits = 32
 	// maxMark bounds the ID file; a longer one is damaged.
 	maxMark = 128
-	// temporarySuffix ends the name <mark>.<random>.tmp of an ID file that is
-	// not in place yet.
-	temporarySuffix = ".tmp"
 )
 
 // errDamaged marks an ID file that holds no ID.
@@ -68,13 +64,13 @@ func identify(folder, mark string) (id string, err error) {
 	if err != nil {
 		return "", err
 	}
-	stuck, err := sweepMarks(root, mark)
+	// The folder has its ID, so a file that a running process still writes is of
+	// no use either, and one that stays does not keep the log from its archive.
+	stuck, err := sweep(root, 0, func(file string) bool { return leftover(file, mark) })
 	if err != nil {
 		return "", err
 	}
-	if len(stuck) > 0 {
-		slog.Warn("leftover files in the log archive cannot be deleted; delete them by hand", "archive", root.Name(), "files", stuck)
-	}
+	warnStuck(root, stuck)
 	// Another process may have placed the ID and not synced it yet.
 	return id, SyncRoot(root)
 }
@@ -85,7 +81,7 @@ func placeMark(root *os.Root, mark string) (string, error) {
 	var random [markDigits / 2]byte
 	rand.Read(random[:])
 	id := hex.EncodeToString(random[:])
-	file, err := os.CreateTemp(root.Name(), mark+".*"+temporarySuffix)
+	file, err := create(root, mark)
 	if err != nil {
 		return "", err
 	}
@@ -102,29 +98,8 @@ func placeMark(root *os.Root, mark string) (string, error) {
 			id, err = first, nil
 		}
 	}
-	if left := os.Remove(file.Name()); left != nil && !errors.Is(left, fs.ErrNotExist) {
+	if left := root.Remove(filepath.Base(file.Name())); left != nil && !errors.Is(left, fs.ErrNotExist) {
 		err = errors.Join(err, left)
 	}
 	return id, err
-}
-
-// sweepMarks deletes the temporary files that a crash left. The folder has its
-// ID, so one that a running process still writes is of no use either, and one
-// that cannot be deleted, such as another user's, does not keep the log from
-// its archive: its name is in stuck.
-func sweepMarks(root *os.Root, mark string) (stuck []string, err error) {
-	entries, err := fs.ReadDir(root.FS(), ".")
-	if err != nil {
-		return nil, err
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasPrefix(name, mark+".") || !strings.HasSuffix(name, temporarySuffix) {
-			continue
-		}
-		if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			stuck = append(stuck, name)
-		}
-	}
-	return stuck, nil
 }

@@ -1,5 +1,5 @@
-// Durable renames and folder syncs of the security logs, for the packages
-// outside this module that cannot import filecheck.
+// Durable renames, folder syncs and the deletion check of the security logs, for
+// the packages outside this module that cannot import filecheck.
 
 package securitylog
 
@@ -21,6 +21,12 @@ func Rename(oldpath, newpath string) error {
 // removal is on disk only once NTFS writes its log.
 func SyncDir(dir string) error {
 	return filecheck.SyncDir(dir)
+}
+
+// Deletable returns the error that keeps the file at path from being deleted
+// now, and deletes nothing. A deletion can still fail after it.
+func Deletable(path string) error {
+	return filecheck.Deletable(path)
 }
 
 // RenameIn is Rename for two names in the open folder root, as Archive.Open

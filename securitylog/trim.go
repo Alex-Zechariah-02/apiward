@@ -1,7 +1,7 @@
 // The eviction pass of both logs: the archive-budget, log-budget and
 // disk-pressure rules run in order over one listing. The caller's rules
 // pick each file and its Evict call removes it. A file that Evict cannot
-// describe stays and still counts against its folder's budget, so it never
+// describe or delete stays and still counts against its folder's budget, so it never
 // stops the eviction of the other files.
 
 package securitylog
@@ -13,9 +13,9 @@ import (
 )
 
 // ErrUnreadable marks the error an eviction returns for a file it cannot
-// describe, wrapped with its cause: fmt.Errorf("%w: %w", ErrUnreadable, err).
+// describe or delete, wrapped with its cause: fmt.Errorf("%w: %w", ErrUnreadable, err).
 // Trim keeps that file and goes on.
-var ErrUnreadable = errors.New("cannot be described")
+var ErrUnreadable = errors.New("cannot be read or deleted")
 
 // Choice is a rule's pick: one candidate, or nothing for the zero value.
 // Take makes it.

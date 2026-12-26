@@ -39,19 +39,12 @@ func regular(info os.FileInfo, err error) (os.FileInfo, error) {
 // OpenRegular opens the regular file at path after verifying it is regular
 // before opening and that the opened descriptor still refers to the same file.
 func OpenRegular(path string) (*os.File, os.FileInfo, error) {
-	return openChecked(
-		func() (os.FileInfo, error) { return os.Stat(path) },
-		// #nosec G304 -- callers pass operator-configured paths
-		func() (*os.File, error) { return os.OpenFile(path, readFlags, 0) })
-}
-
-// openChecked is OpenRegular for the file that stat and open name.
-func openChecked(stat func() (os.FileInfo, error), open func() (*os.File, error)) (*os.File, os.FileInfo, error) {
-	named, err := regular(stat())
+	named, err := Regular(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	file, err := open()
+	// #nosec G304 -- callers pass operator-configured paths
+	file, err := os.OpenFile(path, readFlags, 0)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -61,6 +54,20 @@ func openChecked(stat func() (os.FileInfo, error), open func() (*os.File, error)
 	}
 	if !os.SameFile(named, info) {
 		return nil, nil, errors.Join(errors.New("the file was replaced while it was opened"), file.Close())
+	}
+	return file, info, nil
+}
+
+// OpenIn opens the regular file name in root. It checks the open file alone, which
+// saves an open on Windows: readFlags never wait for a pipe's writer.
+func OpenIn(root *os.Root, name string) (*os.File, os.FileInfo, error) {
+	file, err := root.OpenFile(name, readFlags, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := regular(file.Stat())
+	if err != nil {
+		return nil, nil, errors.Join(err, file.Close())
 	}
 	return file, info, nil
 }
@@ -77,9 +84,7 @@ func Read(path string, limit int64, check func(os.FileInfo) error) ([]byte, erro
 
 // ReadIn is Read without a check, for the file name in root.
 func ReadIn(root *os.Root, name string, limit int64) ([]byte, error) {
-	file, info, err := openChecked(
-		func() (os.FileInfo, error) { return root.Stat(name) },
-		func() (*os.File, error) { return root.OpenFile(name, readFlags, 0) })
+	file, info, err := OpenIn(root, name)
 	if err != nil {
 		return nil, err
 	}

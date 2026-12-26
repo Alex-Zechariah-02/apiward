@@ -57,6 +57,26 @@ func Scan(dir, active string) ([]File, error) {
 	if err != nil {
 		return nil, err
 	}
+	return rotatedAmong(entries, dir, active)
+}
+
+// ScanIn is Scan for the open folder root, also when another folder has taken its
+// path.
+func ScanIn(root *os.Root, active string) (files []File, err error) {
+	dir, err := root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, dir.Close()) }()
+	entries, err := dir.ReadDir(-1)
+	if err != nil {
+		return nil, err
+	}
+	return rotatedAmong(entries, root.Name(), active)
+}
+
+// rotatedAmong is Scan for the entries of dir.
+func rotatedAmong(entries []fs.DirEntry, dir, active string) ([]File, error) {
 	var files []File
 	for _, entry := range entries {
 		file, ok := Parse(entry.Name(), active)
