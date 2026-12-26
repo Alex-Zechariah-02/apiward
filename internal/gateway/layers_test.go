@@ -30,6 +30,7 @@ func layerTable() map[string][]string {
 		"monitor":     {"policy", "compile", "audit"},
 		"issuertest":  nil,
 		"timetest":    nil,
+		"audittest":   nil,
 		"storetest":   {"policy", "store"},
 		"pipeline":    {"fault", "filecheck", "policy", "compile", "forward", "store", "audit", "monitor"},
 		"controller":  {"fault", "policy", "compile", "forward", "store", "audit", "session", "monitor", "pipeline", "connections"},
@@ -64,7 +65,7 @@ func exposedTable() map[string][]string {
 // supportPackages exist for tests: any package's tests may import them,
 // production code never.
 func supportPackages() []string {
-	return []string{"issuertest", "storetest", "gatewaytest", "demoports", "testfixture", "timetest"}
+	return []string{"issuertest", "storetest", "gatewaytest", "demoports", "testfixture", "timetest", "audittest"}
 }
 
 // Every support package has a row, and no row of production code allows one.
