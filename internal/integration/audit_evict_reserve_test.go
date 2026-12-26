@@ -18,7 +18,8 @@ const hang = time.Minute
 // When another writer takes the space the general reserve freed, the gateway
 // enters noSpace and refuses admissions; the archiver records audit.evicted
 // through the eviction reserve before deleting the evicted file, then
-// admission resumes. One refused write costs one file, not the whole history.
+// admission resumes. One refused write costs one file, not the whole history:
+// TestTrimAnswersRefusedWriteOnce counts it without a clock.
 func TestEvictionReserveRecoversFullDisk(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
@@ -82,20 +83,28 @@ func TestEvictionReserveRecoversFullDisk(t *testing.T) {
 	evictionsMetric, _ := metricValue(t, metricsAfter, "gateway_audit_evictions_total")
 	e.Stop()
 
-	evicted, recovered := 0, 0
+	evicted, recovered, off := 0, 0, 0.0
 	for _, ev := range auditRecords(e) {
 		if ev["kind"] == "audit.evicted" && ev["reason"] == "disk_pressure" {
 			evicted++
 		}
 		if ev["kind"] == "audit.recovered" && ev["reason"] == "storage_space" {
 			recovered++
+			ms, ok := ev["duration_ms"].(float64)
+			if !ok {
+				t.Fatalf("a recovery without its duration: %v", ev)
+			}
+			off += ms
 		}
-	}
-	if evicted != 1 || int64(evictionsMetric) != int64(evicted) {
-		t.Fatalf("%d disk_pressure audit.evicted records, want 1 (gateway_audit_evictions_total=%v)", evicted, evictionsMetric)
 	}
 	if recovered < 1 {
 		t.Fatal("no audit.recovered (storage_space) record written")
+	}
+	// The log tries again each second, and one try can be due at once. Each try
+	// that comes before the first eviction is one more refused write.
+	most := 2 + int(off/1000)
+	if evicted < 1 || evicted > most || int64(evictionsMetric) != int64(evicted) {
+		t.Fatalf("%d disk_pressure audit.evicted records in %.0f ms without space, want 1 to %d (gateway_audit_evictions_total=%v)", evicted, off, most, evictionsMetric)
 	}
 }
 
