@@ -114,6 +114,49 @@ func TestBackupRetryRefusesOlderSnapshot(t *testing.T) {
 	}
 }
 
+// A comparison with a finished backup leaves an operator's own copy under the
+// staging name alone, whether the backup still matches or not.
+func TestBackupRetryKeepsStagedCopy(t *testing.T) {
+	t.Parallel()
+	o := testOperator(t)
+	installDatabase(t, o.config.Database)
+	output := filepath.Join(filepath.Dir(o.config.Database), "backup.db")
+	flags := map[string]string{"output": output}
+	if code, err := runBackup(o, flags); code != 0 || err != nil {
+		t.Fatalf("backup: exit %d, %v", code, err)
+	}
+	o.close()
+	o.audit = nil
+	saved, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged := output + partialSuffix
+	if err := os.WriteFile(staged, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kept := func(step string) {
+		t.Helper()
+		if found, err := os.ReadFile(staged); err != nil || !bytes.Equal(found, saved) {
+			t.Fatalf("%s: the staged copy changed (%v)", step, err)
+		}
+		if files, err := filepath.Glob(staged + "*"); err != nil || len(files) != 1 {
+			t.Fatalf("%s: files %v, %v; want only the staged copy", step, files, err)
+		}
+	}
+	if code, err := runBackup(o, flags); code != 0 || err != nil {
+		t.Fatalf("retry of an equal backup: exit %d, %v", code, err)
+	}
+	kept("equal backup")
+	o.close()
+	o.audit = nil
+	execFixture(t, o.config.Database, `INSERT INTO administrator VALUES ('second', 1, '$argon2id$fixture', 'active', 1, 0)`)
+	if code, err := runBackup(o, flags); code != 1 || !errors.Is(err, errBackupExists) {
+		t.Fatalf("retry of an older backup: exit %d, %v", code, err)
+	}
+	kept("older backup")
+}
+
 func backupRecords(t *testing.T, path string) int {
 	t.Helper()
 	data, err := os.ReadFile(path)

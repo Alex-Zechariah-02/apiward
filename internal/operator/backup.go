@@ -3,6 +3,7 @@
 package operator
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -112,7 +113,10 @@ func runBackup(o *operatorContext, flags map[string]string) (code int, err error
 			return 1, fmt.Errorf("%s already exists; a backup never replaces a file (%w)", output, err)
 		}
 	}
-	if err := removeStagedDatabase(o.ctx, partial, a.Installation); err != nil {
+	if retry {
+		// A comparison needs no fixed name, so it clears no file of another run.
+		partial += "-" + rand.Text()
+	} else if err := removeStagedDatabase(o.ctx, partial, a.Installation); err != nil {
 		return 1, err
 	}
 	if err := store.CreatePrivate(partial); err != nil {
