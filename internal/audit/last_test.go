@@ -30,8 +30,8 @@ func swap(t *testing.T, path string, change func([]byte)) {
 	}
 }
 
-// A snapshot holds the deletion back after the proof, the first time or at a
-// retry, and one of the two files changes meanwhile.
+// One of the two files changes after the proof: while a snapshot holds the first
+// deletion back, or just before a retried one.
 func TestDeletionLooksAtBothFilesLast(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -50,26 +50,34 @@ func TestDeletionLooksAtBothFilesLast(t *testing.T) {
 				t.Parallel()
 				a, r := fullLog(t)
 				first := stored(t, a.path, r.dir, r.live)[0]
+				var finish func()
 				if retry {
 					p, free := undeleted(t, a, r, first)
 					free()
-					p.next = time.Now()
-				}
-				a.removal.Lock()
-				done := make(chan struct{})
-				go func() {
-					defer close(done)
-					r.pass()
-				}()
-				if retry {
-					<-time.After(removalWait)
+					if proved, err := r.proved(first, p); !proved || err != nil {
+						t.Fatalf("the unchanged files are proven: %t, %v", proved, err)
+					}
+					finish = func() {
+						if err := r.release(first, p); !errors.Is(err, errUndeleted) {
+							t.Errorf("deleting after a change: %v, want %v", err, errUndeleted)
+						}
+					}
 				} else {
+					a.removal.Lock()
+					done := make(chan struct{})
+					go func() {
+						defer close(done)
+						r.pass()
+					}()
 					waitFor(t, time.Now().Add(20*time.Second), "the receipt", func() bool { return r.receipts(t, first) == 1 })
+					finish = func() {
+						a.removal.Unlock()
+						<-done
+					}
 				}
 				tc.change(t, first.Path(), filepath.Join(r.dir, r.copyName(first)))
 				want := readBytes(t, first.Path())
-				a.removal.Unlock()
-				<-done
+				finish()
 				if !fileExists(first.Path()) || !bytes.Equal(readBytes(t, first.Path()), want) {
 					t.Error("the original was deleted without its copy")
 				}
