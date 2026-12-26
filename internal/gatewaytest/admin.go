@@ -73,6 +73,9 @@ func (e *Env) Login(name, password string) (AdminSession, int) {
 	e.T.Helper()
 	body := string(MustJSON(map[string]string{"name": name, "password": password}))
 	code, data, header := e.AdminSend(http.MethodPost, "/admin/session", body, "Origin", e.AdminOrigin())
+	if code == 0 {
+		e.T.Logf("login as %s: %s", name, data)
+	}
 	if code != http.StatusCreated {
 		return AdminSession{}, code
 	}
