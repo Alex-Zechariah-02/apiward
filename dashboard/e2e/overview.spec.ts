@@ -136,7 +136,7 @@ test.describe('dashboard', () => {
     const ordersApi = main.getByRole('region', { name: 'Orders', exact: true })
     await ordersApi.getByText('Request Rules', { exact: true }).click()
     const apiRules = ordersApi.getByRole('region', { name: 'Request Rules of orders.create' })
-    await expect(apiRules.getByRole('row')).toHaveCount(14)
+    await expect(apiRules.getByRole('row')).toHaveCount(15)
     await expect(apiRules.getByRole('row', { name: /^items\s/ })).toContainText('1 to 20 items')
     await expect(ordersApi.locator('dt', { hasText: 'Body Schema (JSON)' }).first()).toBeAttached()
   })
