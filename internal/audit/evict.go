@@ -112,8 +112,8 @@ func (r *archiver) overLive(files []securitylog.File, seen uint64, kept int64) s
 
 // underPressure picks the oldest file on a disk below its free-space
 // threshold, or nothing. While a reserve is released a disk must also have twice
-// the reserve free. Each write refused for want of space also picks one file
-// on the log disk, whatever its free space reads (a quota or inode limit).
+// the reserve free. Writes refused for want of space before a deletion ends
+// share one eviction on the log disk.
 func (r *archiver) underPressure(files []securitylog.File, seen uint64) securitylog.Choice {
 	fails := r.log.spaceFails.Load()
 	// Failures the log recovered from need no eviction.
@@ -153,10 +153,8 @@ func (r *archiver) underPressure(files []securitylog.File, seen uint64) security
 }
 
 // evict records picked.File and deletes it; a file newer than another still
-// present leaves a tombstone first. The eviction counts once the file is
-// gone, also when the folder sync then fails. Its folder stays open from the
-// description to the deletion: the file of that name on another disk that takes
-// the archive's path is never the one deleted.
+// present leaves a tombstone first. Its folder stays open from description to
+// deletion so a different disk at the archive path is never touched.
 func (r *archiver) evict(picked securitylog.Eviction) (err error) {
 	f := picked.File
 	root, err := r.folder(f)
@@ -164,7 +162,6 @@ func (r *archiver) evict(picked securitylog.Eviction) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	// A record of a deletion that cannot follow would come at each pass.
 	if err := deletable(f); err != nil {
 		return fmt.Errorf("%w: %w", securitylog.ErrUnreadable, err)
 	}
@@ -181,8 +178,6 @@ func (r *archiver) evict(picked securitylog.Eviction) (err error) {
 	}
 	where := placeLive
 	if f.Archived {
-		// The disk can go while the file is read. Checked before the record,
-		// which must not announce a deletion that does not follow.
 		if err := r.own.Check(); err != nil {
 			return err
 		}
@@ -205,10 +200,14 @@ func (r *archiver) evict(picked securitylog.Eviction) (err error) {
 			return err
 		}
 	}
+	fails := r.log.spaceFails.Load()
 	if err := r.discard(root, f, seen); err != nil {
 		return err
 	}
 	r.spaceSeen = picked.Seen
+	if answers != 0 {
+		r.spaceSeen = max(r.spaceSeen, fails)
+	}
 	r.log.evictions.Add(1)
 	if picked.Reason == evictPressure {
 		r.pressure.Add(1)

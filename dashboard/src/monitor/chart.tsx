@@ -115,7 +115,7 @@ export function TrafficChart({ traffic, end }: { traffic: Traffic; end: number }
           </p>
         ) : null}
         {shown.unknown ? (
-          <p className="chart-tip-note">No data: the gateway no longer holds all requests this old.</p>
+          <p className="chart-tip-note">No data: the gateway does not hold all requests from this time.</p>
         ) : shown.allowed + shown.refused === 0 ? (
           <p className="chart-tip-note">No requests</p>
         ) : null}

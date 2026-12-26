@@ -48,7 +48,7 @@ The administrator Dashboard: a React and TypeScript single-page application that
   - The review lists the differences member by member.
   - An impact preview replays recent requests to show which would now be decided differently. It counts apart the requests it leaves out: those whose sign-in was never checked, and those whose decision needs a host, a header or a preflight's question, which the gateway does not keep. A preflight that was refused, such as by a rate limit, counts there too.
   - The change goes on trial with a deadline and is undone by itself unless someone keeps it. The countdown follows the gateway's clock.
-  - The trial's requests are counted from the second after the one it started in. When the gateway's recent traffic does not reach back to that second (a trial over an hour old, or much traffic), the page names the time it counts from, and **Keep Change** asks for a review. Requests from before a restart of the gateway are not in these figures.
+  - The trial's requests are counted from the second after the one it started in. When the gateway's recent traffic does not reach back to that second (a trial over an hour old, much traffic, or a gateway restart), the page names the time it counts from, and **Keep Change** asks for a review.
   - Before a trial starts, its dialog says what the change adds, changes and removes.
   - A draft that denies every request or removes a whole API is confirmed by typing "deny all" or the API's ID; a first policy by typing "deny all".
   - Past trials are listed with how each ended.

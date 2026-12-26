@@ -30,6 +30,7 @@ type Observations struct {
 	// mu guards the ring and the viewers. A request holds it only to store
 	// its entry and hand it to the live views.
 	mu      sync.Mutex
+	started time.Time
 	ring    ring
 	viewers map[*Viewer]bool
 	// newest is the latest request time recorded and late the most any
@@ -61,7 +62,27 @@ type Observations struct {
 // New keeps the last window requests; apis bounds the per-API duration
 // metrics. Both are the resolved capacity limits.
 func New(window, apis int) *Observations {
-	return &Observations{ring: ring{size: window}, viewers: map[*Viewer]bool{}, done: make(chan struct{}), metrics: requestMetrics{apis: apis}}
+	return &Observations{
+		started: time.Now().UTC(),
+		ring:    ring{size: window},
+		viewers: map[*Viewer]bool{},
+		done:    make(chan struct{}),
+		metrics: requestMetrics{apis: apis},
+	}
+}
+
+// Started returns the UTC time when this process began recording requests.
+func (o *Observations) Started() time.Time {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.started
+}
+
+// SetStarted overrides the process recording start time (used in tests).
+func (o *Observations) SetStarted(at time.Time) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.started = at.UTC()
 }
 
 // Record keeps a request's final event in the window, counts it in the

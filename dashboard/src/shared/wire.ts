@@ -60,14 +60,14 @@ export interface Traffic {
   refusal_reasons: { code: string; module?: string; count: number }[]
   per_second: { at: string; allowed: number; refused: number }[]
   // The busiest endpoints, who was refused most, the window before this one
-  // (null when the gateway no longer holds all of it) and response time per
-  // chart interval.
+  // (null when this process started after it or dropped requests from it) and
+  // response time per chart interval.
   by_operation?: { operation: string; api: string; total: number; allowed: number; refused: number; p50_ms: number; p95_ms: number }[]
   top_refused?: { kind: 'account' | 'address'; id: string; refused: number; latest_code: string; module?: string }[]
   previous?: { total: number; allowed: number; refused: number } | null
   latency?: { at: string; count: number; p50_ms: number; p95_ms: number }[]
-  // The window is complete from covers_from; before it the gateway no
-  // longer holds every request (complete false).
+  // The window is complete from covers_from; before it the process had not
+  // started recording or dropped requests (complete false).
   covers_from?: string
   complete?: boolean
 }

@@ -77,26 +77,33 @@ func TestPolicyNotModified(t *testing.T) {
 	}
 }
 
-// The traffic answer says from when its window is complete: once the ring
-// has dropped requests from inside it, the earlier seconds are not counted
-// as quiet.
+// The traffic answer says from when its window is complete: before the process
+// started recording, or after the ring dropped requests from inside it, the
+// earlier seconds are not counted as quiet and previous is null.
 func TestTrafficCoverage(t *testing.T) {
 	s := testServer(openController(t))
-	read := func() (covers time.Time, complete bool) {
+	read := func() (covers time.Time, complete bool, previous *totals) {
 		t.Helper()
 		reply := httptest.NewRecorder()
 		s.handleTraffic(reply, httptest.NewRequest(http.MethodGet, "/admin/traffic?window=60", nil), caller{})
 		var answer struct {
 			CoversFrom time.Time `json:"covers_from"`
 			Complete   bool      `json:"complete"`
+			Previous   *totals   `json:"previous"`
 		}
 		if reply.Code != http.StatusOK || json.Unmarshal(reply.Body.Bytes(), &answer) != nil {
 			t.Fatalf("traffic: %d %s", reply.Code, reply.Body)
 		}
-		return answer.CoversFrom, answer.Complete
+		return answer.CoversFrom, answer.Complete, answer.Previous
 	}
-	if _, complete := read(); !complete {
-		t.Fatal("an empty window is incomplete")
+	started := s.observations.Started()
+	if covers, complete, prev := read(); complete || prev != nil || covers.Before(started) {
+		t.Fatalf("just started: covers=%v complete=%t previous=%+v, want incomplete with nil previous and covers>=%v", covers, complete, prev, started)
+	}
+	// Once the process has been recording for longer than both windows, an empty window is complete.
+	s.observations.SetStarted(time.Now().UTC().Add(-5 * time.Minute))
+	if _, complete, prev := read(); !complete || prev == nil {
+		t.Fatalf("established empty window: complete=%t previous=%+v, want complete with non-nil previous", complete, prev)
 	}
 	now := time.Now().UTC()
 	window := s.observations.Window()
@@ -105,9 +112,9 @@ func TestTrafficCoverage(t *testing.T) {
 		at := now.Add(-30 * time.Second).Add(time.Duration(i) * 30 * time.Second / time.Duration(window+1))
 		s.observations.Record(audit.Event{RequestID: fmt.Sprint(i), Time: at, Decision: "forwarded", Status: http.StatusOK})
 	}
-	covers, complete := read()
-	if complete || covers.Before(now.Add(-31*time.Second)) || covers.After(now) {
-		t.Fatalf("after dropping: covers from %v, complete %t", covers, complete)
+	covers, complete, prev := read()
+	if complete || prev != nil || covers.Before(now.Add(-31*time.Second)) || covers.After(now) {
+		t.Fatalf("after dropping: covers from %v, complete %t, previous %+v", covers, complete, prev)
 	}
 }
 

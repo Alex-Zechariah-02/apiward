@@ -66,10 +66,7 @@ export function TrialTraffic(props: { traffic: ReturnType<typeof useResource<Tra
     <section className="trial-traffic" aria-labelledby="trial-traffic-title">
       <h3 id="trial-traffic-title">Requests Since the Trial Started</h3>
       {last ? (
-        <>
-          <TrafficFigures traffic={last.body} activatedAt={activatedAt} />
-          <p className="hint">Requests from before a restart of the gateway are not in these figures.</p>
-        </>
+        <TrafficFigures traffic={last.body} activatedAt={activatedAt} />
       ) : (
         <p className="hint">{traffic.failed ? 'Not read.' : 'Reading…'}</p>
       )}
@@ -93,7 +90,7 @@ function TrafficFigures({ traffic, activatedAt }: { traffic: Traffic; activatedA
   const windowWords = traffic.window_seconds === maxTrafficWindow ? 'last hour' : `last ${traffic.window_seconds / 60 >= 1 ? `${traffic.window_seconds / 60} min` : `${traffic.window_seconds} s`}`
   const gap = counts.whole ? null : (
     <p className="hint">
-      Counted from <Time value={traffic.covers_from} /> only: these figures no longer hold the trial's earlier requests. Look for those in the Security Log.
+      Counted from <Time value={traffic.covers_from} /> only: these figures do not hold the trial's earlier requests. Look for those in the Security Log.
     </p>
   )
   if (counts.total === 0) {

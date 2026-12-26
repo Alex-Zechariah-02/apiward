@@ -205,18 +205,23 @@ func (s *Server) traffic(window int) summary {
 		entry.P50, entry.P95 = monitor.Percentiles(entry.durations)
 		latency = append(latency, entry)
 	}
-	// A comparison needs the whole previous window: when the ring has dropped
-	// requests from inside it, the count would be too low, so none is given.
-	// The current window is answered from what the ring holds, and says from
-	// when it is complete, so a chart can show the seconds before as unknown.
-	var earlier *totals
+	// A comparison needs the whole previous window: when this process started
+	// after previousStart, or the ring dropped requests from inside it, none is
+	// given. The current window says from when it is complete (never before
+	// this process started recording) so a chart shows earlier seconds as unknown.
+	started := s.observations.Started()
 	latest, dropped := s.observations.CompleteAfter()
-	if !dropped || latest.Before(previousStart) {
+	var earlier *totals
+	if !started.After(previousStart) && (!dropped || latest.Before(previousStart)) {
 		earlier = &previous
 	}
-	covers, complete := start, !dropped || latest.Before(start)
+	covers, complete := start, !started.After(start) && (!dropped || latest.Before(start))
 	if !complete {
-		covers = latest.UTC()
+		covers = started
+		if dropped && latest.After(covers) {
+			covers = latest
+		}
+		covers = covers.UTC()
 	}
 	return summary{
 		Window: window, Total: current.Total, Allowed: current.Allowed, Refused: current.Refused,

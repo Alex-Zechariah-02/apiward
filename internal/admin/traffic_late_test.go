@@ -17,6 +17,7 @@ import (
 func TestTrafficIncompleteAfterLateDrop(t *testing.T) {
 	s := testServer(openController(t))
 	now := time.Now().UTC()
+	s.observations.SetStarted(now.Add(-5 * time.Minute))
 	late := now.Add(-10 * time.Second)
 	s.observations.Record(audit.Event{RequestID: "late", Time: late, Decision: "forwarded", Status: http.StatusOK})
 	for i := range s.observations.Window() {
