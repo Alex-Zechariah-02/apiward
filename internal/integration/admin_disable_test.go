@@ -1,14 +1,17 @@
-// Disabling an administrator: the operator command stops its password at
-// once, and a reset stops the old password before the new secret is used.
+// Disabling an administrator: the operator command refuses to run beside the
+// gateway and then stops the password, and a reset stops the old password
+// before the new secret is used.
 
 package integration
 
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
 func TestOperatorDisablesAdministrator(t *testing.T) {
@@ -18,6 +21,14 @@ func TestOperatorDisablesAdministrator(t *testing.T) {
 	e.Start(gatewaytest.Binaries.Plain)
 	_, departed := addAdmin(e, gatewaytest.Binaries.Plain, "ops", "read,manage_policy")
 	_, forgotten := addAdmin(e, gatewaytest.Binaries.Plain, "lead", "read")
+	leaving := e.MustLogin("ops", departed)
+	if out, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, "disable", "--admin", "ops"); code != 1 || !strings.Contains(out, store.ErrHeld.Error()) {
+		t.Fatalf("disable while the gateway runs: exit %d\n%s", code, out)
+	}
+	if code, _, _ := e.As(leaving, http.MethodGet, "/admin/session", ""); code != http.StatusOK {
+		t.Fatalf("session after the refused disable: %d", code)
+	}
+	e.MustLogin("ops", departed)
 	e.Stop()
 	if out, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, "disable", "--admin", "ops"); code != 0 {
 		t.Fatalf("disable ops: exit %d\n%s", code, out)

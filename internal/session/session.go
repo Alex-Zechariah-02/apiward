@@ -70,11 +70,35 @@ type entry struct {
 // key is the SHA-256 of a session token, the table's index.
 type key [sha256.Size]byte
 
+// Reason is why the gateway ended a session, as its record names it.
+type Reason string
+
+const (
+	// Replaced: a new sign-in from the same browser.
+	Replaced Reason = "replaced"
+	// Limited: the oldest session of an administrator at the limit.
+	Limited Reason = "session_limit"
+	// Changed: a new password, or access that the administrator lost.
+	Changed Reason = "credential_changed"
+	// silent marks an end that is not reported: a sign-out has its own
+	// record, and an expiry has none.
+	silent Reason = ""
+)
+
+// Ended is a session that the gateway ended. It holds no secret, so any
+// reader of the report may see all of it.
+type Ended struct {
+	Admin, Reference string
+	Reason           Reason
+}
+
 // Table holds the live administrator sessions in memory. A restart ends
 // every session; nothing about them is ever written to the database.
 type Table struct {
 	mu       sync.RWMutex
 	byHash   map[key]*entry
+	ended    []Ended // not yet reported; release reports them
+	report   func(Ended)
 	idle     time.Duration
 	lifetime time.Duration
 	perAdmin int
@@ -82,8 +106,20 @@ type Table struct {
 
 // New returns an empty table whose sessions end after idle without use or
 // lifetime after sign-in; one administrator holds at most perAdmin of them.
-func New(idle, lifetime time.Duration, perAdmin int) *Table {
-	return &Table{byHash: map[key]*entry{}, idle: idle, lifetime: lifetime, perAdmin: perAdmin}
+// report gets each session that ends for a Reason. It runs outside the table
+// lock, but its caller may hold locks of its own, so it must not wait.
+func New(idle, lifetime time.Duration, perAdmin int, report func(Ended)) *Table {
+	return &Table{byHash: map[key]*entry{}, report: report, idle: idle, lifetime: lifetime, perAdmin: perAdmin}
+}
+
+// release ends the hold of s.mu that may have ended sessions, and reports them.
+func (s *Table) release() {
+	ended := s.ended
+	s.ended = nil
+	s.mu.Unlock()
+	for _, e := range ended {
+		s.report(e)
+	}
 }
 
 // Create starts a session after commit succeeds. The callback runs under the
@@ -92,18 +128,18 @@ func New(idle, lifetime time.Duration, perAdmin int) *Table {
 // the oldest session of admin when it holds perAdmin others.
 func (s *Table) Create(ctx context.Context, admin string, credential int64, now time.Time, commit func(context.Context, Session) error, prior ...string) (string, Session, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.release()
 	s.sweep(now)
-	ending := map[key]bool{}
+	ending := map[key]Reason{}
 	for _, token := range prior {
 		if hash := key(sha256.Sum256([]byte(token))); s.byHash[hash] != nil {
-			ending[hash] = true
+			ending[hash] = Replaced
 		}
 	}
 	held, oldest := 0, (*entry)(nil)
 	var oldestHash key
 	for hash, existing := range s.byHash {
-		if existing.session.Admin != admin || ending[hash] {
+		if existing.session.Admin != admin || ending[hash] != silent {
 			continue
 		}
 		held++
@@ -112,7 +148,7 @@ func (s *Table) Create(ctx context.Context, admin string, credential int64, now 
 		}
 	}
 	if held >= s.perAdmin {
-		ending[oldestHash] = true
+		ending[oldestHash] = Limited
 	}
 	// Checked before a session ends, so a refused sign-in signs nobody out.
 	if len(s.byHash)-len(ending) >= Max {
@@ -131,8 +167,8 @@ func (s *Table) Create(ctx context.Context, admin string, credential int64, now 
 	if err := commit(ctx, created.session); err != nil {
 		return "", Session{}, err
 	}
-	for hash := range ending {
-		s.end(hash)
+	for hash, reason := range ending {
+		s.end(hash, reason)
 	}
 	s.byHash[sha256.Sum256([]byte(token))] = created
 	return token, created.session, nil
@@ -176,25 +212,42 @@ func (s *Table) Lookup(token string, now time.Time) (Session, string) {
 		s.mu.Lock()
 		// Ended only if still the same entry and still not alive.
 		if s.byHash[hash] == found && !s.alive(found, now) {
-			s.end(hash)
+			s.end(hash, silent)
 		}
-		s.mu.Unlock()
+		s.release()
 		return Session{}, "expired"
 	}
 	return found.session, ""
 }
 
-func (s *Table) Revoke(token string) {
+// SignOut ends the session of token for its administrator, whose request is
+// recorded as the sign-out. It reports false when the session had ended.
+func (s *Table) SignOut(token string) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.end(sha256.Sum256([]byte(token)))
+	defer s.release()
+	hash := key(sha256.Sum256([]byte(token)))
+	held := s.byHash[hash] != nil
+	s.end(hash, silent)
+	return held
 }
 
-// end is called with s.mu held. Removing the entry makes closure one-shot.
-func (s *Table) end(hash key) {
+// Revoke ends the session of token, whose administrator lost access.
+func (s *Table) Revoke(token string, now time.Time) {
+	s.mu.Lock()
+	defer s.release()
+	s.sweep(now)
+	s.end(sha256.Sum256([]byte(token)), Changed)
+}
+
+// end is called with s.mu held until release. Removing the entry makes
+// closure and report one-shot.
+func (s *Table) end(hash key, reason Reason) {
 	if found := s.byHash[hash]; found != nil {
 		close(found.session.done)
 		delete(s.byHash, hash)
+		if reason != silent {
+			s.ended = append(s.ended, Ended{Admin: found.session.Admin, Reference: found.session.Reference, Reason: reason})
+		}
 	}
 }
 
@@ -207,12 +260,13 @@ func (s *Table) Active(token string, now time.Time) bool {
 
 // RevokeAdmin ends every session of one administrator, as a credential change
 // requires.
-func (s *Table) RevokeAdmin(name string) {
+func (s *Table) RevokeAdmin(name string, now time.Time) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.release()
+	s.sweep(now)
 	for hash, existing := range s.byHash {
 		if existing.session.Admin == name {
-			s.end(hash)
+			s.end(hash, Changed)
 		}
 	}
 }
@@ -221,7 +275,7 @@ func (s *Table) RevokeAdmin(name string) {
 // not, so each is closed for its readers.
 func (s *Table) Count(now time.Time) int {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.release()
 	s.sweep(now)
 	return len(s.byHash)
 }
@@ -233,7 +287,7 @@ func (s *Table) Count(now time.Time) int {
 func (s *Table) sweep(now time.Time) {
 	for hash, existing := range s.byHash {
 		if !s.alive(existing, now) {
-			s.end(hash)
+			s.end(hash, silent)
 		}
 	}
 }

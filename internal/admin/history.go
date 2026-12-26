@@ -72,7 +72,7 @@ func historyFilterOf(query url.Values) (store.HistoryFilter, bool) {
 	}
 	if query.Has("actor") {
 		filter.Actor = query.Get("actor")
-		if filter.Actor == "" || len(filter.Actor) > policy.MaxIDLength || !utf8.ValidString(filter.Actor) {
+		if filter.Actor == "" || utf8.RuneCountInString(filter.Actor) > policy.MaxIDLength || !utf8.ValidString(filter.Actor) {
 			return filter, false
 		}
 	}

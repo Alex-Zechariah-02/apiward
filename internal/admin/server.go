@@ -27,7 +27,7 @@ const (
 	// per line, takes up to about twice it, and the envelope little more.
 	policyFactor = 4
 	// answerRoom is the part of the admin write limit kept for writing the
-	// answer of a state-changing request.
+	// answer after work that outlasts its client.
 	answerRoom = 2 * time.Second
 	// A default page fills one Dashboard table; a client may ask for twice
 	// that. Pages keep each read and answer small however long a list grows.
@@ -136,6 +136,13 @@ func (s *Server) checkHost(next http.Handler) http.Handler {
 	})
 }
 
+// outlast returns the context of work for the request of ctx that goes on when
+// its client leaves. It ends answerRoom before the listener's write limit, so
+// work that used its whole bound can still be answered.
+func outlast(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), controller.AdminWriteTimeout-answerRoom)
+}
+
 // detachWrites keeps a state-changing request running when its client
 // disconnects: a change is committed in steps, and stopping between them
 // would leave its outcome unrecorded. It still ends at the admin listener's
@@ -145,9 +152,7 @@ func (s *Server) checkHost(next http.Handler) http.Handler {
 func detachWrites(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if unsafeMethod(r.Method) {
-			// Ends answerRoom before the listener's write limit, so a change
-			// that used its whole bound can still be answered.
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), controller.AdminWriteTimeout-answerRoom)
+			ctx, cancel := outlast(r.Context())
 			defer cancel()
 			r = r.WithContext(ctx)
 		}
@@ -187,8 +192,8 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (caller, b
 		}
 		who.admin = admin
 		if !found || admin.Status != store.AdminActive || admin.Credential != who.session.Credential {
-			s.sessions.Revoke(who.token)
-			reason = "credential_changed"
+			s.sessions.Revoke(who.token, time.Now())
+			reason = string(session.Changed)
 		}
 	}
 	if reason != "" {

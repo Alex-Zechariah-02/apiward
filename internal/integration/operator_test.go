@@ -111,6 +111,7 @@ func TestNativeOperatorOwnership(t *testing.T) {
 		{"backup", []string{"--output", filepath.Join(e.Dir, "held.db")}},
 		{"migrate", nil},
 		{"enrol", []string{"--admin", "root", "--permissions", "read"}},
+		{"disable", []string{"--admin", gatewaytest.HarnessAdmin}},
 	} {
 		out, code := e.RunOperator(gatewaytest.Binaries.Plain, nil, tc.command, tc.args...)
 		if code != 1 {

@@ -197,6 +197,54 @@ func (c *Controller) Capture(ctx context.Context) (*compile.Generation, store.Au
 	return current, authority, err
 }
 
+// Observation is what the controller serves and stores at one moment. Err is
+// the failure to read the stored authority; the rest then still holds.
+type Observation struct {
+	State      string
+	Admission  string
+	Changes    string
+	Generation *compile.Generation
+	Authority  store.Authority
+	Err        error
+}
+
+// Observe reads the served state and the stored authority together, first
+// without the lock, as Capture does; only when a mutation has committed what is
+// not served yet does it wait for that mutation. The changes marker is read first, so
+// it is never newer than what it is returned with.
+func (c *Controller) Observe(ctx context.Context) Observation {
+	seen := c.observe(ctx)
+	if seen.Err != nil || seen.coherent() {
+		return seen
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.observe(ctx)
+}
+
+func (c *Controller) observe(ctx context.Context) Observation {
+	seen := Observation{Changes: c.Changes()}
+	snapshot := c.served.Load()
+	seen.Admission = c.admission(snapshot)
+	if snapshot != nil {
+		seen.State, seen.Generation = snapshot.state, snapshot.generation
+	}
+	seen.Authority, seen.Err = c.store.Load(ctx)
+	return seen
+}
+
+// coherent reports whether the stored authority is the one the served state
+// follows. An outage may differ from it for as long as it lasts.
+func (o Observation) coherent() bool {
+	switch {
+	case o.Generation != nil:
+		return compiledFrom(o.Generation, o.Authority)
+	case o.State == store.ModeBootstrap || o.State == store.ModeRecovery:
+		return o.Authority.Mode == o.State
+	}
+	return true
+}
+
 // compiledFrom reports whether g is the generation of a's active base with
 // a's active overrides and deadlines (see effectiveGeneration).
 func compiledFrom(g *compile.Generation, a store.Authority) bool {

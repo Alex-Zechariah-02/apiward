@@ -5,12 +5,14 @@
 package admin
 
 import (
+	"context"
 	"crypto/subtle"
 	"net/http"
 	"slices"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
+	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
@@ -107,8 +109,8 @@ const (
 	// asks marks a POST that changes nothing, sent as POST only because its
 	// question is a request body; it is recorded as a read like any GET.
 	asks
-	// kept marks a read that is recorded even when gateway.audit_ignore_reads
-	// names its path.
+	// kept marks a read whose record is saved before its handler runs, or the
+	// read is refused; gateway.audit_ignore_reads cannot leave it out.
 	kept
 )
 
@@ -139,8 +141,22 @@ func (s *Server) route(mux *http.ServeMux, entry route) {
 		}
 		quiet := entry.effect != kept && r.Method == http.MethodGet && slices.Contains(s.config.IgnoredReads, r.URL.Path)
 		if (!unsafeMethod(r.Method) || entry.effect == asks) && !quiet {
-			s.audit.Record(audit.Event{Kind: "admin.read", Method: r.Method, Path: r.URL.Path, Actor: who.admin.Name, Session: who.session.Reference})
+			read := audit.Event{Kind: "admin.read", Method: r.Method, Path: r.URL.Path, Actor: who.admin.Name, Session: who.session.Reference}
+			if entry.effect != kept {
+				s.audit.Record(read)
+			} else if err := s.commitRead(r.Context(), read); err != nil {
+				s.fail(w, r, &who, "unavailable", monitor.FailAudit, err)
+				return
+			}
 		}
 		handler(w, r, who)
 	})
+}
+
+// commitRead is commitAudit for a read: the wait outlasts a client that
+// leaves, so an error is the log's own.
+func (s *Server) commitRead(ctx context.Context, read audit.Event) error {
+	ctx, cancel := outlast(ctx)
+	defer cancel()
+	return s.commitAudit(ctx, read)
 }

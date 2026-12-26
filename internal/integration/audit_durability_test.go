@@ -34,8 +34,8 @@ func TestAdmissionWaitsForDurableAudit(t *testing.T) {
 		started := time.Now()
 		resp, body := e.Exchange(http.MethodGet, "/a/x", "", "")
 		_, id := gatewaytest.RequestID(resp, body)
-		if resp.StatusCode != http.StatusServiceUnavailable || time.Since(started) > 2500*time.Millisecond {
-			t.Fatalf("held sync: %d after %v", resp.StatusCode, time.Since(started))
+		if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") != "1" || time.Since(started) > 2500*time.Millisecond {
+			t.Fatalf("held sync: %d, Retry-After %q, after %v", resp.StatusCode, resp.Header.Get("Retry-After"), time.Since(started))
 		}
 		e.AssertReceipts(0, 0, 0)
 		// The writer waits before its sync until the hold file goes. Then the

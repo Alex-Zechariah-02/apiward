@@ -63,11 +63,15 @@ func outcomeKind(t store.TransitionRecord) string {
 	return audit.TransitionCommitted
 }
 
-// commitAudit waits for e to be durable within the audit wait. The wait does
-// not end with the request's own deadline: a record of a change already made
-// must not be lost because the request ran long.
+// commitAudit waits for e to be durable within the audit wait. The wait of an
+// intent also ends with the request's own deadline, while a refusal can still
+// be sent. That of any other record does not: a record of a change already
+// made must not be lost because the request ran long.
 func (c *Controller) commitAudit(ctx context.Context, e audit.Event) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.config.AuditTimeout)
+	if e.Kind != audit.TransitionIntent {
+		ctx = context.WithoutCancel(ctx)
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.config.AuditTimeout)
 	defer cancel()
 	return c.audit.Commit(ctx, e)
 }

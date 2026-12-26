@@ -3,12 +3,16 @@
 package controller
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
@@ -64,6 +68,14 @@ func (c *Controller) reconcile(now time.Time) {
 		return
 	}
 	for _, id := range ids {
+		inForce, err := c.serves(ctx, g, id, now)
+		if err != nil {
+			c.unavailable(stateStore, fmt.Sprintf("reading the unpublished transition %s: %v", id, err))
+			return
+		}
+		if !inForce {
+			continue
+		}
 		if err := c.store.MarkPublished(ctx, id, "reconciliation", now); err != nil {
 			c.unavailable(stateStore, fmt.Sprintf("recording publication receipt: %v", err))
 			return
@@ -74,6 +86,42 @@ func (c *Controller) reconcile(now time.Time) {
 		return
 	}
 	c.audit.Record(audit.Event{Kind: "controller.reconciled", Generation: g.ID(), Revision: g.Revision()})
+}
+
+// serves reports whether what is in force now, with g, holds the result of the
+// committed transition id. A trial, temporary rule or address block that ended
+// while the gateway was stopped may never have been in force, so it gets no
+// publication receipt.
+func (c *Controller) serves(ctx context.Context, g *compile.Generation, id string, now time.Time) (bool, error) {
+	t, found, err := c.store.Transition(ctx, id)
+	if err != nil || !found {
+		return false, err
+	}
+	switch t.Kind {
+	case store.KindCreate:
+		o, found, err := c.store.OverrideOf(ctx, id)
+		return found && slices.Contains(g.Overrides(), o.ID), err
+	case store.KindRevoke, store.KindExpire:
+		return true, nil // an ended rule is in no later generation
+	case store.KindAddressBlock:
+		list := c.Addresses()
+		if list == nil {
+			return false, nil
+		}
+		entry, found := list.Find(t.Target)
+		if !found || !entry.Active(now) {
+			return false, nil
+		}
+		// The stored answer is the entry this change left, which a later block
+		// of the same range replaces.
+		left, err := c.store.ControlResult(ctx, id)
+		if err != nil {
+			return false, err
+		}
+		held, err := json.Marshal(entry)
+		return bytes.Equal(held, left), err
+	}
+	return t.Revision == 0 || t.Revision == g.Revision(), nil
 }
 
 // reconcileAudit restores missing outcome records and their receipts from
@@ -110,7 +158,7 @@ func (c *Controller) reconcileAudit(ctx context.Context, now time.Time) error {
 	for _, t := range records {
 		switch found[t.ID] {
 		case audit.TraceUnknown:
-			c.logger.Warn("the archive folder that may hold this outcome lists no files; the outcome stays pending until a start with that archive, or with a file in a new one", "transition", t.ID)
+			c.logger.Warn("the archive folder that may hold this outcome is away or lists no files, or a damaged log file may hold it; the outcome stays pending until a start with that archive, or with a file in a new one, or without the damaged file", "transition", t.ID)
 			continue
 		case audit.TraceAbsent:
 			c.pending[t.ID] = mark // the search found no older record

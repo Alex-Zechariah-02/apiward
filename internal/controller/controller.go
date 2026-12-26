@@ -210,9 +210,9 @@ func Prepare(cfg Config, logger *slog.Logger) (*Controller, error) {
 		pending:      map[string]time.Time{},
 		clock:        compile.NewClock(),
 		observations: monitor.New(cfg.Limits.Window, cfg.Limits.APIs),
-		sessions:     session.New(cfg.AdminIdleTimeout, cfg.AdminSessionLifetime, cfg.AdminSessions),
 		logger:       logger,
 	}
+	c.sessions = session.New(cfg.AdminIdleTimeout, cfg.AdminSessionLifetime, cfg.AdminSessions, c.sessionEnded)
 	c.deadline.life, c.deadline.end = context.WithCancel(context.Background())
 	c.keys.Store(&pipeline.KeySnapshot{Verifier: verifier, Network: cfg.Network, Signer: cfg.Signer})
 	return c, nil

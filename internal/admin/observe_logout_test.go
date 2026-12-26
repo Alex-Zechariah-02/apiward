@@ -47,7 +47,7 @@ func TestEventStreamStopsImmediatelyOnRevoke(t *testing.T) {
 			onFirstFlush: func() {
 				// Make both the session-closed channel and the event feed ready
 				// before handleEventStream enters its select loop.
-				s.sessions.Revoke(token)
+				s.sessions.SignOut(token)
 				for range 8 {
 					s.observations.Record(audit.Event{
 						Kind:      "request.admitted",

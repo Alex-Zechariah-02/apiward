@@ -13,17 +13,17 @@ import (
 )
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request, who caller) {
-	state := s.control.State()
+	seen := s.control.Observe(r.Context())
 	status := map[string]any{
-		"state":            state,
-		"admission":        s.control.Admission(),
+		"state":            seen.State,
+		"admission":        seen.Admission,
 		"audit_failed":     s.audit.Failed(),
 		"audit_checkpoint": s.audit.Checkpoint(),
 		"jwt_key_sha256":   s.control.Verifier().Fingerprint(),
 		"build":            s.build,
-		"changes":          s.control.Changes(),
+		"changes":          seen.Changes,
 	}
-	if g := s.control.Current(); g != nil {
+	if g := seen.Generation; g != nil {
 		status["revision"] = g.Revision()
 		status["generation"] = g.ID()
 		status["profile"] = g.Profile()
@@ -35,10 +35,10 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request, who caller
 	// The stored base, which differs from the served generation only while
 	// the gateway is unavailable. A failed read is reported as such, so the
 	// missing revisions are never read as "none".
-	a, err := s.store.Load(r.Context())
+	a := seen.Authority
 	switch {
-	case err != nil:
-		s.logger.Error("reading authority for status", "error", err)
+	case seen.Err != nil:
+		s.logger.Error("reading authority for status", "error", seen.Err)
 		status["stored_authority"] = "unreadable"
 	case a.Mode == store.ModeNormal:
 		status["confirmed"] = a.Confirmed

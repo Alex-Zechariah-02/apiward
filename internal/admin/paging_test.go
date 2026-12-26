@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
@@ -39,6 +41,19 @@ func pageOf(t *testing.T, reply *httptest.ResponseRecorder) (int, string) {
 		t.Fatalf("list answered %d %s", reply.Code, reply.Body)
 	}
 	return len(page.Items), page.Next
+}
+
+// The actor filter's bound counts characters, so an operating system account
+// with a name outside ASCII can be selected.
+func TestHistoryActorCountsCharacters(t *testing.T) {
+	t.Parallel()
+	s := testServer(openController(t))
+	for length, want := range map[int]int{policy.MaxIDLength: http.StatusOK, policy.MaxIDLength + 1: http.StatusBadRequest} {
+		reply := listed(s.handleHistory, "/admin/history?actor="+url.QueryEscape(strings.Repeat("é", length)))
+		if reply.Code != want {
+			t.Errorf("an actor of %d characters: %d %s, want %d", length, reply.Code, reply.Body, want)
+		}
+	}
 }
 
 func TestEventsDefaultPageIsFifty(t *testing.T) {

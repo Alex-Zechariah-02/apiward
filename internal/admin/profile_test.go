@@ -226,12 +226,12 @@ func TestOneRecordingAtATime(t *testing.T) {
 // Serial: Go records one CPU profile at a time for the whole process.
 func TestSessionEndCutsProfile(t *testing.T) {
 	for name, end := range map[string]func(*profiled){
-		"signed out": func(p *profiled) { p.api.sessions.Revoke(p.token) },
+		"signed out": func(p *profiled) { p.api.sessions.SignOut(p.token) },
 		"idle":       nil, // the table's idle limit ends it
 	} {
 		p := serveProfiles(t, store.PermAll, func(s *Server) {
 			if end == nil {
-				s.sessions = session.New(2*time.Second, time.Hour, 1)
+				s.sessions = session.New(2*time.Second, time.Hour, 1, func(session.Ended) {})
 			}
 		})
 		reply := p.begin(t.Context(), "cpu")

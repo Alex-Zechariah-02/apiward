@@ -7,11 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
+	"github.com/Alex-Zechariah-02/apiward/internal/session"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
+
+// sessionEnded records a session that the gateway ended. It never waits: a
+// password change holds the controller lock here.
+func (c *Controller) sessionEnded(e session.Ended) {
+	c.audit.Record(audit.Event{Kind: "admin.session_ended", Actor: e.Admin, Session: e.Reference, Reason: string(e.Reason)})
+}
 
 // Enrol consumes an enrolment and stores the administrator's new credential.
 // The password hash is computed by the caller, outside the controller lock.
@@ -43,7 +51,7 @@ func (c *Controller) Enrol(ctx context.Context, e store.Enrolment, passwordHash 
 	if err != nil {
 		return c.commitFailure(ctx, t.ID, err)
 	}
-	c.sessions.RevokeAdmin(e.Name)
+	c.sessions.RevokeAdmin(e.Name, time.Now())
 	fault.CrashPoint("enrol-" + fault.AfterCommit)
 	return c.finish(ctx, committedReceipt(t, nil, nil, ""), audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: e.Name})
 }
@@ -76,6 +84,6 @@ func (c *Controller) ChangePassword(ctx context.Context, admin store.Administrat
 	if err != nil {
 		return c.commitFailure(ctx, t.ID, err)
 	}
-	c.sessions.RevokeAdmin(admin.Name)
+	c.sessions.RevokeAdmin(admin.Name, time.Now())
 	return c.finish(ctx, committedReceipt(t, nil, nil, ""), audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, Actor: admin.Name})
 }

@@ -13,7 +13,7 @@ import (
 
 func TestPerAdminCap(t *testing.T) {
 	start := time.Unix(1000, 0)
-	s := New(time.Hour, 8*time.Hour, 2)
+	s := New(time.Hour, 8*time.Hour, 2, unreported)
 	first, _, err := s.Create(t.Context(), "alice", 1, start, accept)
 	if err != nil {
 		t.Fatalf("setup: %v", err)
@@ -56,7 +56,7 @@ func TestPerAdminCap(t *testing.T) {
 
 func TestGlobalBound(t *testing.T) {
 	now := time.Unix(1000, 0)
-	s := New(time.Hour, 8*time.Hour, 1)
+	s := New(time.Hour, 8*time.Hour, 1, unreported)
 	for i := range Max {
 		if _, _, err := s.Create(t.Context(), string(rune('a'+i%26))+string(rune('a'+i/26%26))+string(rune('a'+i/676)), 1, now, accept); err != nil {
 			t.Fatalf("session %d: %v", i, err)
@@ -75,7 +75,7 @@ func TestGlobalBound(t *testing.T) {
 // Count reports live sessions only, and ending them closes them.
 func TestCountLive(t *testing.T) {
 	start := time.Unix(1000, 0)
-	s := New(time.Minute, 8*time.Hour, 8)
+	s := New(time.Minute, 8*time.Hour, 8, unreported)
 	token, _, err := s.Create(t.Context(), "alice", 1, start, accept)
 	if err != nil {
 		t.Fatalf("setup: %v", err)
@@ -104,7 +104,7 @@ func TestCountLive(t *testing.T) {
 // busy still ends at its absolute lifetime; both bounds are exclusive.
 func TestIdleAndLifetimeBounds(t *testing.T) {
 	start := time.Unix(1000, 0)
-	s := New(time.Minute, 3*time.Minute, 8)
+	s := New(time.Minute, 3*time.Minute, 8, unreported)
 	idle, _, err := s.Create(t.Context(), "alice", 1, start, accept)
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +129,8 @@ func TestIdleAndLifetimeBounds(t *testing.T) {
 	}
 }
 
+func unreported(Ended) {}
+
 func accept(context.Context, Session) error { return nil }
 
 // A sign-in that replaces the browser's own session ends no other one, and a
@@ -136,7 +138,7 @@ func accept(context.Context, Session) error { return nil }
 func TestSignInReplacesOwnSession(t *testing.T) {
 	t.Parallel()
 	start := time.Now()
-	s := New(time.Hour, time.Hour, 2)
+	s := New(time.Hour, time.Hour, 2, unreported)
 	signIn := func(at time.Duration, commit func(context.Context, Session) error, prior ...string) string {
 		t.Helper()
 		token, _, err := s.Create(t.Context(), "alice", 1, start.Add(at), commit, prior...)

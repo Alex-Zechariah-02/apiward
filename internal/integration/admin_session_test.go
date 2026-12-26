@@ -260,10 +260,11 @@ func TestAdminEventsAreSecretSafe(t *testing.T) {
 	}
 	changed := testPassword()
 	e.As(root, http.MethodPut, "/admin/password", string(gatewaytest.MustJSON(map[string]string{"current_password": password, "new_password": changed})))
+	first := root
 	root = e.MustLogin("root", changed)
 	e.As(root, http.MethodDelete, "/admin/session", "")
 
-	recorded := []string{"admin.authenticated", "admin.rejected", "admin.logout", audit.TransitionIntent, audit.TransitionCommitted}
+	recorded := []string{"admin.authenticated", "admin.rejected", "admin.logout", "admin.session_ended", audit.TransitionIntent, audit.TransitionCommitted}
 	events := e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.HasKinds(events, recorded...) })
 	// Operator commands name the operating system account that ran them.
 	account, err := user.Current()
@@ -287,5 +288,5 @@ func TestAdminEventsAreSecretSafe(t *testing.T) {
 		}
 	}
 	e.Shutdown()
-	assertAbsent(t, e, secret, password, changed, "a-wrong-password-value", root.Cookie, root.CSRF)
+	assertAbsent(t, e, secret, password, changed, "a-wrong-password-value", first.Cookie, first.CSRF, root.Cookie, root.CSRF)
 }

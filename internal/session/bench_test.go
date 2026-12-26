@@ -9,7 +9,7 @@ import (
 )
 
 func BenchmarkLookup(b *testing.B) {
-	table := New(time.Hour, time.Hour, MaxPerAdmin)
+	table := New(time.Hour, time.Hour, MaxPerAdmin, unreported)
 	now := time.Now()
 	tokens := make([]string, 0, MaxPerAdmin)
 	for range MaxPerAdmin {

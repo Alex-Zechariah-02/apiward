@@ -109,7 +109,7 @@ func TestSlowTransferEnds(t *testing.T) {
 		{"stop", time.Hour, endless, stop, 5 * time.Second, 5*time.Second + stopTransfer},
 		{"stop near the limit", time.Hour, endless, stop, full - time.Second, full},
 		{"stop during the last bytes", time.Hour, func(*download) {}, stop, 0, stopTransfer},
-		{"signed out", time.Hour, endless, func(s *Server, token string) { s.sessions.Revoke(token) }, 5 * time.Second, 5 * time.Second},
+		{"signed out", time.Hour, endless, func(s *Server, token string) { s.sessions.SignOut(token) }, 5 * time.Second, 5 * time.Second},
 		{"idle", idle, endless, nil, 0, idle + sessionCheck},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -124,7 +124,7 @@ func TestSlowTransferEnds(t *testing.T) {
 					t.Fatal(err)
 				}
 				s := testServer(c)
-				s.sessions = session.New(tt.idle, 2*time.Hour, 1)
+				s.sessions = session.New(tt.idle, 2*time.Hour, 1, func(session.Ended) {})
 				token, created, err := s.sessions.Create(t.Context(), "alice", 1, time.Now(), acceptSession)
 				if err != nil {
 					t.Fatal(err)
@@ -151,7 +151,7 @@ func TestSlowTransferEnds(t *testing.T) {
 func TestSlowClientEndsTrace(t *testing.T) {
 	for name, end := range map[string]func(*Server, string){
 		"stop":       func(s *Server, _ string) { s.control.BeginStop() },
-		"signed out": func(s *Server, token string) { s.sessions.Revoke(token) },
+		"signed out": func(s *Server, token string) { s.sessions.SignOut(token) },
 	} {
 		s := testServer(openController(t))
 		token, created, err := s.sessions.Create(t.Context(), "ops", 1, time.Now(), acceptSession)

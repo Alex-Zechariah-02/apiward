@@ -43,6 +43,55 @@ func TestCaptureWithoutLock(t *testing.T) {
 	}
 }
 
+// asked is a context that closes used when a database read first asks it.
+type asked struct {
+	context.Context
+	once *sync.Once
+	used chan struct{}
+}
+
+func (a asked) Done() <-chan struct{} {
+	a.once.Do(func() { close(a.used) })
+	return a.Context.Done()
+}
+
+// An observation that starts between a commit and its publication waits for
+// the publication: it never pairs the stored policy with the earlier served one.
+func TestObserveWaitsForPublication(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	storetest.Seed(t, e.database, storetest.Protected(), storetest.Options{})
+	c := e.own(e.controllerConfig())
+	c.mu.Lock()
+	unlock := sync.OnceFunc(c.mu.Unlock)
+	defer unlock()
+	change := store.RevisionChange{Parent: 1, Origin: store.KindPublish, Document: mustJSON(storetest.Protected()), Actor: "admin", Mode: store.ModeNormal}
+	record := store.TransitionRecord{ID: "next-policy", Kind: store.KindPublish, Actor: "admin", Target: "policy", Digest: "next"}
+	revision, err := c.store.CommitRevision(t.Context(), record, change, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := asked{Context: t.Context(), once: new(sync.Once), used: make(chan struct{})}
+	observed := make(chan Observation, 1)
+	go func() { observed <- c.Observe(ctx) }()
+	<-ctx.used
+	select {
+	case seen := <-observed:
+		t.Fatalf("observed served revision %d with stored revision %d", seen.Generation.Revision(), seen.Authority.Revision)
+	case <-time.After(200 * time.Millisecond):
+	}
+	a, err := c.store.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.publishAuthority(a)
+	unlock()
+	seen := <-observed
+	if seen.Err != nil || seen.Generation.Revision() != revision || seen.Authority.Revision != revision || seen.Changes != c.Changes() {
+		t.Errorf("after the publication of revision %d: %+v", revision, seen)
+	}
+}
+
 // Settings returns slices a caller cannot mutate inside the controller.
 func TestSettingsClonesSlices(t *testing.T) {
 	e := newEnv(t)

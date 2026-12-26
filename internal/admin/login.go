@@ -197,8 +197,10 @@ func (s *Server) handleCaller(w http.ResponseWriter, r *http.Request, who caller
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, who caller) {
-	s.sessions.Revoke(who.token)
-	s.audit.Record(audit.Event{Kind: "admin.logout", Method: r.Method, Path: r.URL.Path, Actor: who.admin.Name, Session: who.session.Reference})
+	// A session that ended since the request was authenticated has its record.
+	if s.sessions.SignOut(who.token) {
+		s.audit.Record(audit.Event{Kind: "admin.logout", Method: r.Method, Path: r.URL.Path, Actor: who.admin.Name, Session: who.session.Reference})
+	}
 	clearSessionCookie(w)
 	w.WriteHeader(http.StatusNoContent)
 }
