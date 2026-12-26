@@ -27,22 +27,29 @@ func Open(t *testing.T, name string, gone ...string) string {
 	if err := os.CopyFS(dir, os.DirFS(filepath.Join(Schema9, name))); err != nil {
 		t.Fatal(err)
 	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, file := range gone {
-		if err := os.Remove(filepath.Join(dir, file)); err != nil {
-			t.Fatal(err)
+		if err := root.Remove(file); err != nil {
+			t.Fatal(errors.Join(err, root.Close()))
 		}
 	}
 	path := filepath.Join(dir, "audit.log")
-	link := path + ".archive"
-	text, err := os.ReadFile(link)
+	const link = "audit.log.archive"
+	text, err := root.ReadFile(link)
 	if errors.Is(err, fs.ErrNotExist) {
+		if err := root.Close(); err != nil {
+			t.Fatal(err)
+		}
 		return path
 	}
 	if err == nil {
 		// 0600 as the gateway writes it.
-		err = os.WriteFile(link, bytes.Replace(text, []byte(archivePlace), []byte(filepath.Join(dir, "archive")), 1), 0o600)
+		err = root.WriteFile(link, bytes.Replace(text, []byte(archivePlace), []byte(filepath.Join(dir, "archive")), 1), 0o600)
 	}
-	if err != nil {
+	if err = errors.Join(err, root.Close()); err != nil {
 		t.Fatal(err)
 	}
 	return path

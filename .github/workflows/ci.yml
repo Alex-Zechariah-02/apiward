@@ -1,6 +1,5 @@
-# Checks the gateway, its static analysis, vulnerability status and the Dashboard on every
-# change. The stack and browser tests run the Fetch demonstration from its
-# own repository, checked out beside this one at FETCH_REF.
+# Checks the gateway, static analysis, vulnerabilities and the Dashboard on every change.
+# Stack and browser tests run Fetch from its own repository checked out at FETCH_REF.
 name: CI
 
 on:
@@ -275,7 +274,8 @@ jobs:
       - run: |
           files=()
           find e2e -type f -regextype posix-extended -regex '.*\.(spec|test)\.[cm]?[jt]sx?' > "$RUNNER_TEMP/specs.txt"
-          mapfile -t found < <(sort "$RUNNER_TEMP/specs.txt")
+          sort "$RUNNER_TEMP/specs.txt" > "$RUNNER_TEMP/specs.sorted.txt"
+          mapfile -t found < "$RUNNER_TEMP/specs.sorted.txt"
           for file in "${found[@]}"; do
             listed=12
             for n in 1 2 3 4 5 6 7 8 9 10 11; do

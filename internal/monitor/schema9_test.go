@@ -7,12 +7,13 @@ import (
 	"context"
 	"os"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/audittest"
 )
+
+func fixtureID(letter string) string { return letter + "0000000000000000000000000000001" }
 
 func TestSearchReadsSchema9(t *testing.T) {
 	t.Parallel()
@@ -20,6 +21,7 @@ func TestSearchReadsSchema9(t *testing.T) {
 		archived = "audit-2026-12-26T17-11-30.590.log"
 		copied   = "audit-2026-12-26T17-11-30.561.log"
 	)
+	want := func(letter, decision string) string { return fixtureID(letter) + " " + decision }
 	for name, tc := range map[string]struct {
 		fixture string
 		gone    []string
@@ -27,16 +29,16 @@ func TestSearchReadsSchema9(t *testing.T) {
 		missing []string
 		away    bool // the archive is not the log's own
 	}{
-		"clean stop":          {fixture: "clean", want: []string{"a allowed"}},
-		"unclean stop":        {fixture: "unclean", want: []string{"a allowed"}},
-		"signed rotation":     {fixture: "rotation-signed", want: []string{"c allowed", "a allowed"}},
-		"replaced file":       {fixture: "recovered-replaced", want: []string{"a allowed"}},
-		"space again":         {fixture: "recovered-space", want: []string{"a allowed"}},
-		"torn record":         {fixture: "recovered-torn", want: []string{"a unknown"}},
-		"compressed copy":     {fixture: "copies", gone: []string{copied}, want: []string{"a allowed"}},
-		"missing archive":     {fixture: "archive-missing", want: []string{"c allowed"}, missing: []string{archived}, away: true},
-		"another archive":     {fixture: "archive-changed", want: []string{"c allowed"}, missing: []string{archived}, away: true},
-		"documented eviction": {fixture: "evicted", want: []string{"c allowed", "d allowed", "a allowed"}},
+		"clean stop":          {fixture: "clean", want: []string{want("a", "allowed")}},
+		"unclean stop":        {fixture: "unclean", want: []string{want("a", "allowed")}},
+		"signed rotation":     {fixture: "rotation-signed", want: []string{want("c", "allowed"), want("a", "allowed")}},
+		"replaced file":       {fixture: "recovered-replaced", want: []string{want("a", "allowed")}},
+		"space again":         {fixture: "recovered-space", want: []string{want("a", "allowed")}},
+		"torn record":         {fixture: "recovered-torn", want: []string{want("a", "unknown")}},
+		"compressed copy":     {fixture: "copies", gone: []string{copied}, want: []string{want("a", "allowed")}},
+		"missing archive":     {fixture: "archive-missing", want: []string{want("c", "allowed")}, missing: []string{archived}, away: true},
+		"another archive":     {fixture: "archive-changed", want: []string{want("c", "allowed")}, missing: []string{archived}, away: true},
+		"documented eviction": {fixture: "evicted", want: []string{want("c", "allowed"), want("d", "allowed"), want("a", "allowed")}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -57,7 +59,7 @@ func TestSearchReadsSchema9(t *testing.T) {
 			}
 			var got []string
 			for _, item := range result.Items {
-				got = append(got, strings.TrimRight(item.RequestID, "01")+" "+item.Decision)
+				got = append(got, item.RequestID+" "+item.Decision)
 			}
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("found %v, want %v", got, tc.want)

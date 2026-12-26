@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -30,6 +31,8 @@ import (
 
 // copiedRotation is the rotation that the fixture "copies" holds in both forms.
 const copiedRotation = "audit-2026-12-26T17-11-30.561.log"
+
+func fixtureID(letter string) string { return letter + "0000000000000000000000000000001" }
 
 func fixtureKeys(t *testing.T) map[string]crypto.PublicKey {
 	t.Helper()
@@ -103,6 +106,7 @@ func TestSchema9Verifies(t *testing.T) {
 	const (
 		unanchored = "starts here without a verifiable checkpoint"
 		forged     = "the checkpoint's signature does not verify"
+		altered    = "were altered, added or removed"
 	)
 	keys := fixtureKeys(t)
 	for name, tc := range map[string]struct {
@@ -110,10 +114,12 @@ func TestSchema9Verifies(t *testing.T) {
 		signed  bool     // verified with the public key
 		skip    int      // the oldest files that are not given
 		gone    []string // the files deleted first
+		tamper  bool     // alter one byte of an ordinary event while keeping its chain trailer
 		want    ChainReport
 		problem string // the only one
 	}{
 		"clean stop":                {fixture: "clean", want: ChainReport{Records: 6, Chains: 3}},
+		"altered event":             {fixture: "unclean", tamper: true, want: ChainReport{Records: 6, Chains: 3}, problem: altered},
 		"unclean stop":              {fixture: "unclean", want: ChainReport{Records: 6, Chains: 3}},
 		"signed rotation":           {fixture: "rotation-signed", signed: true, want: ChainReport{Records: 17, Chains: 7, Checkpoints: 2}},
 		"signed suffix":             {fixture: "rotation-signed", signed: true, skip: 1, want: ChainReport{Records: 7, Chains: 2, Checkpoints: 2, Anchored: []string{"audit.log"}}},
@@ -134,6 +140,21 @@ func TestSchema9Verifies(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			path := audittest.Open(t, tc.fixture, tc.gone...)
+			if tc.tamper {
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				text := string(data)
+				at := strings.LastIndex(text, `"cust-001"`)
+				if at < 0 {
+					t.Fatal("fixture holds no event subject to alter")
+				}
+				changed := text[:at] + `"cust-002"` + text[at+len(`"cust-001"`):]
+				if err := os.WriteFile(path, []byte(changed), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			rotations, err := RotatedFiles(path, DefaultArchive(path))
 			if err != nil {
 				t.Fatal(err)
@@ -169,12 +190,16 @@ func TestSchema9Verifies(t *testing.T) {
 }
 
 // One start on each fixture: the records it adds before it serves a request, and
-// what a lookup then knows of the transitions. A closing record counts as a clean
-// stop, also without its chain record.
+// what a lookup then knows of the transitions. "closing without its chain"
+// reflects the present schema 9 reader; the schema 10 reader requires a chain
+// trailer on audit.closed and must update that case to reconcile request b.
 func TestSchema9Starts(t *testing.T) {
 	t.Parallel()
 	unknown := func(letter string) []string {
-		return []string{RequestUnknown + " " + letter, "audit.reconciled"}
+		return []string{
+			RequestUnknown + " " + fixtureID(letter) + " " + DecisionUnknown + " unclean_stop",
+			"audit.reconciled 1",
+		}
 	}
 	for name, tc := range map[string]struct {
 		fixture string
@@ -214,7 +239,11 @@ func TestSchema9Starts(t *testing.T) {
 			}
 			var wrote []string
 			for _, e := range fileEvents(t, path)[before:] {
-				wrote = append(wrote, strings.TrimSpace(e.Kind+" "+strings.TrimRight(e.RequestID, "01")))
+				if e.Kind == "audit.reconciled" {
+					wrote = append(wrote, fmt.Sprintf("%s %d", e.Kind, e.Counts["outcome_unknown"]))
+					continue
+				}
+				wrote = append(wrote, strings.TrimSpace(e.Kind+" "+e.RequestID+" "+e.Decision+" "+e.Reason))
 			}
 			if !slices.Equal(wrote, tc.wrote) {
 				t.Errorf("the start wrote %v, want %v", wrote, tc.wrote)

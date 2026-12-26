@@ -77,12 +77,14 @@ func heldAudit(t *testing.T) (*AuditLog, func()) {
 
 // fileRecord is what these tests read of one audit record.
 type fileRecord struct {
-	Kind      string `json:"kind"`
-	RequestID string `json:"request_id"`
-	Seq       uint64 `json:"seq"`
-	Lost      uint64 `json:"lost"`
-	Reason    string `json:"reason"`
-	File      string `json:"file"`
+	Kind      string            `json:"kind"`
+	RequestID string            `json:"request_id"`
+	Decision  string            `json:"decision"`
+	Seq       uint64            `json:"seq"`
+	Lost      uint64            `json:"lost"`
+	Reason    string            `json:"reason"`
+	File      string            `json:"file"`
+	Counts    map[string]uint64 `json:"counts"`
 }
 
 // fileEvents reads every record of an audit file.
