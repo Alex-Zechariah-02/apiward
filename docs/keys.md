@@ -23,7 +23,8 @@ Every key, certificate and secret the gateway uses: what it protects, its algori
 - On Unix the database, its `-wal`, `-shm` and `-journal` files and its `.lock` file must not be readable or writable by the group or others and must belong to the gateway's user or root; the gateway and its operator commands create them with mode `0600`.
 - Windows has no such modes: there these checks are skipped, so restrict the key and CA files with NTFS permissions (for example `icacls <file> /inheritance:r /grant:r "<gateway account>:R"`).
 - Certificate chains are public: they are checked for format and size, not for their mode.
-- The identity key, the token verification keys and the database files must be regular files, not links: the start, a keys reload and every operator command refuse a link there, naming the file. Point the setting at the file itself.
+- The database, its `-wal`, `-shm`, `-journal` and `.lock` files and the security log's active file must be regular files, not links: the start, a keys reload and every operator command refuse a link there, naming the file. Point the setting at the file itself.
+- The settings file, the token verification keys, the identity key and the TLS files may be links (a Kubernetes ConfigMap or Secret mount) to a regular file that has the permissions above.
 - No setting or environment variable holds a secret: settings name files, and the files hold the material.
 - Keys are not encrypted at rest and no key service or hardware module is used; protect the host and its backups.
 
@@ -43,9 +44,9 @@ Every key, certificate and secret the gateway uses: what it protects, its algori
   - If the set was not saved, make the old public key from the old private key (`openssl pkey -in <old key> -pubout -out <old public key>`), name it as `upstream.retiring_identity_key` in a copy of the settings file and run `apiward jwks` with that copy.
 - **Listener certificate**: replace the files, then send `SIGHUP` (not on Windows) or call `POST /admin/keys/reload`; new file paths need a restart.
 - **Upstream TLS profiles**: replace the files, then call `POST /admin/keys/reload`; a reload that would remove a profile the policy uses is refused.
-- **Administrator password**: change it on the My Account page; a forgotten password is reset with `apiward enrol` while the gateway is stopped, which stops the old password at once.
-- `apiward disable --config <file> --admin <name>` stops one administrator's password and sessions at once, for someone who has left; a new `apiward enrol` restores access.
-- A password change, enrolment, reset or `apiward disable` ends every session of that administrator.
+- **Administrator password**: change it on the My Account page; a forgotten password is reset with `apiward enrol` while the gateway is stopped; from then on the old password no longer signs in.
+- To remove an administrator who has left, stop the gateway, run `apiward disable --config <file> --admin <name>` and start the gateway again. The stop ends every session, and the password no longer signs in. While the gateway runs, the command exits 1 and changes nothing. A new `apiward enrol` restores access.
+- A password change or an enrolment ends every session of that administrator.
 
 ## Sign-in rules
 

@@ -25,7 +25,8 @@ What the gateway records, when a record is waited for, and how to read the log. 
 | `request.preflight` | The gateway answered an `OPTIONS` request itself: a browser preflight, or one with `Max-Forwards: 0` (code `max_forwards`) | Queued |
 
 - An admission record's `AUDIT` stage reads `PASS`: it is written only when that stage passes.
-- An admission whose record is not on disk within `gateway.audit_timeout` is answered `503` and recorded as `request.rejected` at `AUDIT` with reason `audit_timeout`. If the writer had not yet taken the admission record, it is withdrawn and never written; otherwise the rejection follows it and supersedes it (same `request_id`).
+- An admission whose record is not on disk within `gateway.audit_timeout` is answered `503` with `Retry-After: 1` and recorded as `request.rejected` at `AUDIT` with reason `audit_timeout`; reason `client_cancelled` means that the client left during that wait. If the writer had not yet taken the admission record, it is withdrawn and never written; otherwise the rejection follows it and supersedes it (same `request_id`).
+- A client that leaves after its admission is written and before the request is handed to the upstream is recorded as `request.rejected` at `BIND` with reason `client_cancelled`: nothing was sent.
 - `request.forwarded` also holds `upstream_ms`: the time from sending the request upstream to its response headers (monotonic clock). `duration_ms` minus `upstream_ms` is the gateway's own share.
 - A request record holds the request ID, method, path, client address, policy version, operation, API, account, roles, the result of each check, status, error code and duration.
 - A recorded method is cut at 32 bytes and a path at 256 (`path_truncated` marks the path; no member marks the method, so a stored method of exactly 32 bytes may be a cut one).
@@ -39,13 +40,15 @@ What the gateway records, when a record is waited for, and how to read the log. 
 | Kind | Written when | Record |
 |---|---|---|
 | `admin.authenticated` | Sign-in succeeded, before the session is handed out | Waited for |
-| `admin.logout` | Sign-out | Queued |
-| `admin.read` | An authenticated read, including the read-only POST requests (access check, impact preview, temporary rule check) | Queued |
+| `admin.logout` | A sign-out ended its session | Queued |
+| `admin.session_ended` | The gateway ended an administrator session: `reason` is `replaced` (a new sign-in from the same browser), `session_limit` (the oldest session of an administrator at the limit) or `credential_changed` (a new password, or lost access) | Queued |
+| `admin.read` | An authenticated read, including the read-only POST requests (access check, impact preview, temporary rule check) | Queued; waited for when it is a fetch of a runtime profile |
 | `admin.rejected` | A request without a valid session was refused, or the gateway could not answer it | Queued |
 | `admin.denied` | A signed-in administrator's request was refused | Queued |
 
 - `gateway.audit_ignore_reads` leaves out successful reads of the paths the Dashboard repeats ([settings.md](settings.md#security-log)).
-- Each fetch of a runtime profile (`/admin/profiles/{name}`) writes `admin.read`, even when `gateway.audit_ignore_reads` names its path.
+- Each fetch of a runtime profile (`/admin/profiles/{name}`) writes `admin.read`, even when `gateway.audit_ignore_reads` names its path. The record is saved before the profile starts; when it cannot be saved within `gateway.audit_timeout`, 28 seconds at most, the answer is `503 unavailable` and no profile is sent. A fetch refused later (`400`, `404` or `409`) keeps the record of its attempt.
+- `admin.session_ended` names the administrator of the ended session in `actor`, and `session` is the value that `admin.authenticated` recorded for it. An end by idle time or lifetime writes no record. A stop of the gateway ends every session and writes none either.
 - A refusal record names its reason: for example `bad_credentials`, `locked`, `throttled`, `csrf`, `permission`; `store`, `audit`, `busy` and `log` mean a part of the gateway failed.
 
 ## Change records
@@ -66,7 +69,7 @@ What the gateway records, when a record is waited for, and how to read the log. 
 
 - Temporary rules and a trial whose times run out by the same check end together: each keeps its own `transition.intent` and outcome record (`tpo.expired`, `cpa.timed_out`), and every outcome names the one policy generation published for them all.
 - At startup, the controller checks the retained audit files for outcomes whose database receipt is missing. It records the receipt for an existing event or writes the missing event under its own kind. A backfilled commit uses reason `reconciled`, and a backfilled rejection keeps its stored reason.
-- While the archive folder is away (it cannot be listed, or it is not the folder that the gateway used before, such as an empty mount point) and may hold an outcome's record, that outcome stays pending and the gateway starts; the first start with that archive back, or with a file in a new one, settles it. This holds for every outcome of an earlier run whose record is not in the files at hand, however new it is: after a clock set back, times do not prove that the archive lacks it. An outcome of the current run is written at once when the archive folder can be listed and the files at hand go back to before its first attempt.
+- While the archive folder is away (it cannot be listed, or it is not the folder that the gateway used before, such as an empty mount point) and may hold an outcome's record, that outcome stays pending and the gateway starts; the first start with that archive back, or with a file in a new one, settles it. This holds for every outcome of an earlier run whose record is not in the files at hand, however new it is: after a clock set back, times do not prove that the archive lacks it. The same holds while a damaged compressed file may hold the record and nothing proves the archived file of its name a copy: repair or delete the damaged file. An outcome of the current run is written at once when the archive folder can be listed and the files at hand go back to before its first attempt.
 - When an outcome or its receipt could not be written, the gateway tries again without a restart. It then searches only the files written since its first attempt, and compares file names rather than record times, so a clock that was set back does not lead to a second record. While a stalled disk still holds the first attempt's record, the gateway writes no other one: it refuses protected requests and looks again after a pause of at most a minute.
 - When startup settles an overdue override or policy trial, it reuses a retained intent for the same automatic transition ID. An intent in an archive that is away is written again.
 - So a `transition.intent` without an outcome record means the change was not committed: every committed change has its outcome record once the gateway has started again with its archive folder in place.
@@ -76,7 +79,9 @@ What the gateway records, when a record is waited for, and how to read the log. 
 
 | Kind | Written when | Record |
 |---|---|---|
-| `gateway.started` | The gateway opened its deployment with these settings, before any listener binds (a bind that then fails is reported on stderr, with no further record): `file` names the settings file, `sha256` its digest | Queued |
+| `gateway.started` | The gateway opened its deployment and bound every listener (a bind that fails is reported on stderr and leaves no `gateway.started`): `file` names the settings file, `sha256` its digest, `settings_resolved_digest` the SHA-256 of the settings after `${NAME}` replacement | Queued |
+| `gateway.weakened` | After `gateway.started`, once for each setting in force that weakens protection: `target` names the setting, `reason` holds its start-log warning. Reads added to `gateway.audit_ignore_reads` get the warning but no record | Queued |
+| `gateway.reloaded` | A `POST /admin/keys/reload` applied the settings file: `file`, `sha256` and `settings_resolved_digest` as in `gateway.started` | Queued |
 | `gateway.key` | At start, once per key in force: `target` the key ID, `reason` `verification` (a token key, `sha256` its fingerprint) or `assertion` (the identity key, whose ID is its thumbprint) | Queued |
 | `tls.reloaded` | A listener certificate reload succeeded; `expires_at` is the new certificate's expiry | Queued |
 | `tls.reload_failed` | A listener certificate reload failed; the old certificate stays | Queued |
@@ -92,7 +97,7 @@ What the gateway records, when a record is waited for, and how to read the log. 
 | `audit.checkpoint` | Once a minute, at each rotation and at a clean stop: `sha256` the chain head, `target` the identity key ID, `signature` its signature | With its batch |
 | `audit.closed` | A clean stop; nothing follows it but its chain record | Last |
 | `request.outcome_unknown` | At a start after an unclean stop, once per admission without an outcome in the time before the stop that [settings.md](settings.md#timeouts) states (`reason` `unclean_stop`) | Queued |
-| `audit.reconciled` | After the `request.outcome_unknown` records, with their count in `counts.outcome_unknown`, and in `counts.unreadable` the scanned lines that did not decode (only when there are any) | Queued |
+| `audit.reconciled` | After the `request.outcome_unknown` records, with the count of those that this start wrote in `counts.outcome_unknown`, and in `counts.unreadable` the scanned lines that did not decode (only when there are any) | Queued |
 | `audit.unwritable` | A record would exceed 64 KiB; it stands in for that record | In its place |
 | `audit.ingress_summary` | Refusals before any policy applied were counted | Once a minute |
 
@@ -117,11 +122,12 @@ What the gateway records, when a record is waited for, and how to read the log. 
 - A search covers the files that were there when it began. A rotation or a move to the archive meanwhile neither fails it nor hides a record. A file that the gateway evicts before the search reaches it is left out, as if it had been evicted before the search.
 - At most the one file that a search is reading keeps its disk space after an eviction.
 - `next` names a file that is still there when the answer is made, and is `null` when no older file is left. A file moved away during the search is in `files_missing` under the rule for every search ([settings.md](settings.md#security-log)); a file that the gateway evicted is not. If the files cannot be read again after the search, the answer keeps the requests found and its `next` and is not `complete`; the gateway logs the cause and counts it in `gateway_admin_failures_total{reason="log"}`.
-- `next` goes on only in the file that the search stopped in, wherever that file is now. When the file is gone, or only a different file of the same name is left, the answer is 410 `cursor_gone`: start the search again. A `next` from an earlier version that stopped inside a rotated file gets 410 too.
+- `next` goes on only in the file that the search stopped in or before, wherever that file is now. When the file is gone, or only a different file of the same name is left, the answer is 410 `cursor_gone`: start the search again. A `next` from an earlier version that names a rotated file can get 410 too. To prove the file, a page that stops at a rotated file reads its first record, and the page after it reads that record twice. Each read is at most 64 KiB and counts towards the page's byte limit. If that file cannot be read when the page ends, `next` goes on from the end of the last file read, and the answer is not `complete`; a read error is logged and counted as in the line above.
 - To tell a copy of a rotated file from a different file of its name, a search compares their sizes and up to 4 KiB at each end. These reads count towards the page's byte limit. Of a plain file and its compressed copy it reads the plain one, so if that one is damaged in the middle, the search does not show the damaged records; `unreadable_lines` counts those that it can still tell are request records.
 - A page or an export opens at most 256 files, then stops and names where to go on in `next`, as it does at its byte limit.
-- `files_missing` names the gaps that this page met between the files it read; a later page does not repeat them, so join the lists of all pages. A file that was there when the search began and has gone since is named too, unless the gateway evicted it.
+- `files_missing` names the gaps that this page met between the files it read; join the lists of all pages. A later page can name a file again, and it can still read a file that an earlier page named because the archive folder did not open. A file that was there when the search began and has gone since is named too, unless the gateway evicted it. So is a compressed file in the log folder whose header cannot be read while the archive holds a whole file of its name: the search reads the archived one, which may differ. Every page names it.
 - An answer is `complete` when no page follows, neither it nor an earlier page of the search found a file missing, and the gateway could list its archive folder.
+- To read archived files, a search opens the archive folder once, checks that it is the log's own, and reads every archived file from there until the page or export ends. If the folder does not open, or another disk has taken its path since the search listed it, the search reads nothing there, names the archived files that it reached in `files_missing` and is not `complete`. Until the search ends, the open folder can delay an unmount, and a rename on Windows.
 - An archive folder that does not exist counts as one that cannot be listed, and so does another folder in its place, such as the empty mount point of a disconnected disk or a new disk ([settings.md](settings.md#security-log) tells what to do after a change of disk). While the archive folder cannot be listed, `files_missing` names the newest file that the search could not reach, also when that file was evicted; it stays empty when no readable record names one.
 - `GET /admin/alerts` reads the active file's last 1 MiB for its write rate (a damaged record there gives no rate and counts as a `log` failure); `GET /admin/advice` reads tracked permission use from the database instead of scanning log files.
 - The Dashboard's Security Log page uses these endpoints; its live views read the gateway's memory, not the files.

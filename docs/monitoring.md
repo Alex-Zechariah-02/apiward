@@ -16,6 +16,7 @@ What the gateway reports about its own traffic: the metrics listener, the Admin 
 - Both have buckets 0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.1, 1 and 10 seconds; requests that never reached an upstream are not in them.
 - `gateway_recent_requests` is the number of requests the window of recent requests holds; `gateway_window_oldest_seconds` the age of its oldest.
 - `gateway_live_views` is the number of open live views (at most 8).
+- `gateway_event_stream_dropped_total` counts the requests that a live view missed because it fell behind.
 - Label values are escaped as the text format requires; invalid UTF-8 is replaced.
 
 ## Window of recent requests
@@ -71,7 +72,7 @@ curl --fail --cookie session.txt --output trace.out 'http://127.0.0.1:9440/admin
 go tool trace trace.out
 ```
 
-- An administrator without all four permissions is answered `403`. One CPU profile or trace runs at a time; a second one is answered `409 busy`.
+- An administrator without all four permissions is answered `403`. One CPU profile or trace runs at a time; a second one is answered `409 busy`. When the security log cannot save the record of the fetch, the answer is `503 unavailable`.
 - A recording ends when its client leaves. It ends without an answer when the session ends. A stop of the gateway ends it early, and the client receives the part recorded until then; `go tool pprof` prints the real duration.
 - After the recording, a client has 30 seconds to read the rest, and 2.5 seconds once the gateway stops; then its connection is closed, so an incomplete profile never looks complete. For a trace that is cut, ask for fewer `seconds` or use a faster connection. A `gateway.shutdown_grace` under 3 seconds can end first, and the stop is then reported as incomplete.
 - A profile holds function names, source file paths, goroutine stacks, and the paths of the program and its system libraries. From the standalone gateway it holds no request data, keys or command line. Treat it as private all the same: it tells a reader which code and versions the host runs.

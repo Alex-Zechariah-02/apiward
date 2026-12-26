@@ -36,20 +36,24 @@ Internal packages, in import order:
 | Package | Purpose |
 |---|---|
 | `internal/fault` | Fault-injection points; active only with the `faultinject` build tag |
+| `internal/filecheck` | File kind and permission checks, bounded reads and durable file writes |
 | `internal/policy` | Policy types, strict JSON decoding, limits |
 | `internal/compile` | Turns a policy into the immutable form requests are decided against |
 | `internal/forward` | Sends an admitted request once to its bound upstream |
 | `internal/store` | The SQLite database; the only code that runs SQL |
 | `internal/audit` | The security log; acknowledges a record only after it is synced to disk |
 | `internal/session` | Administrator sessions, in memory only |
+| `internal/connections` | Caps on a listener's open connections |
 | `internal/monitor` | Live views, metrics, traffic summaries, advice, log search |
 | `internal/pipeline` | The request pipeline and its built-in checks |
 | `internal/controller` | The only code that publishes policy; activation, rollback, overrides |
 | `internal/admin` | The Admin API |
 | `internal/operator` | The local commands: install, enrol, disable, migrate, backup, restore |
+| `internal/adminui` | The Dashboard files embedded in a release build |
+| `internal/once` | A command-line flag that may be given only once |
 | `internal/openapi` | OpenAPI import and export |
 | `internal/gateway` | The gateway program, built from the packages above |
-| `internal/issuertest`, `internal/storetest`, `internal/gatewaytest` | Test support only |
+| `internal/issuertest`, `internal/storetest`, `internal/gatewaytest`, `internal/demoports`, `internal/testfixture`, `internal/timetest` | Test support only |
 | `internal/integration` | End-to-end tests against the real gateway binary |
 
 ## Build

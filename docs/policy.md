@@ -26,7 +26,7 @@ Every request goes through these checks in this order; the first that refuses an
 | Rate | `operations[].rate`: `sliding-window`, key `subject` or `client_address`, `count` 1 to 1,000,000 per `window_seconds` 1 to 86,400 | `429 rate_limited` with `Retry-After` (whole seconds until the next request would be accepted) |
 | Body | `operations[].body.max_bytes` (1 to 1 MiB), one `Content-Type: application/json`, no `Content-Encoding` other than `identity` | `400 bad_request`, `413`, `415` |
 | Validation | `operations[].headers` and `operations[].body.schema` | `400 bad_request` |
-| Record | none: the request record must be written first | `503 gateway_unavailable` |
+| Record | none: the request record must be written first | `503 gateway_unavailable`, with `Retry-After: 1` when the record was not on disk in time |
 
 - The target that matches most exactly wins (an exact path before the longest `/*` prefix); then only that target's methods count.
 - A `/x/*` target matches only paths below `/x/`; `/x` and `/x/` need a target of their own. The gateway logs a `policy warning` line for a `/*` target without its exact path, at start and at each activation.
@@ -42,7 +42,7 @@ Every request goes through these checks in this order; the first that refuses an
 
 ## Request validation
 
-- A body is read only up to `max_bytes`, then checked: one JSON document, valid UTF-8, no repeated member names, at most 16 levels and 4,096 values.
+- A body is read only up to `max_bytes`, then checked: one JSON document, valid UTF-8, no repeated member names, at most 16 levels and 4,096 values, or one value for every 8 bytes of `max_bytes` when that is more (131,072 at a `max_bytes` of 1 MiB).
 - Each property declared in `properties` is checked against its own schema: type, `enum`, lengths, bounds, items and nested objects.
 - `required` checks that a property is present.
 - A property not declared is refused only where its object says `"additionalProperties": false`; with `true` it passes unchecked.
@@ -125,7 +125,7 @@ Every request goes through these checks in this order; the first that refuses an
 
 ## Response headers
 
-An API's `"response_headers": {"hsts": true, "nosniff": true, "frame": "deny", "referrer": "no-referrer", "remove": ["Server"]}` adds `Strict-Transport-Security: max-age=31536000` (only on requests received over TLS), `X-Content-Type-Options: nosniff`, `X-Frame-Options` (`deny` or `sameorigin`) and `Referrer-Policy` (`no-referrer` or `strict-origin-when-cross-origin`) when the upstream did not set them, and removes up to 16 named upstream headers (never the gateway's own headers, `Access-Control-*` or the response framing). Gateway refusals always carry `X-Content-Type-Options: nosniff`.
+An API's `"response_headers": {"hsts": true, "nosniff": true, "frame": "deny", "referrer": "no-referrer", "remove": ["Server"]}` adds `Strict-Transport-Security: max-age=31536000` (only on requests received over TLS), `X-Content-Type-Options: nosniff`, `X-Frame-Options` (`deny` or `sameorigin`) and `Referrer-Policy` (`no-referrer` or `strict-origin-when-cross-origin`) when the upstream did not set them, and removes up to 16 named headers from the upstream's response (never the gateway's own headers, `Access-Control-*` or the response framing). The gateway's own headers of a removed name, such as `Retry-After` on a refusal or `Vary: Origin`, stay. Gateway refusals always carry `X-Content-Type-Options: nosniff`.
 
 ## Address lists
 
@@ -160,7 +160,7 @@ An API's `"response_headers": {"hsts": true, "nosniff": true, "frame": "deny", "
 
 ### Connection reuse
 
-- Upstream connections are kept and reused: up to `upstream.max_idle_per_upstream` idle connections per upstream (default 1,024, the default of `data.max_in_flight`, so a connection is never closed for lack of room while that cap holds: raise both together; 0 opens a new connection for every request and closes it after the response), each closed after `upstream.idle_conn_timeout` idle (default `30s`, `1s` to `5m`; keep it below the upstream server's own idle timeout).
+- Upstream connections are kept and reused: up to `upstream.max_idle_per_upstream` idle connections per upstream (0 to 1,024, default 1,024, the default of `data.max_in_flight`, so at the defaults a connection is never closed for lack of room; a larger `data.max_in_flight` does not raise this maximum; 0 opens a new connection for every request and closes it after the response), each closed after `upstream.idle_conn_timeout` idle (default `30s`, `1s` to `5m`; keep it below the upstream server's own idle timeout).
 - After a reload of the TLS profiles, the next request closes the idle connections made under the earlier settings, so the idle limit is never doubled.
 - A response body has no size limit, as in Caddy, nginx and Traefik: it streams to the client as it arrives, and `upstream.read_idle_timeout` ends a response that stops sending, while the data listener's `write_timeout` bounds the whole answer.
 - A `GET`, `HEAD` or `OPTIONS` without a body that fails on a reused connection before any response byte is sent once more on a new connection, as Go's transport and Caddy do.

@@ -6,9 +6,11 @@ The administrator web console for APIWard: React and TypeScript, served by the g
 
 | Group | Pages |
 |---|---|
-| Monitor | Overview, Live Traffic, APIs; request details in a side panel |
-| Policy | Policy (Designer: Canvas, Form, JSON), Roles, Changes, Temporary Rules, Blocking |
-| Admin | History, Policy as Code, Team, My Account |
+| Monitor | Overview, Live Traffic, Security Log, APIs; request details in a side panel |
+| Policy | Policy (Designer: Canvas, Form, JSON), Versions, Advice |
+| Deploy | Changes, Temporary Rules |
+| Access | Blocking, Access Checker |
+| Administration | History, Team, Limits, My Account |
 
 ## Requirements
 

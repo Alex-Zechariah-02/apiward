@@ -17,6 +17,7 @@ The administrator Dashboard: a React and TypeScript single-page application that
 - A Getting Started guide ticks off the first steps (a policy in force, a first trial, a trial kept or undone) from what the gateway reports, and hides itself once all are done; **Hide this guide** removes it sooner; My Account shows it again.
 - **Live Traffic:** every request as the gateway decides it, streamed; pause for inspection; filters for changes only (anything but reads) or refusals only; keeps the latest 1,000 requests and draws the newest 200 that match.
 - **Traffic chart:** seconds the gateway no longer holds every request for are drawn as No Data, never as quiet seconds.
+- **Security Log:** searches the recorded requests, in the current and earlier log files, by Ref, account, endpoint, decision and time; **Show Older** reads the next page; the results export as CSV or JSON, up to 10,000 requests. Searches and exports are recorded in the security log.
 - Request outcomes read Allowed, Refused, Gateway Error (the gateway's own failure) or Outcome Unknown (the service gave no complete answer).
 - **Request details:** every request row on Overview, Live Traffic and the Security Log opens the request in a side panel at the page's own address plus `?ref=`; Back closes it.
 - The panel shows arrival time, method and path (with the service address and, when the endpoint rewrote it, the path sent), response, policy version and account; each check passed, the deciding check and those never reached; the full reason; the Ref to copy.
@@ -26,13 +27,21 @@ The administrator Dashboard: a React and TypeScript single-page application that
 
 ## Access
 
+- **Blocking:** block an account instantly, unblock it, and see the accounts and roles in recent traffic. A block is not a policy change: undoing a change never lifts it. Until the blocked list is read, an account's status is **Not Known**.
 - **Access Checker:** asks the gateway whether a role, and optionally an account, may call an endpoint, under the policy in force or a draft change, and shows the deciding check.
 - An endpoint that covers a prefix (`/x/*`) has a **Path** field, filled in with an example path. The path is sent as typed and the gateway decides: when another endpoint answers that path first, the page names it.
 
 ## Policy
 
-- **Policy:** the Policy Designer (below); "Versions and tables" opens the policy in force as tables and every version, each of which can start a draft change.
-- **Roles:** what each role can do under the policy in force, in plain sentences, with any temporary rule that changes it and the accounts seen with it in recent requests; read only.
+- **Policy:** the Policy Designer (below). Its JSON tab copies, downloads and loads the whole document and lists the Admin API requests that a script uses to read the policy in force and to save a draft change.
+- **Versions:** the policy in force and every version put in force.
+  - **Roles** shows what each role may call, grouped by API, with any temporary rule that changes it and the accounts seen with it in recent requests.
+  - **Endpoints** and **Service Addresses** show the policy in force as tables.
+  - **Version History** opens a version with its differences from the one in force and its full document. With the permission to change policy, a version can start a draft change.
+- **Advice:** settings worth a second look, and permissions that no request has used, for the policy in force or a draft change. It changes nothing.
+
+## Deploy
+
 - **Changes:** the guided way a change goes live.
   - A draft starts on the Policy page or from the active version; pasting or loading a whole JSON document is under **Advanced**.
   - Saving a draft change runs the gateway's own compiler over the whole document.
@@ -43,13 +52,12 @@ The administrator Dashboard: a React and TypeScript single-page application that
   - A draft that denies every request or removes a whole API is confirmed by typing "deny all" or the API's ID; a first policy by typing "deny all".
   - Past trials are listed with how each ended.
 - **Temporary Rules:** allow or restrict something for a fixed lifetime, checked with the gateway before the rule is added; incident quick actions such as freezing ordering for 10 minutes.
-- **Blocking:** block an account instantly, unblock it, and see the accounts and roles in recent traffic. A block is not a policy change: undoing a change never lifts it. Until the blocked list is read, an account's status is **Not Known**.
 
-## Admin
+## Administration
 
 - **History:** every administrative transition, filtered by area, outcome and administrator, read page by page or all at once.
-- **Policy as Code:** the policy in force as one JSON document to copy or download, and the Admin API requests a script uses to read it and to save a draft change from a file.
 - **Team:** administrators and their permissions; trusted token signing keys, with a reload from the operator's settings; the running build (version, Go toolchain, every compiled-in control with its phase). Adding or disabling an administrator stays an operator command (`apiward enrol`, `apiward disable`).
+- **Limits:** the gateway's built-in limits, how much of each is in use, and what happens at the limit.
 - **My Account:** session details, your permissions in plain words, the gateway's address, password change.
 
 ## Common behaviour
@@ -58,7 +66,8 @@ The administrator Dashboard: a React and TypeScript single-page application that
 - **Add a Temporary Rule** opens a step-by-step form that ends on a review and the usual confirmation.
 - The sidebar starts wide with group names, the environment ("Local gateway" when served from this computer) and its address; narrowing it to icons is one click and remembered in the browser.
 - Controls move briefly when their state changes; with the operating system's reduced motion, only colour and opacity change.
-- A notification bar names what changed between status reads: a trial starting or ending, temporary rules added or ended, signing keys reloaded, a security log that cannot be written. It makes no requests of its own.
+- A notification bar names what changed between status reads: a trial starting or ending, temporary rules added or ended, signing keys reloaded, a security log that cannot be written. It makes no requests of its own. While the gateway serves no policy or cannot read its stored one, it says nothing about rules or trials, and compares again once they are known.
+- An entry in History without a **Published** time has no confirmed publication, for example a trial whose time ran out while the gateway was stopped.
 - A notice stays until dismissed or another page opens; a problem stays on every page until dismissed.
 - Every change is confirmed in a dialog that states its consequence.
 - A change whose answer is lost is reported as an unknown outcome and never resent by itself; an explicit resend reuses its idempotency key, so the gateway applies it at most once while it keeps the first attempt's record.

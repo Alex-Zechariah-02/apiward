@@ -89,7 +89,7 @@ The settings file is described in [docs/settings.md](docs/settings.md).
 | `run` | Run the gateway |
 | `install` | Create the first administrator and the identity key |
 | `enrol` | Add or reset an administrator; a reset stops the old password at once |
-| `disable` | Stop one administrator's password and sessions at once |
+| `disable` | Take one administrator's access away |
 | `backup`, `restore` | Back up or restore the database |
 | `recover-clock` | Reset a forward clock high-water mark offline |
 | `migrate` | Upgrade a database from an earlier version |
@@ -98,9 +98,11 @@ The settings file is described in [docs/settings.md](docs/settings.md).
 | `policy import-openapi` | Make a policy file from an OpenAPI description |
 | `policy export-openapi` | Write one API of a policy as OpenAPI |
 | `policy validate` | Check a policy file as the gateway checks a draft, for CI |
+| `audit verify` | Check the chain and signed checkpoints of security log files against a key set |
 | `version` | Print the version and compiled-in checks |
+| `help` | Print the usage of the commands |
 
-- All commands except `version` and `policy` take `--config <file>`.
+- All commands except `version`, `help`, `policy` and `audit verify` take `--config <file>`.
 - Stop the gateway before `install`, `enrol`, `disable`, `backup`, `restore`, `recover-clock` or `migrate`.
 - `migrate` also performs a one-time conversion of older databases to incremental auto-vacuum; it requires free space on the database volume of at least twice the database file size plus 64 MiB (a copy and its journal); a database is migrated before a gateway of a newer schema version opens it and takes time proportional to the database size.
 
