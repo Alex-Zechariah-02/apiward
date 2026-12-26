@@ -5,7 +5,7 @@ Back to the [README](../README.md).
 ## Build
 
 - `Dockerfile` builds one image of the gateway with the Dashboard inside.
-- Node.js 26 builds the Dashboard, Go 1.27.5 builds a static `apiward` with the `embedui` tag and cgo off, and the final image is built from `scratch`: the program, plus the certificate authority bundle, `passwd`, `group` and `nsswitch.conf` taken from the distroless static Debian 13 image.
+- Node.js 26 builds the Dashboard, Go 1.27.5 builds a static `apiward` with the `embedui` tag and cgo off, and the final image is built from `scratch`: the program and its licence texts (`/licenses`), plus the certificate authority bundle, `passwd`, `group` and `nsswitch.conf` taken from the distroless static Debian 13 image.
 - It runs as that image's `nonroot` user, UID and GID 65532, and has no shell, time zone data or other system files.
 - Every base image is pinned by digest.
 In a checkout:
@@ -45,7 +45,7 @@ docker run -d --name apiward --network host --read-only --cap-drop ALL \
 
 - In the Dashboard choose **First Sign-In with an Enrolment Secret**, then establish the first policy.
 - The image's health check runs `apiward health`, which asks the metrics listener's `/readyz`, so a new gateway reports unhealthy until its first policy is published.
-- `docker stop` sends `SIGTERM`; give the gateway at least 30 seconds to stop (`--stop-timeout 30`, or `stop_grace_period: 30s` in Compose).
+- `docker stop` sends `SIGTERM`; Docker kills the gateway when the stop timeout ends first, and the events still queued for the security log are lost. 30 seconds (`--stop-timeout 30`, or `stop_grace_period: 30s` in Compose) covers the default settings. With other settings, allow `gateway.shutdown_delay` plus `gateway.shutdown_grace` plus 20 seconds.
 
 ## Network
 

@@ -38,7 +38,7 @@ RUN mkdir -m 700 /out/data
 # UID and GID 65532 (its /etc/passwd).
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329 AS base
 
-# The image holds the program and only what it reads: the certificate
+# The image holds the program, its licence texts and what it reads: the certificate
 # authorities that verify an upstream's certificate when a TLS profile names
 # no ca_file, the user and group of UID 65532, and the name resolution order.
 # It has no shell, no time zone data and no media type table; the gateway
@@ -55,6 +55,7 @@ COPY --from=base /etc/passwd /etc/group /etc/nsswitch.conf /etc/
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 COPY --from=gateway /out/apiward /usr/local/bin/apiward
 COPY --from=gateway --chown=65532:65532 /out/data /var/lib/apiward
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES /licenses/
 USER 65532:65532
 EXPOSE 9480
 STOPSIGNAL SIGTERM
