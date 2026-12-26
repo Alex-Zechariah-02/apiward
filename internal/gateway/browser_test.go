@@ -157,6 +157,31 @@ func TestCORS(t *testing.T) {
 	}
 }
 
+// Removal names upstream headers: the gateway's own headers of the same names stay.
+func TestRemovalSparesGatewayHeaders(t *testing.T) {
+	t.Parallel()
+	e := gatewaytest.NewEnv(t)
+	e.A.Handle = func(w http.ResponseWriter, _ *http.Request) bool {
+		w.Header().Set("Retry-After", "77")
+		w.Header().Set("Vary", "Accept")
+		w.Header().Set("X-Content-Type-Options", "upstream")
+		return false
+	}
+	p := browserPolicy(e)
+	p.APIs[0].ResponseHeaders = &policy.ResponseHeaders{Remove: []string{"Retry-After", "Vary", "X-Content-Type-Options"}}
+	p.Operations[0].Rate.Count = 1
+	serveNative(e, p, forwardTimeouts)
+
+	resp, _ := e.Exchange(http.MethodGet, "/a/x", "", "", "Origin", "https://shop.example")
+	if h := resp.Header; resp.StatusCode != http.StatusOK || h.Get("Retry-After") != "" || h.Get("X-Content-Type-Options") != "" || !slices.Equal(h.Values("Vary"), []string{"Origin"}) {
+		t.Errorf("forwarded answer %d %v, want the upstream's three headers gone and the gateway's Vary", resp.StatusCode, h)
+	}
+	limited, _ := e.Exchange(http.MethodGet, "/a/x", "", "")
+	if h := limited.Header; limited.StatusCode != http.StatusTooManyRequests || h.Get("Retry-After") == "" || h.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("rate refusal %d %v, want Retry-After and nosniff", limited.StatusCode, h)
+	}
+}
+
 func TestAddressLists(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)

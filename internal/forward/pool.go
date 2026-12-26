@@ -30,8 +30,8 @@ type PoolSettings struct {
 // under the same loaded network settings, so a reload never reuses a
 // connection made with an earlier TLS profile.
 type poolKey struct {
-	network                  *Network
-	scheme, address, profile string
+	network *Network
+	endpoint
 }
 
 // connState is a pooled connection's lifecycle: sending (RoundTrip has not

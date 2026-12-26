@@ -24,19 +24,18 @@ import (
 func (p *upstreamProxy) pooled(req *http.Request, b *binding) (*http.Response, error) {
 	pool := p.pool
 	ctx := req.Context()
-	e := b.destination.Endpoint()
-	key := poolKey{network: b.network, scheme: e.Scheme(), address: e.Address(), profile: e.Profile()}
+	key := poolKey{network: b.network, endpoint: endpointOf(b.destination.Endpoint())}
 	pool.retire(key.network)
 	if c := pool.take(key); c != nil {
 		pool.reuses.Add(1)
-		p.ejector.result(key.address, true, 0, p.clock.Now())
+		p.ejector.result(key.endpoint, true, 0, p.clock.Now())
 		return pool.reuse(req, c, key)
 	}
 	c, err := pool.dial(ctx, key)
 	if err != nil {
 		return nil, p.connectFailure(ctx, b, err)
 	}
-	p.ejector.result(key.address, true, 0, p.clock.Now())
+	p.ejector.result(key.endpoint, true, 0, p.clock.Now())
 	return pool.send(c, req)
 }
 

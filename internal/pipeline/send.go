@@ -41,12 +41,18 @@ func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule 
 	admitted.Stages[audit.StageAudit] = audit.StagePass
 	ctx, cancel := context.WithTimeout(r.Context(), h.auditTimeout)
 	err := q.audit.Commit(ctx, admitted)
+	ended := ctx.Err()
 	cancel()
 	if err != nil {
-		// A timed-out admission was withdrawn, or is written and superseded
-		// by this refusal of the same request.
-		if errors.Is(err, audit.ErrTimedOut) {
+		// An admission whose wait ended was withdrawn, or is written and
+		// superseded by this refusal of the same request.
+		switch {
+		case !errors.Is(err, audit.ErrTimedOut):
+		case errors.Is(ended, context.Canceled):
+			q.event.Reason = reasonGone
+		default:
 			q.event.Reason = "audit_timeout"
+			RetrySoon(w)
 		}
 		q.reject(audit.StageAudit, http.StatusServiceUnavailable, compile.CodeUnavailable)
 		return
@@ -64,11 +70,17 @@ func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule 
 	if assertion != "" {
 		r.Header.Set(policy.AssertionHeader, assertion)
 	}
+	// Nothing was sent yet for a client that left meanwhile, and the record says so.
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		q.event.Reason = reasonGone
+		q.reject(audit.StageBind, http.StatusServiceUnavailable, compile.CodeUnavailable)
+		return
+	}
 	bound := forward.Bind(r.Context(), destination, q.keys.Network, q.forwardedFor)
 	r = r.WithContext(bound)
 	q.pass(audit.StageBind)
 
-	recorder := &statusRecorder{ResponseWriter: w}
+	recorder := &statusRecorder{ResponseWriter: w, response: rule.Response(), requestID: q.event.RequestID}
 	finished := false
 	defer func(ctx context.Context) {
 		if !finished {

@@ -56,8 +56,8 @@ func (h *Handler) preflight(q *request, g *compile.Generation, path string, in c
 }
 
 // apiWriter applies the API's response rules when the final status is
-// written: upstream CORS headers are replaced by the gateway's, listed
-// headers removed and missing security headers added.
+// written: upstream CORS headers are replaced by the gateway's and missing
+// security headers added.
 type apiWriter struct {
 	http.ResponseWriter
 	cors     *compile.CORS

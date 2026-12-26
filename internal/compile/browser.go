@@ -260,13 +260,16 @@ func compileResponse(h *policy.ResponseHeaders, i int) (*ResponseRule, error) {
 // HSTS reports whether the API asks for Strict-Transport-Security.
 func (r *ResponseRule) HSTS() bool { return r.hsts }
 
-// Apply removes the listed headers and adds each security header the
-// response does not already have. Strict-Transport-Security is added only
-// to a response sent over TLS.
-func (r *ResponseRule) Apply(h http.Header, tls bool) {
+// Strip removes the listed headers from an upstream's response.
+func (r *ResponseRule) Strip(h http.Header) {
 	for _, name := range r.remove {
 		h.Del(name)
 	}
+}
+
+// Apply adds each security header the response does not already have.
+// Strict-Transport-Security is added only to a response sent over TLS.
+func (r *ResponseRule) Apply(h http.Header, tls bool) {
 	add := func(on bool, name, value string) {
 		if on && h.Get(name) == "" {
 			h.Set(name, value)

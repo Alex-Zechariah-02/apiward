@@ -16,6 +16,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/admin"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
+	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
 )
 
 type embedState uint8
@@ -37,6 +38,7 @@ type Embedded struct {
 	state embedState
 
 	stopOnce sync.Once
+	stopped  chan struct{} // closed once the stop has ended, with stopErr set
 	stopErr  error
 }
 
@@ -62,7 +64,7 @@ func OpenEmbedded(settings Settings, logger *slog.Logger) (*Embedded, error) {
 		return nil, err
 	}
 	d.enforcement.Hold(true)
-	return &Embedded{deployment: d, logger: logger, state: embedOpened, calls: calls{idle: make(chan struct{}, 1)}}, nil
+	return &Embedded{deployment: d, logger: logger, state: embedOpened, calls: calls{idle: make(chan struct{}, 1)}, stopped: make(chan struct{})}, nil
 }
 
 // Start binds the metrics listener, starts the Admin API and then admits
@@ -102,7 +104,7 @@ func (e *Embedded) Start() error {
 // 503 before it reaches the pipeline, whose audit log is closing.
 func (e *Embedded) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !e.calls.enter() {
-		admin.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "gateway_unavailable"})
+		pipeline.Unavailable(w)
 		return
 	}
 	defer e.calls.leave()
@@ -150,31 +152,56 @@ func hostIgnored(d dataSettings) []string {
 // Stop ends admission (later requests are refused with 503), waits for
 // ServeHTTP calls in progress while /readyz answers 503, then stops the
 // metrics and health listeners and the Admin API, writes the queued audit
-// events and closes the database. ctx bounds the waits. It runs once; every
-// call returns the first call's result, nil only when every step completed,
-// else ErrIncomplete. It also releases a gateway that was never started.
+// events and closes the database. The gateway stops once. ctx bounds only
+// this call's wait: when it ends first, Stop returns ErrIncomplete and the
+// stop goes on, holding the audit log and the database until every request
+// has ended, and a later or concurrent call waits for the same stop. Once
+// it has ended, every call returns its result: nil only when every step
+// completed, else ErrIncomplete. It also releases a gateway that was never started.
 func (e *Embedded) Stop(ctx context.Context) error {
 	e.mu.Lock()
 	e.state = embedStopped
+	// Admission has ended when Stop returns, even if the stop has yet to begin.
+	e.deployment.enforcement.Hold(true)
 	e.mu.Unlock()
 	return e.stop(ctx)
 }
 
 func (e *Embedded) stop(ctx context.Context) error {
-	e.stopOnce.Do(func() { e.stopErr = e.shutdown(ctx) })
-	return e.stopErr
+	e.stopOnce.Do(func() {
+		go func() {
+			defer close(e.stopped)
+			e.stopErr = e.shutdown(ctx)
+		}()
+	})
+	select {
+	case <-e.stopped:
+		return e.stopErr
+	case <-ctx.Done():
+	}
+	// Both may be ready: the stop's own result comes first.
+	select {
+	case <-e.stopped:
+		return e.stopErr
+	default:
+		return classify(ErrIncomplete, fmt.Errorf("the stop goes on, %d requests in progress: %w", e.calls.active.Load(), ctx.Err()))
+	}
 }
 
-func (e *Embedded) shutdown(ctx context.Context) error {
-	c := e.deployment.controller
-	c.BeginStop()
-	// Requests write audit events until they return, so they finish before
-	// the audit log closes; one still running when ctx ends is counted lost.
-	var drained error
-	if err := e.calls.wait(ctx); err != nil {
-		drained = fmt.Errorf("requests in progress: %w", err)
+// shutdown runs the one stop. first is the first caller's context: until it
+// ends, a request that arrives is refused by the pipeline and recorded.
+func (e *Embedded) shutdown(first context.Context) error {
+	e.deployment.controller.BeginStop()
+	// Requests write audit events until they return, so the audit log closes
+	// only after the last one, however long the callers of Stop wait.
+	if e.calls.wait(first) != nil {
+		if err := e.calls.wait(context.WithoutCancel(first)); err != nil {
+			return classify(ErrIncomplete, err)
+		}
 	}
-	if err := errors.Join(drained, e.deployment.finish(ctx)); err != nil {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(first), controller.ShutdownWait)
+	defer cancel()
+	if err := e.deployment.finish(ctx); err != nil {
 		return classify(ErrIncomplete, err)
 	}
 	return nil
@@ -219,7 +246,7 @@ func (q *calls) leave() {
 // ctx's error. A call that entered after draining began is refused by the
 // pipeline; wait waits for it too, then closes the calls and waits again for
 // any that counted itself in before seeing them closed. When ctx ends first
-// the calls are closed all the same, as Stop goes on to close the audit log.
+// the calls are closed all the same, and a further wait waits for the rest.
 func (q *calls) wait(ctx context.Context) error {
 	q.state.CompareAndSwap(int32(callsOpen), int32(callsDraining))
 	err := q.drain(ctx)
@@ -231,7 +258,7 @@ func (q *calls) wait(ctx context.Context) error {
 }
 
 func (q *calls) drain(ctx context.Context) error {
-	// No bound of its own: Stop's caller sets it through ctx.
+	// No bound of its own: shutdown sets it through ctx.
 	for q.active.Load() != 0 {
 		select {
 		case <-q.idle:

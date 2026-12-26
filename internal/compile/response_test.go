@@ -52,7 +52,7 @@ func TestCompileResponseKeepsFraming(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := http.Header{"X-Powered-By": {"x"}}
-	rule.Apply(h, false)
+	rule.Strip(h)
 	if h.Get("X-Powered-By") != "" {
 		t.Error("X-Powered-By kept")
 	}

@@ -21,6 +21,7 @@ const (
 	reasonPeer     = "invalid_peer_address"
 	reasonTooLarge = "too_large"
 	reasonRead     = "read_failed"
+	reasonGone     = "client_cancelled"
 )
 
 // request tracks one request through the stages for its security event.

@@ -184,10 +184,10 @@ func (p *upstreamProxy) exchange(req *http.Request, b *binding) (*http.Response,
 		// A recovery probe needs its own connection even if the pool has idle ones.
 		p.pool.dials.Add(1)
 	}
-	address := b.destination.Endpoint().Address()
+	target := endpointOf(b.destination.Endpoint())
 	ctx := httptrace.WithClientTrace(withNetwork(req.Context(), b.network), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) {
 		b.connected.Store(true)
-		p.ejector.result(address, true, b.probe, p.clock.Now())
+		p.ejector.result(target, true, b.probe, p.clock.Now())
 	}})
 	res, err := p.transport.RoundTrip(req.WithContext(ctx))
 	if err == nil {
@@ -211,8 +211,7 @@ func (p *upstreamProxy) Forward(w http.ResponseWriter, r *http.Request) error {
 	if b == nil || b.destination.Endpoint() == nil {
 		return fmt.Errorf("%w: %w", ErrNoUpstream, errNotSent)
 	}
-	address := b.destination.Endpoint().Address()
-	admitted, probe := p.ejector.admit(address, p.clock.Now())
+	admitted, probe := p.ejector.admit(endpointOf(b.destination.Endpoint()), p.clock.Now())
 	if !admitted {
 		return fmt.Errorf("%w: %w", errEjected, errNotSent)
 	}

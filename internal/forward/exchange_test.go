@@ -14,6 +14,27 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
+// An upstream moved from https back to http at one address is a different
+// endpoint: the failures of the first never refuse requests to the second.
+func TestEjectionSparesOtherTransport(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(server.Close)
+	address := server.Listener.Addr().String()
+	n := closed()
+	proxy, send := forwarder(t, n, PoolSettings{EjectAfter: 1}, policy.Upstream{ID: "u", URL: "https://" + address, TLS: "system"}, http.MethodGet)
+	if reason := send(); reason != "tls_handshake_failed" {
+		t.Fatalf("https to a plain HTTP server: %q, want tls_handshake_failed", reason)
+	}
+	if reason := send(); reason != "upstream_ejected" {
+		t.Fatalf("https after its failure: %q, want upstream_ejected", reason)
+	}
+	plain := Bind(t.Context(), destination(t, policy.Upstream{ID: "u", URL: "http://" + address}, http.MethodGet), n, "")
+	if err := proxy.Forward(httptest.NewRecorder(), httptest.NewRequestWithContext(plain, http.MethodGet, "/x", nil)); err != nil {
+		t.Fatalf("http at the same address: %q: %v", FailureReason(err), err)
+	}
+}
+
 func TestProbeDialsWithIdleConnectionAvailable(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
@@ -31,7 +52,7 @@ func TestProbeDialsWithIdleConnectionAvailable(t *testing.T) {
 		t.Fatalf("seeding an idle connection: %q", reason)
 	}
 	requireIdle(t, proxy.pool, 1)
-	proxy.ejector.result(address, false, 0, time.Now().Add(-2*ejectFirst))
+	proxy.ejector.result(endpoint{scheme: "http", address: address}, false, 0, time.Now().Add(-2*ejectFirst))
 	var attempts atomic.Int64
 	dial := proxy.transport.DialContext
 	proxy.transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,7 @@ func TestNativeForwardingResponses(t *testing.T) {
 	t.Run("informational then final", func(t *testing.T) {
 		e.A.Respond(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Link", "</style.css>; rel=preload")
+			w.Header().Set("X-Request-Id", "upstream")
 			w.WriteHeader(http.StatusEarlyHints)
 			w.WriteHeader(http.StatusOK)
 			if _, err := io.WriteString(w, "final"); err != nil {
@@ -84,6 +86,10 @@ func TestNativeForwardingResponses(t *testing.T) {
 		body, err := io.ReadAll(final.Body)
 		if err != nil || string(body) != "final" {
 			t.Fatalf("final body %q: %v", body, err)
+		}
+		first, last := resp.Header.Values("X-Request-Id"), final.Header.Values("X-Request-Id")
+		if len(first) != 1 || first[0] == "upstream" || !slices.Equal(first, last) {
+			t.Fatalf("request IDs %q then %q, want the gateway's one ID on both", first, last)
 		}
 	})
 

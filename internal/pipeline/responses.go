@@ -1,11 +1,29 @@
-// Error replies and response status recording.
+// Error replies, and what every forwarded response passes through.
 
 package pipeline
 
 import (
 	"net/http"
 	"strconv"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 )
+
+// refer makes requestID the response's only correlation reference. The
+// reverse proxy clears every header once it has passed on an informational
+// response, so the reference is set again for each status written.
+func refer(header http.Header, requestID string) {
+	if set := header[compile.RequestIDHeader]; len(set) != 1 || set[0] != requestID {
+		header.Set(compile.RequestIDHeader, requestID)
+	}
+}
+
+// Unavailable refuses a request that arrives once the pipeline takes no
+// more, whose security log is closing: nothing records it.
+func Unavailable(w http.ResponseWriter) {
+	writeError(w, http.StatusServiceUnavailable, compile.CodeUnavailable.String(), audit.NewRequestID())
+}
 
 // writeError answers a data-plane refusal; its JSON body is never sniffed
 // as another type. The body is appended directly, without a map or an
@@ -13,6 +31,7 @@ import (
 // so neither needs escaping beyond a quote.
 func writeError(w http.ResponseWriter, status int, code, requestID string) {
 	header := w.Header()
+	refer(header, requestID)
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Content-Type", "application/json")
 	header.Set("Cache-Control", "no-store")
@@ -29,12 +48,15 @@ func writeError(w http.ResponseWriter, status int, code, requestID string) {
 	}
 }
 
-// statusRecorder notes the final status the forwarder wrote, while passing
-// everything through unchanged.
+// statusRecorder notes the final status the forwarder wrote. It removes the
+// upstream headers the API's response rule names, before the gateway adds
+// its own, and keeps the gateway's reference on the response.
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
-	wrote  bool
+	response  *compile.ResponseRule // nil: the API has none
+	requestID string
+	status    int
+	wrote     bool
 }
 
 func (s *statusRecorder) WriteHeader(status int) {
@@ -42,12 +64,16 @@ func (s *statusRecorder) WriteHeader(status int) {
 	if !s.wrote && status >= http.StatusOK {
 		s.status, s.wrote = status, true
 	}
+	if s.response != nil {
+		s.response.Strip(s.Header())
+	}
+	refer(s.Header(), s.requestID)
 	s.ResponseWriter.WriteHeader(status)
 }
 
 func (s *statusRecorder) Write(data []byte) (int, error) {
 	if !s.wrote {
-		s.status, s.wrote = http.StatusOK, true
+		s.WriteHeader(http.StatusOK)
 	}
 	return s.ResponseWriter.Write(data)
 }

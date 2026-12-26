@@ -28,8 +28,9 @@ type turnKey struct{}
 // http.Server.ConnContext. Bodies are read before an in-flight place is
 // taken, so without it the up to 100 HTTP/2 streams of one connection could
 // each hold a body of up to data.max_body_bytes at once; with it a
-// connection holds at most one, as over HTTP/1.1, and a slow upload delays
-// only its own connection's other uploads.
+// connection reads at most one, as over HTTP/1.1, and a slow upload delays
+// only its own connection's other uploads. A body already read belongs to a
+// request in flight, which data.max_in_flight bounds.
 // A context that already holds a turn keeps it, so settings applied twice to
 // one server still give each connection one turn.
 func ConnContext(ctx context.Context, _ net.Conn) context.Context {

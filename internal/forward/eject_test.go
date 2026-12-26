@@ -16,6 +16,9 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
+// named is an endpoint at address.
+func named(address string) endpoint { return endpoint{address: address} }
+
 func TestEjectionAfterConnectFailures(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -69,33 +72,33 @@ func TestEjectionAfterConnectFailures(t *testing.T) {
 func TestEjectionDoublesAndProbesOnce(t *testing.T) {
 	e := newEjector(1)
 	now := time.Unix(0, 0)
-	e.result("a", false, 0, now)
-	if ok, _ := e.admit("a", now.Add(999*time.Millisecond)); ok {
+	e.result(named("a"), false, 0, now)
+	if ok, _ := e.admit(named("a"), now.Add(999*time.Millisecond)); ok {
 		t.Fatal("admitted during the first ejection")
 	}
 	probeAt := now.Add(time.Second)
-	ok, token := e.admit("a", probeAt)
+	ok, token := e.admit(named("a"), probeAt)
 	if !ok || token == 0 {
 		t.Fatal("after the ejection time, want one probe with a token")
 	}
-	if again, _ := e.admit("a", probeAt); again {
+	if again, _ := e.admit(named("a"), probeAt); again {
 		t.Fatal("after the ejection time, want exactly one probe")
 	}
-	e.result("a", false, token, probeAt)
-	if ok, _ := e.admit("a", probeAt.Add(1999*time.Millisecond)); ok {
+	e.result(named("a"), false, token, probeAt)
+	if ok, _ := e.admit(named("a"), probeAt.Add(1999*time.Millisecond)); ok {
 		t.Fatal("a failed probe must eject for twice as long")
 	}
-	ok, token = e.admit("a", probeAt.Add(2*time.Second))
+	ok, token = e.admit(named("a"), probeAt.Add(2*time.Second))
 	if !ok || token == 0 {
 		t.Fatal("a failed probe must allow a probe after twice as long")
 	}
-	e.settle("a", token, true, probeAt) // the probe's client went away
-	ok, token = e.admit("a", probeAt.Add(2*time.Second))
+	e.settle(named("a"), token, true, probeAt) // the probe's client went away
+	ok, token = e.admit(named("a"), probeAt.Add(2*time.Second))
 	if !ok {
 		t.Fatal("a probe whose client left must pass its turn on")
 	}
-	e.result("a", true, token, probeAt.Add(2*time.Second))
-	if ok, _ := e.admit("a", probeAt.Add(2*time.Second)); !ok || len(e.states) != 0 {
+	e.result(named("a"), true, token, probeAt.Add(2*time.Second))
+	if ok, _ := e.admit(named("a"), probeAt.Add(2*time.Second)); !ok || len(e.states) != 0 {
 		t.Fatal("a connection must reset the endpoint")
 	}
 }
@@ -104,11 +107,11 @@ func TestEjectionDoublesAndProbesOnce(t *testing.T) {
 func TestSettleEjectsFromGivenInstant(t *testing.T) {
 	e := newEjector(1)
 	now := time.Unix(0, 0)
-	e.settle("a", 0, false, now)
-	if ok, _ := e.admit("a", now.Add(999*time.Millisecond)); ok {
+	e.settle(named("a"), 0, false, now)
+	if ok, _ := e.admit(named("a"), now.Add(999*time.Millisecond)); ok {
 		t.Fatal("admitted during the ejection")
 	}
-	if ok, token := e.admit("a", now.Add(time.Second)); !ok || token == 0 {
+	if ok, token := e.admit(named("a"), now.Add(time.Second)); !ok || token == 0 {
 		t.Fatal("after the ejection time, want one probe")
 	}
 }
@@ -117,23 +120,23 @@ func TestStaleRequestDoesNotDisruptActiveProbe(t *testing.T) {
 	e := newEjector(1)
 	now := time.Unix(0, 0)
 	// Stale request admitted before ejection; then endpoint ejects and a probe starts.
-	ok, stale := e.admit("a", now)
+	ok, stale := e.admit(named("a"), now)
 	if !ok || stale != 0 {
 		t.Fatal("initial request not admitted as non-probe")
 	}
-	e.result("a", false, 0, now)
+	e.result(named("a"), false, 0, now)
 	probeAt := now.Add(time.Second)
-	ok, active := e.admit("a", probeAt)
+	ok, active := e.admit(named("a"), probeAt)
 	if !ok || active == 0 {
 		t.Fatal("probe not admitted")
 	}
 	// Stale request's client cancels or fails while probe is still in flight.
-	e.settle("a", stale, true, probeAt)
-	if again, _ := e.admit("a", probeAt); again {
+	e.settle(named("a"), stale, true, probeAt)
+	if again, _ := e.admit(named("a"), probeAt); again {
 		t.Fatal("stale cancel released another request's active probe")
 	}
-	e.result("a", false, stale, probeAt)
-	if e.states["a"].probe != active {
+	e.result(named("a"), false, stale, probeAt)
+	if e.states[named("a")].probe != active {
 		t.Fatal("stale failure disturbed active probe")
 	}
 }
@@ -142,22 +145,22 @@ func TestStaleConnectionCannotCompleteAnotherProbe(t *testing.T) {
 	t.Parallel()
 	e := newEjector(1)
 	now := time.Unix(0, 0)
-	allowed, stale := e.admit("a", now)
+	allowed, stale := e.admit(named("a"), now)
 	if !allowed {
 		t.Fatal("initial connection attempt was refused")
 	}
-	e.result("a", false, stale, now)
+	e.result(named("a"), false, stale, now)
 	probeAt := now.Add(ejectFirst)
-	allowed, active := e.admit("a", probeAt)
+	allowed, active := e.admit(named("a"), probeAt)
 	if !allowed || active == 0 {
 		t.Fatal("recovery probe was not admitted")
 	}
-	e.result("a", true, stale, probeAt)
-	if allowed, _ := e.admit("a", probeAt); allowed {
+	e.result(named("a"), true, stale, probeAt)
+	if allowed, _ := e.admit(named("a"), probeAt); allowed {
 		t.Fatal("a stale successful connection cleared the active recovery probe")
 	}
-	e.result("a", true, active, probeAt)
-	if allowed, _ := e.admit("a", probeAt); !allowed {
+	e.result(named("a"), true, active, probeAt)
+	if allowed, _ := e.admit(named("a"), probeAt); !allowed {
 		t.Fatal("the owning successful probe did not restore normal admission")
 	}
 }
@@ -166,25 +169,25 @@ func TestCompletedProbeCannotChangeLaterEjection(t *testing.T) {
 	t.Parallel()
 	e := newEjector(1)
 	now := time.Unix(0, 0)
-	e.result("a", false, 0, now)
+	e.result(named("a"), false, 0, now)
 	firstAt := now.Add(ejectFirst)
-	allowed, first := e.admit("a", firstAt)
+	allowed, first := e.admit(named("a"), firstAt)
 	if !allowed || first == 0 {
 		t.Fatal("first probe was not admitted")
 	}
-	e.result("a", false, first, firstAt)
-	e.result("a", true, first, firstAt)
-	if allowed, _ := e.admit("a", firstAt); allowed {
+	e.result(named("a"), false, first, firstAt)
+	e.result(named("a"), true, first, firstAt)
+	if allowed, _ := e.admit(named("a"), firstAt); allowed {
 		t.Fatal("completed probe cleared the next ejection")
 	}
 	secondAt := firstAt.Add(2 * ejectFirst)
-	allowed, second := e.admit("a", secondAt)
+	allowed, second := e.admit(named("a"), secondAt)
 	if !allowed || second == 0 || second == first {
 		t.Fatal("second probe has no distinct ownership")
 	}
-	e.result("a", true, second, secondAt)
-	e.result("a", false, first, secondAt)
-	if allowed, token := e.admit("a", secondAt); !allowed || token != 0 {
+	e.result(named("a"), true, second, secondAt)
+	e.result(named("a"), false, first, secondAt)
+	if allowed, token := e.admit(named("a"), secondAt); !allowed || token != 0 {
 		t.Fatal("an old failed probe recreated ejection after successful recovery")
 	}
 }
@@ -196,7 +199,7 @@ func TestEjectionPhases(t *testing.T) {
 	e := newEjector(2)
 	now := time.Unix(0, 0)
 	phaseOf := func() string {
-		s := e.states["a"]
+		s := e.states[named("a")]
 		if s == nil {
 			return "none"
 		}
@@ -208,27 +211,27 @@ func TestEjectionPhases(t *testing.T) {
 			t.Fatalf("%s: phase %s, want %s", name, got, want)
 		}
 	}
-	e.result("a", false, 0, now)
+	e.result(named("a"), false, 0, now)
 	step("a failure below the threshold", "counting")
-	e.result("a", false, 0, now)
+	e.result(named("a"), false, 0, now)
 	step("the threshold's failure", "ejected")
-	e.result("a", true, 0, now)
+	e.result(named("a"), true, 0, now)
 	step("a non-probe success while ejected", "ejected")
-	_, token := e.admit("a", now.Add(ejectFirst))
+	_, token := e.admit(named("a"), now.Add(ejectFirst))
 	step("the first request after the ejection time", "probing")
-	e.result("a", false, 0, now.Add(ejectFirst))
-	e.result("a", true, token+1, now.Add(ejectFirst))
+	e.result(named("a"), false, 0, now.Add(ejectFirst))
+	e.result(named("a"), true, token+1, now.Add(ejectFirst))
 	step("a non-probe failure and another token's success while probing", "probing")
-	e.release("a", token+1)
-	e.release("b", token)
+	e.release(named("a"), token+1)
+	e.release(named("b"), token)
 	step("another probe's client left", "probing")
-	e.release("a", token)
+	e.release(named("a"), token)
 	step("the probe's client left", "ejected")
-	_, token = e.admit("a", now.Add(ejectFirst))
-	e.result("a", false, token, now.Add(ejectFirst))
+	_, token = e.admit(named("a"), now.Add(ejectFirst))
+	e.result(named("a"), false, token, now.Add(ejectFirst))
 	step("a failed probe", "ejected")
-	_, token = e.admit("a", now.Add(3*ejectFirst))
-	e.result("a", true, token, now.Add(3*ejectFirst))
+	_, token = e.admit(named("a"), now.Add(3*ejectFirst))
+	e.result(named("a"), true, token, now.Add(3*ejectFirst))
 	step("a successful probe", "none")
 }
 
@@ -237,12 +240,12 @@ func TestEjectionOneProbeUnderConcurrency(t *testing.T) {
 	t.Parallel()
 	e := newEjector(1)
 	now := time.Unix(0, 0)
-	e.result("a", false, 0, now)
+	e.result(named("a"), false, 0, now)
 	var admitted atomic.Int32
 	var wg sync.WaitGroup
 	for range 64 {
 		wg.Go(func() {
-			if ok, token := e.admit("a", now.Add(ejectFirst)); ok && token != 0 {
+			if ok, token := e.admit(named("a"), now.Add(ejectFirst)); ok && token != 0 {
 				admitted.Add(1)
 			}
 		})

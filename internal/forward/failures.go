@@ -62,7 +62,7 @@ func ExchangeFailure(err error, delivery Delivery) error {
 }
 
 func (p *upstreamProxy) connectFailure(ctx context.Context, b *binding, err error) error {
-	p.ejector.settle(b.destination.Endpoint().Address(), b.probe, clientLeft(ctx, err), p.clock.Now())
+	p.ejector.settle(endpointOf(b.destination.Endpoint()), b.probe, clientLeft(ctx, err), p.clock.Now())
 	return ExchangeFailure(err, DeliveryNone)
 }
 
