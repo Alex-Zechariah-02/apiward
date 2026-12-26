@@ -40,7 +40,7 @@ func (c *Controller) startAdmin(handler http.Handler) error {
 	}
 	c.admin = admin
 	c.adminWG.Go(func() {
-		if err := admin.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := connections.Serve(admin, listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			c.logger.Error("admin listener stopped", "error", err)
 		}
 	})

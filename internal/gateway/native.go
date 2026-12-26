@@ -174,7 +174,7 @@ func serveDeployment(d *deployment, logger *slog.Logger) (*nativeGateway, error)
 	// A second stop, from a signal or the run loop, returns the first's result.
 	g.stop = sync.OnceValue(g.shutdown)
 	go func() {
-		err := g.data.Serve(listener)
+		err := connections.Serve(g.data, listener)
 		// Readiness drops with the data plane, before the run loop acts on it.
 		g.draining.Store(true)
 		g.served <- err

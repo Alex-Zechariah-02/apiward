@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"sync/atomic"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/connections"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 )
 
@@ -56,7 +57,7 @@ func redirectServer(origin string, observed *monitor.Observations, data ServerSe
 // redirect). Its failure stops only that listener and is logged: the data
 // plane keeps serving, and a stopped health listener fails its probes.
 func serveAuxiliary(name string, server *http.Server, l net.Listener, failures *atomic.Int64, logger *slog.Logger) {
-	if err := server.Serve(l); !errors.Is(err, http.ErrServerClosed) {
+	if err := connections.Serve(server, l); !errors.Is(err, http.ErrServerClosed) {
 		failures.Add(1)
 		logger.Error("listener stopped; the data plane keeps serving", "listener", name, "error", err)
 	}
