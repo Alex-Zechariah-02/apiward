@@ -12,9 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 )
 
-const vacuumPages = 256
+const (
+	vacuumPages = 256
+	maxPruned   = 50
+	idChunk     = 500
+)
 
 // incrementalVacuum returns up to vacuumPages freed pages to the file system
 // outside the transaction; errors are logged and never fail a committed change.
@@ -28,96 +33,52 @@ func (s *DB) incrementalVacuum(ctx context.Context) {
 	}
 }
 
-// The conditions below test membership of a set that is read once, because the
-// history has thousands of rows and no index on the columns that name others.
-
-const unauditedChange = `(SELECT id FROM transition WHERE audited_at IS NULL)`
-
-// finishedActivation and finishedOverride hold for a row before revision ?1
-// that has ended and that neither audit recovery nor a new ID needs: the
-// override table numbers new rows from the highest ID present.
 const (
-	finishedActivation = ` disposition IS NOT NULL AND revision < ?1
+	unauditedChange = `(SELECT id FROM transition WHERE audited_at IS NULL)`
+
+	finishedActivationFull = ` disposition IS NOT NULL AND revision < ?1
 		AND revision NOT IN (SELECT result_revision FROM transition WHERE audited_at IS NULL AND result_revision IS NOT NULL)
 		AND resolution NOT IN ` + unauditedChange
-	finishedOverride = ` status <> 'active' AND base < ?1 AND id < (SELECT max(id) FROM override)
+	finishedActivationAudited = ` disposition IS NOT NULL AND revision < ?1`
+
+	finishedOverrideFull = ` status <> 'active' AND base < ?1 AND id < (SELECT max(id) FROM override)
 		AND creation NOT IN ` + unauditedChange + ` AND resolution NOT IN ` + unauditedChange
+	finishedOverrideAudited = ` status <> 'active' AND base < ?1 AND id < (SELECT max(id) FROM override)`
+
+	keptTransitions = `WITH kept_tx (id) AS MATERIALIZED (
+		SELECT resolution FROM activation WHERE resolution IS NOT NULL
+		UNION SELECT creation FROM override
+		UNION SELECT resolution FROM override WHERE resolution IS NOT NULL)`
+
+	spareRevision = ` r.id NOT IN (
+		SELECT confirmed FROM base WHERE confirmed IS NOT NULL UNION SELECT provisional FROM base WHERE provisional IS NOT NULL
+		UNION SELECT revision FROM activation UNION SELECT rollback_target FROM activation
+		UNION SELECT base FROM override UNION SELECT result_revision FROM transition WHERE result_revision IS NOT NULL)`
+
+	spareCandidates = `DELETE FROM candidate WHERE parent < ?1 AND id < (SELECT max(id) FROM candidate)
+		AND id NOT IN (SELECT candidate FROM activation)
+		AND id NOT IN (SELECT result_candidate FROM transition WHERE result_candidate IS NOT NULL)`
 )
 
-// spareRevision holds for a revision r that no remaining row needs: not a
-// base, not named by an activation or an override, not the result of a kept
-// transition. Parent links are cleared before the delete, so they do not count.
-const spareRevision = `
-	r.id NOT IN (SELECT confirmed FROM base WHERE confirmed IS NOT NULL UNION SELECT provisional FROM base WHERE provisional IS NOT NULL
-		UNION SELECT revision FROM activation UNION SELECT rollback_target FROM activation
-		UNION SELECT base FROM override
-		UNION SELECT result_revision FROM transition WHERE result_revision IS NOT NULL)`
-
-// removableTransition requires an audit receipt and no reference from a kept
-// activation or override.
-const removableTransition = `audited_at IS NOT NULL
-	AND id NOT IN (SELECT resolution FROM activation WHERE resolution IS NOT NULL)
-	AND id NOT IN (SELECT creation FROM override)
-	AND id NOT IN (SELECT resolution FROM override WHERE resolution IS NOT NULL)`
-
-// spareTransition selects removable transitions before the oldest kept
-// revision (?1). Those without a revision go by its creation time (?2), the
-// oldest ?3 in commit order.
-const spareTransition = `
-	(result_revision < ?1 OR rowid IN (SELECT rowid FROM transition
-		WHERE result_revision IS NULL AND committed_at < ?2 AND ` + removableTransition + ` ORDER BY rowid LIMIT ?3))
-	AND ` + removableTransition
-
-type pruneStep struct {
-	query  string
-	byTime bool
-}
-
-// pruning runs oldest reference first, so no delete meets a row that still
-// points at what it removes. The newest override and candidate always stay:
-// their tables number new rows from the highest ID present, and an ID is
-// never given out twice. byTime marks the steps that also take ?2 and ?3.
-func pruning() []pruneStep {
-	return []pruneStep{
-		{`DELETE FROM activation WHERE` + finishedActivation, false},
-		{`DELETE FROM override WHERE` + finishedOverride, false},
-		{`DELETE FROM control_result WHERE transition IN (SELECT id FROM transition WHERE` + spareTransition + `)`, true},
-		{`DELETE FROM transition WHERE` + spareTransition, true},
-		{`DELETE FROM candidate WHERE parent < ?1 AND id < (SELECT max(id) FROM candidate)
-		AND NOT EXISTS (SELECT 1 FROM activation AS a WHERE a.candidate = candidate.id)
-		AND NOT EXISTS (SELECT 1 FROM transition AS t WHERE t.result_candidate = candidate.id)`, false},
-		{`UPDATE candidate SET parent = NULL WHERE parent IN (SELECT r.id FROM revision AS r WHERE r.id < ?1 AND` + spareRevision + `)`, false},
-		{`UPDATE revision SET parent = NULL WHERE parent IN (SELECT r.id FROM revision AS r WHERE r.id < ?1 AND` + spareRevision + `)`, false},
-		{`DELETE FROM revision AS r WHERE r.id < ?1 AND` + spareRevision, false},
+func firstLater(hasUnaudited bool) string {
+	act, ov := finishedActivationAudited, finishedOverrideAudited
+	if hasUnaudited {
+		act, ov = finishedActivationFull, finishedOverrideFull
 	}
+	return `WITH ended_activation (revision) AS MATERIALIZED (SELECT revision FROM activation WHERE` + act + `),
+		ended_override (id) AS MATERIALIZED (SELECT id FROM override WHERE` + ov + `),
+		open_activation AS MATERIALIZED (SELECT * FROM activation WHERE revision NOT IN ended_activation),
+		open_override AS MATERIALIZED (SELECT * FROM override WHERE id NOT IN ended_override),
+		spent (id, revision) AS MATERIALIZED (SELECT id, result_revision FROM transition WHERE result_revision < ?1 AND audited_at IS NOT NULL
+			AND id NOT IN (SELECT resolution FROM open_activation WHERE resolution IS NOT NULL UNION SELECT creation FROM open_override
+				UNION SELECT resolution FROM open_override WHERE resolution IS NOT NULL))
+		SELECT revision FROM ended_activation UNION SELECT base FROM override WHERE id IN ended_override UNION SELECT revision FROM spent
+		UNION SELECT id FROM revision WHERE id < ?1 AND id NOT IN (
+			SELECT confirmed FROM base WHERE confirmed IS NOT NULL UNION SELECT provisional FROM base WHERE provisional IS NOT NULL
+			UNION SELECT revision FROM open_activation UNION SELECT rollback_target FROM open_activation UNION SELECT base FROM open_override
+			UNION SELECT result_revision FROM transition WHERE result_revision IS NOT NULL AND id NOT IN (SELECT id FROM spent))
+		ORDER BY 1 LIMIT 1 OFFSET ?2`
 }
-
-// firstLater selects, of the revisions before ?1 that pruning up to ?1 deletes
-// or takes a row from, the one after the oldest ?2. The rows that stay hold
-// what they name, as they do when the steps of pruning run.
-const firstLater = `
-	WITH ended_activation (revision) AS MATERIALIZED (SELECT revision FROM activation WHERE` + finishedActivation + `),
-	ended_override (id) AS MATERIALIZED (SELECT id FROM override WHERE` + finishedOverride + `),
-	open_activation AS MATERIALIZED (SELECT * FROM activation WHERE revision NOT IN ended_activation),
-	open_override AS MATERIALIZED (SELECT * FROM override WHERE id NOT IN ended_override),
-	spent (id, revision) AS MATERIALIZED (SELECT id, result_revision FROM transition WHERE result_revision < ?1 AND audited_at IS NOT NULL
-		AND id NOT IN (SELECT resolution FROM open_activation WHERE resolution IS NOT NULL UNION SELECT creation FROM open_override
-			UNION SELECT resolution FROM open_override WHERE resolution IS NOT NULL))
-	SELECT revision FROM ended_activation
-	UNION SELECT base FROM override WHERE id IN ended_override
-	UNION SELECT revision FROM spent
-	UNION SELECT id FROM revision WHERE id < ?1 AND id NOT IN (
-		SELECT confirmed FROM base WHERE confirmed IS NOT NULL UNION SELECT provisional FROM base WHERE provisional IS NOT NULL
-		UNION SELECT revision FROM open_activation UNION SELECT rollback_target FROM open_activation
-		UNION SELECT base FROM open_override
-		UNION SELECT result_revision FROM transition WHERE result_revision IS NOT NULL AND id NOT IN (SELECT id FROM spent))
-	ORDER BY 1 LIMIT 1 OFFSET ?2`
-
-// maxPruned bounds the revisions, and the transitions without one, that one change
-// deletes, oldest first. Each delete reads the tables that may name the row, so
-// the surplus after a much lower limit would outlast the time of a change. The
-// changes after it delete the rest.
-const maxPruned = 50
 
 // prune keeps the newest keep revisions and deletes what only older ones
 // need, for at most maxPruned revisions; keep 0 deletes nothing. It reports
@@ -136,48 +97,83 @@ func prune(ctx context.Context, tx *sql.Tx, keep int) (bool, error) {
 		return false, nil
 	}
 	var oldest, created int64
-	err := tx.QueryRowContext(ctx, `SELECT id FROM revision ORDER BY id LIMIT 1 OFFSET ?`, held-keep).Scan(&oldest)
-	if err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM revision ORDER BY id LIMIT 1 OFFSET ?`, held-keep).Scan(&oldest); err != nil {
 		return false, fmt.Errorf("pruning history: %w", err)
 	}
-	// Without a row the whole surplus fits in this change, and oldest stays.
-	err = tx.QueryRowContext(ctx, firstLater, oldest, maxPruned).Scan(&oldest)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	var hasUnaudited bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM transition WHERE audited_at IS NULL)`).Scan(&hasUnaudited); err != nil {
 		return false, fmt.Errorf("pruning history: %w", err)
+	}
+	// Every value in firstLater is a distinct revision ID < oldest, so OFFSET maxPruned is empty when held-keep <= maxPruned.
+	if held-keep > maxPruned {
+		if err := tx.QueryRowContext(ctx, firstLater(hasUnaudited), oldest, maxPruned).Scan(&oldest); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return false, fmt.Errorf("pruning history: %w", err)
+		}
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT created_at FROM revision WHERE id = ?`, oldest).Scan(&created); err != nil {
 		return false, fmt.Errorf("pruning history: %w", err)
 	}
 	deleted := false
-	for _, step := range pruning() {
-		args := []any{oldest}
-		if step.byTime {
-			args = append(args, created, maxPruned)
+	if held > keep {
+		actWhere, ovWhere := finishedActivationAudited, finishedOverrideAudited
+		if hasUnaudited {
+			actWhere, ovWhere = finishedActivationFull, finishedOverrideFull
 		}
-		res, err := tx.ExecContext(ctx, step.query, args...)
-		if err != nil {
-			return false, fmt.Errorf("pruning history: %w", err)
+		for _, q := range []string{`DELETE FROM activation WHERE` + actWhere, `DELETE FROM override WHERE` + ovWhere} {
+			d, err := execAffected(ctx, tx, q, oldest)
+			if err != nil {
+				return false, fmt.Errorf("pruning history: %w", err)
+			}
+			deleted = deleted || d
 		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return false, fmt.Errorf("pruning history: %w", err)
-		}
-		deleted = deleted || n > 0
 	}
-	return deleted, nil
+	txIDs, err := spareTransitions(ctx, tx, oldest, created, held > keep)
+	if err != nil {
+		return false, fmt.Errorf("pruning history: %w", err)
+	}
+	d, err := execBatch(ctx, tx, []string{`DELETE FROM control_result WHERE transition IN (`, `DELETE FROM transition WHERE id IN (`}, txIDs)
+	if err != nil {
+		return false, fmt.Errorf("pruning history: %w", err)
+	}
+	deleted = deleted || d
+	if held <= keep {
+		return deleted, nil
+	}
+	d, err = execAffected(ctx, tx, spareCandidates, oldest)
+	if err != nil {
+		return false, fmt.Errorf("pruning history: %w", err)
+	}
+	deleted = deleted || d
+	revIDs, err := queryColumn[int64](ctx, tx, `SELECT r.id FROM revision AS r WHERE r.id < ?1 AND`+spareRevision, oldest)
+	if err != nil {
+		return false, fmt.Errorf("pruning history: %w", err)
+	}
+	d, err = execBatch(ctx, tx, []string{
+		`UPDATE candidate SET parent = NULL WHERE parent IN (`,
+		`UPDATE revision SET parent = NULL WHERE parent IN (`,
+		`DELETE FROM revision WHERE id IN (`,
+	}, revIDs)
+	if err != nil {
+		return false, fmt.Errorf("pruning history: %w", err)
+	}
+	return deleted || d, nil
 }
 
-// spareControl selects the oldest removable control transitions before ?1, at
-// most ?2, in the commit order of the history, even after a clock reset.
-const spareControl = `SELECT id FROM transition WHERE
-	result_revision IS NULL AND result_candidate IS NULL AND rowid < ?1
-	AND ` + removableTransition + ` ORDER BY rowid LIMIT ?2`
+func spareTransitions(ctx context.Context, tx *sql.Tx, oldest, created int64, hasOld bool) ([]string, error) {
+	if hasOld {
+		return queryColumn[string](ctx, tx, keptTransitions+`
+			SELECT id FROM transition WHERE audited_at IS NOT NULL AND id NOT IN kept_tx AND result_revision < ?1
+			UNION ALL SELECT id FROM (SELECT id FROM transition
+				WHERE result_revision IS NULL AND committed_at < ?2 AND audited_at IS NOT NULL AND id NOT IN kept_tx
+				ORDER BY rowid LIMIT ?3)`, oldest, created, maxPruned)
+	}
+	return queryColumn[string](ctx, tx, keptTransitions+`
+		SELECT id FROM transition WHERE result_revision IS NULL AND committed_at < ?1 AND audited_at IS NOT NULL AND id NOT IN kept_tx
+		ORDER BY rowid LIMIT ?2`, created, maxPruned)
+}
 
-// PruneControls keeps the newest keep control transitions with their
-// recorded answers and deletes older ones, at most maxPruned; keep 0 deletes
-// nothing. A gateway
-// changed only by control changes (blocks, keys, administrators) commits no
-// revision, so revision pruning alone would never bound them.
+// PruneControls keeps the newest keep control transitions with their recorded
+// answers and deletes older ones, at most maxPruned; keep 0 deletes nothing.
 func (s *DB) PruneControls(ctx context.Context, keep int) (err error) {
 	if keep <= 0 {
 		return nil
@@ -188,28 +184,21 @@ func (s *DB) PruneControls(ctx context.Context, keep int) (err error) {
 	}
 	defer rollback(tx, &err)
 	var bound int64
-	err = tx.QueryRowContext(ctx, `SELECT rowid FROM transition WHERE result_revision IS NULL AND result_candidate IS NULL
-		ORDER BY rowid DESC LIMIT 1 OFFSET ?`, keep-1).Scan(&bound)
+	err = tx.QueryRowContext(ctx, `SELECT rowid FROM transition WHERE result_revision IS NULL AND result_candidate IS NULL ORDER BY rowid DESC LIMIT 1 OFFSET ?`, keep-1).Scan(&bound)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("pruning control history: %w", err)
 	}
-	deleted := false
-	for _, query := range []string{
-		`DELETE FROM control_result WHERE transition IN (` + spareControl + `)`,
-		`DELETE FROM transition WHERE id IN (` + spareControl + `)`,
-	} {
-		res, err := tx.ExecContext(ctx, query, bound, maxPruned)
-		if err != nil {
-			return fmt.Errorf("pruning control history: %w", err)
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return fmt.Errorf("pruning control history: %w", err)
-		}
-		deleted = deleted || n > 0
+	ids, err := queryColumn[string](ctx, tx, keptTransitions+`
+		SELECT id FROM transition WHERE result_revision IS NULL AND result_candidate IS NULL AND rowid < ?1 AND audited_at IS NOT NULL AND id NOT IN kept_tx ORDER BY rowid LIMIT ?2`, bound, maxPruned)
+	if err != nil {
+		return fmt.Errorf("pruning control history: %w", err)
+	}
+	deleted, err := execBatch(ctx, tx, []string{`DELETE FROM control_result WHERE transition IN (`, `DELETE FROM transition WHERE id IN (`}, ids)
+	if err != nil {
+		return fmt.Errorf("pruning control history: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -221,45 +210,88 @@ func (s *DB) PruneControls(ctx context.Context, keep int) (err error) {
 }
 
 // MaxUnused is how many unused candidates (staged or withdrawn, never
-// activated) the database keeps: at the 64 KiB policy ceiling about
-// 6.4 MiB. Staging past it deletes the oldest, so repeated staging cannot
-// fill the disk the audit log shares.
+// activated) the database keeps.
 const MaxUnused = 100
 
 // unusedCandidate holds for a candidate c no activation names whose staging
 // and withdrawal records are durably audited.
 const unusedCandidate = `c.status IN ('validated', 'withdrawn')
-	AND NOT EXISTS (SELECT 1 FROM activation AS a WHERE a.candidate = c.id)
-	AND NOT EXISTS (SELECT 1 FROM transition AS t WHERE t.result_candidate = c.id AND t.audited_at IS NULL)`
-
-// trimming deletes the oldest unused candidates past ?1 to keep, with the
-// transitions that produced them, child rows first.
-func trimming() []string {
-	return []string{
-		`DELETE FROM control_result WHERE transition IN (SELECT id FROM transition WHERE result_candidate IN
-		(SELECT c.id FROM candidate AS c WHERE ` + unusedCandidate + ` ORDER BY c.id LIMIT ?1))`,
-		`DELETE FROM transition WHERE result_candidate IN
-		(SELECT c.id FROM candidate AS c WHERE ` + unusedCandidate + ` ORDER BY c.id LIMIT ?1)`,
-		`DELETE FROM candidate WHERE id IN
-		(SELECT c.id FROM candidate AS c WHERE ` + unusedCandidate + ` ORDER BY c.id LIMIT ?1)`,
-	}
-}
+	AND c.id NOT IN (SELECT candidate FROM activation)
+	AND c.id NOT IN (SELECT result_candidate FROM transition WHERE result_candidate IS NOT NULL AND audited_at IS NULL)`
 
 // trimCandidates makes room for one more candidate: when MaxUnused unused
 // candidates exist, it deletes the oldest so MaxUnused-1 remain.
 func trimCandidates(ctx context.Context, tx *sql.Tx) error {
-	var unused int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM candidate AS c WHERE `+unusedCandidate).Scan(&unused); err != nil {
+	unused, err := queryColumn[int64](ctx, tx, `SELECT c.id FROM candidate AS c WHERE `+unusedCandidate+` ORDER BY c.id`)
+	if err != nil {
 		return fmt.Errorf("trimming candidates: %w", err)
 	}
-	excess := unused - (MaxUnused - 1)
+	excess := len(unused) - (MaxUnused - 1)
 	if excess <= 0 {
 		return nil
 	}
-	for _, query := range trimming() {
-		if _, err := tx.ExecContext(ctx, query, excess); err != nil {
+	for _, stmt := range []struct{ prefix, suffix string }{
+		{`DELETE FROM control_result WHERE transition IN (SELECT id FROM transition WHERE result_candidate IN (`, `))`},
+		{`DELETE FROM transition WHERE result_candidate IN (`, `)`},
+		{`DELETE FROM candidate WHERE id IN (`, `)`},
+	} {
+		if _, err := execChunks(ctx, tx, stmt.prefix, stmt.suffix, unused[:excess]); err != nil {
 			return fmt.Errorf("trimming candidates: %w", err)
 		}
 	}
 	return nil
+}
+
+func execAffected(ctx context.Context, tx *sql.Tx, query string, args ...any) (bool, error) {
+	res, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+func queryColumn[T any](ctx context.Context, tx *sql.Tx, query string, args ...any) (out []T, err error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var v T
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func execBatch[T any](ctx context.Context, tx *sql.Tx, prefixes []string, ids []T) (bool, error) {
+	deleted := false
+	for _, prefix := range prefixes {
+		d, err := execChunks(ctx, tx, prefix, ")", ids)
+		if err != nil {
+			return false, err
+		}
+		deleted = deleted || d
+	}
+	return deleted, nil
+}
+
+func execChunks[T any](ctx context.Context, tx *sql.Tx, prefix, suffix string, ids []T) (bool, error) {
+	deleted := false
+	for start := 0; start < len(ids); start += idChunk {
+		chunk := ids[start:min(start+idChunk, len(ids))]
+		args := make([]any, len(chunk))
+		for i, v := range chunk {
+			args[i] = v
+		}
+		d, err := execAffected(ctx, tx, prefix+strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")+suffix, args...)
+		if err != nil {
+			return false, err
+		}
+		deleted = deleted || d
+	}
+	return deleted, nil
 }
