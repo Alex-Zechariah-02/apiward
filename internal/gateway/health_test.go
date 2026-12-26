@@ -5,6 +5,8 @@
 package gateway
 
 import (
+	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -136,6 +138,10 @@ func status(t *testing.T, address, path string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply.Body.Close()
+	// Read to its end, the body gives its connection back; else the next probe can dial a spare one, which a stop waits 5 s for.
+	_, err = io.Copy(io.Discard, reply.Body)
+	if err := errors.Join(err, reply.Body.Close()); err != nil {
+		t.Fatal(err)
+	}
 	return reply.StatusCode
 }
