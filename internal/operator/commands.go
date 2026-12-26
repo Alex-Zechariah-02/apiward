@@ -115,38 +115,6 @@ func (o *operatorContext) close() {
 	}
 }
 
-// record durably writes an operator event. No operator change proceeds
-// without its record.
-func (o *operatorContext) record(e audit.Event) error {
-	e.Actor = o.actor
-	ctx, cancel := context.WithTimeout(context.Background(), o.config.AuditTimeout)
-	defer cancel()
-	if err := o.audit.Commit(ctx, e); err != nil {
-		return fmt.Errorf("recording %s: %w", e.Kind, err)
-	}
-	return nil
-}
-
-func (o *operatorContext) recordFailed(transitionID, target string, cause error) error {
-	return errors.Join(cause, o.record(audit.Event{
-		Kind:       audit.TransitionFailed,
-		Transition: transitionID,
-		Target:     target,
-		Reason:     "STORE_ERROR",
-	}))
-}
-
-// markAudited saves the receipt after commit so a late cancel does not fail committed work.
-func (o *operatorContext) markAudited(st *store.DB, id string, at time.Time) error {
-	timeout := o.config.AuditTimeout
-	if timeout <= 0 {
-		timeout = audit.AuditDrainWait
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(o.ctx), timeout)
-	defer cancel()
-	return st.MarkAudited(ctx, id, at)
-}
-
 func randomHex(n int) string {
 	b := make([]byte, n)
 	rand.Read(b)
@@ -194,10 +162,7 @@ func runInstall(o *operatorContext, flags map[string]string) (code int, err erro
 			code, err = 1, errors.Join(err, closeErr)
 		}
 	}()
-	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
-		return 1, err
-	}
-	if err := o.markAudited(st, t.ID, time.Now()); err != nil {
+	if err := o.settle(st, t.ID, fmt.Sprintf("installed, but the enrolment secret was not written: enrol %s for a new one", name)); err != nil {
 		return 1, err
 	}
 
@@ -238,13 +203,11 @@ func runMigrate(o *operatorContext) (code int, err error) {
 	if err := st.Migrate(o.ctx, from, t, time.Now()); err != nil {
 		return 1, o.recordFailed(t.ID, t.Target, fmt.Errorf("migrating: %w", err))
 	}
-	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
+	done := fmt.Sprintf("migrated %s from schema version %d to %d", o.config.Database, from, store.DatabaseVersion)
+	if err := o.settle(st, t.ID, done); err != nil {
 		return 1, err
 	}
-	if err := o.markAudited(st, t.ID, time.Now()); err != nil {
-		return 1, err
-	}
-	fmt.Printf("migrated %s from schema version %d to %d\n", o.config.Database, from, store.DatabaseVersion)
+	fmt.Println(done)
 	return 0, nil
 }
 

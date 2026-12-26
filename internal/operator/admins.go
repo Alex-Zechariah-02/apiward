@@ -1,5 +1,5 @@
 // Administrator commands: enrol adds or resets an administrator with a
-// one-time secret, and disable stops one administrator's access at once.
+// one-time secret, and disable takes one administrator's access away.
 // Each writes its intent, the store transaction and its commitment record.
 
 package operator
@@ -57,17 +57,25 @@ func runEnrol(o *operatorContext, flags map[string]string) (code int, err error)
 	if err := st.IssueEnrolment(o.ctx, t, e, now); err != nil {
 		return 1, o.recordFailed(t.ID, t.Target, err)
 	}
-	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
-		return 1, err
-	}
-	if err := o.markAudited(st, t.ID, time.Now()); err != nil {
+	done := fmt.Sprintf("any earlier password and sessions of %s no longer sign in, and its new enrolment secret was not written: enrol it again", name)
+	if err := o.settle(st, t.ID, done); err != nil {
 		return 1, err
 	}
 	if err := deliverEnrolment(fmt.Sprintf("%s (%v)", name, permissions.Names()), e.ExpiresAt, secret); err != nil {
-		return 1, fmt.Errorf("the enrolment secret was not written (%w); enrol again for a new one", err)
+		return 1, &unprinted{done, err}
 	}
 	return 0, nil
 }
+
+// unprinted is a change in force whose result could not be printed.
+type unprinted struct {
+	done string // what is in force, and what to do next
+	err  error
+}
+
+func (e *unprinted) Error() string { return e.done + ": " + e.err.Error() }
+
+func (e *unprinted) Unwrap() error { return e.err }
 
 func runDisable(o *operatorContext, flags map[string]string) (code int, err error) {
 	name := flags["admin"]
@@ -103,12 +111,10 @@ func runDisable(o *operatorContext, flags map[string]string) (code int, err erro
 	if err != nil {
 		return 1, o.recordFailed(t.ID, name, err)
 	}
-	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID}); err != nil {
+	done := fmt.Sprintf("disabled %s: its password and sessions no longer sign in; a new enrolment restores access", name)
+	if err := o.settle(st, t.ID, done); err != nil {
 		return 1, err
 	}
-	if err := o.markAudited(st, t.ID, time.Now()); err != nil {
-		return 1, err
-	}
-	fmt.Printf("disabled %s: its password and sessions no longer sign in; a new enrolment restores access\n", name)
+	fmt.Println(done)
 	return 0, nil
 }

@@ -90,18 +90,23 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 	// Deferred: the restored lists are live from here on, also when a later
 	// step fails or the command is canceled.
 	defer func() { fmt.Print(lostBlocks(context.WithoutCancel(o.ctx), retired, live, now)) }()
+	done := fmt.Sprintf("restored %s as %s in %s mode (episode %s)", backup, live, store.ModeRecovery, episode)
+	if retired != "" {
+		done += fmt.Sprintf("\nthe replaced database is kept as %s", retired)
+	}
+	done += "\nnext: enrol an administrator, then confirm a deny-all recovery base"
 	// The renamed names must be durable before the restore is recorded done.
 	// Promotion has already replaced live; do not record transition.failed,
 	// which would contradict startup reconciliation of the promoted database.
 	if err := filecheck.SyncDir(filepath.Dir(live)); err != nil {
-		return 1, fmt.Errorf("syncing the live database directory after promotion: %w", err)
+		return 1, &unrecorded{done: done, err: fmt.Errorf("syncing the live database directory after promotion: %w", err)}
 	}
 	fault.CrashPoint("restore-after-promote")
 
 	// target names the replaced database's kept copy, so the record says
 	// where the earlier state went.
 	if err := o.record(audit.Event{Kind: audit.TransitionCommitted, Transition: t.ID, File: filepath.Base(backup), Target: filepath.Base(retired)}); err != nil {
-		return 1, err
+		return 1, &unrecorded{done: done, err: err}
 	}
 	// The restore is complete. If its audit receipt cannot be recorded here,
 	// the gateway records the outcome event again at its next startup.
@@ -114,11 +119,7 @@ func runRestore(o *operatorContext, flags map[string]string) (code int, err erro
 	if err := markAudited(ctx, live, t.ID); err != nil {
 		fmt.Fprintf(os.Stderr, "the restore's audit receipt step failed (%v); the gateway records a missing receipt at its next startup\n", err)
 	}
-	fmt.Printf("restored %s as %s in %s mode (episode %s)\n", backup, live, store.ModeRecovery, episode)
-	if retired != "" {
-		fmt.Printf("the replaced database is kept as %s\n", retired)
-	}
-	fmt.Println("next: enrol an administrator, then confirm a deny-all recovery base")
+	fmt.Println(done)
 	return 0, nil
 }
 

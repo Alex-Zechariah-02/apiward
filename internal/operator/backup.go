@@ -41,7 +41,9 @@ func manifestPath(backup string) string { return backup + ".manifest.json" }
 // database through SQLite and so includes changes still in the WAL. The
 // snapshot is verified before it gets its final name, so an interrupted or
 // failed backup never looks complete. A complete output whose audit record
-// was lost is recorded again instead of replaced.
+// was lost is recorded again instead of replaced, but only while it still
+// equals a snapshot taken now. Every gateway start changes the database, so a
+// file from before one is refused.
 func runBackup(o *operatorContext, flags map[string]string) (code int, err error) {
 	output := flags["output"]
 	if output == "" {
@@ -96,29 +98,16 @@ func runBackup(o *operatorContext, flags map[string]string) (code int, err error
 	if o.audit.Failed() {
 		return 1, errors.New("the audit log cannot record a backup now; nothing was copied")
 	}
-	if retry {
-		if existingManifest.Installation != a.Installation {
-			return 1, fmt.Errorf("%s already exists; a backup never replaces a file", output)
-		}
-		if err := samePath(output, existingInfo); err != nil {
-			return 1, err
-		}
-		if err := filecheck.SyncDir(filepath.Dir(output)); err != nil {
-			return 1, fmt.Errorf("syncing the backup's directory: %w", err)
-		}
-		if err := o.record(audit.Event{Kind: backupKind, File: filepath.Base(output), Revision: existingManifest.Revision}); err != nil {
-			return 1, err
-		}
-		fmt.Printf("backup %s written (revision %d, sha256 %s)\n", output, existingManifest.Revision, existingSum)
-		return 0, nil
+	if retry && existingManifest.Installation != a.Installation {
+		return 1, fmt.Errorf("%s already exists; %w", output, errBackupExists)
 	}
 	partial := output + partialSuffix
-	if manifestFound {
+	if manifestFound && !retry {
 		return 1, errors.New("the backup manifest already exists")
 	}
 	// A backup interrupted after it took its final name has no manifest yet:
 	// a retry removes it once it verifies as this installation's database.
-	if outputFound {
+	if outputFound && !retry {
 		if err := removeStagedDatabase(o.ctx, output, a.Installation); err != nil {
 			return 1, fmt.Errorf("%s already exists; a backup never replaces a file (%w)", output, err)
 		}
@@ -149,6 +138,31 @@ func runBackup(o *operatorContext, flags map[string]string) (code int, err error
 	// this command created.
 	if err := samePath(partial, created); err != nil {
 		return 1, err
+	}
+	if retry {
+		sum, _, _, err := fileDigest(partial)
+		if err != nil {
+			return 1, err
+		}
+		if sum != existingSum {
+			return 1, fmt.Errorf("%s already exists and holds the database as it was at %s; %w: choose another output name",
+				output, existingManifest.CreatedAt.Format(time.RFC3339), errBackupExists)
+		}
+		// Restore refuses a manifest that names another authority.
+		if existingManifest.Mode != a.Mode || existingManifest.Revision != a.Confirmed {
+			return 1, fmt.Errorf("%s already exists and its manifest does not match it; %w: choose another output name", output, errBackupExists)
+		}
+		if err := samePath(output, existingInfo); err != nil {
+			return 1, err
+		}
+		if err := filecheck.SyncDir(filepath.Dir(output)); err != nil {
+			return 1, fmt.Errorf("syncing the backup's directory: %w", err)
+		}
+		if err := o.record(audit.Event{Kind: backupKind, File: filepath.Base(output), Revision: existingManifest.Revision}); err != nil {
+			return 1, err
+		}
+		fmt.Printf("backup %s written (revision %d, sha256 %s)\n", output, existingManifest.Revision, existingSum)
+		return 0, nil
 	}
 	if err := filecheck.Place(partial, output); err != nil {
 		return 1, err

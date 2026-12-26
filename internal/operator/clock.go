@@ -45,6 +45,8 @@ func runRecoverClock(o *operatorContext) (code int, err error) {
 	if err != nil {
 		return 1, o.recordFailed(baseID, store.ResetTarget, fmt.Errorf("resetting clock high-water mark: %w", err))
 	}
+	done := fmt.Sprintf("reset clock high_water from %s to %s (ended %d timed transitions)",
+		a.HighWater.UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339), len(ended))
 	if err := o.record(audit.Event{
 		Kind:         store.KindClockReset,
 		Transition:   baseID,
@@ -53,21 +55,11 @@ func runRecoverClock(o *operatorContext) (code int, err error) {
 		NewHighWater: now.UTC(),
 		Ended:        ended,
 	}); err != nil {
+		return 1, &unrecorded{done: done, err: err}
+	}
+	if err := o.confirm(st, done, append([]string{baseID}, ended...)...); err != nil {
 		return 1, err
 	}
-	auditedAt := time.Now()
-	if err := o.markAudited(st, baseID, auditedAt); err != nil {
-		return 1, err
-	}
-	for _, id := range ended {
-		if id == baseID {
-			continue
-		}
-		if err := o.markAudited(st, id, auditedAt); err != nil {
-			return 1, err
-		}
-	}
-	fmt.Printf("reset clock high_water from %s to %s (ended %d timed transitions)\n",
-		a.HighWater.UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339), len(ended))
+	fmt.Println(done)
 	return 0, nil
 }

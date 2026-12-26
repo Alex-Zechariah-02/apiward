@@ -46,6 +46,74 @@ func TestBackupRetryRecordsCompleteOutput(t *testing.T) {
 	}
 }
 
+// Restore refuses a manifest with another revision, so a retry must not call that backup written.
+func TestBackupRetryChecksTheManifest(t *testing.T) {
+	t.Parallel()
+	o := testOperator(t)
+	installDatabase(t, o.config.Database)
+	output := filepath.Join(filepath.Dir(o.config.Database), "backup.db")
+	flags := map[string]string{"output": output}
+	if code, err := runBackup(o, flags); code != 0 || err != nil {
+		t.Fatalf("backup: exit %d, %v", code, err)
+	}
+	o.close()
+	o.audit = nil
+	manifest, err := backupChecks(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest.Revision++
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifestPath(output), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := runBackup(o, flags); code != 1 || !errors.Is(err, errBackupExists) {
+		t.Fatalf("retry with a wrong manifest: exit %d, %v", code, err)
+	}
+	o.close()
+	o.audit = nil
+	if got := backupRecords(t, o.config.AuditLog); got != 1 {
+		t.Errorf("%d %s records, want 1", got, backupKind)
+	}
+}
+
+// A second backup to the same name after the database changed is refused: the
+// first file is no recovery point for the change, and it stays as it was.
+func TestBackupRetryRefusesOlderSnapshot(t *testing.T) {
+	t.Parallel()
+	o := testOperator(t)
+	installDatabase(t, o.config.Database)
+	output := filepath.Join(filepath.Dir(o.config.Database), "backup.db")
+	flags := map[string]string{"output": output}
+	if code, err := runBackup(o, flags); code != 0 || err != nil {
+		t.Fatalf("backup: exit %d, %v", code, err)
+	}
+	o.close()
+	o.audit = nil
+	first, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execFixture(t, o.config.Database, `INSERT INTO administrator VALUES ('second', 1, '$argon2id$fixture', 'active', 1, 0)`)
+	if code, err := runBackup(o, flags); code != 1 || !errors.Is(err, errBackupExists) {
+		t.Fatalf("backup of a changed database to the same name: exit %d, %v", code, err)
+	}
+	o.close()
+	o.audit = nil
+	if got := backupRecords(t, o.config.AuditLog); got != 1 {
+		t.Errorf("%d %s records, want 1", got, backupKind)
+	}
+	if kept, err := os.ReadFile(output); err != nil || !bytes.Equal(kept, first) {
+		t.Errorf("the first backup changed (%v)", err)
+	}
+	if found, err := present(output + partialSuffix); err != nil || found {
+		t.Errorf("the compared snapshot stayed: %t, %v", found, err)
+	}
+}
+
 func backupRecords(t *testing.T, path string) int {
 	t.Helper()
 	data, err := os.ReadFile(path)
