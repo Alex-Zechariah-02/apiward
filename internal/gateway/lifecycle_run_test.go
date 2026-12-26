@@ -26,7 +26,8 @@ func TestOwnedControllerRunsPolicyLifecycles(t *testing.T) {
 	harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
 
 	_, timed := e.ProvisionalFrom(harness, e.CpaCandidate(), 1, 1, "owned-timeout")
-	if s := e.Status(); s.Provisional != timed.Provisional {
+	// The window lasts one second, so on a busy host it can end before the read does.
+	if s := e.Status(); s.Provisional != timed.Provisional && time.Now().Before(timed.Deadline) {
 		t.Fatalf("status %+v, want provisional %d", s, timed.Provisional)
 	}
 	gatewaytest.WaitFor(t, timed.Deadline.Add(5*time.Second), "the automatic rollback", func() bool { return e.Status().Provisional == 0 })
