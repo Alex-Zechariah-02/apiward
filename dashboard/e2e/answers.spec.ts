@@ -1,12 +1,14 @@
 // Answers that arrive after their page was left, or that History finds while
 // the page still shows the change as unknown: a committed block answered
-// late, a draft save answered late, and a lost save History confirms.
+// late, a draft save answered late, a lost save History confirms, and one
+// whose security log receipt is missing.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
+import { object, text } from '../../../fetch/e2e/json'
 import { gate } from './held'
 import { go, startDraft } from './pages'
-import { admin, finish, listAll, open, ready } from './setup'
+import { admin, finish, listAll, open, ready, status } from './setup'
 
 const unresolved = () => admin.getByRole('region', { name: /^(A change has an unknown outcome|Outcome found|A change was refused after you left its page)$/ })
 
@@ -103,5 +105,33 @@ test.describe.serial('late and found answers', () => {
       await admin.unroute('**/admin/candidates')
     }
     expect(posts).toBe(1)
+  })
+
+  test('a lost block without its security log receipt is applied and says nothing about other requests', async () => {
+    await go(admin, 'Blocking')
+    await admin.route('**/admin/blocked-accounts/cust-008', async (route) => {
+      if (route.request().method() !== 'PUT') return route.continue()
+      await route.fetch()
+      await route.abort('failed')
+    })
+    await admin.route('**/admin/history/admin*', async (route) => {
+      const response = await route.fetch()
+      const entry = object(await response.json())
+      text(entry, 'audited_at')
+      await route.fulfill({ response, json: { ...entry, audited_at: undefined } })
+    })
+    try {
+      await admin.getByRole('main').getByRole('button', { name: 'Block an Account' }).click()
+      await admin.getByLabel('Account ID').fill('cust-008')
+      await admin.getByLabel('Reason').fill('missing receipt test')
+      await admin.getByRole('button', { name: 'Block Now' }).click()
+      await expect(unresolved()).toContainText(/Applied at .+\. The gateway has not yet confirmed that the security log holds its record\./)
+      await expect(unresolved()).not.toContainText('refuses')
+    } finally {
+      await admin.unroute('**/admin/blocked-accounts/cust-008')
+      await admin.unroute('**/admin/history/admin*')
+    }
+    expect(await status()).toMatchObject({ admission: 'ready' })
+    await unresolved().getByRole('button', { name: /^Dismiss/ }).click()
   })
 })

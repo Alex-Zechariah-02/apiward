@@ -2,6 +2,7 @@
 
 import { Fragment, useId, useState } from 'react'
 import { historyPageSize } from '../shared/api'
+import { maxIDChars } from '../shared/contract'
 import { explain } from '../shared/messages'
 import { bad, decodeHistoryEntry, decodeList, isRecord, ok, str } from '../shared/decode'
 import { usePaged, useResource } from '../shared/hooks'
@@ -88,8 +89,10 @@ export function History({ admin }: ViewProps) {
   const choose = (change: Partial<HistoryFilters>) => setFilters({ ...filters, ...change })
 
   // The administrators, anyone else seen in the entries read (the operator
-  // and the gateway itself) and the current choice.
-  const actors = [...new Set([...(team.last?.body.items.map((a) => a.name) ?? []), ...history.items.map((h) => h.actor), ...(actor === null ? [] : [actor])])].sort()
+  // and the gateway itself) and the current choice. The gateway refuses a
+  // longer name as a filter; an operator's system account can have one.
+  const seen = history.items.map((h) => h.actor).filter((name) => [...name].length <= maxIDChars)
+  const actors = [...new Set([...(team.last?.body.items.map((a) => a.name) ?? []), ...seen, ...(actor === null ? [] : [actor])])].sort()
   const shown = history.items
   const filtered = area !== 'all' || outcome !== 'all' || actor !== null
 

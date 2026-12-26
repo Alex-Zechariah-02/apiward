@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties } from 'react'
 import type { Status } from '../shared/api'
 import { Glyph } from '../shared/ui'
+import { reconcileState } from '../shared/contract'
 import { time } from '../shared/time'
 import { auditBlocked } from './state'
 import type { View } from './views'
@@ -42,10 +43,12 @@ function statusNotices(before: Status, after: Status): Notice[] {
         : { tone: 'neutral', text: `The trial of version ${before.provisional} ended: version ${after.confirmed} is active again.` },
     )
   }
-  const earlier = before.overrides ?? []
-  const later = after.overrides ?? []
-  for (const id of later) if (!earlier.includes(id)) notices.push({ tone: 'pending', text: `Temporary rule ${id} is active.` })
-  for (const id of earlier) if (!later.includes(id)) notices.push({ tone: 'neutral', text: `Temporary rule ${id} ended.` })
+  const earlier = before.overrides
+  const later = after.overrides
+  if (earlier && later) {
+    for (const id of later) if (!earlier.includes(id)) notices.push({ tone: 'pending', text: `Temporary rule ${id} is active.` })
+    for (const id of earlier) if (!later.includes(id)) notices.push({ tone: 'neutral', text: `Temporary rule ${id} ended.` })
+  }
   if (before.jwt_key_sha256 && after.jwt_key_sha256 && before.jwt_key_sha256 !== after.jwt_key_sha256) {
     notices.push({ tone: 'neutral', text: 'The signing keys were reloaded.' })
   }
@@ -53,9 +56,23 @@ function statusNotices(before: Status, after: Status): Notice[] {
     notices.push({ tone: 'refused', text: 'The security log cannot be written, so every protected request is refused.', ends: 'audit' })
   }
   if (auditBlocked(before) && !auditBlocked(after)) {
-    notices.push({ tone: 'ok', text: 'The security log is written again; protected requests are accepted.' })
+    notices.push({ tone: 'ok', text: `The security log is written again${after.admission === 'ready' ? '; protected requests are accepted' : ''}.` })
   }
   return notices
+}
+
+// silent holds the states that say nothing about a security log that refused a
+// record: the gateway has not tried the log again, or stops.
+const silent = ['store_unavailable', 'stopping', 'stopped']
+
+// carried is status with the facts that an outage leaves out filled in from the
+// read before it: a status without them says that they are unknown, not that
+// the rules or the trial ended, or that the security log works again.
+function carried(before: Status | undefined, status: Status): Status {
+  const refusing = before?.state === reconcileState && silent.includes(status.state)
+  const known = { ...status, state: refusing ? reconcileState : status.state, overrides: status.overrides ?? before?.overrides }
+  if (status.stored_authority === undefined) return known
+  return { ...known, confirmed: before?.confirmed, provisional: before?.provisional, deadline: before?.deadline }
 }
 
 // Notifications is the stack of recent events floating over every page,
@@ -68,8 +85,9 @@ export function Notifications(props: { status: Status | undefined; view: View })
   const next = useRef(0)
   const previous = useRef<Status | undefined>(undefined)
 
-  const announce = useEffectEvent((status: Status | undefined) => {
+  const announce = useEffectEvent((read: Status | undefined) => {
     const before = previous.current
+    const status = read && carried(before, read)
     previous.current = status
     if (!before || !status) return
     const fresh = statusNotices(before, status).map((notice) => ({ ...notice, id: ++next.current, view: props.view }))

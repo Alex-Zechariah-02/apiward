@@ -3,7 +3,8 @@
 
 import { expect, test } from '@playwright/test'
 import { historyPageSize } from '../src/shared/api'
-import { list, text } from '../../../fetch/e2e/json'
+import { maxIDChars } from '../src/shared/contract'
+import { list, object, text } from '../../../fetch/e2e/json'
 import { administrator, adminURL, raw } from './env'
 import { gate } from './held'
 import { createOverride, enrol, go, moreDetail, nav, record, revisions, revokeOverride, shot, signIn } from './pages'
@@ -93,7 +94,18 @@ test.describe.serial('dashboard', () => {
     await shot(admin, '23-history-entry')
     const shown = await admin.locator('body').innerText()
     for (const [index, secret] of [...demo.secrets, demo.file('service.secret').trim()].entries()) expect(shown.includes(secret), `History shows secret ${index}`).toBe(false)
+    // An actor longer than the gateway accepts as a filter is listed but not offered.
+    const long = `operator:${'x'.repeat(maxIDChars)}`
+    await admin.route(/\/admin\/history\?/, async (route) => {
+      const response = await route.fetch()
+      const page = object(await response.json())
+      const items = list(page, 'items').map((item) => ({ ...object(item), actor: long }))
+      await route.fulfill({ response, json: { ...page, items } })
+    })
     await admin.getByLabel('Newest First').check()
+    await expect(rows.first()).toContainText(long)
+    await expect(admin.getByLabel('By', { exact: true }).locator('option', { hasText: long })).toHaveCount(0)
+    await admin.unrouteAll({ behavior: 'wait' })
     record('history', { entries: entries.length, kinds, overrides: overrides.length, rejected: rejected.length })
   })
 

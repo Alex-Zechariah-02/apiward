@@ -54,7 +54,7 @@ export function UnresolvedChanges(props: { admin: Admin; name: string; register:
               ? { tone: 'ok', text: <>Applied: the gateway recorded it at {at}{entry.candidate === undefined ? '' : ` (draft change ${entry.candidate})`}.</>, candidate: entry.candidate }
               : {
                   tone: 'pending',
-                  text: <>Applied at {at}, but the security log has not recorded it yet, so the gateway refuses every request until it is recorded; it retries by itself.</>,
+                  text: <>Applied at {at}. The gateway has not yet confirmed that the security log holds its record.</>,
                   candidate: entry.candidate,
                 },
           )
