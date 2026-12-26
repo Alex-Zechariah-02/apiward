@@ -156,7 +156,7 @@ export function AddressesPanel({ admin, can, handed, list }: ViewProps & { hande
         onRefresh={list.refresh}
         success={(b) => (
           <p className="notice-title">
-            <code>{b.range}</code> is blocked: its requests are refused at every endpoint from now on
+            <code>{b.range}</code> was blocked: every endpoint refuses its requests until {b.expires_at ? <Time value={b.expires_at} /> : 'it is unblocked'}
           </p>
         )}
       />
@@ -165,7 +165,7 @@ export function AddressesPanel({ admin, can, handed, list }: ViewProps & { hande
         onRefresh={list.refresh}
         success={(u) => (
           <p className="notice-title">
-            <code>{u.range}</code> is unblocked; its requests are checked as usual again
+            <code>{u.range}</code> was unblocked; its requests are checked as usual again
           </p>
         )}
       />

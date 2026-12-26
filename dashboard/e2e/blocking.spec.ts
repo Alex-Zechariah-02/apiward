@@ -1,6 +1,7 @@
 // What the Blocking page says and sends when its own readings fall short: the
 // status of an account while the blocked list cannot be read, and the expiry
-// of a temporary address block when the browser's clock is wrong.
+// of a temporary address block when the browser's clock is wrong. Also what a
+// block covers, and which receipt stays once the opposite action is sent.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
@@ -73,7 +74,8 @@ test.describe.serial('blocking', () => {
       await dialog.getByLabel('Expires', { exact: true }).selectOption({ label: '1 Hour' })
       const from = Date.now()
       await dialogButton(admin, 'Block Now').click()
-      await expect(main.getByText('is blocked: its requests are refused', { exact: false })).toBeVisible()
+      // The receipt names the end, so it stays true after the block has ended.
+      await expect(main.getByText(/was blocked: every endpoint refuses its requests until \d+ \w+ \d{4}, /)).toBeVisible()
       const to = Date.now()
       const [entry] = (await adminCall('GET', '/admin/blocked-addresses')).body.items as { range: string; expires_at: string }[]
       expect(entry.range).toBe(range)
@@ -82,5 +84,33 @@ test.describe.serial('blocking', () => {
     } finally {
       await clock.evaluate((restore) => restore())
     }
+  })
+
+  test('a block names the endpoints it covers, and its receipt leaves once the account is unblocked, and back', async () => {
+    const account = 'cust-003'
+    await go(admin, 'Blocking')
+    const main = admin.getByRole('main')
+    await main.getByRole('button', { name: 'Accounts', exact: true }).click()
+    const block = async () => {
+      await main.getByRole('button', { name: 'Block an Account', exact: true }).click()
+      const dialog = admin.getByRole('dialog')
+      await expect(dialog).toContainText('Every endpoint that needs a sign-in refuses this account at once')
+      await expect(dialog).toContainText('A public endpoint does not check who is calling')
+      await dialog.getByLabel('Account ID').fill(account)
+      await dialog.getByLabel('Reason').fill('receipt check')
+      await dialogButton(admin, 'Block Now').click()
+    }
+    const blocked = main.getByText(`${account} was blocked: every endpoint that needs a sign-in refuses it until it is unblocked`, { exact: true })
+    const unblocked = main.getByText(`${account} was unblocked and can use Fetch again`, { exact: true })
+    await block()
+    await expect(blocked).toBeVisible()
+    await main.getByRole('button', { name: `Unblock ${account}`, exact: true }).click()
+    await dialogButton(admin, 'Unblock').click()
+    await expect(unblocked).toBeVisible()
+    await expect(blocked).toHaveCount(0)
+    await block()
+    await expect(blocked).toBeVisible()
+    await expect(unblocked).toHaveCount(0)
+    expect((await adminCall('DELETE', `/admin/blocked-accounts/${account}`, undefined, { 'Idempotency-Key': crypto.randomUUID() })).status).toBe(200)
   })
 })

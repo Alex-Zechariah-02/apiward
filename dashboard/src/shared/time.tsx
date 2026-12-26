@@ -3,6 +3,7 @@
 
 import { ArrowsClockwise } from '@phosphor-icons/react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useGatewayState } from './context'
 import { activeZone, useZone } from './zone'
 
 // staleAfterMs is when a reading counts as out of date on screen and before
@@ -26,15 +27,41 @@ export function age(at: Date, now = Date.now()): string {
   return seconds < 60 ? `${seconds} s ago` : `${duration(seconds).replace(/ \d+ s$/, '')} ago`
 }
 
-// useNow is the browser's clock, updated every second, for ages and
-// countdowns.
-export function useNow(): number {
-  const [now, setNow] = useState(() => Date.now())
+function readClocks(): { wall: number; mono: number } {
+  return { wall: Date.now(), mono: performance.now() }
+}
+
+// useClocks is the browser's wall clock and its monotonic one, read every second.
+function useClocks(): { wall: number; mono: number } {
+  const [now, setNow] = useState(readClocks)
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
+    const timer = setInterval(() => setNow(readClocks()), 1000)
     return () => clearInterval(timer)
   }, [])
   return now
+}
+
+// useNow is the browser's clock, updated every second, for ages.
+export function useNow(): number {
+  return useClocks().wall
+}
+
+// clockStepMs is how far a later stamp may fall behind before it means that the
+// gateway's clock was set back; whole seconds and a slow answer explain less.
+const clockStepMs = 5_000
+
+// useGatewayNow is the gateway's clock, updated every second, for countdowns.
+// It follows the status, which the shell rereads all the time. A stamp carries
+// whole seconds and arrives late, so each one runs early by a little: the
+// furthest ahead is the closest, and holding it keeps a countdown from jumping
+// back at the next read. Before a stamped read it is the browser's clock.
+export function useGatewayNow(): number {
+  const { last } = useGatewayState()
+  const { wall, mono } = useClocks()
+  const stamped = last?.date === undefined ? null : last.date - last.mono
+  const [ahead, setAhead] = useState(stamped)
+  if (stamped !== null && (ahead === null || stamped > ahead || stamped < ahead - clockStepMs)) setAhead(stamped)
+  return ahead === null ? wall : mono + ahead
 }
 
 // ReadStamp shows when the data on the page was last read successfully,
@@ -165,6 +192,15 @@ export function instant(local: string, zone = activeZone()): string {
   return new Date(wall - settled * 60_000).toISOString()
 }
 
+// wall is the reverse of instant: the wall time of an instant in a zone, as a
+// date and time field holds it.
+export function wall(iso: string, zone = activeZone()): string {
+  const date = valid(iso)
+  if (!date) return ''
+  const p = parts(date, zone)
+  return `${String(p.year).padStart(4, '0')}-${pad(p.month)}-${pad(p.day)}T${clockText(p, p.second !== 0)}`
+}
+
 // Time shows a server instant in the chosen zone. Pointing at it or
 // focusing it shows the same moment in UTC.
 export function Time(props: { value: string | undefined; compact?: boolean }) {
@@ -193,7 +229,7 @@ export function duration(seconds: number): string {
 
 // The rereads after a deadline shown here passes, in milliseconds after it:
 // the gateway ends the trial or rule by its own timer, which may run a
-// little after this computer's clock.
+// little after the instant itself.
 const rereadsAfterEnd = [500, 2_000, 5_000, 10_000, 20_000]
 
 // Remaining shows the time left until a server-provided instant. It is a
@@ -203,7 +239,7 @@ const rereadsAfterEnd = [500, 2_000, 5_000, 10_000, 20_000]
 // no longer shows this countdown).
 export function Remaining(props: { until: string; onPassed: () => void; format?: 'words' | 'clock' }) {
   const end = new Date(props.until).getTime()
-  const now = useNow()
+  const now = useGatewayNow()
   // due counts the rereads whose time has come for this instant, so a new
   // instant starts with none and a reused countdown never carries spent ones.
   const due = rereadsAfterEnd.filter((after) => now >= end + after).length

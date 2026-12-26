@@ -13,6 +13,7 @@ import { Time } from '../shared/time'
 import { XRef } from '../shared/links'
 import type { ViewProps } from '../app/views'
 import { checksText, RequestRules } from './request-rules'
+import { Standing } from './standing'
 
 // How each revision came to be, as the controller records it.
 export const origins: Record<string, string> = {
@@ -49,7 +50,7 @@ export function RevisionDetail(props: {
         <h2 id="revision-title" ref={heading} tabIndex={-1}>
           Version {props.id}
         </h2>
-        {isConfirmed ? <Badge tone="ok">Active</Badge> : null}
+        <Standing id={props.id} kept={props.confirmed?.id} />
       </div>
       {detail.loading ? <p className="hint">Reading from the gateway…</p> : null}
       <ReplyView reply={detail.reply}>
@@ -80,10 +81,10 @@ export function RevisionDetail(props: {
               </div>
             </dl>
             {isConfirmed ? (
-              <p className="hint">This is the active version, shown above.</p>
+              <p className="hint">This is the version shown above.</p>
             ) : props.confirmed?.document && r.document ? (
               <>
-                <h3>Changes from the Active Version (Version {props.confirmed.id}) to this version</h3>
+                <h3>Changes from the Kept Version (Version {props.confirmed.id}) to This Version</h3>
                 {rounded !== undefined ? (
                   <p className="notice tone-refused">The number {rounded} cannot be shown exactly in this browser, so the changes are not shown.</p>
                 ) : (
@@ -119,9 +120,7 @@ export function RevisionDetail(props: {
                 instead.
               </p>
             ) : props.propose && !isConfirmed ? (
-              <p className="hint">
-                Opens in Changes. Nothing changes until it is saved, put on trial and kept.
-              </p>
+              <p className="hint">Opens in Changes. Nothing changes until it is saved, put on trial and kept.</p>
             ) : null}
           </>
         )}

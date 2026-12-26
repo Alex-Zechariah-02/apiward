@@ -8,7 +8,7 @@ import { useQuestion } from '../../shared/question'
 import { useGatewayState } from '../../shared/context'
 import { Outcomes } from '../../shared/register'
 import { committedPolicy, outstandingPolicy, useStanding } from '../candidates'
-import { ViewMemory } from '../../shared/memory'
+import { memoryKey, ViewMemory } from '../../shared/memory'
 import { sizeProblem, usePolicyLimit } from '../../shared/limits'
 import { jsonProblem } from '../../shared/json'
 import { DesignerCanvas } from './canvas'
@@ -45,6 +45,10 @@ import { JsonView } from './json'
 import { DeleteDialog, DiscardDialog, SaveDialog } from './prompts'
 import { ProfilesContext } from './transport'
 
+// typedJson keeps JSON tab text not yet applied while another page is open,
+// with the draft's own text that it was typed over.
+const typedJson = memoryKey<{ text: string; over: string }>('policy.json')
+
 export function Designer({
   admin,
   can,
@@ -72,11 +76,13 @@ export function Designer({
     provisional.refresh()
     if (pendingId !== undefined) provisionalDocument.refresh()
   })
+  const memory = useContext(ViewMemory)
+  const [typed] = useState(() => memory?.get(typedJson))
   // The page opens on the draft, which is what it edits; the active and trial versions are one click away.
   const [mode, setMode] = useState<Mode>('draft')
-  const [tab, setTab] = useState<Tab>('canvas')
+  const [tab, setTab] = useState<Tab>(typed ? 'json' : 'canvas')
   const [selection, setSelection] = useState<BoxKey | null>(null)
-  const [json, setJson] = useState('')
+  const [json, setJson] = useState(typed?.text ?? '')
   const [jsonError, setJsonError] = useState('')
   const [buffers, setBuffers] = useState<Record<string, string>>({})
   // edition counts the times all buffered input is dropped; the forms remount
@@ -261,7 +267,7 @@ export function Designer({
   }, [draft, current, policy.reply, setDraft])
   const serialised = document ? JSON.stringify(document, null, 2) : ''
   // The JSON view shows the draft afresh whenever the draft or the shown version changes.
-  const [synced, setSynced] = useState<{ serialised: string; mode: Mode } | null>(null)
+  const [synced, setSynced] = useState<{ serialised: string; mode: Mode } | null>(typed ? { serialised: typed.over, mode: 'draft' } : null)
   if (synced?.serialised !== serialised || synced.mode !== mode) {
     setSynced({ serialised, mode })
     setJson(serialised)
@@ -271,6 +277,10 @@ export function Designer({
   // unapplied is JSON tab text not yet applied: leaving the tab applies it or
   // stays on the tab. It is kept when the draft turns read-only, until discarded.
   const unapplied = mode === 'draft' && tab === 'json' && json !== serialised
+  useEffect(() => {
+    if (unapplied) memory?.set(typedJson, { text: json, over: serialised })
+    else memory?.delete(typedJson)
+  }, [memory, unapplied, json, serialised])
   // The confirmed policy moves on after an activation or a rollback. A draft
   // with nothing of its own to keep follows it, so no stale change is staged
   // later. A draft with its own changes, unapplied JSON or buffered field text
@@ -299,25 +309,25 @@ export function Designer({
   }, [])
   // A link from another page opens the policy on one box: the canvas shows it
   // selected, its group open, with its editor beside it. A box the draft lacks
-  // is selected once a refresh brings it in.
+  // is selected once a refresh brings it in. Unapplied JSON holds the page on its tab.
   const linked = useFocus('select')
   const linkedKey = linked ? boxKey(linked) : null
   const linkedFound = !!linkedKey && !!draft && findBox(draft.document, ...splitKey(linkedKey)) !== null
   const [followed, setFollowed] = useState<{ key: string | null; found: boolean }>({ key: null, found: false })
   if (followed.key !== linkedKey || followed.found !== linkedFound) {
     setFollowed({ key: linkedKey, found: linkedFound })
-    if (linkedKey && linkedFound) {
+    if (linkedKey && linkedFound && !unapplied) {
       setTab('canvas')
       setShowTrace(false)
       select(linkedKey)
     }
   }
   // Another page asks for Connect an API once the draft can be edited.
-  const memory = useContext(ViewMemory)
   // A Connect an API handoff read at mount opens the wizard once the draft
-  // can be edited; the handoff is dropped only after the wizard opened.
+  // can be edited and holds all the JSON typed, since the wizard replaces that
+  // text; the handoff is dropped only after the wizard opened.
   const [handoff, setHandoff] = useState(() => Boolean(memory?.get(connectHandoff)))
-  if (handoff && draft && editable) {
+  if (handoff && draft && editable && !unapplied) {
     setHandoff(false)
     setWizard({ task: 'connect' })
   }
@@ -423,6 +433,10 @@ export function Designer({
       setTab(next)
       requestAnimationFrame(() => window.document.getElementById(`designer-tab-${next}`)?.focus())
     }
+  }
+  // connect applies the JSON tab first, like leaving that tab: the wizard's result replaces its text.
+  function connect() {
+    if (tab !== 'json' || applyJson()) setWizard({ task: 'connect' })
   }
   function changeMode(next: Mode) {
     if (tab === 'json' && !applyJson()) return
@@ -606,6 +620,7 @@ export function Designer({
             setStageConfirm={setStageConfirm}
             setDiscardConfirm={setDiscardConfirm}
             current={current}
+            served={facts?.revision}
             dirty={dirty}
             saved={saved}
             changed={changed}
@@ -615,7 +630,7 @@ export function Designer({
             changeMode={changeMode}
             canStage={canStage}
             canDiscard={canDiscard}
-            onConnect={editable ? () => setWizard({ task: 'connect' }) : undefined}
+            onConnect={editable ? connect : undefined}
           />
           {wizard && editable && document ? (
             <GuidedChange
@@ -643,7 +658,7 @@ export function Designer({
           {unapplied ? (
             <p className="hint">
               {editable
-                ? 'Apply the JSON to update the draft before saving.'
+                ? `Apply the JSON to update the draft before saving.${handoff ? ' Connect an API opens once it is applied or discarded.' : ''}`
                 : 'This JSON was not applied, and the Designer is read-only now. Copy it before you discard it.'}
             </p>
           ) : null}

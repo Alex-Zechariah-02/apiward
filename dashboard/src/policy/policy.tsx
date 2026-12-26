@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { decodeOverrides, decodePage, decodeRevision } from '../shared/decode'
 import { usePaged, useRereadWhen, useResource } from '../shared/hooks'
 import { useGatewayState } from '../shared/context'
-import { Badge, Empty, TableScroll } from '../shared/ui'
+import { Empty, TableScroll } from '../shared/ui'
 import { PageHeader } from '../app/header'
 import { Problem, ShowMore } from '../shared/replies'
 import { ReadStamp, Time } from '../shared/time'
@@ -12,6 +12,7 @@ import { useFocus } from '../shared/links'
 import type { ViewProps } from '../app/views'
 import { recentRequests, RolesSection, type RoleTab } from './roles'
 import { origins, PolicyTables, RevisionDetail } from './revision'
+import { Standing } from './standing'
 import { decodeRequestEvent } from '../shared/wire'
 
 // PolicyView is the Versions page: the active policy in detail (what each
@@ -87,7 +88,7 @@ export function PolicyView({ admin, can, open }: ViewProps) {
               {revisions.items.map((r) => (
                 <tr key={r.id} aria-current={inspected === r.id ? 'true' : undefined}>
                   <td className="num">
-                    {r.id} {r.id === revision?.id ? <Badge tone="ok">Active</Badge> : null}
+                    {r.id} <Standing id={r.id} kept={revision?.id} />
                   </td>
                   <td className="num">{r.parent ?? ''}</td>
                   <td>{origins[r.origin] ?? r.origin}</td>

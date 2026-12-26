@@ -22,6 +22,8 @@ export interface Admin {
   get<T>(path: string, decode: Decoder<T>, signal?: AbortSignal): Promise<Reply<T>>
   send<T>(request: MutationRequest, decode: Decoder<T>): Promise<Reply<T>>
   ask<T>(question: Question, decode: Decoder<T>, signal: AbortSignal): Promise<Reply<T>>
+  // check asks whether the browser still holds this session, and signs out when it does not.
+  check(): Promise<void>
 }
 
 // Question is a POST the gateway marks as changing nothing: an access check, a
@@ -71,22 +73,34 @@ export function newKey(): string {
 // asked whether the session is still live; only a 401 to that question, or a
 // live session with another CSRF token (this browser signed in again in
 // another tab, replacing it), calls signedOut, and the dashboard drops
-// everything it shows. A re-read that gets
+// everything it shows. A change refused with 403 asks too: a replaced session
+// answers reads, and refuses this page's CSRF token. A re-read that gets
 // no answer leaves the session alone: the gateway may be briefly unreachable. Several calls in flight
 // can all meet the end of one session; it ends once, so the notice made from
 // what the dashboard knew at that moment is not replaced by a later, emptier one.
 export function adminClient(csrf: string, signedOut: () => void): Admin {
   let ended = false
+  // checking is the check on its way, shared by everything that asks meanwhile.
+  let checking: Promise<void> | null = null
+  function check(): Promise<void> {
+    checking ??= verify().finally(() => {
+      checking = null
+    })
+    return checking
+  }
+
+  async function verify() {
+    const session = await request('GET', '/admin/session', decodeSession)
+    const replaced = session.kind === 'ok' && session.body.csrf_token !== csrf
+    if (!ended && (replaced || (session.kind === 'refused' && session.status === 401))) {
+      ended = true
+      signedOut()
+    }
+  }
+
   async function call<T>(method: string, path: string, decode: Decoder<T>, init: RequestInit, signal?: AbortSignal): Promise<Reply<T>> {
     const reply = await request(method, path, decode, init, signal)
-    if (reply.kind === 'refused' && reply.status === 401) {
-      const session = await request('GET', '/admin/session', decodeSession)
-      const replaced = session.kind === 'ok' && session.body.csrf_token !== csrf
-      if (!ended && (replaced || (session.kind === 'refused' && session.status === 401))) {
-        ended = true
-        signedOut()
-      }
-    }
+    if (reply.kind === 'refused' && (reply.status === 401 || (reply.status === 403 && method !== 'GET'))) await check()
     return reply
   }
 
@@ -124,6 +138,7 @@ export function adminClient(csrf: string, signedOut: () => void): Admin {
   }
 
   return {
+    check,
     get: read,
     send: async (r, decode) => {
       const init = prepare(r)

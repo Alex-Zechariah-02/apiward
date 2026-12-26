@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test'
 import { administrator, adminURL } from './env'
 import { activate, confirmTrial, createOverride, dialogButton, go, moreDetail, nav, record, resolve, revokeOverride, shot, signIn, stage, trial, trialStep } from './pages'
 import { gate, lookups } from './held'
-import { admin, adminContext, admitted, demo, finish, listAll, open, password, propose, ready, sales, signedInPage, status } from './setup'
+import { admin, adminCall, adminContext, admitted, demo, finish, listAll, open, password, propose, ready, sales, signedInPage, status } from './setup'
 
 test.describe.serial('dashboard', () => {
   test.beforeAll(async ({ browser }) => {
@@ -106,7 +106,7 @@ test.describe.serial('dashboard', () => {
       const revision = await activate(admin, 600)
       await expect(admin.getByText(/^Under 2 minutes leaves little time/)).toHaveCount(0)
       const trialCard = trial(admin)
-      await expect(trialCard).toContainText('No request has been decided since the trial started')
+      await expect(trialCard).toContainText('No request is known to have been decided since the trial started')
 
       // No request yet: the dialog says so and holds the confirmation back
       // until the administrator says they have reviewed the facts.
@@ -114,14 +114,16 @@ test.describe.serial('dashboard', () => {
       await expect(admin.getByRole('dialog').getByRole('heading', { name: `Keep version ${revision}?` })).toBeVisible()
       const dialog = admin.getByRole('dialog')
       await expect(dialog.getByText(/^Read again at /)).toBeVisible()
-      await expect(dialog).toContainText('No request has been decided since the trial started')
+      await expect(dialog).toContainText('No request is known to have been decided since the trial started')
       await expect(dialogButton(admin, 'Keep Change')).toBeDisabled()
       await dialog.getByLabel('I have reviewed the current facts above').check()
       await expect(dialogButton(admin, 'Keep Change')).toBeEnabled()
       await shot(admin, '40-confirm-needs-review')
       await dialogButton(admin, 'Cancel').click()
 
-      // Real requests during the trial, counted from its start.
+      // Real requests during the trial, counted from the second after the one it started in.
+      const started: string = (await adminCall('GET', '/admin/provisional')).body.activation.activated_at
+      await expect.poll(() => Math.floor(Date.now() / 1000)).toBeGreaterThan(Math.floor(Date.parse(started) / 1000))
       admitted(await sales('ops-01'))
       admitted(await sales('ops-01'))
       const refused = await sales('cust-001')

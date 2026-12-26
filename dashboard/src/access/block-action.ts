@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { newKey, type Admin } from '../shared/http'
 import type { Decoder } from '../shared/decode'
-import { useMutation } from '../shared/hooks'
+import { useMutation, type Mutation } from '../shared/hooks'
 
 // 200 characters never pass the gateway's 800-byte reason limit.
 
@@ -12,6 +12,12 @@ import { useMutation } from '../shared/hooks'
 // gateway's tag for it, kept from the moment the dialog opens, so the unblock
 // is refused (412) when another administrator changed the entry meanwhile.
 export type Reviewed = { target: string; etag: string }
+
+// supersede drops a receipt that the opposite action, sent now, makes history.
+// An unknown outcome or a refusal stays: the administrator still has to act on it.
+function supersede<T>(receipt: Mutation<T>) {
+  if (receipt.phase.state === 'replied' && receipt.phase.reply.kind === 'ok') receipt.clear()
+}
 
 export function useBlockAction<TBlock, TUnblock>(options: {
   admin: Admin
@@ -39,6 +45,7 @@ export function useBlockAction<TBlock, TUnblock>(options: {
     const cleanReason = reason.trim()
     if (!cleanTarget || !cleanReason) return false
     setBlocking(false)
+    supersede(unblock)
     void block.run({
       method: 'PUT',
       path: `${endpoint}/${encodeURIComponent(cleanTarget)}`,
@@ -50,6 +57,7 @@ export function useBlockAction<TBlock, TUnblock>(options: {
 
   const confirmUnblock = () => {
     if (confirming) {
+      supersede(block)
       void unblock.run({
         method: 'DELETE',
         path: `${endpoint}/${encodeURIComponent(confirming.target)}`,

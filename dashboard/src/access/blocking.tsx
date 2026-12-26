@@ -91,7 +91,7 @@ export function BlockingView(props: ViewProps) {
 
   return (
     <>
-      <PageHeader title="Blocking" lede="Block or unblock accounts and client addresses; a block applies at every endpoint at once.">
+      <PageHeader title="Blocking" lede="Block or unblock accounts and client addresses at once. An account block applies at every endpoint that needs a sign-in, an address block at every endpoint.">
         <ReadStamp okAt={stamped.last?.at ?? null} failed={stamped.failed} loading={stamped.loading} onRefresh={refresh} />
         {manage && view === 'accounts' ? (
           <button type="button" className="btn btn-primary btn-small" onClick={() => action.openBlock()}>
@@ -116,7 +116,7 @@ export function BlockingView(props: ViewProps) {
         onRefresh={list.refresh}
         success={(b) => (
           <p className="notice-title">
-            <code>{b.subject}</code> is blocked: its requests are refused from now on
+            <code>{b.subject}</code> was blocked: every endpoint that needs a sign-in refuses it until it is unblocked
           </p>
         )}
       />
@@ -126,7 +126,7 @@ export function BlockingView(props: ViewProps) {
         success={(u) => (
           <>
             <p className="notice-title">
-              <code>{u.subject}</code> is unblocked and can use Fetch again
+              <code>{u.subject}</code> was unblocked and can use Fetch again
             </p>
             <p>Access is again limited to what its token roles and the policy allow.</p>
           </>
@@ -254,7 +254,8 @@ export function BlockingView(props: ViewProps) {
           onCancel={() => action.setBlocking(false)}
           onConfirm={() => action.submitBlock(action.target)}
         >
-          <p>Every request from this account is refused at once, at every endpoint, until it is unblocked.</p>
+          <p>Every endpoint that needs a sign-in refuses this account at once, until it is unblocked.</p>
+          <p className="hint">A public endpoint does not check who is calling, so it still answers. To stop those requests too, block the client address.</p>
           <Field id={`${id}-subject`} label="Account ID" hint="As shown in requests, for example cust-002.">
             <input
               id={`${id}-subject`}

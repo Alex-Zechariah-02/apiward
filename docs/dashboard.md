@@ -17,7 +17,7 @@ The administrator Dashboard: a React and TypeScript single-page application that
 - A Getting Started guide ticks off the first steps (a policy in force, a first trial, a trial kept or undone) from what the gateway reports, and hides itself once all are done; **Hide this guide** removes it sooner; My Account shows it again.
 - **Live Traffic:** every request as the gateway decides it, streamed; pause for inspection; filters for changes only (anything but reads) or refusals only; keeps the latest 1,000 requests and draws the newest 200 that match.
 - **Traffic chart:** seconds the gateway no longer holds every request for are drawn as No Data, never as quiet seconds.
-- **Security Log:** searches the recorded requests, in the current and earlier log files, by Ref, account, endpoint, decision and time; **Show Older** reads the next page; the results export as CSV or JSON, up to 10,000 requests. Searches and exports are recorded in the security log.
+- **Security Log:** searches the recorded requests, in the current and earlier log files, by Ref, account, endpoint, decision and time; **Show Older** reads the next page; the results export as CSV or JSON, up to 10,000 requests. Exports and older pages follow the search on screen: while the filters differ from it, both wait for **Search**. A search keeps its times when the Time Zone setting changes, shown in the new zone. Searches and exports are recorded in the security log.
 - Request outcomes read Allowed, Refused, Gateway Error (the gateway's own failure) or Outcome Unknown (the service gave no complete answer).
 - **Request details:** every request row on Overview, Live Traffic and the Security Log opens the request in a side panel at the page's own address plus `?ref=`; Back closes it.
 - The panel shows arrival time, method and path (with the service address and, when the endpoint rewrote it, the path sent), response, policy version and account; each check passed, the deciding check and those never reached; the full reason; the Ref to copy.
@@ -27,8 +27,8 @@ The administrator Dashboard: a React and TypeScript single-page application that
 
 ## Access
 
-- **Blocking:** block an account instantly, unblock it, and see the accounts and roles in recent traffic. A block is not a policy change: undoing a change never lifts it. Until the blocked list is read, an account's status is **Not Known**.
-- **Access Checker:** asks the gateway whether a role, and optionally an account, may call an endpoint, under the policy in force or a draft change, and shows the deciding check.
+- **Blocking:** block an account instantly, unblock it, and see the accounts and roles in recent traffic. An account block applies at every endpoint that needs a sign-in; a public endpoint does not check who is calling. An address block applies at every endpoint. A block is not a policy change: undoing a change never lifts it. Until the blocked list is read, an account's status is **Not Known**.
+- **Access Checker:** asks the gateway whether a role, and optionally an account, may call an endpoint, under the policy in force or a draft change, and shows the deciding check. An answer leaves the page when the gateway's status changes or can no longer be read.
 - An endpoint that covers a prefix (`/x/*`) has a **Path** field, filled in with an example path. The path is sent as typed and the gateway decides: when another endpoint answers that path first, the page names it.
 
 ## Policy
@@ -47,7 +47,8 @@ The administrator Dashboard: a React and TypeScript single-page application that
   - Saving a draft change runs the gateway's own compiler over the whole document.
   - The review lists the differences member by member.
   - An impact preview replays recent requests to show which would now be decided differently. It counts apart the requests it leaves out: those whose sign-in was never checked, and those whose decision needs a host, a header or a preflight's question, which the gateway does not keep. A preflight that was refused, such as by a rate limit, counts there too.
-  - The change goes on trial with a deadline and is undone by itself unless someone keeps it.
+  - The change goes on trial with a deadline and is undone by itself unless someone keeps it. The countdown follows the gateway's clock.
+  - The trial's requests are counted from the second after the one it started in. When the gateway's recent traffic does not reach back to that second (a trial over an hour old, or much traffic), the page names the time it counts from, and **Keep Change** asks for a review. Requests from before a restart of the gateway are not in these figures.
   - Before a trial starts, its dialog says what the change adds, changes and removes.
   - A draft that denies every request or removes a whole API is confirmed by typing "deny all" or the API's ID; a first policy by typing "deny all".
   - Past trials are listed with how each ended.
@@ -86,7 +87,7 @@ The administrator Dashboard: a React and TypeScript single-page application that
 
 - Sign-in uses a password; first sign-in uses an operator-issued enrolment secret.
 - The session is an HttpOnly, `Secure`, `SameSite=Strict`, host-only cookie that page scripts cannot read.
-- A call answered `401` makes the Dashboard ask whether the session is still live; only a `401` to that question signs the page out, so a gateway briefly out of reach keeps the session.
+- A call answered `401` makes the Dashboard ask whether the session is still live; only a `401` to that question, or another session in the same browser, signs the page out, so a gateway briefly out of reach keeps the session. It asks again when a change is answered `403` and when the page returns to view, since a sign-in in another tab replaces the session.
 - A call with no answer within 35 seconds is shown as "No answer from the gateway"; the Admin API itself ends a request after 30 seconds.
 - Passwords and sign-in limits: [keys.md](keys.md#sign-in-rules).
 - Browser storage holds only display choices: the appearance (`gateway.theme`), the sidebar (`gateway.sidebar`) and the time zone (`gateway.timezone`).
@@ -100,10 +101,10 @@ The administrator Dashboard: a React and TypeScript single-page application that
 - **Step by Step** walks through three edits (give a role access, change a rate limit, add an endpoint), each ending on a review; **Apply to the Draft** only edits the unsaved draft.
 - **Connect an API** opens in a side drawer from the Policy page, its empty canvas, the APIs page or the Getting Started guide. Steps: service address, API, endpoints, roles, rate limits and, optionally, a JSON Schema for each write endpoint's request body; the review lists what the draft gains; **Add to the Draft** only edits the unsaved draft.
 - The gateway's compiler checks the result, schemas included, when the draft is saved.
-- The draft stays in the signed-in page's memory across pages and ends with the session.
+- The draft stays in the signed-in page's memory across pages and ends with the session, with JSON tab text not yet applied. **Connect an API** applies that text first, and does not open while it cannot be applied.
 - An API that still allows browsers a method none of its endpoints uses is an issue to fix before saving: clear the method under **Allowed Methods**.
 - **Save Draft Change** asks the gateway to check and store the whole document; the change continues on the Changes page. A save with no answer remains an unknown outcome; only an explicit identical resend reuses its request key. Once History, a resend from the list or a resend from the Changes page settles it, or settles the earlier save of the same document that the draft offers, the Designer counts the draft as saved after a commit, or lets it be saved again after a refusal; later edits stay. Any committed save of the draft's document on the same version since sign-in also counts the draft as saved: one answered on the Changes page or before the draft was discarded, and one whose answer was lost or came after its page was left, even when it settles while the Policy page is closed and its outcome is dismissed. It no longer counts once a read has shown that draft change withdrawn, gone or used (its trial ended).
-- The in-force and on-trial modes are read-only. Live markers show temporary permissions, removals, rates, endpoint denial and changes on trial without rewriting the draft.
+- The kept version (**Active** while it decides requests, **Kept** during a trial) and the one on trial are read-only. Live markers show temporary permissions, removals, rates, endpoint denial and changes on trial without rewriting the draft.
 - Trace explains the selected document and sends no request; it does not apply temporary rules or decide actual access. Its first step is the blocked-address check.
 - A saved draft shows "Saved as a draft change"; Save Changes is offered again only after a further edit, or once a read shows the draft change withdrawn, gone or used (its trial was undone, so it cannot go on trial again). A later failed read does not bring it back.
 - The JSON tab keeps an endpoint's members that belong to compiled-in modules; the gateway checks them, and any misspelled endpoint member, when the draft is saved.

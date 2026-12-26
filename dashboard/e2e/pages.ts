@@ -148,9 +148,6 @@ export async function activate(page: Page, seconds: number): Promise<number> {
   await trialStep(page)
   await page.getByLabel('Trial Length (Seconds)').fill(String(seconds))
   await page.getByRole('main').getByRole('button', { name: 'Put on Trial', exact: true }).click()
-  // The gateway counts a trial's requests from the whole second it starts in: one sent just before must not be among them.
-  const second = Math.floor(Date.now() / 1000)
-  await expect.poll(() => Math.floor(Date.now() / 1000), { intervals: [50] }).toBeGreaterThan(second)
   await dialogButton(page, 'Put on Trial').click()
   const done = page.getByText(/^Version \d+ is on trial and active/)
   await expect(done).toBeVisible()

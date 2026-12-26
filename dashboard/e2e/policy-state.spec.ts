@@ -2,12 +2,13 @@
 // Connect an API request left before the Policy page was ready, the draft
 // list behind Advice after Refresh, the temporary rules beside a role on
 // Versions, a role chosen on Versions after a role link, a copy the browser
-// refuses, and a search for a rule or a version.
+// refuses, JSON typed and not applied when the page is left or Connect an API
+// is asked for, and a search for a rule or a version.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
 import { flow, node } from './designer'
-import { go, versionsPart } from './pages'
+import { bump, dialogButton, go, versionsPart } from './pages'
 import { admin, adminCall, finish, open, ready } from './setup'
 
 interface Permit {
@@ -80,6 +81,54 @@ test.describe.serial('policy state', () => {
       await admin.evaluate(() => Reflect.deleteProperty(navigator, 'clipboard'))
     }
     await editor.fill(original)
+  })
+
+  test('JSON typed and not applied outlives leaving the page and is applied before Connect an API opens', async () => {
+    const editor = admin.getByLabel('Complete Policy Document (JSON)', { exact: true })
+    const connect = () => admin.getByRole('main').getByRole('button', { name: 'Connect an API', exact: true }).click()
+    const close = async () => {
+      await flow(admin).getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(flow(admin)).toHaveCount(0)
+    }
+    await go(admin, 'Policy')
+    await admin.getByRole('tab', { name: 'JSON', exact: true }).click()
+    const original = await editor.inputValue()
+    // Another layout than the page's own shows whether the text was applied.
+    const typed = `${bump(original, 1)}\n`
+    await editor.fill(typed)
+    await go(admin, 'Overview')
+    await go(admin, 'Policy')
+    await expect(editor).toHaveValue(typed)
+    // A link to one box does not take the page off the text either.
+    await admin.evaluate(
+      () =>
+        new Promise<void>((done) => {
+          addEventListener('hashchange', () => requestAnimationFrame(() => done()), { once: true })
+          location.hash = '#/policy?select=role%3ACUSTOMER'
+        }),
+    )
+    await expect(editor).toHaveValue(typed)
+    await connect()
+    await expect(flow(admin)).toBeVisible()
+    await close()
+    await expect(editor).toHaveValue(typed.trimEnd())
+
+    // Text that cannot be applied stays, whichever page asks for the flow.
+    await editor.fill('{ "roles": ')
+    await connect()
+    await expect(admin.locator('#designer-json-document-error')).toContainText('$:')
+    await expect(flow(admin)).toHaveCount(0)
+    await go(admin, 'APIs')
+    await connect()
+    await expect(editor).toHaveValue('{ "roles": ')
+    await expect(admin.getByText('Connect an API opens once it is applied or discarded.', { exact: false })).toBeVisible()
+    await expect(flow(admin)).toHaveCount(0)
+    await admin.getByRole('button', { name: 'Discard', exact: true }).click()
+    await dialogButton(admin, 'Discard Draft').click()
+    await expect(flow(admin)).toBeVisible()
+    await close()
+    await expect(editor).toHaveValue(original)
+    await admin.getByRole('tab', { name: 'Canvas', exact: true }).click()
   })
 
   test('a search for a rule or a version opens its page on that item', async () => {

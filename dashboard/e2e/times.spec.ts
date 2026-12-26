@@ -221,6 +221,31 @@ test.describe.serial('One time format and the Time Zone setting', () => {
     await zoneSelect(page).selectOption('auto')
   })
 
+  test('a Security Log search keeps its instants when the zone changes', async () => {
+    await go(page, 'My Account')
+    await zoneSelect(page).selectOption('UTC')
+    await go(page, 'Security Log')
+    const from = page.getByLabel('From', { exact: true })
+    const until = page.getByLabel('Until', { exact: true })
+    await from.fill('2026-11-03T10:00')
+    await until.fill('2026-11-03T11:00')
+    const search = page.getByRole('button', { name: 'Search', exact: true })
+    await search.click()
+    await go(page, 'My Account')
+    await zoneSelect(page).selectOption('Australia/Darwin')
+    await go(page, 'Security Log')
+    await expect(from).toHaveValue('2026-11-03T19:30')
+    await expect(until).toHaveValue('2026-11-03T20:30')
+    // The search that ran again on returning ends first, so the next one is the button's.
+    await expect(search).toBeEnabled()
+    const again = page.waitForRequest((r) => r.url().includes('/admin/security-log?'))
+    await search.click()
+    const asked = new URL((await again).url()).searchParams
+    expect([asked.get('from'), asked.get('to')]).toEqual(['2026-11-03T10:00:00.000Z', '2026-11-03T11:00:00.000Z'])
+    await go(page, 'My Account')
+    await zoneSelect(page).selectOption('auto')
+  })
+
   test('My Account works by keyboard and passes the automated accessibility rules', async () => {
     await go(page, 'My Account')
     const select = zoneSelect(page)

@@ -98,6 +98,8 @@ export function DesignerBar(props: {
   setStageConfirm: (value: boolean) => void
   setDiscardConfirm: (value: boolean) => void
   current: Revision
+  // served is the version that decides requests now, while the status names one.
+  served: number | undefined
   dirty: boolean
   // saved: the draft is exactly what was last saved as a draft change.
   saved: boolean
@@ -111,7 +113,7 @@ export function DesignerBar(props: {
   // onConnect, given while the draft can be edited, opens Connect an API.
   onConnect?: () => void
 }) {
-  const { can, draft, pendingId, mode, tab, setStageConfirm, setDiscardConfirm, current, dirty, saved, changed, issues, mutation, changeTab, changeMode, canStage, canDiscard, onConnect } = props
+  const { can, draft, pendingId, mode, tab, setStageConfirm, setDiscardConfirm, current, served, dirty, saved, changed, issues, mutation, changeTab, changeMode, canStage, canDiscard, onConnect } = props
   return (
     <div className="designer-bar">
       <div className="designer-views">
@@ -149,7 +151,9 @@ export function DesignerBar(props: {
           <span>Viewing</span>
           <select className="input" value={mode} onChange={(event) => changeMode(event.target.value as Mode)}>
             <option value="draft">Draft</option>
-            <option value="confirmed">Active · Version {current.id}</option>
+            <option value="confirmed">
+              {current.id === served ? 'Active' : 'Kept'} · Version {current.id}
+            </option>
             {pendingId !== undefined ? <option value="provisional">On Trial · Version {pendingId}</option> : null}
           </select>
         </label>

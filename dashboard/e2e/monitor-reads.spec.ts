@@ -2,7 +2,8 @@
 // the refresh, a request decided before the stream subscribes, a block on the
 // Policy Timeline, the Getting Started guide after a change that keeps the
 // version, Close after leaving a request and coming back, an interval chosen
-// on the chart while the bars move on, and a log search the gateway is busy for.
+// on the chart while the bars move on, a log search the gateway is busy for,
+// and what a log search says of its filters and of every page it has read.
 // Each file starts its own gateway; setup.ts builds the state the tests read.
 
 import { expect, test } from '@playwright/test'
@@ -202,6 +203,50 @@ test.describe.serial('monitor reads', () => {
     const sent = await searchBusy(Infinity, 6)
     await expect(busyNotice()).toBeVisible({ timeout: 5_000 })
     expect(sent).toHaveLength(1)
+    await admin.unrouteAll({ behavior: 'ignoreErrors' })
+  })
+
+  test('a log export and an older page follow the search on screen, and its gaps stay named across pages', async () => {
+    await summary('cust-001')
+    await summary('cust-001')
+    const items: unknown[] = (await adminCall('GET', '/admin/events?limit=2')).body.items
+    expect(items).toHaveLength(2)
+    await admin.route('**/admin/security-log?**', (route) => {
+      const older = new URL(route.request().url()).searchParams.has('after')
+      const page = older
+        ? { items: items.slice(1), next: null, files_searched: ['audit.1.log'], unreadable_lines: 0 }
+        : { items: items.slice(0, 1), next: 'older', files_searched: ['audit.log'], unreadable_lines: 2 }
+      return route.fulfill({ json: { ...page, complete: false, files_missing: [] } })
+    })
+    await go(admin, 'Security Log')
+    const form = admin.getByRole('search', { name: 'Search the Security Log' })
+    await form.getByLabel('Decision').selectOption('allowed')
+    await form.getByRole('button', { name: 'Search', exact: true }).click()
+    await expect(admin.getByRole('heading', { level: 2, name: '1 request', exact: true })).toBeVisible()
+    const main = admin.getByRole('main')
+    const link = form.getByRole('link', { name: 'Export CSV', exact: true })
+    const older = main.getByRole('button', { name: 'Show Older', exact: true })
+    await expect(link).toHaveAttribute('href', '/admin/security-log?decision=allowed&format=csv')
+    await expect(main.getByText('Older records remain.', { exact: false })).toBeVisible()
+
+    // An account typed and not searched for: no export and no older page may answer without it.
+    await form.getByLabel('Account').fill('cust-002')
+    await expect(form.getByText('The filters changed since the last search', { exact: false })).toBeVisible()
+    for (const name of ['Export CSV', 'Export JSON']) {
+      await expect(form.getByRole('link', { name, exact: true })).toHaveCount(0)
+      await expect(form.getByRole('button', { name, exact: true })).toBeDisabled()
+    }
+    await expect(older).toBeDisabled()
+    await form.getByLabel('Account').fill('')
+    await expect(link).toBeVisible()
+
+    await older.click()
+    await expect(admin.getByRole('heading', { level: 2, name: '2 requests', exact: true })).toBeVisible()
+    const coverage = main.getByText(/^Searched /)
+    await expect(coverage).toContainText('Searched audit.log, audit.1.log.')
+    await expect(coverage).toContainText('2 damaged lines could not be read.')
+    await expect(coverage).toContainText('The search is not complete: part of the log could not be searched.')
+    await expect(coverage).not.toContainText('Older records remain')
     await admin.unrouteAll({ behavior: 'ignoreErrors' })
   })
 })

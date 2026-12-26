@@ -7,7 +7,7 @@ import { EventRows } from './requests'
 import { memoryKey, useRemembered, ViewMemory } from '../shared/memory'
 import { logSearch, useFocus } from '../shared/links'
 import { Empty, Field } from '../shared/ui'
-import { instant, zoneLabel } from '../shared/time'
+import { instant, wall, zoneLabel } from '../shared/time'
 import { useZone } from '../shared/zone'
 import { PageHeader } from '../app/header'
 import { Problem } from '../shared/replies'
@@ -29,6 +29,14 @@ function logQuery(form: typeof blankLogForm, zone: string): URLSearchParams {
   return query
 }
 
+// restored is a remembered search's form. Its times are the instants that were
+// searched, in the zone chosen now, so the form and its results still agree
+// after the zone changes.
+function restored(saved: { form: typeof blankLogForm; query: string }, zone: string): typeof blankLogForm {
+  const query = new URLSearchParams(saved.query)
+  return { ...saved.form, from: wall(query.get('from') ?? '', zone), to: wall(query.get('to') ?? '', zone) }
+}
+
 // LogRead is a read to run: a new search, or with more its next page.
 type LogRead = { params: URLSearchParams; more: boolean }
 
@@ -40,7 +48,7 @@ export function SecurityLogView({ admin }: ViewProps) {
   const zone = useZone()
   const memory = useContext(ViewMemory)
   const [saved, remember] = useRemembered(securityLogKey, { form: blankLogForm, query: '' })
-  const [form, setForm] = useState(saved.form)
+  const [form, setForm] = useState(() => restored(saved, zone))
   const [query, setQuery] = useState<URLSearchParams | null>(null)
   const [pages, setPages] = useState<LogPage[]>([])
   const [reply, setReply] = useState<Reply<LogPage> | null>(null)
@@ -113,8 +121,13 @@ export function SecurityLogView({ admin }: ViewProps) {
   }, [taken])
   const items = pages.flatMap((page) => page.items)
   const last = pages.at(-1)
-  // Each page names only the gaps between the files it read.
+  // Each page names only the files it read, the gaps between them and the damaged lines in them.
+  const searched = [...new Set(pages.flatMap((page) => page.files_searched))]
   const missing = [...new Set(pages.flatMap((page) => page.files_missing))]
+  const damaged = pages.reduce((sum, page) => sum + page.unreadable_lines, 0)
+  // edited says the form asks for something else than the search on screen: an
+  // export or an older page would then follow filters nobody sees.
+  const edited = query !== null && logQuery(form, zone).toString() !== query.toString()
   // An export uses the search's filters; the gateway caps it (10,000 rows), as the hint beside the buttons says.
   const exportQuery = (format: string) => `/admin/security-log?${new URLSearchParams([...(query ?? new URLSearchParams()), ['format', format]])}`
   const set = (name: keyof typeof blankLogForm) => (e: { target: { value: string } }) => setForm({ ...form, [name]: e.target.value })
@@ -154,15 +167,16 @@ export function SecurityLogView({ admin }: ViewProps) {
           </button>
           {query ? (
             <>
-              <a className="btn" href={exportQuery('csv')} download>
-                Export CSV
-              </a>
-              <a className="btn" href={exportQuery('json')} download>
-                Export JSON
-              </a>
+              <Export label="Export CSV" href={edited ? null : exportQuery('csv')} />
+              <Export label="Export JSON" href={edited ? null : exportQuery('json')} />
             </>
           ) : null}
         </div>
+        {edited ? (
+          <p role="status" className="hint log-form-hint">
+            The filters changed since the last search, and the results still answer that search. Choose Search to apply them; exports then follow them too.
+          </p>
+        ) : null}
         <p className="hint log-form-hint">Exports hold up to 10,000 requests with the same filters. Searches and exports are recorded in the security log.</p>
       </form>
       {reply && reply.kind !== 'ok' ? <Problem reply={reply} /> : null}
@@ -177,16 +191,16 @@ export function SecurityLogView({ admin }: ViewProps) {
           </div>
           <div className="card-pad-x log-coverage">
             <p className="hint">
-              Searched {last.files_searched.join(', ') || 'no files'}.
+              Searched {searched.join(', ') || 'no files'}.
               {missing.length ? ` Not searched, moved away from the gateway: ${missing.join(', ')}.` : ''}
-              {last.unreadable_lines ? ` ${last.unreadable_lines} damaged lines could not be read.` : ''}
-              {last.complete ? ' This is everything the gateway still holds.' : ' Older records remain.'}
+              {damaged ? ` ${damaged} damaged ${damaged === 1 ? 'line' : 'lines'} could not be read.` : ''}
+              {last.complete ? ' This is everything the gateway still holds.' : last.next ? ' Older records remain.' : ' The search is not complete: part of the log could not be searched.'}
             </p>
             {last.next ? (
               <button
                 type="button"
                 className="btn btn-small"
-                disabled={loading}
+                disabled={loading || edited}
                 onClick={() => {
                   if (last.next) setRequest({ params: new URLSearchParams([...(query ?? new URLSearchParams()), ['after', last.next]]), more: true })
                 }}
@@ -198,5 +212,18 @@ export function SecurityLogView({ admin }: ViewProps) {
         </section>
       ) : null}
     </>
+  )
+}
+
+// Export is one export link, a disabled button while href is null.
+function Export({ label, href }: { label: string; href: string | null }) {
+  return href === null ? (
+    <button type="button" className="btn" disabled>
+      {label}
+    </button>
+  ) : (
+    <a className="btn" href={href} download>
+      {label}
+    </a>
   )
 }

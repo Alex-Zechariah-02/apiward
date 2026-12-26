@@ -20,6 +20,23 @@ export function Glyph({ name }: { name: keyof typeof glyphs }) {
   return <Component className="glyph" size={16} weight="regular" aria-hidden="true" focusable="false" />
 }
 
+// SkipLink moves the focus to the page's content. It keeps the address: the
+// fragment names the open view, so following the link would leave that view.
+export function SkipLink() {
+  return (
+    <a
+      className="visually-hidden"
+      href="#content"
+      onClick={(event) => {
+        event.preventDefault()
+        document.getElementById('content')?.focus()
+      }}
+    >
+      Skip to Content
+    </a>
+  )
+}
+
 export function Badge(props: { tone: Tone; glyph?: keyof typeof glyphs; children: ReactNode }) {
   return (
     <span className={`badge tone-${props.tone}`}>

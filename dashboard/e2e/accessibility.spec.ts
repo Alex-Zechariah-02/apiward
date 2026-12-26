@@ -159,6 +159,15 @@ test.describe.serial('dashboard', () => {
     record('accessibility', { results, overflow })
   })
 
+  test('Skip to Content moves the focus to the page and keeps its address', async () => {
+    await go(admin, 'Policy')
+    await admin.getByRole('link', { name: 'Skip to Content', exact: true }).focus()
+    await admin.keyboard.press('Enter')
+    await expect(admin.getByRole('main')).toBeFocused()
+    await expect(admin).toHaveURL(/#\/policy$/)
+    await expect(admin.getByRole('heading', { level: 1, name: 'Policy', exact: true })).toBeVisible()
+  })
+
   test('keyboard alone puts a change on trial and rolls it back and revokes a rule, while timers move neither focus nor the screen reader', async () => {
     await propose(admin, { role: 'CUSTOMER', operation: 'reports.summary' })
     await trialStep(admin)

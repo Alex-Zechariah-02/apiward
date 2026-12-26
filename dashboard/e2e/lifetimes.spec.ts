@@ -1,5 +1,5 @@
 // What outlives a session, a list, a layout or an instant: a session replaced
-// in another tab, an outcome History found when a later resend cannot settle it, a page restored from the back-forward cache, the page
+// in another tab, also as the page returns to view or sends a change, an outcome History found when a later resend cannot settle it, a page restored from the back-forward cache, the page
 // scrollbar after signing out, later pages of a list whose question changed,
 // the menu, tip and explanation of a control that content moves, and a
 // countdown whose instant changes.
@@ -8,7 +8,7 @@ import { expect, test, type Locator } from '@playwright/test'
 import { administrator, adminURL } from './env'
 import { drawer, openLink, send } from './drawer'
 import { gate, lookups } from './held'
-import { advanced, bump, enrol, go, signIn } from './pages'
+import { advanced, bump, dialogButton, enrol, go, signIn } from './pages'
 import { admin, adminContext, demo, finish, newContext, open, password, ready, run } from './setup'
 
 // shift puts a block above the page's content, moving it down without a scroll or resize.
@@ -26,6 +26,13 @@ const unshift = () => admin.evaluate(() => document.getElementById('shift')?.rem
 async function ended() {
   await expect(admin.getByText('Your session has ended. Sign in again.')).toBeVisible()
   await signIn(admin, administrator, password)
+}
+
+// replace signs in again beside the page, as another tab would: the browser's cookie then names a new session with another CSRF token.
+async function replace() {
+  const signin = await adminContext.request.post(adminURL + '/admin/session', { data: { name: administrator, password }, headers: { Origin: adminURL } })
+  expect(signin.status()).toBe(201)
+  await run.keep(signin)
 }
 
 async function menuTrigger(): Promise<Locator> {
@@ -47,10 +54,7 @@ test.describe('lifetimes', () => {
   test.afterAll(finish)
 
   test('a session replaced by signing in again in another tab signs this page out at its next refused read', async () => {
-    // The browser's cookie now names a new session with another CSRF token.
-    const signin = await adminContext.request.post(adminURL + '/admin/session', { data: { name: administrator, password }, headers: { Origin: adminURL } })
-    expect(signin.status()).toBe(201)
-    await run.keep(signin)
+    await replace()
     let refused = false
     await admin.route('**/admin/status', (route) => {
       if (refused) return route.continue()
@@ -59,6 +63,24 @@ test.describe('lifetimes', () => {
     })
     await ended()
     await admin.unroute('**/admin/status')
+  })
+
+  test('a page whose session was replaced in another tab signs out as it returns to view, though its reads succeed', async () => {
+    await replace()
+    await admin.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await ended()
+  })
+
+  test('a change refused because the session was replaced signs the page out', async () => {
+    await go(admin, 'Blocking')
+    await admin.getByRole('main').getByRole('button', { name: 'Block an Account', exact: true }).click()
+    await admin.getByLabel('Account ID').fill('cust-002')
+    await admin.getByLabel('Reason').fill('replaced session')
+    await replace()
+    const refused = admin.waitForResponse((r) => r.request().method() === 'PUT')
+    await dialogButton(admin, 'Block Now').click()
+    expect((await refused).status()).toBe(403)
+    await ended()
   })
 
   test('an outcome History found outlives a later resend that the gateway could not settle', async ({ browser }) => {

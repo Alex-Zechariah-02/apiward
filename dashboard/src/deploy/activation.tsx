@@ -7,7 +7,7 @@ import type { ProvisionalView } from '../shared/api'
 import { decodeActivation } from '../shared/decode'
 import { usePaged, type Mutation, type Resource } from '../shared/hooks'
 import { actorName, Problem, ShowMore } from '../shared/replies'
-import { Remaining, Time, useNow } from '../shared/time'
+import { Remaining, Time, useGatewayNow } from '../shared/time'
 import { Badge, Empty, TableScroll } from '../shared/ui'
 
 function ChangeSummary({ view }: { view: ProvisionalView }) {
@@ -27,7 +27,7 @@ function ChangeSummary({ view }: { view: ProvisionalView }) {
 export function DeadlineBar(props: { from: string; until: string }) {
   const start = new Date(props.from).getTime()
   const end = new Date(props.until).getTime()
-  const now = useNow()
+  const now = useGatewayNow()
   const passed = end > start ? Math.min(1, Math.max(0, (now - start) / (end - start))) : 1
   // An SVG attribute, not a style: the content policy allows no inline style.
   return (

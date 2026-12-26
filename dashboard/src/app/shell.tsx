@@ -13,7 +13,7 @@ import { createMemory, ViewMemory } from '../shared/memory'
 import { UnresolvedChanges } from './outcomes'
 import { Time } from '../shared/time'
 import { TooltipLayer } from '../shared/overlays'
-import { usePageScrollbar } from '../shared/ui'
+import { SkipLink, usePageScrollbar } from '../shared/ui'
 import { admissionWords } from './state'
 import { guideHidden, Overview } from '../monitor/overview'
 import { Notifications } from './notices'
@@ -166,9 +166,7 @@ export function Shell(props: {
     <ViewMemory.Provider value={memory}>
     <Navigate.Provider value={open}>
     <Can.Provider value={can}>
-      <a className="visually-hidden" href="#content">
-        Skip to Content
-      </a>
+      <SkipLink />
       <div className={`shell${wide ? '' : ' is-rail'}${toggled ? ' is-toggled' : ''}`}>
         <TooltipLayer />
         {/* On a narrow screen the views and the account move behind the menu

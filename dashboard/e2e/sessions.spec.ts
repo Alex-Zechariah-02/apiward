@@ -204,6 +204,12 @@ test.describe.serial('dashboard', () => {
       expect(await readsDuring(60_000)).toEqual([])
       await expect(notice).toBeVisible()
       await shot(page, '43-updates-paused')
+      // The Access Checker's answer stands only while the status is reread, so that page says it too.
+      await page.evaluate(() => (location.hash = '#/access-checker'))
+      await expect(page.getByRole('heading', { level: 1, name: 'Access Checker', exact: true })).toBeVisible()
+      await expect(notice).toBeVisible()
+      await page.evaluate(() => (location.hash = '#/overview'))
+      await expect(page.getByRole('heading', { level: 1, name: 'Overview', exact: true })).toBeVisible()
 
       // Any input resumes them.
       await page.mouse.move(40, 40)

@@ -85,7 +85,9 @@ export function AccessCheckView({ admin }: ViewProps) {
   // stays through the reread it causes, until the next check or form change.
   const [stale, setStale] = useState(false)
   const policyBody = policy.reply?.kind === 'ok' ? policy.reply.body : undefined
-  const policyKey = policyBody ? `${form.candidate ?? 'live'}:${policyBody.id}:${state.version}` : ''
+  // A failed status read is part of the key: without the status the page cannot
+  // tell when an answer stops being true, so the one on screen is dropped.
+  const policyKey = policyBody ? `${form.candidate ?? 'live'}:${policyBody.id}:${state.version}:${state.failed}` : ''
   const [seenPolicy, setSeenPolicy] = useState(policyKey)
   if (seenPolicy !== policyKey) {
     setSeenPolicy(policyKey)
@@ -226,9 +228,14 @@ export function AccessCheckView({ admin }: ViewProps) {
             {pending ? 'Checking…' : 'Check Access'}
           </button>
         </div>
-        <p className="hint log-form-hint">The role stands for a role in a verified sign-in token. Give an account to also check the blocked list.</p>
+        <p className="hint log-form-hint">The role stands for a role in a verified sign-in token. Give an account to also check the blocked list, which a public endpoint does not use.</p>
       </form>
       {policy.reply && policy.reply.kind !== 'ok' ? <Problem reply={policy.reply} /> : null}
+      {state.failed ? (
+        <p role="status" className="notice tone-pending">
+          The gateway's status could not be read, so this page cannot tell when an answer goes out of date. Check again before you rely on one.
+        </p>
+      ) : null}
       {gone !== null ? <p className="notice tone-pending">Draft change {gone} is no longer open, so the page checks the policy in force.</p> : null}
       {stale ? <p className="notice tone-pending">The policy in force changed since this page read it. The page reads it again: check again.</p> : null}
       {reply && reply.kind !== 'ok' ? <Problem reply={reply} /> : null}

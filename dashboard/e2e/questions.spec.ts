@@ -1,6 +1,6 @@
 // Read-only questions to the gateway: an Access Checker question asks about
 // the path typed for a prefix endpoint, which works by keyboard and on a
-// narrow screen. Each question ends with what asked
+// narrow screen, and its answer leaves once the status cannot be read. Each question ends with what asked
 // it: an Access Checker question when its form changes, a temporary-rule validation and an
 // impact preview when the page is left, and the keep dialog's check when it is
 // cancelled. Each is held before it reaches the gateway, so only the page can
@@ -34,6 +34,22 @@ test.describe.serial('questions', () => {
     const aborted = await held(admin, /\/admin\/access-check$/, () => admin.getByRole('button', { name: 'Check Access' }).click())
     await admin.getByLabel('Role', { exact: true }).selectOption('OPERATIONS')
     await aborted()
+  })
+
+  test('an Access Checker answer leaves when the gateway status can no longer be read', async () => {
+    await go(admin, 'Access Checker')
+    await admin.getByLabel('Role', { exact: true }).selectOption('OPERATIONS')
+    await admin.getByLabel('Endpoint', { exact: true }).selectOption('reports.summary')
+    await admin.getByRole('button', { name: 'Check Access' }).click()
+    const allowed = admin.getByRole('region', { name: /^Allowed/ })
+    await expect(allowed).toBeVisible()
+    const warning = admin.getByText("The gateway's status could not be read, so this page cannot tell when an answer goes out of date.", { exact: false })
+    await expect(warning).toHaveCount(0)
+    await admin.route('**/admin/status', (route) => route.abort())
+    await expect(warning).toBeVisible()
+    await expect(allowed).toHaveCount(0)
+    await admin.unroute('**/admin/status')
+    await expect(warning).toHaveCount(0)
   })
 
   test('the Access Checker checks the path typed for a prefix endpoint, and names the endpoint another path reaches', async () => {

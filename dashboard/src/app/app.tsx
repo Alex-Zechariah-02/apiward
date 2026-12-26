@@ -8,6 +8,7 @@ import { Outcomes } from '../shared/register'
 import { useOutcomeRegister } from './ledger'
 import { Problem } from '../shared/replies'
 import { time } from '../shared/time'
+import { SkipLink } from '../shared/ui'
 import { Brand } from './state'
 import { SignIn } from './signin'
 import { Shell } from './shell'
@@ -109,6 +110,23 @@ export function App() {
     return () => window.removeEventListener('pageshow', onShow)
   }, [resume])
 
+  // The session cookie is shared with this browser's other tabs, so another
+  // administrator may have signed in since: on returning to the page it asks
+  // whose session it reads with.
+  const admin = signed?.admin
+  useEffect(() => {
+    if (!admin) return
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') void admin.check()
+    }
+    document.addEventListener('visibilitychange', onReturn)
+    window.addEventListener('focus', onReturn)
+    return () => {
+      document.removeEventListener('visibilitychange', onReturn)
+      window.removeEventListener('focus', onReturn)
+    }
+  }, [admin])
+
   if (signed) {
     return (
       <Outcomes.Provider value={outcomes}>
@@ -119,9 +137,7 @@ export function App() {
 
   return (
     <div className="entry">
-      <a className="visually-hidden" href="#content">
-        Skip to Content
-      </a>
+      <SkipLink />
       <main id="content" className="entry-main" tabIndex={-1}>
         <Brand />
         <p className="entry-intro">
