@@ -5,6 +5,7 @@ package store_test
 import (
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -148,5 +149,56 @@ func TestPruneControlsUsesCommitOrderAfterClockReset(t *testing.T) {
 	}
 	if _, err := st.ControlResult(ctx, "control:older"); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("older control result: got %v, want no rows", err)
+	}
+}
+
+func TestMigrate11To12AddsPruneIndexes(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "v11.db")
+	if err := store.CreatePrivate(path); err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Connect(ctx, path, store.JournalWAL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ApplyMigrations(ctx, tx, 0, 11); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	m, from, err := store.OpenForMigration(ctx, path)
+	if err != nil {
+		t.Fatalf("OpenForMigration(11->12): %v", err)
+	}
+	if from != 11 {
+		if closeErr := m.Close(); closeErr != nil {
+			t.Logf("close migration db: %v", closeErr)
+		}
+		t.Fatalf("migrated from %d, want 11", from)
+	}
+	if err := m.Migrate(ctx, from, historyChange("migrate:12", "operator.migrate"), time.Now().UTC()); err != nil {
+		if closeErr := m.Close(); closeErr != nil {
+			t.Logf("close migration db: %v", closeErr)
+		}
+		t.Fatalf("Migrate(11->12): %v", err)
+	}
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.OpenStore(ctx, path)
+	if err != nil {
+		t.Fatalf("OpenStore after migration 12: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

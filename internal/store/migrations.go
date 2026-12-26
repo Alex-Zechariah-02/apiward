@@ -278,9 +278,21 @@ CREATE TABLE permit_use_window (
 		// the same field.
 		`
 ALTER TABLE transition ADD COLUMN field TEXT CHECK (field IS NULL OR (outcome = 'rejected' AND length(field) BETWEEN 1 AND 65536));
+`,
+		// History pruning and foreign-key checks look up child rows by these columns.
+		`
+CREATE INDEX transition_result_revision ON transition (result_revision) WHERE result_revision IS NOT NULL;
+CREATE INDEX transition_unaudited ON transition (audited_at) WHERE audited_at IS NULL;
+CREATE INDEX transition_result_candidate ON transition (result_candidate) WHERE result_candidate IS NOT NULL;
+CREATE INDEX activation_rollback_target ON activation (rollback_target);
+CREATE INDEX activation_resolution ON activation (resolution) WHERE resolution IS NOT NULL;
+CREATE INDEX override_base ON override (base);
+CREATE INDEX override_resolution_any ON override (resolution) WHERE resolution IS NOT NULL;
+CREATE INDEX candidate_parent ON candidate (parent) WHERE parent IS NOT NULL;
+CREATE INDEX revision_parent ON revision (parent) WHERE parent IS NOT NULL;
 `}
 }
 
 // DatabaseVersion is the schema version this build reads and writes: the
 // number of migrations, which a test checks.
-const DatabaseVersion = 11
+const DatabaseVersion = 12
