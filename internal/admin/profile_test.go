@@ -78,14 +78,28 @@ func (p *profiled) get(ctx context.Context, path string) profileReply {
 	if err != nil {
 		return profileReply{err: err}
 	}
-	r.Host = "127.0.0.1:1"
-	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: p.token})
+	p.sign(r)
 	resp, err := (&http.Client{Timeout: 2 * maxRecording * time.Second}).Do(r)
 	if err != nil {
 		return profileReply{err: err}
 	}
 	body, err := io.ReadAll(resp.Body)
 	return profileReply{resp.StatusCode, resp.Header, body, errors.Join(err, resp.Body.Close())}
+}
+
+func (p *profiled) sign(r *http.Request) {
+	r.Host = "127.0.0.1:1"
+	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: p.token})
+}
+
+// refused returns the answer to a request that records nothing. It goes past
+// the listener, whose limits a busy host exceeds even for a refusal.
+func (p *profiled) refused(path string) (int, string) {
+	r := httptest.NewRequestWithContext(p.t.Context(), http.MethodGet, "/admin/profiles/"+path, nil)
+	p.sign(r)
+	w := httptest.NewRecorder()
+	p.api.Handler().ServeHTTP(w, r)
+	return w.Code, w.Body.String()
 }
 
 // begin starts the longest recording of name and returns once it runs, with
@@ -151,8 +165,8 @@ func TestProfiles(t *testing.T) {
 		"cmdline": http.StatusNotFound, "cpu?seconds=0": http.StatusBadRequest, "cpu?seconds=61": http.StatusBadRequest,
 		"trace?seconds=01": http.StatusBadRequest, "cpu?second=1": http.StatusBadRequest, "heap?seconds=1": http.StatusBadRequest,
 	} {
-		if r := p.get(t.Context(), path); r.code != want {
-			t.Errorf("%s: %d %+.200q, want %d", path, r.code, r.body, want)
+		if code, body := p.refused(path); code != want {
+			t.Errorf("%s: %d %+.200q, want %d", path, code, body, want)
 		}
 	}
 }
@@ -170,8 +184,8 @@ func checkDownload(t *testing.T, r profileReply, file string) {
 func TestProfilesOffByDefault(t *testing.T) {
 	t.Parallel()
 	p := serveProfiles(t, store.PermAll, func(s *Server) { s.config.Profiling = false })
-	if r := p.get(t.Context(), "heap"); r.code != http.StatusNotFound {
-		t.Fatalf("profiling off: %d %v", r.code, r.err)
+	if code, body := p.refused("heap"); code != http.StatusNotFound {
+		t.Fatalf("profiling off: %d %s", code, body)
 	}
 }
 
@@ -179,8 +193,8 @@ func TestProfilesNeedEveryPermission(t *testing.T) {
 	t.Parallel()
 	for _, missing := range []store.Permission{store.PermRead, store.PermReadHistory, store.PermManageSubjects, store.PermManagePolicy} {
 		p := serveProfiles(t, store.PermAll&^missing, nil)
-		if r := p.get(t.Context(), "heap"); r.code != http.StatusForbidden {
-			t.Errorf("without %v: %d %v", missing.Names(), r.code, r.err)
+		if code, body := p.refused("heap"); code != http.StatusForbidden {
+			t.Errorf("without %v: %d %s", missing.Names(), code, body)
 		}
 	}
 }
@@ -210,8 +224,8 @@ func TestOneRecordingAtATime(t *testing.T) {
 	defer leave()
 	first := p.begin(ctx, "cpu")
 	for _, name := range []string{"cpu", "trace"} {
-		if r := p.get(t.Context(), name+"?seconds=1"); r.code != http.StatusConflict || !strings.Contains(string(r.body), `"busy"`) {
-			t.Errorf("%s during a CPU profile: %d %+.200q %v", name, r.code, r.body, r.err)
+		if code, body := p.refused(name + "?seconds=1"); code != http.StatusConflict || !strings.Contains(body, `"busy"`) {
+			t.Errorf("%s during a CPU profile: %d %+.200q", name, code, body)
 		}
 	}
 	// A client that leaves ends its recording, so the next one can begin.

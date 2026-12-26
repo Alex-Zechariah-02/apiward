@@ -34,9 +34,8 @@ func TestProfileNeedsItsRecord(t *testing.T) {
 			t.Run(name+" "+path, func(t *testing.T) {
 				t.Parallel()
 				p := serveProfiles(t, store.PermAll, spoil)
-				r := p.get(t.Context(), path)
-				if r.err != nil || r.code != http.StatusServiceUnavailable || strings.TrimSpace(string(r.body)) != `{"error":"unavailable"}` {
-					t.Fatalf("answer %d %+.200q %v, want 503 unavailable alone", r.code, r.body, r.err)
+				if code, body := p.refused(path); code != http.StatusServiceUnavailable || strings.TrimSpace(body) != `{"error":"unavailable"}` {
+					t.Fatalf("answer %d %+.200q, want 503 unavailable alone", code, body)
 				}
 				if got := failures(t, p.control, "audit"); got != "1" {
 					t.Errorf("audit failures counted: %s", got)
@@ -143,8 +142,8 @@ func TestProfileAttemptIsRecordedOnce(t *testing.T) {
 func TestProfileRefusalHasNoRead(t *testing.T) {
 	t.Parallel()
 	p := serveProfiles(t, store.PermRead, nil)
-	if r := p.get(t.Context(), "heap"); r.code != http.StatusForbidden {
-		t.Fatalf("without every permission: %d %v", r.code, r.err)
+	if code, body := p.refused("heap"); code != http.StatusForbidden {
+		t.Fatalf("without every permission: %d %s", code, body)
 	}
 	if _, reads := logged(t, p.control, "admin.read"); len(reads) != 0 {
 		t.Errorf("a refused fetch is recorded as a read: %+v", reads)
