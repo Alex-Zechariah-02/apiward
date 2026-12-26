@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // A log without an active file, as while its disk is full, still answers from
@@ -37,7 +38,7 @@ func TestSearchLogReportsDamageAfterCancel(t *testing.T) {
 	writeAuditFile(t, active, 1, 2, "")
 	unreadable := errors.New("the file cannot be read")
 	w := pathWalk(active, active+".1")
-	w.open = func(string) (audit.LogReader, error) { return nil, unreadable }
+	w.open = func(securitylog.File) (audit.LogReader, error) { return nil, unreadable }
 	if _, err := w.search(ctx, &Cursor{File: "audit.log.1", Offset: -1}, Query{}, 100, PageScan); !errors.Is(err, unreadable) {
 		t.Fatalf("search error %v, want the unreadable file's", err)
 	}

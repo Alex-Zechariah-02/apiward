@@ -31,7 +31,7 @@ func (w *walk) identify() (read int64) {
 			continue
 		}
 		read++
-		head, err := firstRecord(f, func(f securitylog.File) (audit.LogReader, error) { return w.open(f.Path()) })
+		head, err := firstRecord(f, w.open)
 		w.ids[f.Path()] = identity{id: head.ID, err: err}
 	}
 	for from := 0; read > 0 && from < len(w.files); {
@@ -52,18 +52,18 @@ func shared(files []securitylog.File, at int) bool {
 	return at > 0 && files[at-1].Plain() == name || at+1 < len(files) && files[at+1].Plain() == name
 }
 
-// openFile opens the file at path when it is f, a file of the first listing.
-// Another file in its place gives fs.ErrNotExist.
-func (w *walk) openFile(f securitylog.File, path string) (audit.LogReader, error) {
+// openFile opens the file at place when it is f, a file of the first listing.
+// Another file there gives fs.ErrNotExist.
+func (w *walk) openFile(f, place securitylog.File) (audit.LogReader, error) {
 	known, paired := w.ids[f.Path()]
 	if known.err != nil {
 		return nil, known.err
 	}
-	file, err := w.open(path)
+	file, err := w.open(place)
 	if err != nil || !paired {
 		return file, err
 	}
-	head, err := readHead(file)
+	head, err := rotatedHead(file)
 	if err == nil && head.ID != known.id {
 		err = fs.ErrNotExist
 	}
@@ -84,7 +84,7 @@ func (w *walk) find(files []securitylog.File, f securitylog.File) (int, error) {
 		if !paired {
 			return at, nil
 		}
-		file, err := w.openFile(f, moved.Path())
+		file, err := w.openFile(f, moved)
 		if err == nil {
 			return at, file.Close()
 		}

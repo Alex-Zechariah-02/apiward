@@ -19,20 +19,64 @@ func (r *Result) cursor(f securitylog.File, offset int64) *Cursor {
 	return &Cursor{File: f.Name, Offset: offset, Archived: f.Archived, Gap: r.Gap || len(r.Missing) > 0}
 }
 
-// unread is a cursor to all of files[at], a rotated file. Its first record is
-// read only when another file shares its name.
-func (r *Result) unread(files []securitylog.File, at int, open opener) (*Cursor, error) {
-	next := r.cursor(files[at], -1)
-	if !shared(files, at) {
-		return next, nil
-	}
-	head, err := firstRecord(files[at], open)
+// unread is a cursor to all of f, a rotated file. When f cannot be read, the
+// cursor cannot prove it.
+func (r *Result) unread(f securitylog.File, open opener) (*Cursor, error) {
+	next := r.cursor(f, -1)
+	head, err := firstRecord(f, open)
 	next.First = head.ID
 	return next, err
 }
 
-// unproven reports whether c names a rotated file by its name alone.
-func (c Cursor) unproven() bool { return c.Offset < 0 && c.First == "" }
+// inside is a cursor to offset in f, a file of the walk whose first record is head.
+func (w *walk) inside(f securitylog.File, head headRecord, offset int64, result *Result) *Cursor {
+	next := result.cursor(f, offset)
+	next.First = head.ID
+	if w.active(f) {
+		if n := len(w.log.Files); n > 0 {
+			next.Prior = w.log.Files[n-1].Plain()
+		} else if _, ok := securitylog.Parse(head.previous(), w.log.Path); ok {
+			next.Prior = head.previous()
+		}
+	}
+	return next
+}
+
+// settle sets the cursor of a page to next, nil for no file left, unless err says
+// that its file could not be read now. The search then goes on from the end of the
+// last file read, which the next page can prove, and result tells the cause. Only
+// without such a file does the cursor name the one that it cannot prove.
+func (w *walk) settle(next *Cursor, err error, result *Result) {
+	if errors.Is(err, securitylog.ErrAway) {
+		result.Unlisted = true
+	} else if err != nil {
+		result.Stale = errors.Join(result.Stale, err)
+	}
+	if err != nil && w.head.ID != "" {
+		w.at = w.last
+		next = w.inside(w.files[w.last], w.head, 0, result)
+	}
+	result.Next = next
+}
+
+// older is a cursor to the first file of the walk from w.at on that s still has,
+// or nil, and names the files before it that went.
+func (w *walk) older(s audit.Snapshot, result *Result) (*Cursor, error) {
+	if away(s) {
+		return nil, securitylog.ErrAway // the file may be in the archive folder
+	}
+	for ; w.at < len(w.files); w.at++ {
+		left, err := w.find(s.Files, w.files[w.at])
+		if err != nil {
+			return nil, err
+		}
+		if left >= 0 {
+			return result.unread(s.Files[left], w.open)
+		}
+		w.lose(s, w.files[w.at], result)
+	}
+	return nil, nil
+}
 
 // miss names a file that is gone.
 func (r *Result) miss(name string) {
@@ -117,9 +161,6 @@ func named(files []securitylog.File, c Cursor, open opener) (int, error) {
 		}
 	}
 	for _, at := range places {
-		if c.unproven() {
-			return at, nil
-		}
 		head, err := firstRecord(files[at], open)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return 0, err
@@ -146,28 +187,32 @@ func successor(s audit.Snapshot, files []securitylog.File, prior string) int {
 	return -1
 }
 
+// firstRecord is the head of f, a rotated file.
 func firstRecord(f securitylog.File, open opener) (head headRecord, err error) {
 	file, err := open(f)
 	if err != nil {
 		return headRecord{}, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	return readHead(file)
+	return rotatedHead(file)
 }
 
 // renew checks result.Next against the files of this moment, after the scan.
-// On an error, Next is as it was. A rotated file still in its place is not read
-// again: the next page proves it.
+// On an error, or while the archive is away, Next is as it was. A rotated file
+// still in its place is not read again: the next page proves it.
 func (w *walk) renew(result *Result) error {
 	return w.again(result, func(s audit.Snapshot) error {
 		files := entries(s)
 		if slices.ContainsFunc(s.Files, result.Next.at) {
 			return nil
 		}
-		open := func(f securitylog.File) (audit.LogReader, error) { return w.open(f.Path()) }
-		_, err := locate(s, files, *result.Next, open)
+		_, err := locate(s, files, *result.Next, w.open)
 		if errors.Is(err, ErrCursorGone) {
-			err = w.advance(s, files, open, result)
+			err = w.advance(s, files, w.open, result)
+		}
+		if errors.Is(err, securitylog.ErrAway) {
+			result.Unlisted = true
+			return nil
 		}
 		return err
 	})
@@ -184,21 +229,9 @@ func (w *walk) advance(s audit.Snapshot, files []securitylog.File, open opener, 
 	} else if err := result.replaced(s, files, open); err != nil {
 		return err
 	}
-	for _, f := range w.files[w.at+1:] {
-		left, err := w.find(files, f)
-		if err != nil {
-			return err
-		}
-		if left >= 0 {
-			next, err := result.unread(files, left, open)
-			if err == nil {
-				result.Next = next
-			}
-			return err
-		}
-		w.lose(s, f, result)
-	}
-	result.Next = nil
+	w.at++
+	next, err := w.older(s, result)
+	w.settle(next, err, result)
 	return nil
 }
 

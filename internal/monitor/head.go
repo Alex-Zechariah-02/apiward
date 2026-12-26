@@ -23,7 +23,7 @@ type headRecord struct {
 	File string    `json:"file"`
 }
 
-// headBytes is the most that readHead reads.
+// headBytes is the most that reading a head takes.
 const headBytes = audit.MaxRecordBytes + 1
 
 // previous is the file that a rotation record names, or "".
@@ -34,25 +34,50 @@ func (h headRecord) previous() string {
 	return h.File
 }
 
-// An incomplete first line has no identity yet; a damaged complete line has
-// its own digest so a cursor cannot mistake it for an empty file.
+// readHead reads the head of the active file, where an incomplete first line has
+// no identity yet.
 func readHead(file io.ReaderAt) (headRecord, error) {
-	line, err := bufio.NewReader(io.NewSectionReader(file, 0, headBytes)).ReadBytes('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
+	line, whole, err := firstLine(file)
+	if err != nil || !whole {
 		return headRecord{}, err
 	}
-	complete, found := bytes.CutSuffix(line, []byte("\n"))
-	if !found {
-		return headRecord{}, nil
-	}
-	return decodeHead(complete), nil
+	return decodeHead(line), nil
 }
 
+// rotatedHead reads the head of a rotated file. Its content no longer changes, so
+// an incomplete first line, or none, is an identity too.
+func rotatedHead(file io.ReaderAt) (headRecord, error) {
+	line, _, err := firstLine(file)
+	if err != nil {
+		return headRecord{}, err
+	}
+	return decodeHead(line), nil
+}
+
+// firstLine is the first line of file, without the zero bytes that can follow the
+// content of a plain file, and whether no later write changes it.
+func firstLine(file io.ReaderAt) (line []byte, whole bool, err error) {
+	line, err = bufio.NewReader(io.NewSectionReader(file, 0, headBytes)).ReadBytes('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, false, err
+	}
+	if complete, found := bytes.CutSuffix(line, []byte("\n")); found {
+		return complete, true, nil
+	}
+	line = bytes.TrimRight(line, "\x00")
+	return line, len(line) == headBytes, nil
+}
+
+// decodeHead gives a line without a usable ID the digest of its text as its ID, so
+// that a cursor can always prove its file.
 func decodeHead(line []byte) headRecord {
 	var record headRecord
 	if json.Unmarshal(line, &record) != nil {
+		record = headRecord{}
+	}
+	if record.ID == "" || len(record.ID) > maxFirst {
 		sum := sha256.Sum256(line)
-		return headRecord{ID: "damaged-" + hex.EncodeToString(sum[:])}
+		record.ID = "damaged-" + hex.EncodeToString(sum[:])
 	}
 	return record
 }

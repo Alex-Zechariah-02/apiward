@@ -40,7 +40,7 @@ func TestHeldFilesOutliveTheirMoves(t *testing.T) {
 			return os.Remove(active + ".1")
 		}},
 		{name: "archived", want: []string{"4", "3", "2", "1"}, move: archived},
-		{name: "archived under a cursor", start: &Cursor{File: "audit.log.1", Offset: -1}, want: []string{"2", "1"}, move: archived},
+		{name: "archived under a cursor", start: &Cursor{File: "audit.log.1", First: "e-1", Offset: -1}, want: []string{"2", "1"}, move: archived},
 		{name: "evicted", want: []string{"4", "3"}, newest: "audit.log.1", move: func(_ *testing.T, active string) error { return os.Remove(active + ".1") }},
 		{name: "removed", want: []string{"4", "3"}, missing: []string{"audit.log.1"}, move: func(_ *testing.T, active string) error { return os.Remove(active + ".1") }},
 	} {
@@ -101,7 +101,8 @@ func TestCursorNamesAFileHeldEmpty(t *testing.T) {
 }
 
 // However many files the log keeps, a search opens and reads those that its
-// scan reaches; the one that its cursor names next stays unread.
+// scan reaches; of the one that its cursor names next it reads
+// the first record.
 func TestHoldOpensOnlyWhatTheScanReaches(t *testing.T) {
 	t.Parallel()
 	const count = 9 // one digit, so that the packed files are of like size
@@ -112,9 +113,9 @@ func TestHoldOpensOnlyWhatTheScanReaches(t *testing.T) {
 		next   string
 	}{
 		"limit in the active file":  {limit: 1, next: "audit.log"},
-		"budget of the active file": {limit: 100, past: -1, next: "audit.log.9.gz"},
+		"budget of the active file": {limit: 100, past: -1, opened: []string{"audit.log.9.gz"}, next: "audit.log.9.gz"},
 		"limit in the next file":    {limit: 3, opened: []string{"audit.log.9.gz"}, next: "audit.log.9.gz"},
-		"budget of the next file":   {limit: 100, past: 1, opened: []string{"audit.log.9.gz"}, next: "audit.log.8.gz"},
+		"budget of the next file":   {limit: 100, past: 1, opened: []string{"audit.log.9.gz", "audit.log.8.gz"}, next: "audit.log.8.gz"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -137,7 +138,7 @@ func TestHoldOpensOnlyWhatTheScanReaches(t *testing.T) {
 				t.Fatal(err)
 			}
 			read := int64(len(tc.opened)) * size
-			if slices.Contains(tc.opened, tc.next) {
+			if tc.limit < 100 && slices.Contains(tc.opened, tc.next) {
 				read += size // the first record of the file it stopped in, which a read of so small a file takes whole
 			}
 			if !slices.Equal(used.opened, tc.opened) || used.bytes != read || used.open != 0 {

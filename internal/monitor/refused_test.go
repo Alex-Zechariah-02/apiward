@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // Windows refuses to open a file that is being deleted. A refusal that ends is
@@ -27,11 +28,11 @@ func TestRefusedFileIsOpenedAgain(t *testing.T) {
 			writeAuditFile(t, active, 3, 4, "")
 			w := folderWalk(active, "")
 			open, left := w.open, tc.refusals
-			w.open = func(path string) (audit.LogReader, error) {
+			w.open = func(f securitylog.File) (audit.LogReader, error) {
 				if left--; left >= 0 {
-					return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrPermission}
+					return nil, &fs.PathError{Op: "open", Path: f.Path(), Err: fs.ErrPermission}
 				}
-				return open(path)
+				return open(f)
 			}
 			result, err := w.search(t.Context(), nil, Query{}, 100, PageScan)
 			if refused := errors.Is(err, fs.ErrPermission); refused != (tc.want == nil) {

@@ -4,7 +4,6 @@
 package monitor
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -44,11 +43,7 @@ func TestSearchLogReportsTheArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := audit.OpenAudit(filepath.Join(dir, "audit.log"), audit.Settings{MaxBytes: 1 << 20, MaxFiles: 4, Append: true, Storage: audit.Storage{Archive: archive}})
-	t.Cleanup(func() {
-		if err := log.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
+	settle(t, log)
 	check := func(away bool) {
 		t.Helper()
 		result, err := SearchLog(t.Context(), log, nil, Query{}, 100, PageScan)

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // The packed file holds requests 1 and 2 and is read before the plain one,
@@ -159,12 +160,12 @@ func TestSiblingInAnotherPlaceIsReadOnce(t *testing.T) {
 				}
 			}
 			open, opened := w.open, 0
-			w.open = func(path string) (audit.LogReader, error) {
+			w.open = func(f securitylog.File) (audit.LogReader, error) {
 				// The first two reads tell the siblings apart; the third is the scan of the first.
 				if opened++; opened == tc.opened {
 					change()
 				}
-				return open(path)
+				return open(f)
 			}
 			result, err := w.search(t.Context(), nil, Query{}, 100, PageScan)
 			if err != nil || !slices.Equal(refsOf(result.Items), tc.want) || len(result.Missing) != 0 || result.Next != nil {

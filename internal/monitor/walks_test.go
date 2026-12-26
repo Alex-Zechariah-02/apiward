@@ -34,9 +34,12 @@ func snapshotOf(paths ...string) (audit.Snapshot, error) {
 	return s, err
 }
 
+// byPath opens f where the listing found it.
+func byPath(f securitylog.File) (audit.LogReader, error) { return audit.OpenLog(f.Path()) }
+
 // pathWalk is a walk over the log whose files are always paths, newest first.
 func pathWalk(paths ...string) *walk {
-	return &walk{open: audit.OpenLog, snapshot: func(read func(audit.Snapshot) error) error {
+	return &walk{open: byPath, snapshot: func(read func(audit.Snapshot) error) error {
 		s, err := snapshotOf(paths...)
 		if err != nil {
 			return err
@@ -51,7 +54,7 @@ func searchPaths(ctx context.Context, paths []string, start *Cursor, query Query
 
 // folderWalk is a walk over the files that the folders of a log hold.
 func folderWalk(active, archive string) *walk {
-	return &walk{open: audit.OpenLog, snapshot: func(read func(audit.Snapshot) error) error {
+	return &walk{open: byPath, snapshot: func(read func(audit.Snapshot) error) error {
 		s, err := snapshotOf(active)
 		if err != nil {
 			return err
@@ -86,12 +89,12 @@ type ledger struct {
 }
 
 func (l *ledger) watch(w *walk) {
-	w.open = func(path string) (audit.LogReader, error) {
-		file, err := audit.OpenLog(path)
+	w.open = func(f securitylog.File) (audit.LogReader, error) {
+		file, err := byPath(f)
 		if err != nil {
 			return nil, err
 		}
-		l.opened = append(l.opened, filepath.Base(path))
+		l.opened = append(l.opened, f.Name)
 		l.open++
 		l.most = max(l.most, l.open)
 		return &counted{LogReader: file, ledger: l}, nil

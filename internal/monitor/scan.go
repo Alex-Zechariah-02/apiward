@@ -20,7 +20,7 @@ var ErrCursorGone = errors.New("the file the search stopped in is no longer pres
 var errRecord = errors.New("the security log holds a damaged record")
 
 // scanEnd is how the scan of one file ended: stopped inside it at offset, or at
-// its start with the first record passed, if any.
+// its start with the first record, if any.
 type scanEnd struct {
 	stopped bool
 	offset  int64
@@ -39,6 +39,9 @@ func scanLogFile(ctx context.Context, file audit.LogReader, end int64, query Que
 		}
 		return false
 	})
+	if err == nil && end == 0 {
+		scanned.head, err = readHead(file) // no line was left to pass
+	}
 	return scanned, err
 }
 
