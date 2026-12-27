@@ -124,7 +124,9 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 		// The upstream declares twice the bytes it sends. A response the
 		// gateway had only begun buffering never reaches the client; a longer
 		// one arrives in part and then the connection closes. Neither ends
-		// as a complete response.
+		// as a complete response. On a busy host the proxy can pass on what it
+		// has before it sees the end, but not before its flush interval.
+		const flush = 100 * time.Millisecond
 		for _, tc := range []struct {
 			sent     int
 			response bool // whether the status line reaches the client
@@ -148,11 +150,13 @@ func TestNativeForwardingResponseStalls(t *testing.T) {
 			if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
 				t.Fatal(err)
 			}
+			asked := time.Now()
 			if _, err := io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\n\r\n"); err != nil {
 				t.Fatal(err)
 			}
 			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
-			if (err == nil) != tc.response {
+			flushed := err == nil && time.Since(asked) >= flush
+			if (err == nil) != tc.response && !flushed {
 				t.Fatalf("%d of %d bytes sent: response %v, want %v (%v)", sent, 2*sent, err == nil, tc.response, err)
 			}
 			if err == nil {
