@@ -60,6 +60,31 @@ func TestSchemaComparison(t *testing.T) {
 	}
 }
 
+// The reference schema is kept per version, so one version never stands in for
+// another, and a build that failed is made again.
+func TestReferenceSchema(t *testing.T) {
+	const old = 3 // a version that no other test compares with
+	t.Cleanup(func() { delete(references.built, old) })
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := referenceObjects(cancelled, old); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled build: %v, want %v", err, context.Canceled)
+	}
+	if objects, err := referenceObjects(t.Context(), old); err != nil || len(objects) == 0 {
+		t.Fatalf("the build after a cancelled one holds %d objects: %v", len(objects), err)
+	}
+	latest := memory(t, func(s string) string { return s })
+	for range 2 {
+		var difference *schemaDifference
+		if err := checkSchema(t.Context(), latest, old); !errors.As(err, &difference) || difference.version != old {
+			t.Fatalf("the latest schema passed as version %d: %v", old, err)
+		}
+		if err := checkSchema(t.Context(), latest, DatabaseVersion); err != nil {
+			t.Fatalf("the latest schema: %v", err)
+		}
+	}
+}
+
 // The stored lengths are the lengths validation accepts, so a value that
 // passes validation is never refused by the database.
 func TestSchemaBounds(t *testing.T) {

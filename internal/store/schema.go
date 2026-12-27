@@ -13,6 +13,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 )
 
@@ -188,9 +189,31 @@ func word(r rune) bool {
 	return r == '_' || r == '\'' || r == '$' || r == '%' || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
-// referenceObjects describes the schema of the migrations up to version
-// applied to an empty in-memory database.
-func referenceObjects(ctx context.Context, version int) (objects map[string]string, err error) {
+// references keeps what referenceObjects built, by version: the migrations are
+// constant, and callers only read it.
+var references = struct {
+	sync.Mutex
+	built map[int]map[string]string
+}{built: map[int]map[string]string{}}
+
+// referenceObjects describes the schema of the migrations up to version.
+func referenceObjects(ctx context.Context, version int) (map[string]string, error) {
+	references.Lock()
+	defer references.Unlock()
+	if objects, found := references.built[version]; found {
+		return objects, nil
+	}
+	objects, err := buildReference(ctx, version)
+	if err != nil {
+		return nil, err
+	}
+	references.built[version] = objects
+	return objects, nil
+}
+
+// buildReference applies the migrations up to version to an empty in-memory
+// database and describes its schema.
+func buildReference(ctx context.Context, version int) (objects map[string]string, err error) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		return nil, err
