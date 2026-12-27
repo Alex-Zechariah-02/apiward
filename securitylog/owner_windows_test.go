@@ -1,4 +1,4 @@
-// Regression test for R08 on Windows: 8.3 short alias and long name derive one lock.
+// A short 8.3 name and the long name of one log file derive one lock.
 
 //go:build windows
 

@@ -1,4 +1,4 @@
-// Regression test for R04 on Unix: ordinary commits refuse after lock replacement.
+// A replaced lock file refuses the next ordinary commit.
 
 //go:build !windows
 

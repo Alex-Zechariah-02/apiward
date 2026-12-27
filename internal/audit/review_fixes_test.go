@@ -1,4 +1,5 @@
-// Regression tests for Session 186 review findings R02, R03, R05, and R07.
+// Ownership ends only after the last worker, no log takes a name that another log
+// derives, a replaced active file stays, and failures during a deletion share it.
 
 package audit
 
