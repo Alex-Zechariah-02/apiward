@@ -33,11 +33,7 @@ type Options struct {
 // version, with p as its confirmed revision 1.
 func Seed(t testing.TB, path string, p policy.Policy, opts Options) {
 	t.Helper()
-	// As the gateway does, so the file and the log SQLite creates beside it
-	// are private (store.CheckPrivate).
-	if err := store.CreatePrivate(path); err != nil {
-		t.Fatal(err)
-	}
+	Create(t, path, store.DatabaseVersion)
 	db, err := sql.Open("sqlite", store.DatabaseURI(path)+"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)")
 	if err != nil {
 		t.Fatal(err)
@@ -53,9 +49,6 @@ func Seed(t testing.TB, path string, p policy.Policy, opts Options) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := store.ApplyMigrations(ctx, tx, 0, store.DatabaseVersion); err != nil {
-		t.Fatal(err)
-	}
 	confirmed, err := Revision(p)
 	if err != nil {
 		t.Fatal(err)

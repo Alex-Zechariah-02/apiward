@@ -56,11 +56,11 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 	if opts.Mode == store.ModeRecovery {
 		episode = randomID(16)
 	}
-	// As the gateway does, so the file and the log SQLite creates beside it
-	// are private (store.CheckPrivate).
-	if err := store.CreatePrivate(path); err != nil {
-		t.Fatal(err)
+	if opts.Version == 0 {
+		// The current schema, so a seed has every table the gateway and the tests read.
+		opts.Version = store.DatabaseVersion
 	}
+	storetest.Create(t, path, opts.Version)
 	// A failed seed removes the database files, so the path can be retried.
 	seeded := false
 	defer func() {
@@ -88,14 +88,6 @@ func Seed(t testing.TB, path string, policy policy.Policy, opts SeedOptions) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if opts.Version == 0 {
-		// The current schema, so a seed has every table the gateway and the tests read.
-		opts.Version = store.DatabaseVersion
-	}
-	if err := store.ApplyMigrations(ctx, tx, 0, opts.Version); err != nil {
-		t.Fatal(err)
-	}
-
 	type statement struct {
 		query string
 		args  []any
