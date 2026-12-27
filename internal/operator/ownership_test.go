@@ -119,3 +119,24 @@ func TestCheckPathsLetsArchiveBeAway(t *testing.T) {
 		t.Error("a folder in place of the archive identity file was accepted")
 	}
 }
+
+// The archiver packs and deletes rotated files, so a backup with such a name
+// would be lost.
+func TestCheckPathsRefusesBackupIntoRotatedName(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cfg := Config{Database: filepath.Join(dir, "gateway.db"), AuditLog: filepath.Join(dir, "audit.log")}
+	check := func(path string) error {
+		return CheckPaths(filepath.Join(dir, "gateway.json"), cfg, "backup", map[string]string{"output": path})
+	}
+	for _, name := range []string{"audit.log.1", "audit-2026-12-27T01-02-03.000.log"} {
+		if err := check(filepath.Join(dir, name)); err == nil {
+			t.Errorf("a backup into %s was accepted", name)
+		}
+	}
+	for _, path := range []string{filepath.Join(dir, "gateway.backup"), filepath.Join(dir, "other", "audit.log.1")} {
+		if err := check(path); err != nil {
+			t.Errorf("a backup into %s: %v", path, err)
+		}
+	}
+}

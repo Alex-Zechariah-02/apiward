@@ -130,6 +130,9 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 		if err := filecheck.RegularPath(path); err != nil {
 			return err
 		}
+		if err := checkAuditDerived(cfg.AuditLog, "operator file", path); err != nil {
+			return err
+		}
 		for _, other := range protected {
 			if alias, err := pathsAlias(path, other.path); err != nil {
 				return err
