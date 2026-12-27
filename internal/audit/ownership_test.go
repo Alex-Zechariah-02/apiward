@@ -136,7 +136,7 @@ func TestCheckNameRefusesReservedAndRotationNames(t *testing.T) {
 		"audit.log.25",
 	}
 	if runtime.GOOS == "windows" {
-		bad = append(bad, "AUDIT.LOG.LOCK", "AUDIT.LOG.TMP", ".APIWARD-ARCHIVE", "AUDIT-2026-12-27T01-02-03.456.LOG")
+		bad = append(bad, "x.lock.", "x.reserve ", "audit.log.1.", "AUDIT.LOG.LOCK", "AUDIT.LOG.TMP", ".APIWARD-ARCHIVE", "AUDIT-2026-12-27T01-02-03.456.LOG")
 	}
 	for _, name := range bad {
 		if err := CheckName(filepath.Join("dir", name)); err == nil {

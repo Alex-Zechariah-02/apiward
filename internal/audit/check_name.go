@@ -44,7 +44,12 @@ var (
 // CheckName refuses an active file name that matches a lock, reserve, archive
 // identity, temporary, tombstone, compressed or rotation name.
 func CheckName(active string) error {
-	base := filepath.Base(active)
+	// Windows drops a trailing dot or space when it opens the file.
+	path, err := filepath.Abs(active)
+	if err != nil {
+		return err
+	}
+	base := filepath.Base(path)
 	folded := foldName(base)
 	for _, name := range reservedNames {
 		if folded == name {
