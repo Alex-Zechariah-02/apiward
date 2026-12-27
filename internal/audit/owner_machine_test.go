@@ -143,8 +143,12 @@ func TestOwnerMachine(t *testing.T) {
 				if err := active.Close(context.Background()); err != nil {
 					rt.Fatalf("Close failed: %v", err)
 				}
-				if !active.Released() {
-					rt.Fatal("ownership not released after clean Close")
+				next, err := securitylog.Own(filepath.Join(realDir, "audit.log"))
+				if err != nil {
+					rt.Fatalf("ownership not released after a clean Close: %v", err)
+				}
+				if err := next.Close(); err != nil {
+					rt.Fatal(err)
 				}
 				active = nil
 			},

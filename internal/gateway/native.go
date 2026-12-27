@@ -64,8 +64,9 @@ func runNative(configPath string, modules *module.Registry, logger *slog.Logger)
 	for running := true; running; {
 		select {
 		case <-hangups:
-			if g.certificate != nil {
-				g.certificate.reload(g.controller.Audit())
+			if log := g.controller.Audit(); g.certificate != nil && log.Register() {
+				g.certificate.reload(log)
+				log.Release()
 			}
 		case sig := <-signals:
 			logger.Info("stopping", "signal", sig.String())

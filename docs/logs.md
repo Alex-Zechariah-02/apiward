@@ -14,7 +14,7 @@ What the gateway records, when a record is waited for, and how to read the log. 
 - The active file is kept at mode `0600`, also when an existing file had a wider mode; new, renamed and deleted file names are synced to disk with their directory.
 - Records never hold tokens, passwords, cookies or request bodies.
 - **Waited for**: the gateway goes on only after the record is on disk; when it cannot be written, the action is refused.
-- **Queued**: the record is written with the next batch; a record that finds no room is counted, and the count is written as `audit.loss`.
+- **Queued**: the record is written with the next batch; a record that finds no room is counted, and the count is written as `audit.loss`. When it was not a refusal (`request.rejected`, `request.preflight`, `admin.rejected` or `admin.denied`), the next stop is reported as incomplete and names its kind.
 
 ## Request records
 
@@ -96,7 +96,7 @@ What the gateway records, when a record is waited for, and how to read the log. 
 | `audit.recovered` | At start, the last record of the active file had been cut off (`file`, `offset`; an absent `offset` is 0); with reason `storage_space`, writing resumed after the file system had no space (`duration_ms` how long, `lost` the records counted meanwhile); with reason `sync_failed` or `rotation_failed`, the active file was replaced (`file` the suspect file, `offset` the end of its last synced batch) | Queued |
 | `audit.chain` | Every written batch: `sha256` is the chain head after the batch | Ends its batch |
 | `audit.checkpoint` | Once a minute, at each rotation and at a clean stop: `sha256` the chain head, `target` the identity key ID, `signature` its signature | With its batch |
-| `audit.closed` | A clean stop; nothing follows it but its chain record | Last |
+| `audit.closed` | A clean stop; nothing follows it but its chain record. It is left out when a request or task was still running, a record other than a refusal was lost, the last checkpoint could not be signed, the log was full or not writable, or the stop took longer than its 5 s ([settings.md](settings.md#timeouts)) | Last |
 | `request.outcome_unknown` | At a start after an unclean stop, once per admission without an outcome in the time before the stop that [settings.md](settings.md#timeouts) states (`reason` `unclean_stop`) | Queued |
 | `audit.reconciled` | After the `request.outcome_unknown` records, with the count of those that this start wrote in `counts.outcome_unknown`, and in `counts.unreadable` the scanned lines that did not decode (only when there are any) | Queued |
 | `audit.unwritable` | A record would exceed 64 KiB; it stands in for that record | In its place |
@@ -108,7 +108,7 @@ What the gateway records, when a record is waited for, and how to read the log. 
 
 - Each batch extends a SHA-256 chain: the head is SHA-256 of the previous head and the batch's bytes, starting from zero at each start of the gateway, and the batch ends with `audit.chain` naming it.
 - `audit.checkpoint` signs the head with the identity key (the key upstreams verify assertions with) once a minute, at rotation and at a clean stop; an operator command signs its own run the same way, so `audit verify` accepts it (before `install` creates the key, or under `upstream.unsigned_identity`, it signs nothing).
-- A checkpoint the key fails to sign is skipped and logged to stderr as `audit checkpoint not signed` with its error; the chain goes on.
+- A checkpoint the key fails to sign is skipped and logged to stderr as `audit checkpoint not signed` with its error; the chain goes on. At a stop, the log then ends without `audit.closed` and the stop is incomplete.
 - `apiward audit verify --jwks <key set> <files…>` recomputes the chain over the files, oldest first, and checks every checkpoint; it names each record altered, added or removed, each compressed file whose content does not match its header's SHA-256, and each missing file. With keys, every run needs at least one verifiable checkpoint (otherwise one problem, including a run that has not yet written one or ended without a clean stop), and an `audit.evicted` record explains a missing file only when a verified checkpoint of its run covers it. When a run's earlier files are not given, it anchors the run at the first file's signed checkpoint (listed in `anchored_files`), or reports one problem when that batch has no verifiable checkpoint while still checking later records. Records after the last chain record of an unclean stop, or of a file replaced after a failed sync, are reported as unchained, not as altered.
 - Keep the public key of every identity key as long as the files it signed: after a key change, files from before and after it verify only with a set that holds both, `apiward audit verify --jwks audit-keys.json <files before the change…> <files after the change…>`; with the new key alone each older checkpoint is a problem. [keys.md](keys.md), "Replacing keys", says how to save that set.
 - `GET /admin/status` returns the latest signed checkpoint in `audit_checkpoint` (or `null` before the first checkpoint or under `upstream.unsigned_identity`); copy checkpoints off the host regularly. `gateway_audit_chain_batches_total` and `gateway_audit_last_checkpoint_timestamp_seconds` on the metrics listener track chain progress.

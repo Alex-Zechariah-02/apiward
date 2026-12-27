@@ -27,38 +27,34 @@ func (c *Controller) loadPermitUse(ctx context.Context, st *store.DB) error {
 	return nil
 }
 
-// startUseSaver starts the worker that saves the permission use once a minute.
+// startUseSaver starts the worker that saves the permission use once a minute,
+// with mu held. The stop ends it, also during a save: it saves once more itself.
 func (c *Controller) startUseSaver() {
-	stop := make(chan struct{})
-	c.permitStop = stop
+	st, life := c.store, c.deadline.life
 	c.permitWG.Go(func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
 		for {
 			select {
-			case <-stop:
+			case <-life.Done():
 				return
 			case <-ticker.C:
-				if err := c.savePermitUse(context.Background()); err != nil {
+				ctx, cancel := context.WithTimeout(life, ShutdownWait)
+				if err := c.savePermitUse(ctx, st); err != nil && life.Err() == nil {
 					c.logger.Error("saving permission use", "error", err)
 				}
+				cancel()
 			}
 		}
 	})
 }
 
-// savePermitUse saves the permission use within its own ShutdownWait, which
-// a stop bound already spent does not shorten. It replaces the stored rows, so
-// it first loads them when Open could not.
-func (c *Controller) savePermitUse(parent context.Context) error {
-	c.mu.Lock()
-	st := c.store
-	c.mu.Unlock()
+// savePermitUse saves the permission use in st until ctx ends. It replaces the
+// stored rows, so it first loads them when Open could not.
+func (c *Controller) savePermitUse(ctx context.Context, st *store.DB) error {
 	if st == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), ShutdownWait)
-	defer cancel()
 	if !c.useLoaded.Load() {
 		if err := c.loadPermitUse(ctx, st); err != nil {
 			return fmt.Errorf("the stored permission use is kept as it is: %w", err)

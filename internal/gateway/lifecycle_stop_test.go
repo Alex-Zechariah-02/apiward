@@ -69,9 +69,10 @@ func TestStopIsBoundedByStuckAdminRequest(t *testing.T) {
 	assertReleased(t, c, controllerConfig(e))
 }
 
-// A mutation in progress when Stop is called completes, published and
+// A mutation in progress when Stop is called completes, committed and
 // audited, and every later one is refused as unavailable; concurrent Stop
-// calls share one result. The next owner serves the last committed revision.
+// calls share one result. Each mutation runs as a registered producer, as the
+// Admin API runs it. The next owner serves the last committed revision.
 func TestStopWaitsForMutations(t *testing.T) {
 	t.Parallel()
 	e := gatewaytest.NewEnv(t)
@@ -87,19 +88,20 @@ func TestStopWaitsForMutations(t *testing.T) {
 		defer close(results)
 		var collected []result
 		expected := int64(1)
-		for i := 0; ; i++ {
+		for i := 0; c.Audit().Register(); i++ {
 			outcome, status := c.Publish(context.Background(), "test", controller.Change{
 				ID:       fmt.Sprintf("during-stop-%d", i),
 				Expected: expected,
 				Policy:   gatewaytest.MustJSON(e.Policy(e.A, i%2 == 0)),
 			})
+			c.Audit().Release()
 			collected = append(collected, result{outcome, status})
 			if status != http.StatusOK {
-				results <- collected
-				return
+				break
 			}
 			expected = outcome.Revision
 		}
+		results <- collected
 	}()
 	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "three publications", func() bool {
 		g := c.Current()
@@ -118,18 +120,21 @@ func TestStopWaitsForMutations(t *testing.T) {
 	}
 
 	committed := int64(1)
-	var last result
-	for _, r := range <-results {
-		last = r
-		if r.status == http.StatusOK {
+	outcome, status := c.Publish(context.Background(), "test", controller.Change{ID: "after-stop", Expected: 1, Policy: gatewaytest.MustJSON(e.Policy(e.A, false))})
+	for _, r := range append(<-results, result{outcome, status}) {
+		if r.status != http.StatusOK {
+			if r.status != http.StatusServiceUnavailable || r.outcome.Reason != "UNAVAILABLE" {
+				t.Fatalf("publication after the stop began: %d %+v", r.status, r.outcome)
+			}
+		} else {
 			if r.outcome.Outcome != "committed" || r.outcome.Revision != committed+1 {
 				t.Fatalf("publication %+v after revision %d", r.outcome, committed)
 			}
 			committed = r.outcome.Revision
 		}
 	}
-	if last.status != http.StatusServiceUnavailable || last.outcome.Reason != "UNAVAILABLE" {
-		t.Fatalf("publication after Stop: %d %+v", last.status, last.outcome)
+	if status == http.StatusOK {
+		t.Fatalf("publication after Stop: %+v", outcome)
 	}
 
 	again, _ := own(e, controllerConfig(e))

@@ -128,6 +128,9 @@ func (r *archiver) keepReserve() {
 		{r.log.reservePath, r.generalReserve, &r.released},
 		{r.log.evictReservePath, r.evictReserve, &r.evictReleased},
 	} {
+		if r.ctx.Err() != nil {
+			return
+		}
 		if item.path == "" || item.size <= 0 {
 			continue
 		}

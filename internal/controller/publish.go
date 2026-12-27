@@ -202,7 +202,7 @@ func (c *Controller) Publish(ctx context.Context, actor string, change Change) (
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.clock.Now()
-	if c.store == nil || c.mode() != store.ModeNormal {
+	if !c.ready() || c.mode() != store.ModeNormal {
 		return c.unavailableOutcome(change.ID, actor)
 	}
 	t := store.TransitionRecord{

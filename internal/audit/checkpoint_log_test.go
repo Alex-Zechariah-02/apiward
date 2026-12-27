@@ -25,8 +25,8 @@ func TestCheckpointSignerFailureIsLogged(t *testing.T) {
 	if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: NewRequestID()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Close(context.Background()); err != nil {
-		t.Fatal(err)
+	if err := a.Close(context.Background()); !errors.Is(err, errUnsigned) {
+		t.Fatalf("close without the last signature: %v, want %v", err, errUnsigned)
 	}
 	if cp := a.Checkpoint(); cp != nil {
 		t.Fatalf("failed signer published a checkpoint: %+v", cp)

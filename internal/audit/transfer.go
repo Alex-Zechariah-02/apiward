@@ -25,6 +25,17 @@ var errNameTaken = errors.New("audit archive holds a different file of that name
 // errDamaged marks a file whose content is not what it should be.
 var errDamaged = errors.New("the file is damaged")
 
+// room is how many bytes a copy may take in the archive: any size while the
+// log evicts or no bound is set, else the archive's free room plus what the
+// name being replaced already holds, since a previous pass may have
+// published the destination before recording it.
+func (r *archiver) room(occupied int64) int64 {
+	if r.log.evict || r.budget <= 0 {
+		return unboundedArchive
+	}
+	return max(0, r.budget-r.stored.Load()) + occupied
+}
+
 // deliver copies f into the archive folder, which stays open meanwhile: another
 // disk at its path gets nothing. copied is false without an error when the
 // archive folder is the log folder, which holds f already.

@@ -187,6 +187,7 @@ func (u *unit) records(t *rapid.T, v view) {
 		}
 	}
 	var lost, hazy uint64
+	u.gap, u.vague = false, false
 	for _, e := range u.entries {
 		n := found[e.key()]
 		explained, certain := u.evictedFor(e)
@@ -199,9 +200,14 @@ func (u *unit) records(t *rapid.T, v view) {
 			u.fail(t, v, "%s was refused and is in %s", e.key(), where[e.key()])
 		case n == 0 && e.fate == queued && !explained:
 			lost++
+			u.gap = u.gap || e.kind == RequestForwarded
 		case n == 0 && e.fate == queued && !certain:
 			hazy++
+			u.vague = u.vague || e.kind == RequestForwarded
 		}
+	}
+	if u.blind || u.stalled || u.log.Failed() {
+		u.gap, u.vague = false, u.gap || u.vague
 	}
 	for id, n := range unknown {
 		if n > 1 || found[RequestForwarded+" "+id] > 0 {

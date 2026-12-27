@@ -4,6 +4,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -38,7 +39,7 @@ func TestListenerFailureLeavesTheDataPlane(t *testing.T) {
 	}
 	d.serve(metrics, health)
 	t.Cleanup(func() {
-		if err := d.finish(context.Background()); err != nil {
+		if err := errors.Join(d.finish(context.Background())); err != nil {
 			t.Error(err)
 		}
 	})

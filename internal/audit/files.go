@@ -112,8 +112,7 @@ func newLog(path string, s Settings) *AuditLog {
 		evictCh:       make(chan *auditEntry, 1),
 		moved:         make(chan struct{}, 1),
 		done:          make(chan struct{}),
-		releasedCh:    make(chan struct{}),
-		lateDone:      make(chan struct{}),
+		closer:        (*os.File).Close,
 	}
 }
 
@@ -144,11 +143,10 @@ func (a *AuditLog) start(s Settings, owner *securitylog.Owner) {
 			err = errors.Join(err, a.file.Close())
 			a.file = nil
 		}
-		a.openErr = err
 		a.Fail(fmt.Errorf("opening audit log: %w", err))
 		close(a.done)
-		err = errors.Join(err, a.releaseOwner())
-		a.openErr = err
+		// No worker was started, so the lock goes back now.
+		a.openErr = errors.Join(err, a.release())
 		return
 	}
 	if a.size == 0 && len(files) > 0 {
@@ -167,6 +165,7 @@ func (a *AuditLog) start(s Settings, owner *securitylog.Owner) {
 		a.Fail(fmt.Errorf("reconciling the audit log: %w", err))
 	}
 	if a.archive != nil {
+		a.archive.checked = true
 		go a.archive.run()
 	}
 	go a.run()

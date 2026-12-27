@@ -109,16 +109,38 @@ func (c Config) auditSettings(signer audit.Signer) audit.Settings {
 		OutcomeWindow: c.AuditOutcomeWindow, Signer: signer, Storage: c.AuditStorage, Passive: true}
 }
 
-// close writes the command's queued audit events and closes the log; an
-// incomplete write is reported, the command's result is unchanged.
-func (o *operatorContext) close() {
+// close writes the command's queued audit events and ends the log. It returns what
+// the log could not do, once no worker can change its files any more, however long
+// that takes.
+func (o *operatorContext) close() error {
 	if o.audit == nil {
-		return
+		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), audit.AuditDrainWait)
-	defer cancel()
-	if err := o.audit.Close(ctx); err != nil {
-		slog.Error("audit log not closed completely", "error", err)
+	return o.audit.Close(context.Background())
+}
+
+// release closes the log and then gives back the deployment lock. unsaved is what
+// the log could not do, or has not done within its bound: both locks then stay held
+// until the process exits. locks is the error of giving a lock back.
+func (o *operatorContext) release(lock *os.File) (unsaved, locks error) {
+	if o.audit == nil {
+		var err error
+		if o.owner != nil {
+			err = o.owner.Close()
+		}
+		return nil, errors.Join(err, lock.Close())
+	}
+	o.audit.Drain(time.Now().Add(audit.AuditDrainWait))
+	closed, released := make(chan error, 1), make(chan error, 1)
+	go func() {
+		closed <- o.close()
+		released <- lock.Close()
+	}()
+	select {
+	case locks = <-released:
+		return <-closed, locks
+	case <-time.After(audit.AuditDrainWait):
+		return o.audit.Ended(), nil
 	}
 }
 
@@ -243,12 +265,13 @@ func Run(command string, cfg Config, flags map[string]string) (code int, err err
 		return 1, err
 	}
 	defer func() {
-		if o.audit != nil && !o.audit.Released() {
-			o.audit.AfterRelease(lock.Close)
-			return
+		unsaved, locks := o.release(lock)
+		if unsaved != nil {
+			// The command's result is unchanged.
+			slog.Error("audit log not closed completely", "error", unsaved)
 		}
-		if closeErr := lock.Close(); code == 0 && closeErr != nil {
-			slog.Error("deployment lock not closed completely", "error", closeErr)
+		if code == 0 && locks != nil {
+			slog.Error("locks not released completely", "error", locks)
 			code = 1
 		}
 	}()
@@ -257,15 +280,5 @@ func Run(command string, cfg Config, flags map[string]string) (code int, err err
 		return 1, err
 	}
 	o.owner = owner
-	defer func() {
-		o.close()
-		if o.audit == nil && o.owner != nil {
-			if closeErr := o.owner.Close(); code == 0 && closeErr != nil {
-				slog.Error("security log lock not closed completely", "error", closeErr)
-				code = 1
-			}
-			o.owner = nil
-		}
-	}()
 	return c.run(o, flags)
 }

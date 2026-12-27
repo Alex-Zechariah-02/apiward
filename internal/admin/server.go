@@ -121,6 +121,21 @@ func New(d Deps) *Server {
 	}
 }
 
+// registered runs next as a producer of audit records from before its first step
+// until after its last. Once a stop has closed the registration, a request is
+// refused before any step: nothing is recorded or changed.
+func (s *Server) registered(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.audit.Register() {
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			adminError(w, http.StatusServiceUnavailable, "unavailable", "")
+			return
+		}
+		defer s.audit.Release()
+		next.ServeHTTP(w, r)
+	})
+}
+
 // checkHost refuses any request whose Host is not exactly the admin listener
 // address, so a name that resolves to loopback cannot be used to reach the
 // API from another site's pages (DNS rebinding).

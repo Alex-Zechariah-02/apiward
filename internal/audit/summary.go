@@ -42,6 +42,9 @@ type ingressSummary struct {
 	since     time.Time
 	reasons   map[string]uint64
 	addresses map[string]uint64
+	// pending counts the refusals gathered here, or taken for a summary that the
+	// writer has neither written nor counted as lost yet.
+	pending uint64
 	// refusals counts the full refusal records each address had this
 	// interval (RecordRefusal).
 	refusals map[string]int
@@ -87,7 +90,14 @@ func (a *AuditLog) refusalBudget(address string) bool {
 	return true
 }
 
+// Summarise counts one refusal under reason in the next summary. Like a record,
+// it needs a producer that has not returned.
 func (a *AuditLog) Summarise(reason, address string) {
+	if !a.producers.submit() {
+		a.refused.add(summaryKind, 1)
+		return
+	}
+	defer a.producers.release()
 	s := &a.summary
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -96,9 +106,25 @@ func (a *AuditLog) Summarise(reason, address string) {
 		s.reasons, s.addresses = map[string]uint64{}, map[string]uint64{}
 	}
 	s.reasons[reason]++
+	s.pending++
 	if _, known := s.addresses[address]; known || len(s.addresses) < summaryAddresses {
 		s.addresses[address]++
 	}
+}
+
+// settle takes count refusals off the pending ones: their summary is written, or
+// they are in the loss count.
+func (s *ingressSummary) settle(count uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pending -= count
+}
+
+// waiting is the number of pending refusals.
+func (s *ingressSummary) waiting() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pending
 }
 
 // takeSummary returns the counted refusals as one event and starts a new

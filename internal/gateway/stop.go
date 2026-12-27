@@ -24,8 +24,9 @@ type upstreams interface{ Close() }
 // idle upstream connections close, then the controller stops its Admin API the
 // same way, writes the audit events queued until then and closes the
 // database. Requests in progress on every listener share one wait of grace;
-// the audit drain keeps its own AuditDrainWait. It returns nil only when
-// every step completed.
+// what follows, a request that outlived the grace included, has one more wait of
+// AuditDrainWait. It returns nil only when every step completed, and at the end
+// of that wait what is still open.
 func (g *nativeGateway) shutdown() error {
 	g.draining.Store(true)
 	time.Sleep(g.delay)
@@ -43,15 +44,15 @@ func (g *nativeGateway) shutdown() error {
 		// connections close.
 		errs = append(errs, fmt.Errorf("data listener shutdown: %w", err), g.data.Close())
 	}
-	// Idempotent: ensures BeginStop completed before the remaining listeners stop.
+	// Again, as the server calls it in a goroutine of its own.
 	g.controller.BeginStop()
 	if g.redirect != nil {
 		if err := g.redirect.Shutdown(ctx); err != nil {
 			errs = append(errs, fmt.Errorf("redirect listener shutdown: %w", err), g.redirect.Close())
 		}
 	}
-	errs = append(errs, g.deployment.finish(ctx))
-	return errors.Join(errs...)
+	listeners, stopped := g.deployment.finish(ctx)
+	return errors.Join(append(errs, listeners, stopped)...)
 }
 
 // serve serves the metrics listener and, unless nil, the health listener
@@ -69,10 +70,13 @@ func (d *deployment) serve(metrics, health net.Listener) {
 
 // finish stops what the standalone and the embedded gateway share, once the
 // data plane has drained: the health and metrics listeners, so /readyz keeps
-// answering 503 throughout the drain, then the idle upstream connections.
-// The controller stops last, so no listener answers after the database and
-// the audit log close.
-func (d *deployment) finish(ctx context.Context) error {
+// answering 503 throughout the drain, then the controller. The Admin API is the
+// last listener, so no wait but those of the listeners comes before the
+// controller's bound for the rest starts. The idle upstream connections close
+// once the last request had its time to end. It returns what the listeners could
+// not do and the controller's result, which can still be that of a stop that goes
+// on past its bound.
+func (d *deployment) finish(ctx context.Context) (listeners, stopped error) {
 	var errs []error
 	if d.health != nil {
 		if err := d.health.Shutdown(ctx); err != nil {
@@ -82,10 +86,11 @@ func (d *deployment) finish(ctx context.Context) error {
 	if err := d.metrics.Shutdown(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("metrics listener shutdown: %w", err), d.metrics.Close())
 	}
+	stopped = d.controller.StopWithin(ctx)
 	d.auxWG.Wait()
 	d.upstreams.Close()
 	if d.unsample != nil {
 		d.unsample()
 	}
-	return errors.Join(append(errs, d.controller.StopWithin(ctx))...)
+	return errors.Join(errs...), stopped
 }

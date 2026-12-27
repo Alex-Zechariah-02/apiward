@@ -38,7 +38,9 @@ func (c *Controller) startAdmin(handler http.Handler) error {
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      AdminWriteTimeout,
 	}
-	c.admin = admin
+	if !c.adoptAdmin(admin) {
+		return errors.Join(ErrStopped, listener.Close())
+	}
 	c.adminWG.Go(func() {
 		if err := connections.Serve(admin, listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			c.logger.Error("admin listener stopped", "error", err)

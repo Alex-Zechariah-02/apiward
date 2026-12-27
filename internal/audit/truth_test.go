@@ -65,8 +65,8 @@ func TestSummaryCountsSurviveFailedLog(t *testing.T) {
 		t.Fatalf("lost %d, want 3", a.lost.Load())
 	}
 	release()
-	var incomplete *incompleteError
-	if err := a.Close(context.Background()); err == nil || !errors.Is(err, ErrIncomplete) || !errors.As(err, &incomplete) || incomplete.refused != 3 {
+	var incomplete *Incomplete
+	if err := a.Close(context.Background()); err == nil || !errors.Is(err, ErrIncomplete) || !errors.As(err, &incomplete) || incomplete.Counted != 3 {
 		t.Fatalf("close: %v", err)
 	}
 }

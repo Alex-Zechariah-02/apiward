@@ -1,5 +1,5 @@
-// The in-flight bound per upstream: one slow upstream may hold at most its
-// share of the requests in flight, so it cannot starve the others (a
+// The in-flight bounds: one for all requests, and one per upstream, so that one
+// slow upstream holds at most its share of them and cannot starve the others (a
 // bulkhead, as Envoy's per-cluster circuit breaker and HAProxy's per-server
 // maxconn bound one backend).
 
@@ -8,10 +8,26 @@ package pipeline
 import (
 	"net/http"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 )
+
+// reserve takes one place in count when fewer than max are held. It adds
+// only below max, so a refused contender never shows a place it does not
+// hold to the next one.
+func reserve(count *atomic.Int64, max int64) bool {
+	for {
+		held := count.Load()
+		if held >= max {
+			return false
+		}
+		if count.CompareAndSwap(held, held+1) {
+			return true
+		}
+	}
+}
 
 // upstreamSlots counts the requests in flight to each upstream. An upstream
 // has an entry only while it has requests in flight, so upstreams renamed by

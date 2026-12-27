@@ -67,17 +67,11 @@ func (a *AuditLog) commitReceipt(ctx context.Context, e Event) error {
 // submit hands a record of the archiver to the writer, past the queue of the
 // requests, and waits until it is synced.
 func (a *AuditLog) submit(ctx context.Context, entry *auditEntry) error {
-	if a.currentHealth() == healthFailed {
+	if a.currentHealth() == healthFailed || a.Closed() {
 		return errAuditFailed
 	}
-	a.mu.RLock()
-	closing := a.closing
-	a.mu.RUnlock()
-	if closing {
-		return errAuditFailed
-	}
-	// Close closes only the queue, so this send needs no lock, and it can wait
-	// for as long as the writer is held.
+	// The writer ends only after the archiver, so this can wait for as long as the
+	// writer is held.
 	select {
 	case a.evictCh <- entry:
 	case <-ctx.Done():

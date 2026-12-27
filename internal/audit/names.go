@@ -79,8 +79,12 @@ func ListFiles(active, archive string) (Listing, error) {
 
 // listWhole is ListFiles for the archive folder that archive opens, nil for none.
 func listWhole(active string, archive folder) (Listing, error) {
+	return listWholeContext(context.Background(), active, archive)
+}
+
+func listWholeContext(ctx context.Context, active string, archive folder) (Listing, error) {
 	return listFiles(active, archive, func(kept, f securitylog.File) (bool, error) {
-		return sameContent(context.Background(), kept, f, describeStored)
+		return sameContent(ctx, kept, f, describeStored)
 	})
 }
 

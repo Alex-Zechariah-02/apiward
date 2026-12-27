@@ -115,7 +115,7 @@ func TestStopKeepsRecordAndDeletionTogether(t *testing.T) {
 	defer cancel()
 	err := a.Close(ctx)
 	a.removal.Unlock()
-	if cut, ok := errors.AsType[*drainTimeout](err); !ok || !cut.archiving {
+	if cut, ok := errors.AsType[*Incomplete](err); !ok || !cut.Archiving {
 		t.Errorf("close beside a held pass: %v, want it to name the archiver", err)
 	}
 	shut(t, a)

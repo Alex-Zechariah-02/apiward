@@ -61,8 +61,8 @@ func TestStopContinuesPastCallerWait(t *testing.T) {
 		return callsState(lib.calls.state.Load()) == callsClosed
 	})
 	select {
-	case <-lib.stopped:
-		t.Fatalf("the stop ended with a request in progress: %v", lib.stopErr)
+	case <-lib.drained:
+		t.Fatal("the stop ended with a request in progress")
 	case <-time.After(300 * time.Millisecond):
 	}
 	release()

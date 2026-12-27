@@ -126,6 +126,7 @@ func TestAuditCloseKeepsLossAfterFailedRotation(t *testing.T) {
 	a := &AuditLog{
 		boot:     "test",
 		opener:   os.OpenFile,
+		closer:   (*os.File).Close,
 		path:     path,
 		maxBytes: int64(len(record)),
 		maxFiles: 2,
@@ -143,8 +144,8 @@ func TestAuditCloseKeepsLossAfterFailedRotation(t *testing.T) {
 	err := a.Close(context.Background())
 	// The refused batch is counted with the refusals, as lost, and the log is
 	// full rather than failed: it writes again once a file is moved away.
-	var incomplete *incompleteError
-	if !errors.As(err, &incomplete) || incomplete.accepted != 0 || incomplete.refused != uint64(room+3) {
+	var incomplete *Incomplete
+	if !errors.As(err, &incomplete) || incomplete.Accepted != 0 || incomplete.Counted != uint64(room+3) {
 		t.Fatalf("close after the failed rotation: %v", err)
 	}
 	if a.currentHealth() != healthFull {
@@ -155,26 +156,30 @@ func TestAuditCloseKeepsLossAfterFailedRotation(t *testing.T) {
 	}
 }
 
-// An event refused after the close began is counted, and the writer, which
-// ends only when the queue is closed and empty, writes that count as its last
-// record: a stop that succeeds hides no refusal.
+// An event that a producer still at work loses after the close began is
+// counted, and the count is written: a stop that succeeds hides no refusal.
 func TestAuditCloseWritesLossCountedWhileClosing(t *testing.T) {
 	a, release := heldAudit(t)
+	if !a.Register() {
+		t.Fatal("an open log refused a producer")
+	}
 	closeCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	err := a.Close(closeCtx)
-	if _, ok := errors.AsType[*drainTimeout](err); !ok {
+	if _, ok := errors.AsType[*Incomplete](err); !ok {
 		t.Fatalf("beginning the close: %v", err)
 	}
-	for range 3 {
+	room := RecordRoom(AuditQueueSize)
+	for range room + 3 {
 		a.Record(Event{Kind: "request.rejected"})
 	}
+	a.Release()
 	release()
 	if err := a.Close(context.Background()); err != nil {
 		t.Fatalf("close: %v", err)
 	}
-	if events := fileEvents(t, a.path); len(events) != 1 || events[0].Kind != "audit.loss" || events[0].Lost != 3 {
-		t.Fatalf("records %+v, want one loss record of 3", events)
+	if events := fileEvents(t, a.path); len(events) != room+1 || lossCounted(events) != 3 {
+		t.Fatalf("%d records with a loss of %d, want %d with a loss of 3", len(events), lossCounted(events), room+1)
 	}
 }
 
@@ -199,8 +204,8 @@ func closeAtBound(t *testing.T) {
 	if elapsed := time.Since(started); elapsed != 300*time.Millisecond {
 		t.Fatalf("close returned after %s, want its 300ms bound", elapsed)
 	}
-	var timeout *drainTimeout
-	if !errors.As(err, &timeout) || timeout.accepted != 50 || timeout.refused != 0 {
+	var timeout *Incomplete
+	if !errors.As(err, &timeout) || timeout.Accepted != 50 || timeout.Counted != 0 {
 		t.Fatalf("close at the bound: %v", err)
 	}
 	select {

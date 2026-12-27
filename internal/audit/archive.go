@@ -2,7 +2,7 @@
 // every archiveCheck, it compresses each rotated file in the active folder
 // into the archive folder (or, while that folder fails, into the active
 // folder), records audit.archived through the writer and only then deletes
-// the original; it moves files compressed in the active folder once the
+// the original (attempt.go); it moves files compressed in the active folder once the
 // archive works again. Under FullEvict it then keeps both folders within
 // their bounds and the disks above their free-space threshold by evicting
 // the oldest files, each recorded first (evict.go), and it keeps the reserve
@@ -14,7 +14,6 @@ package audit
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -22,7 +21,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -83,6 +81,7 @@ type archiver struct {
 	// failure noted was that it is not; both are the archiver's.
 	own      *securitylog.Archive
 	away     bool
+	checked  bool
 	recorded map[string]*recorded // by name, the files of the log folder that a pass did not finish
 	// failed is why copies into the archive fail, nil while they work, and missed
 	// the file whose copy failed last, "" after one that worked.
@@ -130,22 +129,23 @@ func (r *archiver) run() {
 	}
 }
 
-// halt stops the archiver and waits, until ctx ends, for its pass to end. The
-// pass ends at its next safe point: a copy or a reserve half written is
-// removed, and a recorded file is still deleted.
-func (r *archiver) halt(ctx context.Context) (ended bool) {
+// quit forbids new archive operations, without waiting. The pass in progress ends
+// at its next safe point: a copy or a reserve half written is removed, and a
+// recorded file is still deleted.
+func (r *archiver) quit() {
 	if r == nil {
-		return true
+		return
 	}
 	r.halted.Do(func() {
 		r.cancel()
 		close(r.stop)
 	})
-	select {
-	case <-r.done:
-		return true
-	case <-ctx.Done():
-		return false
+}
+
+// wait returns once the archiver has ended.
+func (r *archiver) wait() {
+	if r != nil {
+		<-r.done
 	}
 }
 
@@ -163,16 +163,31 @@ func (r *archiver) closed() bool {
 
 // pass archives what is waiting, keeps the reserve, then evicts.
 func (r *archiver) pass() {
-	if r.log.checkOwner() != nil {
+	if r.ctx.Err() != nil || r.log.checkOwner() != nil {
 		return
 	}
-	r.check()
-	found, listErr := r.files(listWhole)
+	if r.checked {
+		r.checked = false
+	} else {
+		r.check()
+		if r.ctx.Err() != nil {
+			return
+		}
+	}
+	found, listErr := r.files(func(active string, archive folder) (Listing, error) {
+		return listWholeContext(r.ctx, active, archive)
+	})
+	if r.ctx.Err() != nil {
+		return
+	}
 	if listErr != nil {
 		slog.Error("listing security log files; archived at the next pass", "error", listErr)
 	} else {
 		r.prune(found.Files)
 		r.judge(found)
+		if r.ctx.Err() != nil {
+			return
+		}
 		if !slices.ContainsFunc(found.Files, func(f securitylog.File) bool { return f.Dir == r.live }) {
 			r.works()
 		}
@@ -196,10 +211,13 @@ func (r *archiver) pass() {
 			break
 		}
 	}
-	if r.log.checkOwner() != nil {
+	if r.ctx.Err() != nil || r.log.checkOwner() != nil {
 		return
 	}
 	r.keepReserve()
+	if r.ctx.Err() != nil {
+		return
+	}
 	if r.log.evict && r.log.checkOwner() == nil {
 		if listErr == nil && !archived {
 			r.trimListed(&found)
@@ -210,91 +228,4 @@ func (r *archiver) pass() {
 	if r.ctx.Err() == nil {
 		r.measure()
 	}
-}
-
-// archive gives f its turn and returns an error only when the pass must end.
-func (r *archiver) archive(f securitylog.File) error {
-	p, rests, err := r.begin(f)
-	if rests {
-		return nil
-	}
-	if err == nil {
-		err = r.attempt(f, p)
-	}
-	return r.decide(f, p, err)
-}
-
-// attempt takes f as far as it can go: a copy, its receipt, then the deletion of
-// f. No step reads or writes while f cannot be deleted, so a file that somebody
-// holds costs no receipt at any start.
-func (r *archiver) attempt(f securitylog.File, p *recorded) error {
-	if err := r.log.checkOwner(); err != nil {
-		return err
-	}
-	if p.state == fileRecorded && r.copied(p) {
-		if done, err := r.retry(f, p); done || err != nil {
-			return err
-		}
-	}
-	// Only a file that changes its form can stay in the log folder.
-	moves := f.Packed || r.plain
-	var e placed
-	where := placeLive
-	if r.takes(moves) {
-		var copied bool
-		var err error
-		e, copied, err = r.deliver(f)
-		switch {
-		case copied:
-			where = placeArchive
-			r.works()
-		case err == nil, errors.Is(err, errArchiveFull), errors.Is(err, errNameTaken) && !moves:
-		default:
-			return fmt.Errorf("%w: %w", errStore, err)
-		}
-	}
-	if where == placeLive {
-		if moves {
-			return nil
-		}
-		if err := deletable(f); err != nil {
-			return err
-		}
-		var err error
-		e, err = pack(r.ctx, f.Path(), r.live, unboundedArchive)
-		if err != nil {
-			return err
-		}
-	}
-	// The file can have been opened while it was copied.
-	if err := securitylog.Deletable(f.Path()); err != nil {
-		return fmt.Errorf("%w: %w", errUndeleted, err)
-	}
-	e.Kind, e.File, e.Target = KindArchived, f.Plain(), where
-	if err := r.record(e.Event); err != nil {
-		return fmt.Errorf("%w: %w", errReceipt, err)
-	}
-	p.state, p.copy, p.stored, p.archived, p.digest = fileRecorded, r.copyName(f), e.file, where == placeArchive, e.Digest
-	fault.CrashPoint("audit-archive-before-delete")
-	return r.release(f, p)
-}
-
-// record writes e through the writer and waits until it is synced. The
-// wait is not cancelled by halt: a record the writer already took is
-// written, so the deletion it announces must follow.
-func (r *archiver) record(e Event) error {
-	ctx, cancel := context.WithTimeout(context.Background(), recordWait)
-	defer cancel()
-	return r.log.commitReceipt(ctx, e)
-}
-
-// room is how many bytes a copy may take in the archive: any size while the
-// log evicts or no bound is set, else the archive's free room plus what the
-// name being replaced already holds, since a previous pass may have
-// published the destination before recording it.
-func (r *archiver) room(occupied int64) int64 {
-	if r.log.evict || r.budget <= 0 {
-		return unboundedArchive
-	}
-	return max(0, r.budget-r.stored.Load()) + occupied
 }

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -37,6 +38,12 @@ func (a *AuditLog) persist(data []byte) error {
 			return err
 		}
 		flush = securitylog.SyncData
+	}
+	if !a.startBy.IsZero() {
+		if !time.Now().Before(a.startBy) {
+			return errLate
+		}
+		a.startBy = time.Time{} // begun: the attempt is finished
 	}
 	if err := fault.WriteAudit(a.file, data, a.size, func(file *os.File) error {
 		if err := flush(file); err != nil {
@@ -110,5 +117,5 @@ func (a *AuditLog) closeFile() error {
 	if err == nil {
 		err = a.trim(end)
 	}
-	return errors.Join(err, a.file.Close())
+	return errors.Join(err, a.closer(a.file))
 }

@@ -45,7 +45,7 @@ docker run -d --name apiward --network host --read-only --cap-drop ALL \
 
 - In the Dashboard choose **First Sign-In with an Enrolment Secret**, then establish the first policy.
 - The image's health check runs `apiward health`, which asks the metrics listener's `/readyz`, so a new gateway reports unhealthy until its first policy is published.
-- `docker stop` sends `SIGTERM`; Docker kills the gateway when the stop timeout ends first, and the events still queued for the security log are lost. 30 seconds (`--stop-timeout 30`, or `stop_grace_period: 30s` in Compose) covers the default settings. With other settings, allow `gateway.shutdown_delay` plus `gateway.shutdown_grace` plus 20 seconds.
+- `docker stop` sends `SIGTERM`; Docker kills the gateway when the stop timeout ends first, and the events still queued for the security log are lost. 30 seconds (`--stop-timeout 30`, or `stop_grace_period: 30s` in Compose) covers the default settings. With other settings, allow `gateway.shutdown_delay` plus `gateway.shutdown_grace` plus 20 seconds. Exit status `3` means that the gateway ended by itself but its stop was incomplete ([settings.md](settings.md#timeouts)).
 
 ## Network
 

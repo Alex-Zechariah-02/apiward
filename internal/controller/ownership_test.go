@@ -159,6 +159,8 @@ func TestControllerOpenLockOrderAndFailureClassification(t *testing.T) {
 	})
 }
 
+// The deployment lock goes back after the log's: while a producer of the log is
+// still at work, nobody else can take the deployment.
 func TestReleaseAfterAuditReleasesDeploymentLock(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -168,33 +170,38 @@ func TestReleaseAfterAuditReleasesDeploymentLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := audit.OpenAudit(cfg.AuditLog, audit.Settings{MaxBytes: 64 << 10, MaxFiles: 4, WhenFull: audit.FullRefuse})
-	if err := log.OpenErr(); err != nil {
-		_ = lock.Close()
+	if err := errors.Join(log.OpenErr(), registered(log)); err != nil {
+		t.Fatal(errors.Join(err, lock.Close()))
+	}
+	released := make(chan error, 1)
+	c := &Controller{logger: slog.New(slog.DiscardHandler)}
+	go func() { released <- c.failOpen(t.Context(), nil, holdings{log: log, lock: lock}) }()
+	for registered(log) == nil {
+		log.Release() // the release has not begun yet
+	}
+	if other, err := store.LockDeployment(cfg.Database); !errors.Is(err, store.ErrHeld) {
+		t.Errorf("deployment lock beside a producer at work = %v, want store.ErrHeld", err)
+		if err == nil {
+			t.Error(other.Close())
+		}
+	}
+	log.Release()
+	if err := <-released; err != nil {
 		t.Fatal(err)
 	}
-	log.AfterRelease(lock.Close)
-	// While log is still open, deployment lock must remain held.
-	if other, lockErr := store.LockDeployment(cfg.Database); !errors.Is(lockErr, store.ErrHeld) {
-		if other != nil {
-			if closeErr := other.Close(); closeErr != nil {
-				t.Logf("close competing lock: %v", closeErr)
-			}
-		}
-		if closeErr := log.Close(context.Background()); closeErr != nil {
-			t.Logf("close audit log: %v", closeErr)
-		}
-		t.Fatalf("deployment lock before audit release = %v, want store.ErrHeld", lockErr)
-	}
-	// Closing audit releases the log lock, which runs AfterRelease to close deployment lock.
-	if err := log.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	<-log.ReleasedDone()
-	other, lockErr := store.LockDeployment(cfg.Database)
-	if lockErr != nil {
-		t.Fatalf("deployment lock after audit release = %v, want nil", lockErr)
+	other, err := store.LockDeployment(cfg.Database)
+	if err != nil {
+		t.Fatalf("deployment lock after the release = %v, want nil", err)
 	}
 	if err := other.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// registered registers a producer in log, or says that its registration is closed.
+func registered(log *audit.AuditLog) error {
+	if !log.Register() {
+		return errors.New("the registration is closed")
+	}
+	return nil
 }

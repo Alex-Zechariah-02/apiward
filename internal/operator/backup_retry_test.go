@@ -22,12 +22,16 @@ func TestBackupRetryRecordsCompleteOutput(t *testing.T) {
 	if code, err := runBackup(o, flags); code != 0 || err != nil {
 		t.Fatalf("backup: exit %d, %v", code, err)
 	}
-	o.close()
+	if err := o.close(); err != nil {
+		t.Fatal(err)
+	}
 	o.audit = nil
 	if code, err := runBackup(o, flags); code != 0 || err != nil {
 		t.Fatalf("backup retry: exit %d, %v", code, err)
 	}
-	o.close()
+	if err := o.close(); err != nil {
+		t.Fatal(err)
+	}
 	o.audit = nil
 	if got := backupRecords(t, o.config.AuditLog); got != 2 {
 		t.Fatalf("%d operator.backup records, want 2", got)
@@ -56,7 +60,9 @@ func TestBackupRetryChecksTheManifest(t *testing.T) {
 	if code, err := runBackup(o, flags); code != 0 || err != nil {
 		t.Fatalf("backup: exit %d, %v", code, err)
 	}
-	o.close()
+	if err := o.close(); err != nil {
+		t.Fatal(err)
+	}
 	o.audit = nil
 	manifest, err := backupChecks(output)
 	if err != nil {
@@ -73,7 +79,9 @@ func TestBackupRetryChecksTheManifest(t *testing.T) {
 	if code, err := runBackup(o, flags); code != 1 || !errors.Is(err, errBackupExists) {
 		t.Fatalf("retry with a wrong manifest: exit %d, %v", code, err)
 	}
-	o.close()
+	if err := o.close(); err != nil {
+		t.Fatal(err)
+	}
 	o.audit = nil
 	if got := backupRecords(t, o.config.AuditLog); got != 1 {
 		t.Errorf("%d %s records, want 1", got, backupKind)
@@ -91,7 +99,9 @@ func TestBackupRetryRefusesOlderSnapshot(t *testing.T) {
 	if code, err := runBackup(o, flags); code != 0 || err != nil {
 		t.Fatalf("backup: exit %d, %v", code, err)
 	}
-	o.close()
+	if err := o.close(); err != nil {
+		t.Fatal(err)
+	}
 	o.audit = nil
 	first, err := os.ReadFile(output)
 	if err != nil {
@@ -101,7 +111,9 @@ func TestBackupRetryRefusesOlderSnapshot(t *testing.T) {
 	if code, err := runBackup(o, flags); code != 1 || !errors.Is(err, errBackupExists) {
 		t.Fatalf("backup of a changed database to the same name: exit %d, %v", code, err)
 	}
-	o.close()
+	if err := o.close(); err != nil {
+		t.Fatal(err)
+	}
 	o.audit = nil
 	if got := backupRecords(t, o.config.AuditLog); got != 1 {
 		t.Errorf("%d %s records, want 1", got, backupKind)
@@ -125,7 +137,9 @@ func TestBackupRetryKeepsStagedCopy(t *testing.T) {
 	if code, err := runBackup(o, flags); code != 0 || err != nil {
 		t.Fatalf("backup: exit %d, %v", code, err)
 	}
-	o.close()
+	if err := o.close(); err != nil {
+		t.Fatal(err)
+	}
 	o.audit = nil
 	saved, err := os.ReadFile(output)
 	if err != nil {
@@ -148,7 +162,9 @@ func TestBackupRetryKeepsStagedCopy(t *testing.T) {
 		t.Fatalf("retry of an equal backup: exit %d, %v", code, err)
 	}
 	kept("equal backup")
-	o.close()
+	if err := o.close(); err != nil {
+		t.Fatal(err)
+	}
 	o.audit = nil
 	execFixture(t, o.config.Database, `INSERT INTO administrator VALUES ('second', 1, '$argon2id$fixture', 'active', 1, 0)`)
 	if code, err := runBackup(o, flags); code != 1 || !errors.Is(err, errBackupExists) {

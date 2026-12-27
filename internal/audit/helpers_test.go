@@ -65,9 +65,7 @@ func heldAudit(t *testing.T) (*AuditLog, func()) {
 		release()
 		// A test that closed the log judged that close itself; a later close
 		// reports the same state again.
-		a.mu.Lock()
-		judged := a.closing
-		a.mu.Unlock()
+		judged := isClosing(a)
 		if err := a.Close(context.Background()); err != nil && !judged {
 			t.Errorf("closing the log: %v", err)
 		}
@@ -135,8 +133,19 @@ func lossRecords(events []fileRecord) uint64 {
 }
 
 // isClosing reports whether a's close has begun.
-func isClosing(a *AuditLog) bool {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return a.closing
+func isClosing(a *AuditLog) bool { return a.producers.word.Load()&gateClosed != 0 }
+
+// halt stops the archiver and waits, until ctx ends, for its pass to end, so a
+// test can drive its steps alone.
+func (r *archiver) halt(ctx context.Context) (ended bool) {
+	if r == nil {
+		return true
+	}
+	r.quit()
+	select {
+	case <-r.done:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }

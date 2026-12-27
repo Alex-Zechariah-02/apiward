@@ -33,49 +33,19 @@ const (
 	entryWithdrawn
 )
 
-// ErrIncomplete is Close's error when accepted events or the count of
-// refused events were not written.
-var ErrIncomplete = errors.New("audit log incomplete")
-
 // ErrTimedOut is Commit's error when its wait ended before the record was
 // synced. The record was withdrawn, or, if the writer had already taken it,
 // is written; either way the caller records the refusal that supersedes it.
 var ErrTimedOut = fmt.Errorf("%w: acknowledgement timed out", errAuditFailed)
 
-type incompleteError struct {
-	accepted, refused uint64
-}
-
-func (e *incompleteError) Error() string {
-	return fmt.Sprintf("audit log incomplete: %d accepted events and the count of %d refused events not written", e.accepted, e.refused)
-}
-
-func (e *incompleteError) Unwrap() error { return ErrIncomplete }
-
-type drainTimeout struct {
-	accepted, refused uint64
-	archiving         bool // the archiver's pass had not ended
-}
-
-func (e *drainTimeout) Error() string {
-	text := fmt.Sprintf("audit log not drained within the stop bound: %d accepted events and the count of %d refused events not confirmed written", e.accepted, e.refused)
-	if e.archiving {
-		text += "; the archiver was still working on a file"
-	}
-	return text
-}
-
-// Commit records an event and waits for durable acknowledgement. A failed or
-// closing log, a file system without space, or a full queue, refuses it at
-// once. When ctx ends first it withdraws the event if the writer has not
-// taken it, and returns ErrTimedOut.
+// Commit records an event and waits for durable acknowledgement. A failed log,
+// one that has let its last producer go, a file system without space, or a full
+// queue, refuses it at once. When ctx ends first it withdraws the event if the
+// writer has not taken it, and returns ErrTimedOut.
 func (a *AuditLog) Commit(ctx context.Context, e Event) error {
-	if h := a.currentHealth(); h == healthFailed || h == healthNoSpace || h == healthDown {
-		return errAuditFailed
-	}
 	entry := &auditEntry{event: e, done: make(chan error, 1)}
 	if err := a.enqueue(entry, time.Now().UTC()); err != nil {
-		return fmt.Errorf("%w: %w", errAuditFailed, err)
+		return err
 	}
 	start := time.Now()
 	select {
@@ -91,16 +61,18 @@ func (a *AuditLog) Commit(ctx context.Context, e Event) error {
 }
 
 // Record queues an event without waiting. An event that cannot be queued,
-// because the log has failed, its queue has no room for it (see RecordRoom)
-// or it is closing, is counted; the writer writes the count with its next
-// batch, or as it ends.
+// because the log has failed or its queue has no room for it (see RecordRoom),
+// is counted; the writer writes the count with its next batch, or as it ends.
 //
 // It returns the time the record is stamped with, also when it is lost,
 // so a live view of the same event shows the same time.
 func (a *AuditLog) Record(e Event) time.Time {
 	at := time.Now().UTC()
-	if a.currentHealth() == healthFailed || a.enqueue(&auditEntry{event: e}, at) != nil {
+	if err := a.enqueue(&auditEntry{event: e}, at); err != nil && !errors.Is(err, errAuditClosed) {
 		a.lost.Add(1)
+		if !counted(e.Kind) {
+			a.refused.add(e.Kind, 1)
+		}
 	}
 	return at
 }
@@ -114,17 +86,21 @@ const ackShare = 4
 // need no sign-in, and a flood of their records must not refuse those.
 func RecordRoom(capacity int) int { return capacity - capacity/ackShare }
 
-// enqueue stamps and queues an entry, unless the log is closing or its queue
-// has no room for it: an acknowledged entry (done set) may take any free
-// place, any other only within RecordRoom. A refused event is counted in
-// the next loss record; the writer numbers only written records, so seq
-// rises by one in file order. Queueing never waits, so the read lock is held
-// only briefly.
+// enqueue stamps and queues an entry, unless the log's health refuses it or its
+// queue has no room for it: an acknowledged entry (done set) may take any free
+// place, any other only within RecordRoom. An entry that comes after the last
+// producer returned has no right to be written: whatever its kind, it is
+// refused and the stop reports it. The writer numbers only written records, so
+// seq rises by one in file order. Queueing never waits.
 func (a *AuditLog) enqueue(entry *auditEntry, at time.Time) error {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.closing {
+	if !a.producers.submit() {
+		a.refused.add(entry.event.Kind, 1)
 		return errAuditClosed
+	}
+	defer a.producers.release()
+	switch h := a.currentHealth(); {
+	case h == healthFailed, entry.done != nil && (h == healthNoSpace || h == healthDown):
+		return errAuditFailed
 	}
 	// Counted before the writer can receive it, so written never exceeds
 	// accepted.
@@ -204,52 +180,6 @@ func (a *AuditLog) seal(e *Event) {
 	a.seq++
 	e.Seq = a.seq
 	e.ID = a.boot + "-" + strconv.FormatUint(a.seq, 10)
-}
-
-// errStartFailed marks Close of a log whose startup failed.
-var errStartFailed = errors.New("audit log failed to start")
-
-// Close ends the log. From the moment it begins no event can be queued:
-// Record counts it as lost and Commit refuses it. It then waits, until ctx is
-// done, for the writer to write every event queued before, then the pending
-// loss count, and to close the file. It returns nil only when all of that was
-// written and synced; otherwise it reports what is not confirmed written. A
-// writer blocked in the file system cannot be interrupted: when ctx ends
-// first, the writer keeps the file and may still finish. Each later call
-// reports the state it then finds.
-func (a *AuditLog) Close(ctx context.Context) error {
-	// The archiver's records need the queue, so it stops first.
-	halted := a.archive.halt(ctx)
-	a.mu.Lock()
-	if !a.closing {
-		a.closing = true
-		close(a.queue)
-	}
-	a.mu.Unlock()
-	select {
-	case <-a.done:
-	case <-ctx.Done():
-		select {
-		case <-a.done:
-		default:
-			a.scheduleRelease()
-			events, lost := a.Unconfirmed()
-			return &drainTimeout{accepted: events, refused: lost, archiving: !halted}
-		}
-	}
-	if !a.archive.closed() {
-		a.scheduleRelease()
-		events, lost := a.Unconfirmed()
-		return &drainTimeout{accepted: events, refused: lost, archiving: true}
-	}
-	ownerErr := a.releaseOwner()
-	if a.openErr != nil {
-		return errors.Join(fmt.Errorf("%w: %w", errStartFailed, a.openErr), ownerErr)
-	}
-	if events, lost := a.Unconfirmed(); events > 0 || lost > 0 {
-		return errors.Join(&incompleteError{accepted: events, refused: lost}, ownerErr)
-	}
-	return errors.Join(a.fileErr, ownerErr)
 }
 
 // Unconfirmed returns the number of accepted events not yet written and

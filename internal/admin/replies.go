@@ -39,9 +39,9 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, status int, code
 
 // refuseField is refuse whose answer also names the field at fault.
 func (s *Server) refuseField(w http.ResponseWriter, r *http.Request, status int, code, reason, field string, who *caller) {
-	event := audit.Event{Kind: "admin.rejected", Method: r.Method, Path: r.URL.Path, Status: status, Reason: reason}
+	event := audit.Event{Kind: audit.AdminRejected, Method: r.Method, Path: r.URL.Path, Status: status, Reason: reason}
 	if who != nil {
-		event.Kind, event.Actor, event.Session = "admin.denied", who.admin.Name, who.session.Reference
+		event.Kind, event.Actor, event.Session = audit.AdminDenied, who.admin.Name, who.session.Reference
 	}
 	s.audit.Record(event)
 	adminError(w, status, code, field)

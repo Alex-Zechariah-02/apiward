@@ -33,7 +33,9 @@ func TestOperatorRecordsUnknownOutcomes(t *testing.T) {
 	if code, err := runBackup(o, map[string]string{"output": output}); code != 0 || err != nil {
 		t.Fatalf("backup: exit %d, %v", code, err)
 	}
-	o.close()
+	if err := o.close(); err != nil {
+		t.Fatal(err)
+	}
 	o.audit = nil
 	data, err := os.ReadFile(o.config.AuditLog)
 	if err != nil {

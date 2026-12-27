@@ -1,7 +1,7 @@
 // What the standalone binary and an embedding host program both run: the
 // checked settings, the opened deployment (controller, enforcement handler,
-// metrics server), its listeners and the classified errors of the gateway's
-// lifecycle. The data-plane server limits are in server.go.
+// metrics server) and its listeners. The kinds of its errors are in kinds.go, the
+// data-plane server limits in server.go.
 
 package gateway
 
@@ -27,34 +27,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
-
-// Kinds of lifecycle failure. Every error returned while loading, opening,
-// starting or stopping a gateway matches exactly one of them with errors.Is;
-// its text is the underlying error's, unchanged.
-var (
-	ErrConfig     = errors.New("configuration invalid")
-	ErrLocked     = errors.New("deployment held by another process")
-	ErrStorage    = errors.New("database or audit log unusable")
-	ErrListen     = errors.New("listener unavailable")
-	ErrStarted    = errors.New("already started")
-	ErrStopped    = errors.New("stopped")
-	ErrIncomplete = errors.New("stop incomplete")
-)
-
-// classified is an error with its kind; its text is the error's own.
-type classified struct{ kind, err error }
-
-func (c classified) Error() string   { return c.err.Error() }
-func (c classified) Unwrap() []error { return []error{c.kind, c.err} }
-
-// classify gives err its kind, unless err already has one: the first
-// classification, closest to the cause, is kept.
-func classify(kind, err error) error {
-	if _, done := errors.AsType[classified](err); done {
-		return err
-	}
-	return classified{kind: kind, err: err}
-}
 
 // Settings is a configuration file checked as the run command checks it.
 // Only LoadSettings makes one; the zero value is refused.
@@ -210,8 +182,13 @@ func openController(cfg controller.Config, ui string, logger *slog.Logger) (*con
 // listener and the optional capped health listener (nil when unset), served
 // by d.metrics and d.health respectively; serving says who serves the data
 // plane, and how. On an error none stays bound; the caller releases the
-// deployment.
+// deployment. It is a producer of audit records, so a stop waits for it.
 func (d *deployment) listen(serving admin.Serving) (metrics, health net.Listener, err error) {
+	log := d.controller.Audit()
+	if !log.Register() {
+		return nil, nil, classify(ErrStopped, controller.ErrStopped)
+	}
+	defer log.Release()
 	metrics, err = net.Listen("tcp", d.config.metricsListen)
 	if err != nil {
 		return nil, nil, classify(ErrListen, fmt.Errorf("metrics listener: %w", err))
@@ -236,7 +213,11 @@ func (d *deployment) listen(serving admin.Serving) (metrics, health net.Listener
 	keys := d.controller.Verifier().Keys()
 	if err := d.controller.Start(admin.New(admin.Deps{Control: d.controller, Modules: d.config.modules,
 		Limiter: d.limiter, UI: ui, Serving: serving, Logger: d.logger, JWKS: jwksFn}).Handler()); err != nil {
-		return nil, nil, errors.Join(classify(ErrListen, fmt.Errorf("admin listener: %w", err)), closeListeners(metrics, health))
+		kind := ErrListen
+		if errors.Is(err, controller.ErrStopped) {
+			kind = ErrStopped
+		}
+		return nil, nil, errors.Join(classify(kind, fmt.Errorf("admin listener: %w", err)), closeListeners(metrics, health))
 	}
 	// Every listener is bound by now: the native data listener before this.
 	recordStart(d.controller, d.config, keys)

@@ -34,12 +34,15 @@ type Embedded struct {
 	logger     *slog.Logger
 	calls      calls
 
-	mu    sync.Mutex
+	mu    sync.Mutex // held for the whole of a Start; the stop waits for that
 	state embedState
 
 	stopOnce sync.Once
-	stopped  chan struct{} // closed once the stop has ended, with stopErr set
-	stopErr  error
+	// drained is closed, with what the listeners and the controller could not do set,
+	// once the requests and listeners have ended and the controller has stopped or
+	// passed its bound.
+	drained            chan struct{}
+	listeners, stopped error
 }
 
 // OpenEmbedded opens the deployment settings name, as the run command would,
@@ -64,7 +67,7 @@ func OpenEmbedded(settings Settings, logger *slog.Logger) (*Embedded, error) {
 		return nil, err
 	}
 	d.enforcement.Hold(true)
-	return &Embedded{deployment: d, logger: logger, state: embedOpened, calls: calls{idle: make(chan struct{}, 1)}, stopped: make(chan struct{})}, nil
+	return &Embedded{deployment: d, logger: logger, state: embedOpened, calls: calls{idle: make(chan struct{}, 1)}, drained: make(chan struct{})}, nil
 }
 
 // Start binds the metrics listener, starts the Admin API and then admits
@@ -72,6 +75,16 @@ func OpenEmbedded(settings Settings, logger *slog.Logger) (*Embedded, error) {
 // (ErrStopped); when it fails otherwise (ErrListen), the gateway is stopped
 // and released.
 func (e *Embedded) Start() error {
+	err := e.start()
+	if !errors.Is(err, ErrListen) {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), controller.ShutdownWait)
+	defer cancel()
+	return errors.Join(err, e.Stop(ctx))
+}
+
+func (e *Embedded) start() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	switch e.state {
@@ -86,9 +99,7 @@ func (e *Embedded) Start() error {
 	metricsListener, healthListener, err := e.deployment.listen(admin.HostServes)
 	if err != nil {
 		e.state = embedStopped
-		ctx, cancel := context.WithTimeout(context.Background(), controller.ShutdownWait)
-		defer cancel()
-		return errors.Join(err, e.stop(ctx))
+		return err
 	}
 	e.state = embedStarted
 	e.deployment.serve(metricsListener, healthListener)
@@ -149,62 +160,71 @@ func hostIgnored(d dataSettings) []string {
 	return names
 }
 
-// Stop ends admission (later requests are refused with 503), waits for
-// ServeHTTP calls in progress while /readyz answers 503, then stops the
-// metrics and health listeners and the Admin API, writes the queued audit
-// events and closes the database. The gateway stops once. ctx bounds only
+// Stop ends admission and readiness at once (later requests are refused with
+// 503), waits for ServeHTTP calls in progress while /readyz answers 503, then
+// stops the metrics and health listeners and the Admin API, writes the queued
+// audit events and closes the database. The gateway stops once. ctx bounds only
 // this call's wait: when it ends first, Stop returns ErrIncomplete and the
 // stop goes on, holding the audit log and the database until every request
-// has ended, and a later or concurrent call waits for the same stop. Once
-// it has ended, every call returns its result: nil only when every step
-// completed, else ErrIncomplete. It also releases a gateway that was never started.
+// has ended, and a later or concurrent call waits for the same stop. It returns
+// nil only when every step completed, and ErrIncomplete otherwise: at the end of
+// the bound that the steps after the requests have, with what is still open, and
+// so does a later call until those steps end. It also releases a gateway that was
+// never started.
 func (e *Embedded) Stop(ctx context.Context) error {
-	e.mu.Lock()
-	e.state = embedStopped
-	// Admission has ended when Stop returns, even if the stop has yet to begin.
-	e.deployment.enforcement.Hold(true)
-	e.mu.Unlock()
-	return e.stop(ctx)
-}
-
-func (e *Embedded) stop(ctx context.Context) error {
+	e.deployment.controller.BeginStop() // /readyz answers 503 from here on
 	e.stopOnce.Do(func() {
 		go func() {
-			defer close(e.stopped)
-			e.stopErr = e.shutdown(ctx)
+			defer close(e.drained)
+			e.listeners, e.stopped = e.shutdown(ctx)
 		}()
 	})
 	select {
-	case <-e.stopped:
-		return e.stopErr
+	case <-e.drained:
+		return e.result(ctx)
 	case <-ctx.Done():
 	}
 	// Both may be ready: the stop's own result comes first.
 	select {
-	case <-e.stopped:
-		return e.stopErr
+	case <-e.drained:
+		return e.result(ctx)
 	default:
-		return classify(ErrIncomplete, fmt.Errorf("the stop goes on, %d requests in progress: %w", e.calls.active.Load(), ctx.Err()))
+		waiting := fmt.Errorf("the stop goes on, %d requests in progress: %w", e.calls.active.Load(), ctx.Err())
+		return classify(ErrIncomplete, errors.Join(waiting, e.deployment.controller.Unfinished()))
 	}
 }
 
-// shutdown runs the one stop. first is the first caller's context: until it
-// ends, a request that arrives is refused by the pipeline and recorded.
-func (e *Embedded) shutdown(first context.Context) error {
-	e.deployment.controller.BeginStop()
-	// Requests write audit events until they return, so the audit log closes
-	// only after the last one, however long the callers of Stop wait.
+// result is the stop's result, or, while the controller still stops past its
+// bound, its state now.
+func (e *Embedded) result(ctx context.Context) error {
+	stopped := e.stopped
+	if stopped != nil {
+		stopped = e.deployment.controller.StopWithin(ctx) // which can have gone on since
+	}
+	if err := errors.Join(e.listeners, stopped); err != nil {
+		return classify(ErrIncomplete, err)
+	}
+	return nil
+}
+
+// shutdown runs the one stop as far as the controller's bound and returns what the
+// listeners could not do and the controller's answer. first is the first caller's
+// context: until it ends, a request that arrives is refused by the pipeline and
+// recorded.
+func (e *Embedded) shutdown(first context.Context) (listeners, stopped error) {
+	e.mu.Lock() // a Start in progress ends first, so its listeners are stopped too
+	e.state = embedStopped
+	e.mu.Unlock()
+	// The calls are this gateway's listener: the bound for the rest starts after
+	// the last one, however long the callers of Stop wait.
 	if e.calls.wait(first) != nil {
 		if err := e.calls.wait(context.WithoutCancel(first)); err != nil {
-			return classify(ErrIncomplete, err)
+			return err, nil
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(first), controller.ShutdownWait)
 	defer cancel()
-	if err := e.deployment.finish(ctx); err != nil {
-		return classify(ErrIncomplete, err)
-	}
-	return nil
+	return e.deployment.finish(ctx)
 }
 
 type callsState int32

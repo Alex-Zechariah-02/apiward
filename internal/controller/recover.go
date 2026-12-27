@@ -52,7 +52,7 @@ func (c *Controller) scheduleRetry(state outage) {
 		return
 	}
 	c.retryWait = min(max(2*c.retryWait, firstRetry), lastRetry)
-	c.retry = time.AfterFunc(c.retryWait, c.retryAuthority)
+	c.retry = time.AfterFunc(c.retryWait, func() { c.task(c.retryAuthority) })
 }
 
 // retryAuthority reads the blocked lists and the authority again. A success

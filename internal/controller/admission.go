@@ -21,7 +21,7 @@ const (
 // "unavailable", "generation_expired" or "audit_failed"). A ready gateway may
 // still refuse every request its policy denies, and the next request may
 // still fail; this is an observation, not a promise.
-func (c *Controller) Admission() string { return c.admission(c.served.Load()) }
+func (c *Controller) Admission() string { return c.admission(c.view()) }
 
 func (c *Controller) admission(snapshot *served) string {
 	if snapshot == nil {

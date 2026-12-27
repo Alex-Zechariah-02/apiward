@@ -99,7 +99,7 @@ func TestRotationFailureCountsTheUnwaitedEventsOfItsBatch(t *testing.T) {
 	}
 	a.Record(Event{Kind: "request.admitted", RequestID: "rotates", Path: strings.Repeat("p", 400)})
 	<-entered
-	a.Record(Event{Kind: "request.refused", RequestID: "unwaited"})
+	a.Record(Event{Kind: RequestRejected, RequestID: "unwaited"})
 	refused := make(chan error, 1)
 	go func() {
 		refused <- a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "second", Path: strings.Repeat("p", 400)})

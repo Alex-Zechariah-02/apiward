@@ -52,7 +52,7 @@ var (
 	ErrListen     = core.ErrListen     // the admin or metrics address cannot be bound
 	ErrStarted    = core.ErrStarted    // Start was called again
 	ErrStopped    = core.ErrStopped    // Start was called after Stop
-	ErrIncomplete = core.ErrIncomplete // Stop had not finished when its context ended, or a step failed
+	ErrIncomplete = core.ErrIncomplete // Stop had not finished when its context or its own bound ended, or a step failed
 )
 
 // LoadConfig reads and strictly checks the configuration file at path.

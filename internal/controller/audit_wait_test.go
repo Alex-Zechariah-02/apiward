@@ -50,8 +50,8 @@ func TestIntentEndsWithItsRequest(t *testing.T) {
 					t.Errorf("waited %s, want %s", took, want)
 				}
 				close(resume)
-				if err := log.Close(t.Context()); err != nil {
-					t.Error(err)
+				if err := log.Close(t.Context()); !errors.Is(err, audit.ErrIncomplete) {
+					t.Errorf("close without the last signature: %v", err)
 				}
 			})
 		})

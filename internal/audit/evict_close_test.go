@@ -20,22 +20,16 @@ func TestCloseKeepsItsBoundBesideAWaitingEviction(t *testing.T) {
 		evicted := make(chan error, 1)
 		go func() { evicted <- a.commitEviction(wait, Event{Kind: KindEvicted, File: "old.log"}, 0) }()
 		synctest.Wait()
-		free := a.mu.TryLock()
-		if free {
-			a.mu.Unlock()
-			ctx, stop := context.WithTimeout(t.Context(), time.Second)
-			defer stop()
-			var timeout *drainTimeout
-			if err := a.Close(ctx); !errors.As(err, &timeout) {
-				t.Errorf("close: %v, want its bound to end it", err)
-			}
+		ctx, stop := context.WithTimeout(t.Context(), time.Second)
+		defer stop()
+		started := time.Now()
+		if _, ok := errors.AsType[*Incomplete](a.Close(ctx)); !ok || time.Since(started) != time.Second {
+			t.Errorf("close: incomplete %t after %s, want its bound to end it", ok, time.Since(started))
 		}
 		cancel()
 		if err := <-evicted; !errors.Is(err, context.Canceled) {
 			t.Errorf("the waiting record: %v, want %v", err, context.Canceled)
 		}
-		if !free {
-			t.Error("the waiting record holds the lock that Close needs")
-		}
+		close(a.done)
 	})
 }

@@ -17,7 +17,8 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 )
 
-// Handler routes every Admin API endpoint behind the Host check.
+// Handler routes every Admin API endpoint behind the registration and the Host
+// check.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /admin/health", s.handleHealth)
@@ -87,7 +88,7 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("GET /assets/{file}", s.ui)
 	}
 	registerTestRoutes(s, mux)
-	return s.checkHost(detachWrites(mux))
+	return s.registered(s.checkHost(detachWrites(mux)))
 }
 
 // route is one authenticated endpoint: its pattern, the permission it needs

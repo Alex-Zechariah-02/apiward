@@ -29,9 +29,8 @@ const (
 	// MaxRecordBytes bounds one record, so an incomplete last record is
 	// always found within this many bytes of the end of the file.
 	MaxRecordBytes = 64 << 10
-	// AuditDrainWait bounds how long a graceful stop waits for the writer to
-	// write what was queued before the log closed; with the listeners' own
-	// bound it keeps a stop inside Docker's default 10 s grace period.
+	// AuditDrainWait bounds what a graceful stop does after the listeners' own
+	// bound; with that bound's default it keeps a stop at Docker's default 10 s.
 	AuditDrainWait = 5 * time.Second
 )
 
@@ -51,8 +50,8 @@ var (
 	// errSettled refuses an eviction for a write failure that the log has
 	// recovered from since the file was picked.
 	errSettled     = errors.New("the audit log recovered before the eviction")
-	errAuditClosed = errors.New("closed")
-	errQueueFull   = errors.New("queue full")
+	errAuditClosed = fmt.Errorf("%w: closed", errAuditFailed)
+	errQueueFull   = fmt.Errorf("%w: queue full", errAuditFailed)
 	// errStorageFull refuses a batch while every audit file is in use.
 	errStorageFull = fmt.Errorf("%w: storage full", errAuditFailed)
 )
@@ -70,6 +69,8 @@ const (
 	RequestRejected     = "request.rejected"
 	RequestUnknown      = "request.outcome_unknown"
 	RequestPreflight    = "request.preflight"
+	AdminRejected       = "admin.rejected"
+	AdminDenied         = "admin.denied"
 	KindChain           = "audit.chain"
 	KindCheckpoint      = "audit.checkpoint"
 	KindRotated         = "audit.rotated"

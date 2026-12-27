@@ -26,7 +26,7 @@ type usageState struct {
 // queued without blocking and counted when they cannot be queued.
 //
 // An event is accepted when enqueue puts it in the queue. Every accepted event
-// is written in order by the one writer, which ends only once close has
+// is written in order by the one writer, which ends only once the drain has
 // closed the queue and every event in it has been written; so a close that
 // returns nil means every accepted event, and the count of every refused one,
 // is in the file and synced.
@@ -44,6 +44,7 @@ type AuditLog struct {
 	maxBytes int64
 	maxFiles int
 	opener   func(string, int, os.FileMode) (*os.File, error)
+	closer   func(*os.File) error // closes the active file as the writer ends
 	// lister lists a Snapshot's files; never changes.
 	lister func(ctx context.Context, active string, archive folder) (Listing, error)
 	file   *os.File // used only by the writer, which closes it as it ends
@@ -137,11 +138,15 @@ type AuditLog struct {
 	summary    ingressSummary
 	saves      saves
 	written    atomic.Uint64 // queued events written and synced
-	// mu orders queueing against closing: enqueue holds it shared while it
-	// checks closing and queues, and close holds it exclusively while it sets
-	// closing and closes the queue. Neither blocks while holding it.
-	mu      sync.RWMutex
-	closing bool
+	// producers registers whoever may still submit a record; the drain closes it
+	// before it closes the queue. refused counts the records that no loss count
+	// covers.
+	producers producers
+	refused   refusals
+	drain     drain
+	// startBy is the bound for the first write of the closing batch, zero for
+	// every other write; used only by the writer.
+	startBy time.Time
 	// Lock order: removal, then turn. The writer takes turn alone, and
 	// nothing lists a folder under turn, so no listing delays a record.
 	//
@@ -154,17 +159,8 @@ type AuditLog struct {
 	// Snapshot while it opens that file.
 	turn       sync.Mutex
 	done       chan struct{} // closed when the writer has ended
-	fileErr    error         // the result of closing the file; set by the writer before done
 	activeInfo os.FileInfo   // identity of the active file, nil while the log has none; protected by turn
 	owner      *securitylog.Owner
-	ownerOnce  sync.Once
-	ownerErr   error
-	ownerFree  atomic.Bool
-	releasedCh chan struct{}
-	lateOnce   sync.Once
-	lateDone   chan struct{}
-	releaseMu  sync.Mutex
-	onRelease  []func() error
 }
 
 // Fail stops admission until a restart: for a log that never opened, or an

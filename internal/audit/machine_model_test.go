@@ -77,6 +77,9 @@ type unit struct {
 	// base is what the losses counted when a crash last cut the count off.
 	base uint64
 	lame bool // the last stop was no clean one
+	// gap is set while an outcome that this run was given is in no file, and vague
+	// while that is possible: a stop is then no clean one.
+	gap, vague bool
 	// read is the content of each file seen, by its place, name, size and time.
 	read map[string][]byte
 }
@@ -95,7 +98,7 @@ func (u *unit) evicts() bool { return u.s.WhenFull == FullEvict }
 // stopped notes what a stop means for the records: a sound one has written every
 // record and count, and another may have left a refused record in the file.
 func (u *unit) stopped(sound bool) {
-	u.lame = !sound
+	u.lame, u.gap, u.vague = !sound, false, false
 	for _, e := range u.entries {
 		e.after = time.Time{}
 		if !sound && (e.fate == queued || e.fate == refused) {

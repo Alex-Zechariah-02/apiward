@@ -100,7 +100,8 @@ func openCertificate(t *dataTLS, logger *slog.Logger) (*servingCertificate, erro
 	return s, nil
 }
 
-// reload reads the certificate files again and records the outcome in log.
+// reload reads the certificate files again and records the outcome in log, in
+// which the caller is a registered producer.
 func (s *servingCertificate) reload(log *audit.AuditLog) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -133,15 +134,19 @@ func (s *servingCertificate) expiresAt() (time.Time, bool) {
 
 // watchExpiry records tls.certificate_expiring in log at once and then daily while
 // the certificate is within monitor.CertWarnDays of its expiry, until done
-// closes.
+// closes. Each check is a producer of its own.
 func (s *servingCertificate) watchExpiry(log *audit.AuditLog, done <-chan struct{}) {
 	ticker := time.NewTicker(24 * time.Hour)
 	defer ticker.Stop()
 	for {
+		if !log.Register() {
+			return
+		}
 		if leaf := s.current.Load().Leaf; time.Until(leaf.NotAfter) < monitor.CertWarnDays {
 			log.Record(audit.Event{Kind: "tls.certificate_expiring", Expires: leaf.NotAfter})
 			s.logger.Warn("data listener certificate expires soon", "expires", leaf.NotAfter)
 		}
+		log.Release()
 		select {
 		case <-done:
 			return

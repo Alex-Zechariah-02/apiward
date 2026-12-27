@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -142,23 +141,22 @@ type Controller struct {
 	// Administrator authentication state, in memory only.
 	sessions *session.Table
 
+	gate gate // decides whether a stop has begun; also guards audit until Open returns
+
 	// mu orders every mutation, timer and lifecycle change: one order keeps the
 	// activation and override races decidable. AdminWriteTimeout bounds waiting.
+	// The stop waits for it only once every producer has returned.
 	mu        sync.Mutex
 	phase     phase // the lifecycle; see phase
 	ownership *os.File
 	store     *store.DB
 	audit     *audit.AuditLog
 	deadline  deadline
-	admin     *http.Server
 	logger    *slog.Logger
 
-	// stopOnce runs the one stop of the controller, whose result is stopErr;
-	// see Stop.
-	stopOnce sync.Once
-	stopErr  error
+	stop *sequence // the one stop of the controller; see Stop
 
-	// expiryWG and adminWG own the expiry and admin workers; shutdown drains them.
+	// expiryWG and adminWG own the expiry and admin workers; shutdown waits for them.
 	expiryWG, adminWG sync.WaitGroup
 
 	// retry and retryWait schedule the next attempt to recover from a
@@ -173,10 +171,9 @@ type Controller struct {
 	// guarded by mu.
 	pending map[string]time.Time
 
-	// permitStop and permitWG own the once-a-minute permit-use persistence
-	// worker started by Start and drained by shutdown.
-	permitStop chan struct{}
-	permitWG   sync.WaitGroup
+	// permitWG owns the once-a-minute permit-use persistence worker started by
+	// Start; the stop ends it and waits for it.
+	permitWG sync.WaitGroup
 	// useLoaded is set once the stored permission use was read: a save
 	// replaces the stored rows, so none happens before.
 	useLoaded atomic.Bool
@@ -212,6 +209,7 @@ func Prepare(cfg Config, logger *slog.Logger) (*Controller, error) {
 		clock:        compile.NewClock(),
 		observations: monitor.New(time.Now(), cfg.Limits.Window, cfg.Limits.APIs),
 		logger:       logger,
+		stop:         newSequence(logger),
 	}
 	c.sessions = session.New(cfg.AdminIdleTimeout, cfg.AdminSessionLifetime, cfg.AdminSessions, c.sessionEnded)
 	c.deadline.life, c.deadline.end = context.WithCancel(context.Background())
@@ -251,30 +249,31 @@ func (c *Controller) Open() error {
 		}
 	}
 	log := openAuditLog(logOwner, cfg.AuditLog, audit.Settings{MaxBytes: cfg.AuditMaxBytes, MaxFiles: cfg.AuditMaxFiles, WhenFull: cfg.AuditWhenFull, Queue: cfg.AuditQueue, Window: cfg.AuditSyncWindow, Append: cfg.AuditAppend, Privacy: cfg.AuditPrivacy, OutcomeWindow: cfg.AuditOutcomeWindow, Signer: auditSigner, Storage: cfg.AuditStorage})
+	held := holdings{log: log, store: st, lock: ownership}
 	if openErr := log.OpenErr(); errors.Is(openErr, securitylog.ErrHeld) || errors.Is(openErr, securitylog.ErrUnsafe) {
-		return c.abandonOpen(c.failOpen(openErr, log, st, ownership))
+		return c.abandonOpen(c.failOpen(ctx, openErr, held))
 	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.stopped() {
-		if c.phase != phaseStopped {
-			c.ownership, c.audit = ownership, log
-			if err == nil {
-				c.store = st
-			}
-			return ErrStopped
-		}
-		return c.failOpen(ErrStopped, log, st, ownership)
+	if !c.adopt(held) {
+		return c.failOpen(ctx, ErrStopped, held)
 	}
-	c.ownership, c.audit = ownership, log
+	// From here on a stop releases what is held. It waits for this Open, which
+	// writes records and reads the database like any other producer.
+	if !log.Register() {
+		return ErrStopped
+	}
+	defer log.Release()
+	if c.stopped() {
+		return ErrStopped
+	}
 	c.phase = phaseOpen
 	ctx = c.deadline.life // from here the lock is held, so a stop must end the reads
 	if err != nil {
 		c.unavailable(stateStore, err.Error())
 		return nil
 	}
-	c.store = st
 	blocked, err := st.BlockedAccounts(ctx)
 	if err != nil {
 		c.unavailable(stateStore, "reading blocked accounts: "+err.Error())

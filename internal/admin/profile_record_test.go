@@ -103,8 +103,8 @@ func TestProfileRecordWaitEnds(t *testing.T) {
 					t.Errorf("answer %d %+.200q, want 503 unavailable alone", w.Code, w.Body)
 				}
 				close(resume)
-				if err := log.Close(t.Context()); err != nil {
-					t.Error(err)
+				if err := log.Close(t.Context()); !errors.Is(err, audit.ErrIncomplete) {
+					t.Errorf("close without the last signature: %v", err)
 				}
 			})
 		})

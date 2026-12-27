@@ -19,6 +19,7 @@ func recoveryLog(t *testing.T) *AuditLog {
 		boot:     "test",
 		path:     filepath.Join(t.TempDir(), "audit.log"),
 		opener:   os.OpenFile,
+		closer:   (*os.File).Close,
 		maxBytes: DefaultAuditBytes,
 		maxFiles: DefaultAuditFiles,
 	}

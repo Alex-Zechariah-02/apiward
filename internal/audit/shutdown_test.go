@@ -16,10 +16,9 @@ import (
 
 // Every event accepted before the close begins is written, in order, however
 // many wait behind the writer: one, a few, more than a batch, a full queue.
-// From the moment the close begins nothing more is queued: a late Record is
-// counted, and its count written before the file closes; a late Commit is
-// refused at once. The close does not return before the writer has written
-// everything, and then reports success.
+// From the moment the close begins no producer can register, but one that did
+// still hands its records over. The close does not return before that producer
+// has returned and the writer has written everything, and then reports success.
 func TestAuditCloseDrainsAcceptedEvents(t *testing.T) {
 	for _, n := range []int{1, 5, BatchSize + 1, AuditQueueSize} {
 		t.Run(strconv.Itoa(n), func(t *testing.T) {
@@ -41,16 +40,25 @@ func TestAuditCloseDrainsAcceptedEvents(t *testing.T) {
 				t.Fatalf("%d events refused before the close", a.lost.Load())
 			}
 
+			if !a.Register() {
+				t.Fatal("an open log refused a producer")
+			}
 			closed := make(chan error, 1)
 			go func() { closed <- a.Close(context.Background()) }()
 			waitFor(t, time.Now().Add(5*time.Second), "the close to begin", func() bool { return isClosing(a) })
-			a.Record(Event{Kind: "request.rejected", RequestID: "late"})
-			if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "late-commit"}); !errors.Is(err, errAuditFailed) || !errors.Is(err, errAuditClosed) {
-				t.Fatalf("Commit after the close began: %v", err)
+			if a.Register() {
+				t.Fatal("a producer registered after the close began")
 			}
-			if a.lost.Load() != 1 || a.accepted.Load() != uint64(n) {
+			// A full queue has no room for the late record, which is then counted.
+			loss := uint64(0)
+			if n == AuditQueueSize {
+				loss = 1
+			}
+			a.Record(Event{Kind: "request.rejected", RequestID: "late"})
+			if a.lost.Load() != loss || a.accepted.Load() != uint64(n)+1-loss {
 				t.Fatalf("after the close began: lost %d, accepted %d", a.lost.Load(), a.accepted.Load())
 			}
+			a.Release()
 			select {
 			case err := <-closed:
 				t.Fatalf("close returned %v while the writer was held", err)
@@ -67,13 +75,17 @@ func TestAuditCloseDrainsAcceptedEvents(t *testing.T) {
 				}
 			}
 			events := fileEvents(t, a.path)
-			if len(events) != n+1 || lossCounted(events) != 1 {
-				t.Fatalf("%d records (loss %d), want %d events and one loss count", len(events), lossCounted(events), n)
+			if len(events) != n+1 || lossCounted(events) != loss {
+				t.Fatalf("%d records (loss %d), want %d and a loss of %d", len(events), lossCounted(events), n+1, loss)
 			}
 			next, written := 0, map[string]int{}
-			for _, e := range events {
+			for i, e := range events {
 				switch {
 				case e.Kind == "audit.loss":
+				case e.RequestID == "late":
+					if i != len(events)-1 {
+						t.Fatalf("the late record is at place %d of %d", i, len(events))
+					}
 				case strings.HasPrefix(e.RequestID, "commit-"):
 					written[e.RequestID]++
 				case e.RequestID != strconv.Itoa(next):
@@ -96,58 +108,47 @@ func TestAuditCloseDrainsAcceptedEvents(t *testing.T) {
 }
 
 // Producers racing the close neither panic nor hang, and the boundary is
-// exact: every acknowledged event is written once, every refused one is
-// absent, and every recorded event is either written or counted.
+// exact: whoever registered in time has every record written or counted, every
+// acknowledged event is written once and every refused one is absent, and the
+// close is clean, as nothing comes after the last producer.
 func TestAuditCloseAcceptanceBoundary(t *testing.T) {
 	for round := range 20 {
 		a, release := heldAudit(t)
 		release()
 		const producers = 8
-		var stopped atomic.Bool
 		var recordings atomic.Int64
 		acknowledged, refused := make([][]string, producers), make([][]string, producers)
 		var wg sync.WaitGroup
-		t.Cleanup(func() {
-			stopped.Store(true)
-			wg.Wait()
-		})
+		submit := func(p, i int) {
+			if p%2 == 1 {
+				recordings.Add(1)
+				a.Record(Event{Kind: "request.rejected", RequestID: fmt.Sprintf("r-%d-%d", p, i)})
+				return
+			}
+			id := fmt.Sprintf("c-%d-%d", p, i)
+			switch err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: id}); {
+			case err == nil:
+				acknowledged[p] = append(acknowledged[p], id)
+			case errors.Is(err, errQueueFull):
+				refused[p] = append(refused[p], id)
+			default:
+				t.Errorf("Commit %s: %v", id, err)
+			}
+		}
 		for p := range producers {
 			wg.Go(func() {
-				for i := 0; !stopped.Load(); i++ {
-					if p%2 == 1 {
-						recordings.Add(1)
-						a.Record(Event{Kind: "request.rejected", RequestID: fmt.Sprintf("r-%d-%d", p, i)})
-						continue
-					}
-					id := fmt.Sprintf("c-%d-%d", p, i)
-					switch err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: id}); {
-					case err == nil:
-						acknowledged[p] = append(acknowledged[p], id)
-					case errors.Is(err, errAuditClosed), errors.Is(err, errQueueFull):
-						refused[p] = append(refused[p], id)
-					default:
-						t.Errorf("Commit %s: %v", id, err)
-					}
+				for i := 0; a.Register(); i++ {
+					submit(p, i)
+					a.Release()
 				}
 			})
 		}
 		waitFor(t, time.Now().Add(10*time.Second), "traffic", func() bool { return a.accepted.Load() >= 500 })
-		// No bound, as a slow disk can hold the writer; TestAuditCloseTimeout checks the bound.
+		// A long bound, as a slow disk can hold the writer; TestAuditCloseTimeout checks the bound.
+		a.Drain(time.Now().Add(time.Minute))
 		err := a.Close(context.Background())
-		var incomplete *incompleteError
-		// Every producer goes on a little after the close returned.
-		after := recordings.Load()
-		waitFor(t, time.Now().Add(10*time.Second), "attempts after the close", func() bool { return recordings.Load() > after+producers })
-		stopped.Store(true)
-		finished := make(chan struct{})
-		go func() { wg.Wait(); close(finished) }()
-		select {
-		case <-finished:
-		case <-time.After(10 * time.Second):
-			t.Fatalf("round %d: a producer did not finish", round)
-		}
-		// Only events refused after the writer ended may be unwritten.
-		if err != nil && !(errors.As(err, &incomplete) && incomplete.accepted == 0) {
+		wg.Wait()
+		if err != nil {
 			t.Fatalf("round %d: close: %v", round, err)
 		}
 
@@ -180,8 +181,8 @@ func TestAuditCloseAcceptanceBoundary(t *testing.T) {
 				t.Fatalf("round %d: %s written %d times", round, id, n)
 			}
 		}
-		if counted := recorded + int64(lossCounted(events)) + int64(a.lost.Load()); counted != recordings.Load() {
-			t.Fatalf("round %d: %d written + %d counted + %d pending, want %d recorded events", round, recorded, lossCounted(events), a.lost.Load(), recordings.Load())
+		if counted := recorded + int64(lossCounted(events)); counted != recordings.Load() {
+			t.Fatalf("round %d: %d written + %d counted, want %d recorded events", round, recorded, lossCounted(events), recordings.Load())
 		}
 	}
 }

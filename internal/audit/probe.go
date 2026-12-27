@@ -15,6 +15,9 @@ import (
 // small, so while copies fail it alone does not make the archive usable again.
 func (r *archiver) check() {
 	cause := r.probe()
+	if r.ctx.Err() != nil {
+		return
+	}
 	if cause == nil {
 		cause = r.failed
 	} else {
@@ -64,10 +67,19 @@ func (r *archiver) takes(moves bool) bool {
 // probe checks that the archive folder is the log's own, can be listed
 // and takes a synced write: unlisted files escape the archive budget and eviction.
 func (r *archiver) probe() error {
+	if err := r.ctx.Err(); err != nil {
+		return err
+	}
 	if err := r.own.Claim(); err != nil {
 		return err
 	}
+	if err := r.ctx.Err(); err != nil {
+		return err
+	}
 	if err := r.measureArchive(); err != nil {
+		return err
+	}
+	if err := r.ctx.Err(); err != nil {
 		return err
 	}
 	root, err := r.own.Open()

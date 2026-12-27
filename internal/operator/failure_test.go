@@ -83,7 +83,11 @@ func testOperator(t *testing.T) *operatorContext {
 			Signer:        func() (audit.Signer, error) { return nil, nil },
 		},
 	}
-	t.Cleanup(o.close)
+	t.Cleanup(func() {
+		if err := o.close(); err != nil {
+			t.Error(err)
+		}
+	})
 	return o
 }
 

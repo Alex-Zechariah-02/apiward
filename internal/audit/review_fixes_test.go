@@ -64,7 +64,7 @@ func TestLateDrainReleasesLogLock(t *testing.T) {
 	// Unblock the archiver: production late release must free the lock automatically.
 	a.removal.Unlock()
 	select {
-	case <-a.ReleasedDone():
+	case <-a.drain.ended:
 	case <-time.After(5 * time.Second):
 		t.Fatal("late drain did not release log ownership after archiver finished")
 	}

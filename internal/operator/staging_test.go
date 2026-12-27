@@ -24,7 +24,9 @@ func restoreFixture(t *testing.T, o *operatorContext) map[string]string {
 	if code, err := runBackup(o, map[string]string{"output": backup}); code != 0 || err != nil {
 		t.Fatalf("backup: exit %d, %v", code, err)
 	}
-	o.close()
+	if err := o.close(); err != nil {
+		t.Fatal(err)
+	}
 	o.audit = nil
 	return map[string]string{"backup": backup}
 }

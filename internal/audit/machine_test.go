@@ -147,12 +147,18 @@ func (u *unit) open(t *rapid.T) {
 // stop closes u's log. A log that works reports nothing left.
 func (u *unit) stop(t *rapid.T) {
 	sound := !u.log.Failed() && !u.stalled
-	if err := u.log.Close(u.r.ctx); err != nil && sound {
-		// A log that keeps every file can have no room for its last records.
-		if u.evicts() || !errors.Is(err, errStorageFull) {
-			t.Fatalf("%s does not stop cleanly: %v", u.name, err)
-		}
+	err := u.log.Close(u.r.ctx)
+	switch {
+	case !sound:
+	case u.gap && !errors.Is(err, errRefused):
+		t.Fatalf("%s lost an outcome and stops with %v", u.name, err)
+	case err == nil:
+	case errors.Is(err, errRefused) && (u.gap || u.vague):
 		sound = false
+	case errors.Is(err, errStorageFull) && !u.evicts():
+		sound = false // a log that keeps every file can have no room for its last records
+	default:
+		t.Fatalf("%s does not stop cleanly: %v", u.name, err)
 	}
 	u.stopped(sound)
 }

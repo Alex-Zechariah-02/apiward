@@ -49,13 +49,6 @@ func (a *AuditLog) takes(scope batchScope, size int64) bool {
 	return false
 }
 
-func (scope batchScope) refused(batch []*auditEntry) uint64 {
-	if scope != countedBatch {
-		return 0
-	}
-	return unacknowledged(batch)
-}
-
 func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 	mark := a.seq
 	lost := a.lost.Load()
@@ -70,14 +63,14 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 		if !full || !a.takes(scope, int64(len(buffer))) {
 			a.seq = mark
 			if full {
-				a.lost.Add(scope.refused(batch))
+				a.lose(scope, batch)
 				return errStorageFull
 			}
 			if err == nil {
 				err = a.rotate()
 			}
 			if err != nil {
-				a.lost.Add(scope.refused(batch))
+				a.lose(scope, batch)
 				return a.failWrite(err, reasonRotation)
 			}
 			a.moveHealth(healthFull, healthWriting)
@@ -95,7 +88,10 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 		buffer, cp = a.anchor(buffer)
 	}
 	if err := a.extend(buffer, mark, a.releaseReserve); err != nil {
-		a.lost.Add(scope.refused(batch))
+		if errors.Is(err, errLate) {
+			return err // nothing was written, and the file is sound
+		}
+		a.lose(scope, batch)
 		if spaceError(err) {
 			return a.enterNoSpace(err)
 		}

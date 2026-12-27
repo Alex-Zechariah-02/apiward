@@ -39,29 +39,22 @@ func (c *Controller) scheduleDeadline(g *compile.Generation) {
 	if g.NotAfter().IsZero() || fault.TimerFault() {
 		return
 	}
-	c.deadline.timer = time.AfterFunc(g.NotAfter().Sub(c.clock.Now()), func() { c.expire(g) })
+	c.deadline.timer = time.AfterFunc(g.NotAfter().Sub(c.clock.Now()), func() {
+		c.task(func() { c.expire(g) })
+	})
 }
 
 // Expired is called by the request path when the generation it
 // captured has expired. It starts at most one check at a time, so a late or
-// missing timer cannot keep the gateway refusing every request.
+// missing timer cannot keep the gateway refusing every request. It never waits.
 func (c *Controller) Expired(g *compile.Generation) {
-	if !c.deadline.expiring.CompareAndSwap(false, true) {
+	if c.stopped() || !c.deadline.expiring.CompareAndSwap(false, true) {
 		return
 	}
-	c.mu.Lock()
-	if c.stopped() {
-		c.mu.Unlock()
-		c.deadline.expiring.Store(false)
-		return
-	}
-	c.expiryWG.Add(1)
-	c.mu.Unlock()
-	go func() {
-		defer c.expiryWG.Done()
+	c.expiryWG.Go(func() {
 		defer c.deadline.expiring.Store(false)
-		c.expire(g)
-	}()
+		c.task(func() { c.expire(g) })
+	})
 }
 
 // expire ends whatever made the published generation g expire. Under the
@@ -73,8 +66,7 @@ func (c *Controller) expire(g *compile.Generation) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.clock.Now()
-	// After BeginStop no generation is published, so this is never g.
-	if c.generation() != g {
+	if c.stopped() || c.generation() != g {
 		return
 	}
 	if !g.Expired(now) {

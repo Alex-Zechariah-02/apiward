@@ -40,7 +40,7 @@ func TestRecoveryReportsAdmissionResumed(t *testing.T) {
 		if err := a.file.Close(); err != nil {
 			t.Fatal(err)
 		}
-		entry := &auditEntry{event: a.stamp(Event{Kind: "request.admitted", RequestID: NewRequestID()})}
+		entry := &auditEntry{event: a.stamp(Event{Kind: RequestRejected, RequestID: NewRequestID()})}
 		if err := a.write([]*auditEntry{entry}, countedBatch); !errors.Is(err, errDown) {
 			t.Fatalf("closed audit file: %v, want %v", err, errDown)
 		}

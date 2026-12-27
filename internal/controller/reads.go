@@ -18,9 +18,27 @@ import (
 )
 
 // Current returns the published generation, or nil when nothing may be served.
-func (c *Controller) Current() *compile.Generation { return c.generation() }
+func (c *Controller) Current() *compile.Generation {
+	snapshot := c.view()
+	if snapshot == nil {
+		return nil
+	}
+	return snapshot.generation
+}
 
-// generation returns the published generation, or nil when none is served.
+// view is the snapshot for readers that do not hold the lock. From the beginning
+// of a stop on it holds no generation, whatever the work still under the lock
+// publishes; that work itself reads the snapshot it goes on with.
+func (c *Controller) view() *served {
+	snapshot := c.served.Load()
+	if !c.stopped() || snapshot != nil && snapshot.state == stateStopped {
+		return snapshot
+	}
+	return &served{state: stateStopping}
+}
+
+// generation returns the published generation for work that holds the lock, or
+// nil when there is none.
 func (c *Controller) generation() *compile.Generation {
 	snapshot := c.served.Load()
 	if snapshot == nil {
@@ -224,7 +242,7 @@ func (c *Controller) Observe(ctx context.Context) Observation {
 
 func (c *Controller) observe(ctx context.Context) Observation {
 	seen := Observation{Changes: c.Changes()}
-	snapshot := c.served.Load()
+	snapshot := c.view()
 	seen.Admission = c.admission(snapshot)
 	if snapshot != nil {
 		seen.State, seen.Generation = snapshot.state, snapshot.generation
