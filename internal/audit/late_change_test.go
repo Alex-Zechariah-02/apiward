@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -51,32 +52,35 @@ func TestRotationKeepsForeignActive(t *testing.T) {
 // An eviction over a budget does not answer a write refused for want of space.
 func TestBudgetEvictionLeavesPressurePending(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	a := OpenAudit(filepath.Join(dir, "audit.log"), Settings{MaxBytes: 64 << 10, MaxFiles: 8, WhenFull: FullEvict, Append: true})
-	t.Cleanup(func() {
-		a.moveHealth(healthNoSpace, healthWriting)
-		if err := a.Close(context.Background()); err != nil {
-			t.Errorf("Close: %v", err)
+	// The bubble's clock stands still while the test works, so the log does not recover meanwhile.
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		a := OpenAudit(filepath.Join(dir, "audit.log"), Settings{MaxBytes: 64 << 10, MaxFiles: 8, WhenFull: FullEvict, Append: true})
+		t.Cleanup(func() {
+			a.moveHealth(healthNoSpace, healthWriting)
+			if err := a.Close(context.Background()); err != nil {
+				t.Errorf("Close: %v", err)
+			}
+		})
+		var files []securitylog.File
+		for i := range 2 {
+			name := securitylog.RotatedName(a.path, time.Unix(int64(100*i), 0))
+			if err := os.WriteFile(name, []byte("{}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			files = append(files, securitylog.File{Name: filepath.Base(name), Dir: dir, Bytes: 3})
 		}
-	})
-	var files []securitylog.File
-	for i := range 2 {
-		name := securitylog.RotatedName(a.path, time.Unix(int64(100*i), 0))
-		if err := os.WriteFile(name, []byte("{}\n"), 0o600); err != nil {
+		r := newArchiver(a, Storage{})
+		t.Cleanup(r.cancel)
+		a.markSpace()
+		a.spaceFails.Store(1)
+		if err := r.evict(securitylog.Eviction{File: files[0], Reason: evictLog}); err != nil {
 			t.Fatal(err)
 		}
-		files = append(files, securitylog.File{Name: filepath.Base(name), Dir: dir, Bytes: 3})
-	}
-	r := newArchiver(a, Storage{})
-	t.Cleanup(r.cancel)
-	a.markSpace()
-	a.spaceFails.Store(1)
-	if err := r.evict(securitylog.Eviction{File: files[0], Reason: evictLog}); err != nil {
-		t.Fatal(err)
-	}
-	if got := r.underPressure(files[1:], r.spaceSeen); got != securitylog.Take(0, 1) {
-		t.Errorf("pick for the refused write = %+v, want index 0 seen 1", got)
-	}
+		if got := r.underPressure(files[1:], r.spaceSeen); got != securitylog.Take(0, 1) {
+			t.Errorf("pick for the refused write = %+v, want index 0 seen 1", got)
+		}
+	})
 }
 
 // The files that a pass has just archived count in its own eviction.

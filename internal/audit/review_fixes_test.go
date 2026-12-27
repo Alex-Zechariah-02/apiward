@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -181,70 +182,77 @@ func TestRecoveryPreservesSubstitutedActive(t *testing.T) {
 
 func TestSpaceFailureDuringDeletionSharesOneEviction(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "audit.log")
-	a := OpenAudit(path, Settings{MaxBytes: 64 << 10, MaxFiles: 8, WhenFull: FullEvict, Append: true})
-	if err := a.OpenErr(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		a.moveHealth(healthNoSpace, healthWriting)
-		if err := a.Close(context.Background()); err != nil {
-			t.Errorf("Close: %v", err)
+	// The bubble's clock stands still while the test works, so the log does not recover meanwhile.
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "audit.log")
+		a := OpenAudit(path, Settings{MaxBytes: 64 << 10, MaxFiles: 8, WhenFull: FullEvict, Append: true})
+		if err := a.OpenErr(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			a.moveHealth(healthNoSpace, healthWriting)
+			if err := a.Close(context.Background()); err != nil {
+				t.Errorf("Close: %v", err)
+			}
+		})
+		now := time.Now().UTC()
+		f1 := securitylog.RotatedName(path, now.Add(-2*time.Minute))
+		f2 := securitylog.RotatedName(path, now.Add(-time.Minute))
+		line := []byte("{\"schema\":9,\"event_id\":\"e-1\",\"time\":\"2026-12-27T00:00:00Z\",\"seq\":1,\"kind\":\"request.admitted\"}\n")
+		if err := os.WriteFile(f1, line, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f2, line, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r := newArchiver(a, Storage{Archive: filepath.Join(dir, "archive")})
+		t.Cleanup(r.cancel)
+
+		a.markSpace()
+		a.spaceFails.Store(1)
+
+		files, err := securitylog.Scan(dir, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(files) != 2 {
+			t.Fatalf("files = %d, want 2", len(files))
+		}
+		picked := securitylog.Eviction{File: files[0], Reason: evictPressure, Seen: 1}
+
+		// Hold removal lock so evict pauses after receipt but before deletion completes.
+		a.removal.Lock()
+		done := make(chan error, 1)
+		go func() { done <- r.evict(picked) }()
+		// Wait until the eviction receipt is written to the active log before injecting failure 2.
+		// A timer would never fire beside a goroutine that waits for the removal lock.
+		written := func() bool {
+			data, err := os.ReadFile(path)
+			return err == nil && strings.Contains(string(data), KindEvicted)
+		}
+		for !written() {
+			runtime.Gosched()
+		}
+		// Inject a second space failure while deletion is still in progress.
+		a.spaceFails.Add(1)
+		a.removal.Unlock()
+
+		if err := <-done; err != nil {
+			t.Fatalf("evict: %v", err)
+		}
+		// Because failure 2 arrived before deletion finished, it must share this eviction.
+		choice := r.underPressure(files[1:], r.spaceSeen)
+		if choice != (securitylog.Choice{}) {
+			t.Fatalf("underPressure after in-flight failure picked %+v, want none", choice)
+		}
+		// A new failure after deletion finished must pick the next file.
+		a.spaceFails.Add(1)
+		choice = r.underPressure(files[1:], r.spaceSeen)
+		if choice == (securitylog.Choice{}) {
+			t.Fatal("underPressure after post-deletion failure picked nothing, want next file")
 		}
 	})
-	now := time.Now().UTC()
-	f1 := securitylog.RotatedName(path, now.Add(-2*time.Minute))
-	f2 := securitylog.RotatedName(path, now.Add(-time.Minute))
-	line := []byte("{\"schema\":9,\"event_id\":\"e-1\",\"time\":\"2026-12-27T00:00:00Z\",\"seq\":1,\"kind\":\"request.admitted\"}\n")
-	if err := os.WriteFile(f1, line, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(f2, line, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r := newArchiver(a, Storage{Archive: filepath.Join(dir, "archive")})
-	t.Cleanup(r.cancel)
-
-	a.markSpace()
-	a.spaceFails.Store(1)
-
-	files, err := securitylog.Scan(dir, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(files) != 2 {
-		t.Fatalf("files = %d, want 2", len(files))
-	}
-	picked := securitylog.Eviction{File: files[0], Reason: evictPressure, Seen: 1}
-
-	// Hold removal lock so evict pauses after receipt but before deletion completes.
-	a.removal.Lock()
-	done := make(chan error, 1)
-	go func() { done <- r.evict(picked) }()
-	// Wait until the eviction receipt is written to the active log before injecting failure 2.
-	waitUntil(t, 5*time.Second, "eviction receipt written", func() bool {
-		data, err := os.ReadFile(path)
-		return err == nil && strings.Contains(string(data), KindEvicted)
-	})
-	// Inject a second space failure while deletion is still in progress.
-	a.spaceFails.Add(1)
-	a.removal.Unlock()
-
-	if err := <-done; err != nil {
-		t.Fatalf("evict: %v", err)
-	}
-	// Because failure 2 arrived before deletion finished, it must share this eviction.
-	choice := r.underPressure(files[1:], r.spaceSeen)
-	if choice != (securitylog.Choice{}) {
-		t.Fatalf("underPressure after in-flight failure picked %+v, want none", choice)
-	}
-	// A new failure after deletion finished must pick the next file.
-	a.spaceFails.Add(1)
-	choice = r.underPressure(files[1:], r.spaceSeen)
-	if choice == (securitylog.Choice{}) {
-		t.Fatal("underPressure after post-deletion failure picked nothing, want next file")
-	}
 }
 
 func waitUntil(t *testing.T, limit time.Duration, what string, ok func() bool) {
