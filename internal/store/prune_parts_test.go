@@ -75,3 +75,39 @@ func TestPruneChangesInParts(t *testing.T) {
 		}
 	}
 }
+
+// An ended override whose creation still waits for its audit record stays with its
+// revision, and does not hold back the newer revisions either.
+func TestPruneSkipsUnauditedOverrides(t *testing.T) {
+	t.Parallel()
+	const keep, kept, surplus = 100, maxPruned + 10, maxPruned
+	ctx, now := t.Context(), time.Now().UTC()
+	s, doc := seedHistory(t, filepath.Join(t.TempDir(), "overrides.db"), kept+surplus+keep, now)
+	for _, change := range []string{
+		`INSERT INTO transition (id, kind, actor, target, digest, outcome, reason, committed_at)
+			SELECT 'made-' || id, 'tpo.create', 'admin', 't', 'd', 'committed', '', created_at FROM revision WHERE id <= ?`,
+		`INSERT INTO transition (id, kind, actor, target, digest, outcome, reason, committed_at, audited_at)
+			SELECT 'ended-' || id, 'tpo.revoke', 'admin', 't', 'd', 'committed', '', created_at, created_at FROM revision WHERE id <= ?`,
+		`INSERT INTO override (id, type, control, operation, target, base, created_at, expires_at, actor, creation, status, resolved_at, resolved_by, resolution)
+			SELECT id, 'containment', 'operation', 'read', 'operation:read', id, created_at, created_at + 60000, 'admin', 'made-' || id, 'revoked', created_at + 1, 'admin', 'ended-' || id
+			FROM revision WHERE id <= ?`,
+	} {
+		if _, err := s.db.ExecContext(ctx, change, kept); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var old, newer int
+	for i := range 8 {
+		if _, err := s.CommitRevision(ctx,
+			TransitionRecord{ID: fmt.Sprintf("t-held-%d", i), Kind: "policy.publish", Actor: "admin", Target: "t", Digest: "d"},
+			RevisionChange{Origin: "publish", Document: doc, Actor: "admin", Mode: ModeNormal, Keep: keep}, now.Add(time.Duration(i+1)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.db.QueryRowContext(ctx, "SELECT count(*) FILTER (WHERE id <= ?1), count(*) FILTER (WHERE id > ?1) FROM revision", kept).Scan(&old, &newer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if old != kept || newer != keep {
+		t.Errorf("%d revisions of the overrides and %d newer ones left, want %d and %d", old, newer, kept, keep)
+	}
+}
