@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -35,13 +36,18 @@ const (
 
 // runNative starts the gateway, serves until the first interrupt or
 // termination signal, then stops it gracefully. A second signal forces the
-// process to exit at once.
-func runNative(configPath string, modules *module.Registry, logger *slog.Logger) int {
+// process to exit at once. Every diagnostic is a JSON log line on out.
+func runNative(configPath string, modules *module.Registry, out io.Writer) int {
+	output := newDiagnostics(out)
+	defer output.flush()
+	logger := slog.New(slog.NewJSONHandler(output, nil))
+	slog.SetDefault(logger)
 	// Signals are taken before startup, so one that arrives while the
 	// gateway is starting stops it gracefully once it has started.
-	signals := make(chan os.Signal, 1)
+	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
+	stops := output.stops(signals)
 	// SIGHUP reloads the data listener's certificate (no effect on Windows);
 	// one pending signal is enough, as a reload reads the files as they are.
 	hangups := make(chan os.Signal, 1)
@@ -59,7 +65,13 @@ func runNative(configPath string, modules *module.Registry, logger *slog.Logger)
 		logger.Error("startup failed", "error", err)
 		return exitFailed
 	}
+	return g.serve(hangups, stops, output, logger)
+}
 
+// serve runs the started gateway until a stop signal or the end of its data
+// listener, stops it and returns the exit status. A second signal ends the wait for
+// that stop.
+func (g *nativeGateway) serve(hangups, stops <-chan os.Signal, output *diagnostics, logger *slog.Logger) int {
 	status := exitStopped
 	for running := true; running; {
 		select {
@@ -68,12 +80,13 @@ func runNative(configPath string, modules *module.Registry, logger *slog.Logger)
 				g.certificate.reload(log)
 				log.Release()
 			}
-		case sig := <-signals:
+		case sig := <-stops:
 			logger.Info("stopping", "signal", sig.String())
 			running = false
 		// The data plane is the gateway: without it the process stops
 		// rather than serve the Admin API alone.
 		case err := <-g.served:
+			output.release()
 			logger.Error("the data listener failed; stopping", "error", err)
 			status, running = exitFailed, false
 		}
@@ -83,9 +96,9 @@ func runNative(configPath string, modules *module.Registry, logger *slog.Logger)
 		stopped <- g.stop()
 	}()
 	select {
-	case <-signals:
+	case <-stops:
 		logger.Error("forced exit: a second signal arrived before the graceful stop completed")
-		os.Exit(exitForced)
+		return exitForced
 	case err := <-stopped:
 		if err != nil {
 			logger.Error("stop incomplete", "error", err)

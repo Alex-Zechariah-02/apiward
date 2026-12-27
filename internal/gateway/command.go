@@ -113,7 +113,7 @@ func MainWith(args []string, modules *module.Registry) int {
 	}
 	switch command {
 	case "run":
-		return runNative(values["config"], modules, logger)
+		return runNative(values["config"], modules, os.Stderr)
 	case "health":
 		return checkHealth(values["config"], logger)
 	case "jwks":
