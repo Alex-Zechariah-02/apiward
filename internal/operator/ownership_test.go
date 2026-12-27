@@ -152,7 +152,11 @@ func TestCheckPathsRefusesBackupIntoRotatedName(t *testing.T) {
 			t.Errorf("a backup into %s was accepted", name)
 		}
 	}
-	for _, path := range []string{filepath.Join(dir, "gateway.backup"), filepath.Join(dir, "other", "audit.log.1")} {
+	cfg.AuditStorage.Archive = filepath.Join(dir, "archive")
+	if err := check(filepath.Join(dir, "archive", "audit-2026-12-27T01-02-03.000.log.gz")); err == nil {
+		t.Error("a backup with the name of an archived log file was accepted")
+	}
+	for _, path := range []string{filepath.Join(dir, "gateway.backup"), filepath.Join(dir, "archive", "gateway.backup"), filepath.Join(dir, "other", "audit.log.1")} {
 		if err := check(path); err != nil {
 			t.Errorf("a backup into %s: %v", path, err)
 		}

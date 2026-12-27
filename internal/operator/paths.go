@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
@@ -108,7 +109,7 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 			}
 		}
 		if file.name != "audit log" && file.name != "security log's own file" {
-			if err := checkAuditDerived(cfg.AuditLog, file.name, file.path); err != nil {
+			if err := checkAuditDerived(cfg, file.name, file.path); err != nil {
 				return err
 			}
 		}
@@ -130,7 +131,7 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 		if err := filecheck.RegularPath(path); err != nil {
 			return err
 		}
-		if err := checkAuditDerived(cfg.AuditLog, "operator file", path); err != nil {
+		if err := checkAuditDerived(cfg, "operator file", path); err != nil {
 			return err
 		}
 		for _, other := range protected {
@@ -151,8 +152,10 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 	return nil
 }
 
-func checkAuditDerived(auditLog, name, path string) error {
-	a, err := resolveParent(auditLog)
+// checkAuditDerived refuses path when it has the form of a rotated file of the
+// security log in one of the two folders that hold them.
+func checkAuditDerived(cfg Config, name, path string) error {
+	log, err := resolveParent(cfg.AuditLog)
 	if err != nil {
 		return err
 	}
@@ -160,12 +163,19 @@ func checkAuditDerived(auditLog, name, path string) error {
 	if err != nil {
 		return err
 	}
-	if !filecheck.SamePath(filepath.Dir(a), filepath.Dir(p)) {
+	folders := []string{filepath.Dir(log)}
+	if cfg.AuditStorage.Archive != "" {
+		archived, err := resolveParent(filepath.Join(cfg.AuditStorage.Archive, filepath.Base(log)))
+		if err != nil {
+			return err
+		}
+		folders = append(folders, filepath.Dir(archived))
+	}
+	if !slices.ContainsFunc(folders, func(dir string) bool { return filecheck.SamePath(dir, filepath.Dir(p)) }) {
 		return nil
 	}
-	base := filepath.Base(p)
-	if _, ok := securitylog.Parse(base, a); ok {
-		return fmt.Errorf("the %s (%s) collides with a rotated security log name of %s", name, path, auditLog)
+	if _, ok := securitylog.Parse(filepath.Base(p), log); ok {
+		return fmt.Errorf("the %s (%s) collides with a rotated security log name of %s", name, path, cfg.AuditLog)
 	}
 	return nil
 }
