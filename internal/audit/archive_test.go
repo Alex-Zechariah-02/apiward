@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -253,29 +254,32 @@ func TestPressureEvictsOldest(t *testing.T) {
 }
 
 func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
-	dir := t.TempDir()
-	path, archive := filepath.Join(dir, "audit.log"), filepath.Join(dir, "archive")
-	// Regular file at archive path forces pack() into r.dir to fail.
-	if err := os.WriteFile(archive, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	src := filepath.Join(dir, "audit-2026-11-27T01-00-00.000.log")
-	if err := os.WriteFile(src, []byte(`{"time":"2026-11-27T01:00:00Z","kind":"request.forwarded"}`+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var logs bytes.Buffer
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	r := newArchiver(&AuditLog{path: path, opener: os.OpenFile}, Storage{Archive: archive})
-	if err := r.archive(securitylog.File{Name: filepath.Base(src), Dir: dir}); err == nil {
-		t.Fatal("archive into a regular file succeeded")
-	}
-	if r.usable.Load() {
-		t.Fatal("archive still marked usable after archive failure")
-	}
-	r.note(nil)
-	if !strings.Contains(logs.String(), "archive folder unavailable") || !strings.Contains(logs.String(), "archive folder available again") {
-		t.Fatalf("missing archive state transition logs: %s", logs.String())
-	}
+	// No writer takes the receipt, so the attempt waits out its whole time limit.
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		path, archive := filepath.Join(dir, "audit.log"), filepath.Join(dir, "archive")
+		// Regular file at archive path forces pack() into r.dir to fail.
+		if err := os.WriteFile(archive, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		src := filepath.Join(dir, "audit-2026-11-27T01-00-00.000.log")
+		if err := os.WriteFile(src, []byte(`{"time":"2026-11-27T01:00:00Z","kind":"request.forwarded"}`+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var logs bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		t.Cleanup(func() { slog.SetDefault(prev) })
+		r := newArchiver(&AuditLog{path: path, opener: os.OpenFile}, Storage{Archive: archive})
+		if err := r.archive(securitylog.File{Name: filepath.Base(src), Dir: dir}); err == nil {
+			t.Fatal("archive into a regular file succeeded")
+		}
+		if r.usable.Load() {
+			t.Fatal("archive still marked usable after archive failure")
+		}
+		r.note(nil)
+		if !strings.Contains(logs.String(), "archive folder unavailable") || !strings.Contains(logs.String(), "archive folder available again") {
+			t.Fatalf("missing archive state transition logs: %s", logs.String())
+		}
+	})
 }
