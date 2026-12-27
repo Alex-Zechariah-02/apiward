@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"syscall"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
@@ -94,7 +95,11 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 			check = filecheck.ReadOnlyPath
 		}
 		if err := check(file.path); err != nil {
-			return fmt.Errorf("%s: %w", file.name, err)
+			// An archive folder that is temporarily unavailable (or a file in its path)
+			// falls back to live-folder compression; do not refuse startup on ENOTDIR.
+			if file.name != "archive identity file" || !errors.Is(err, syscall.ENOTDIR) {
+				return fmt.Errorf("%s: %w", file.name, err)
+			}
 		}
 		for _, previous := range protected[:i] {
 			if alias, err := pathsAlias(file.path, previous.path); err != nil {
