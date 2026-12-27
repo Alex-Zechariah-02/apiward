@@ -93,7 +93,8 @@ func (a *AuditLog) rollback(err error) error {
 }
 
 // trim truncates the file to end, its logical end, and syncs the new size,
-// so a rotated or closed file holds no zero tail.
+// so a rotated or closed file holds no zero tail. Past that end of a log that
+// lost its lock the next owner has its records.
 func (a *AuditLog) trim(end int64) error {
 	info, err := a.file.Stat()
 	if err != nil {
@@ -101,6 +102,9 @@ func (a *AuditLog) trim(end int64) error {
 	}
 	if info.Size() == end {
 		return nil
+	}
+	if err := a.checkOwner(); err != nil {
+		return err
 	}
 	if err := a.file.Truncate(end); err != nil {
 		return err
