@@ -151,9 +151,15 @@ func TestBurstKeepsTheLastLines(t *testing.T) {
 			lines++
 			continue
 		}
-		var report struct{ Lines int }
+		var report struct {
+			Time  time.Time
+			Lines int
+		}
 		if err := json.Unmarshal([]byte(text), &report); err != nil {
 			t.Fatalf("%q: %v", text, err)
+		}
+		if report.Time.IsZero() {
+			t.Errorf("%q has no time, as every other line has", text)
 		}
 		lines += report.Lines
 	}

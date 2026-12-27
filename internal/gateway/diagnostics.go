@@ -41,7 +41,7 @@ func newDiagnostics(out io.Writer) *diagnostics {
 	go func() {
 		for l := range d.lines {
 			if n := d.dropped.Swap(0); n > 0 {
-				_, l.err = fmt.Fprintf(out, "{\"level\":\"WARN\",\"msg\":\"log lines dropped, stderr was not read\",\"lines\":%d}\n", n)
+				_, l.err = fmt.Fprintf(out, "{\"time\":%q,\"level\":\"WARN\",\"msg\":\"log lines dropped, stderr was not read\",\"lines\":%d}\n", time.Now().Format(time.RFC3339Nano), n)
 			}
 			if l.text != nil && l.err == nil {
 				_, l.err = out.Write(l.text)
