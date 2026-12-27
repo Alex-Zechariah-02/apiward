@@ -88,7 +88,7 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 		buffer, cp = a.anchor(buffer)
 	}
 	if err := a.extend(buffer, mark, a.releaseReserve); err != nil {
-		if errors.Is(err, errLate) {
+		if errors.Is(err, errLate) || errors.Is(err, errRefused) {
 			return err // nothing was written, and the file is sound
 		}
 		a.lose(scope, batch)

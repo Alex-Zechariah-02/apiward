@@ -43,6 +43,10 @@ func (a *AuditLog) persist(data []byte) error {
 		if !time.Now().Before(a.startBy) {
 			return errLate
 		}
+		// A record refused until now comes before the closing write, a later one after.
+		if !a.refused.none() {
+			return errRefused
+		}
 		a.startBy = time.Time{} // begun: the attempt is finished
 	}
 	if err := fault.WriteAudit(a.file, data, a.size, func(file *os.File) error {

@@ -109,26 +109,40 @@ func (e *Incomplete) Unwrap() []error {
 type refusals struct {
 	mu    sync.Mutex
 	kinds map[string]uint64
-	// owing holds, by the change's transition ID, the outcome that was not saved when
-	// its wait ended.
-	owing map[string]*auditEntry
+	// owing holds the outcomes of changes that were not saved when their wait ended.
+	owing []*auditEntry
 }
 
-// owe notes that the outcome of a change that is made already is not saved. It is no
-// longer owed once the writer has saved it after all.
+// owe notes that the outcome of a change that is made already is not saved.
 func (r *refusals) owe(outcome *auditEntry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.owing == nil {
-		r.owing = map[string]*auditEntry{}
-	}
-	r.owing[outcome.event.Transition] = outcome
+	r.owing = append(r.owing, outcome)
+	r.prune()
 }
 
+// settle ends what is owed for the stored outcome of a change. The record of a
+// failed attempt stays owed: no later attempt records that one.
 func (r *refusals) settle(transition string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.owing, transition)
+	r.owing = slices.DeleteFunc(r.owing, func(outcome *auditEntry) bool {
+		return outcome.event.Transition == transition && outcome.event.Kind != TransitionFailed
+	})
+	r.prune()
+}
+
+// prune drops the outcomes that the writer has saved after all; mu is held.
+func (r *refusals) prune() {
+	r.owing = slices.DeleteFunc(r.owing, func(outcome *auditEntry) bool { return outcome.saved.Load() })
+}
+
+// none reports whether nothing is refused or owed.
+func (r *refusals) none() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.prune()
+	return len(r.kinds) == 0 && len(r.owing) == 0
 }
 
 func (r *refusals) add(kind string, count uint64) {
@@ -143,11 +157,9 @@ func (r *refusals) add(kind string, count uint64) {
 func (r *refusals) copy() map[string]uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.prune()
 	all := maps.Clone(r.kinds)
 	for _, outcome := range r.owing {
-		if outcome.saved.Load() {
-			continue
-		}
 		if all == nil {
 			all = map[string]uint64{}
 		}
