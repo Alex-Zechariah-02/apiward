@@ -32,7 +32,7 @@ func benchEvent(i int) audit.Event {
 
 // BenchmarkRecord is the per-request cost of recording with no live view.
 func BenchmarkRecord(b *testing.B) {
-	o := New(policy.DefaultWindow, policy.DefaultAPIs)
+	o := New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs)
 	event := benchEvent(1)
 	b.ReportAllocs()
 	for b.Loop() {
@@ -42,7 +42,7 @@ func BenchmarkRecord(b *testing.B) {
 
 // BenchmarkRecordParallel records from every core at once.
 func BenchmarkRecordParallel(b *testing.B) {
-	o := New(policy.DefaultWindow, policy.DefaultAPIs)
+	o := New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs)
 	event := benchEvent(1)
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
@@ -54,7 +54,7 @@ func BenchmarkRecordParallel(b *testing.B) {
 
 // BenchmarkSpike evaluates the refusal-spike alert over a full ring.
 func BenchmarkSpike(b *testing.B) {
-	o := New(policy.DefaultWindow, policy.DefaultAPIs)
+	o := New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs)
 	fillObservations(o, policy.DefaultWindow, time.Now())
 	b.ReportAllocs()
 	for b.Loop() {
@@ -64,7 +64,7 @@ func BenchmarkSpike(b *testing.B) {
 
 // BenchmarkScrape serves /metrics with the series cap filled.
 func BenchmarkScrape(b *testing.B) {
-	o := New(policy.DefaultWindow, policy.DefaultAPIs)
+	o := New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs)
 	for i := range maxSeries {
 		event := benchEvent(i)
 		event.Operation = fmt.Sprintf("orders.op%d", i)
@@ -102,7 +102,7 @@ func TestMetricsWriteFailure(t *testing.T) {
 		}
 	}()
 	writer := &brokenWriter{header: http.Header{}}
-	handler := Metrics(New(policy.DefaultWindow, policy.DefaultAPIs), func() []Gauge { return nil })
+	handler := Metrics(New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs), func() []Gauge { return nil })
 	handler.ServeHTTP(writer, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 }
 
@@ -122,7 +122,7 @@ func benchLog(b *testing.B, size int) string {
 }
 
 func BenchmarkPermitUse(b *testing.B) {
-	o := New(policy.DefaultWindow, policy.DefaultAPIs)
+	o := New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs)
 	now := time.Now()
 	used := make(map[[2]string]time.Time, 64)
 	for i := range 64 {

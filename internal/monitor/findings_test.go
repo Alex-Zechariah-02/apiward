@@ -116,7 +116,7 @@ func TestRefusalSpike(t *testing.T) {
 		{"a burst after the window dropped part of the period before", 100, append(burst(300, "refused", 15*time.Minute, 14*time.Minute), burst(spikeMinRefusals+5, "refused", 50*time.Second, 40*time.Second)...), false},
 		{"dropped requests older than the period before", 100, append(burst(300, "allowed", 30*time.Minute, time.Minute), burst(spikeMinRefusals+5, "refused", 50*time.Second, 40*time.Second)...), true},
 	} {
-		o := New(tc.window, 1)
+		o := New(time.Now(), tc.window, 1)
 		slices.SortFunc(tc.events, func(a, b audit.Event) int { return a.Time.Compare(b.Time) })
 		for _, event := range tc.events {
 			o.Record(event)

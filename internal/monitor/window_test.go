@@ -12,7 +12,7 @@ import (
 )
 
 func TestFetchBoundedEventWindow(t *testing.T) {
-	o := New(policy.DefaultWindow, policy.DefaultAPIs)
+	o := New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs)
 	viewer := o.Subscribe()
 	for i := range policy.DefaultWindow + 7 {
 		o.Record(audit.Event{RequestID: fmt.Sprint(i), Decision: "reject", Stage: "ROUTE"})
@@ -36,14 +36,14 @@ func TestFetchBoundedEventWindow(t *testing.T) {
 
 func TestCompleteAfterCountsLateDroppedRequest(t *testing.T) {
 	start := time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
-	fresh := New(3, policy.DefaultAPIs)
+	fresh := New(time.Now(), 3, policy.DefaultAPIs)
 	fresh.Record(audit.Event{RequestID: "first", Time: start.Add(time.Second), Decision: "forwarded"})
 	fresh.Record(audit.Event{RequestID: "second", Time: start.Add(2 * time.Second), Decision: "forwarded"})
 	if _, dropped := fresh.CompleteAfter(); dropped {
 		t.Fatal("a ring that has dropped nothing reports a dropped request")
 	}
 
-	o := New(3, policy.DefaultAPIs)
+	o := New(time.Now(), 3, policy.DefaultAPIs)
 	for i, at := range []time.Duration{10, 1, 2, 3} {
 		o.Record(audit.Event{RequestID: fmt.Sprint(i), Time: start.Add(at * time.Second), Decision: "forwarded"})
 	}

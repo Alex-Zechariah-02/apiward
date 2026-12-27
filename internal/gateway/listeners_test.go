@@ -138,7 +138,7 @@ func TestDataListenerTLSFiles(t *testing.T) {
 // names as host, keeps the path and query, and counts its redirects only.
 func TestRedirectListener(t *testing.T) {
 	t.Parallel()
-	observed := monitor.New(policy.DefaultWindow, policy.DefaultAPIs)
+	observed := monitor.New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs)
 	h := redirect("https://api.example.com", observed)
 	for target, want := range map[string]string{
 		"/orders?id=7":          "https://api.example.com/orders?id=7",

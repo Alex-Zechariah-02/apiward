@@ -17,7 +17,9 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
+	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 // Health answers 503 while the gateway is unavailable, so a check that reads
@@ -101,7 +103,7 @@ func TestTrafficCoverage(t *testing.T) {
 		t.Fatalf("just started: covers=%v complete=%t previous=%+v, want incomplete with nil previous and covers>=%v", covers, complete, prev, started)
 	}
 	// Once the process has been recording for longer than both windows, an empty window is complete.
-	s.observations.SetStarted(time.Now().UTC().Add(-5 * time.Minute))
+	s.observations = monitor.New(time.Now().UTC().Add(-5 * time.Minute), s.observations.Window(), policy.DefaultAPIs)
 	if _, complete, prev := read(); !complete || prev == nil {
 		t.Fatalf("established empty window: complete=%t previous=%+v, want complete with non-nil previous", complete, prev)
 	}

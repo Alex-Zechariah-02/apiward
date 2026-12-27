@@ -73,7 +73,7 @@ func TestViewDecisionsAndDestination(t *testing.T) {
 // recent returns exactly what filtering a full snapshot the same way
 // returns, newest first, up to its limit, after the ring has wrapped.
 func TestRecentObservationsMatchSnapshotFiltering(t *testing.T) {
-	o := New(policy.DefaultWindow, policy.DefaultAPIs)
+	o := New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs)
 	end := time.Now().UTC()
 	fillObservations(o, policy.DefaultWindow+137, end)
 	var all []Entry
@@ -129,7 +129,7 @@ func TestRecentObservationsMatchSnapshotFiltering(t *testing.T) {
 // full ring by copying every retained request (the former traffic read)
 // with copying only the requests in the window. Diagnostic only.
 func BenchmarkObservationWindowRead(b *testing.B) {
-	o := New(policy.DefaultWindow, policy.DefaultAPIs)
+	o := New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs)
 	end := time.Now().UTC()
 	fillObservations(o, policy.DefaultWindow, end)
 	start := end.Add(-time.Minute)
@@ -160,7 +160,7 @@ func BenchmarkObservationWindowRead(b *testing.B) {
 // A traffic comparison needs to know whether the ring still holds every
 // request back to the start of the earlier window.
 func TestRetainedSinceReportsDroppedRequests(t *testing.T) {
-	o := New(policy.DefaultWindow, policy.DefaultAPIs)
+	o := New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs)
 	if _, dropped := o.RetainedSince(); dropped {
 		t.Fatal("an empty ring reports dropped requests")
 	}
@@ -181,7 +181,7 @@ func TestRetainedSinceReportsDroppedRequests(t *testing.T) {
 // that ended after newer requests and so sits among them in the window, and
 // stops soon after: it does not read the whole window.
 func TestWalkFromVisitsLateRequests(t *testing.T) {
-	o := New(policy.DefaultWindow, policy.DefaultAPIs)
+	o := New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs)
 	end := time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
 	fillObservations(o, 5000, end.Add(-time.Hour))
 	// Requests one second apart in the last minute; the one stamped at the
@@ -216,7 +216,7 @@ func TestWalkFromVisitsLateRequests(t *testing.T) {
 // a label: it is counted as gateway_unavailable with the module named.
 func TestMetricsSeriesCap(t *testing.T) {
 	over := 104
-	o := New(1, 1)
+	o := New(time.Now(), 1, 1)
 	for i := range maxSeries + over {
 		o.Record(audit.Event{Decision: "reject", Operation: fmt.Sprintf("op%d", i), Error: "forbidden"})
 	}
@@ -254,7 +254,7 @@ func TestMetricsSeriesCap(t *testing.T) {
 // The exposition escapes label values as the text format reads them, and the
 // gateway's overhead and the upstream's time are split from forwarded requests.
 func TestMetricsExposition(t *testing.T) {
-	o := New(10, 2)
+	o := New(time.Now(), 10, 2)
 	o.Record(audit.Event{API: "a\"b\\c\nd", Operation: "x", Decision: "forwarded", DurationMS: 3, UpstreamMS: 2})
 	reply := httptest.NewRecorder()
 	Metrics(o, func() []Gauge { return nil }).ServeHTTP(reply, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -279,7 +279,7 @@ func TestMetricsExposition(t *testing.T) {
 // Every auxiliary listener refuser (including health) increments its refusal
 // counter without panicking and appears in the Prometheus exposition.
 func TestRefuserAuxiliaryListeners(t *testing.T) {
-	o := New(10, 1)
+	o := New(time.Now(), 10, 1)
 	for l := range auxiliaryListeners {
 		o.Refuser(l)()
 	}

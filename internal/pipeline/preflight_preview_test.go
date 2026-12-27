@@ -58,7 +58,7 @@ func TestPreflightsAreNeverPreviewed(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			seen := monitor.New(policy.DefaultWindow, policy.DefaultAPIs)
+			seen := monitor.New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs)
 			h, err := New(Deps{Authority: fixedAuthority{compiled(tc.policy)}, Audit: log, Observations: seen,
 				Limiter: NewLimiter(policy.DefaultRateCounters), AuditTimeout: time.Second,
 				Forward: func(http.ResponseWriter, *http.Request) error { return nil }})

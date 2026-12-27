@@ -59,7 +59,7 @@ func TestMaxForwardsAfterAdmissionChecks(t *testing.T) {
 	h, err := New(Deps{
 		Authority:    fixedAuthority{g},
 		Audit:        log,
-		Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs),
+		Observations: monitor.New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs),
 		Limiter:      NewLimiter(policy.DefaultRateCounters),
 		AuditTimeout: time.Second,
 		Forward: func(w http.ResponseWriter, _ *http.Request) error {

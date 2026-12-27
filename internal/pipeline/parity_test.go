@@ -97,7 +97,7 @@ func TestDecideMatchesHandler(t *testing.T) {
 			h, err := New(Deps{
 				Authority:    blockingAuthority{keyedAuthority{fixedAuthority{g}, KeySnapshot{Verifier: verifier}}, blocked},
 				Audit:        log,
-				Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs),
+				Observations: monitor.New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs),
 				Limiter:      NewLimiter(policy.DefaultRateCounters),
 				AuditTimeout: time.Second,
 				Forward: func(w http.ResponseWriter, r *http.Request) error {

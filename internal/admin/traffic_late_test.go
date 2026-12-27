@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
 
 func TestTrafficIncompleteAfterLateDrop(t *testing.T) {
 	s := testServer(openController(t))
 	now := time.Now().UTC()
-	s.observations.SetStarted(now.Add(-5 * time.Minute))
+	s.observations = monitor.New(now.Add(-5 * time.Minute), s.observations.Window(), policy.DefaultAPIs)
 	late := now.Add(-10 * time.Second)
 	s.observations.Record(audit.Event{RequestID: "late", Time: late, Decision: "forwarded", Status: http.StatusOK})
 	for i := range s.observations.Window() {
@@ -42,7 +44,7 @@ func TestTrafficDroppedAtTrialBoundary(t *testing.T) {
 		s := testServer(openController(t))
 		now := time.Now().UTC().Truncate(time.Second)
 		boundary := now.Add(-10 * time.Second)
-		s.observations.SetStarted(now.Add(-5 * time.Minute))
+		s.observations = monitor.New(now.Add(-5 * time.Minute), s.observations.Window(), policy.DefaultAPIs)
 		s.observations.Record(audit.Event{RequestID: "at-boundary", Time: boundary, Decision: "forwarded", Status: http.StatusOK})
 		for i := range s.observations.Window() {
 			s.observations.Record(audit.Event{RequestID: fmt.Sprint(i), Time: now.Add(-90 * time.Second), Decision: "forwarded", Status: http.StatusOK})
@@ -69,7 +71,7 @@ func TestTrafficDroppedAtTrialBoundary(t *testing.T) {
 		now := time.Now().UTC().Truncate(time.Second)
 		boundary := now.Add(-10 * time.Second)
 		subMs := boundary.Add(500 * time.Microsecond)
-		s.observations.SetStarted(now.Add(-5 * time.Minute))
+		s.observations = monitor.New(now.Add(-5 * time.Minute), s.observations.Window(), policy.DefaultAPIs)
 		s.observations.Record(audit.Event{RequestID: "sub-ms", Time: subMs, Decision: "forwarded", Status: http.StatusOK})
 		for i := range s.observations.Window() {
 			s.observations.Record(audit.Event{RequestID: fmt.Sprint(i), Time: now.Add(-90 * time.Second), Decision: "forwarded", Status: http.StatusOK})
@@ -93,7 +95,7 @@ func TestTrafficDroppedAtTrialBoundary(t *testing.T) {
 	t.Run("clean start with no drops covers inclusive boundary", func(t *testing.T) {
 		s := testServer(openController(t))
 		now := time.Now().UTC()
-		s.observations.SetStarted(now.Add(-2 * time.Minute))
+		s.observations = monitor.New(now.Add(-2 * time.Minute), s.observations.Window(), policy.DefaultAPIs)
 		reply := httptest.NewRecorder()
 		s.handleTraffic(reply, httptest.NewRequest(http.MethodGet, "/admin/traffic?window=60", nil), caller{})
 		var answer struct {

@@ -37,7 +37,7 @@ func TestPermitUseSurvivesTemporaryWithdrawal(t *testing.T) {
 	now := time.Now().UTC()
 	permitted := permitGeneration(t, true)
 	withdrawn := permitGeneration(t, false)
-	o := New(10, 1)
+	o := New(time.Now(), 10, 1)
 	o.SetPermitted(permitted)
 	o.Record(audit.Event{Kind: audit.RequestForwarded, Roles: []string{"clerk"}, Operation: "read", Time: now})
 	o.SetPermitted(withdrawn)

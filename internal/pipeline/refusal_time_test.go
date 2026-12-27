@@ -49,7 +49,7 @@ func TestOwnAnswersMatchFinalRecordTime(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	observations := monitor.New(policy.DefaultWindow, policy.DefaultAPIs)
+	observations := monitor.New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs)
 	broken := false
 	h, err := New(Deps{
 		Authority: lateAuthority{fixedAuthority{g}, &broken}, Audit: log, Observations: observations,

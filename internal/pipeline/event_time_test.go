@@ -34,7 +34,7 @@ func TestForwardedEventMatchesFinalRecordTime(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	observations := monitor.New(policy.DefaultWindow, policy.DefaultAPIs)
+	observations := monitor.New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs)
 	var finished time.Time
 	forward := func(w http.ResponseWriter, r *http.Request) error {
 		select {

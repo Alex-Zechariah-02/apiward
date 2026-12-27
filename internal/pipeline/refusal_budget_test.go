@@ -73,7 +73,7 @@ func serveRecorded(t *testing.T, p policy.Policy, v *Verifier, count int, makeRe
 	h, err := New(Deps{
 		Authority:    keyedAuthority{fixedAuthority{g}, KeySnapshot{Verifier: v}},
 		Audit:        log,
-		Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs),
+		Observations: monitor.New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs),
 		Limiter:      NewLimiter(policy.DefaultRateCounters),
 		AuditTimeout: time.Second,
 		Forward: func(w http.ResponseWriter, _ *http.Request) error {

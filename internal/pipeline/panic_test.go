@@ -29,7 +29,7 @@ func TestPanicLeavesFailedRecord(t *testing.T) {
 	log := audit.OpenAudit(path, audit.Settings{MaxBytes: 1 << 20, MaxFiles: 2})
 	t.Cleanup(func() { log.Close(context.Background()) })
 	forward := func(http.ResponseWriter, *http.Request) error { return nil }
-	h, err := New(Deps{Authority: panicAuthority{}, Audit: log, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), AuditTimeout: time.Second, Forward: forward})
+	h, err := New(Deps{Authority: panicAuthority{}, Audit: log, Observations: monitor.New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), AuditTimeout: time.Second, Forward: forward})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestPanicBeforeRecordIsAnswered(t *testing.T) {
 	log := audit.OpenAudit(filepath.Join(t.TempDir(), "audit.log"), audit.Settings{MaxBytes: 1 << 20, MaxFiles: 2})
 	t.Cleanup(func() { log.Close(context.Background()) })
 	rec := httptest.NewRecorder()
-	q := &request{w: rec, audit: log, observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), started: time.Now()}
+	q := &request{w: rec, audit: log, observations: monitor.New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs), started: time.Now()}
 	func() {
 		defer func() {
 			if r := recover(); r != nil {

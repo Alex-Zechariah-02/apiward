@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 )
@@ -20,7 +21,7 @@ func TestMetricsGroupsPublishedGaugeSamples(t *testing.T) {
 		}
 	}
 	reply := httptest.NewRecorder()
-	Metrics(New(policy.DefaultWindow, policy.DefaultAPIs), gauges).ServeHTTP(reply, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	Metrics(New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs), gauges).ServeHTTP(reply, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	text := reply.Body.String()
 	if count := strings.Count(text, "# TYPE a_total gauge\n"); count != 1 {
 		t.Fatalf("%d TYPE lines for a_total; want 1\n%s", count, text)

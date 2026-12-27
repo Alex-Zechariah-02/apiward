@@ -80,7 +80,7 @@ func exchange(t *testing.T, s setup, requests ...*http.Request) (*httptest.Respo
 			return nil
 		}
 	}
-	h, err := New(Deps{Authority: keyedAuthority{fixedAuthority{g}, KeySnapshot{Signer: s.signer}}, Audit: log, Observations: monitor.New(policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), AuditTimeout: time.Second, Limits: s.limits, Forward: s.forward})
+	h, err := New(Deps{Authority: keyedAuthority{fixedAuthority{g}, KeySnapshot{Signer: s.signer}}, Audit: log, Observations: monitor.New(time.Now(), policy.DefaultWindow, policy.DefaultAPIs), Limiter: NewLimiter(policy.DefaultRateCounters), AuditTimeout: time.Second, Limits: s.limits, Forward: s.forward})
 	if err != nil {
 		t.Fatal(err)
 	}

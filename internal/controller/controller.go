@@ -210,7 +210,7 @@ func Prepare(cfg Config, logger *slog.Logger) (*Controller, error) {
 		start:        rand.Text(),
 		pending:      map[string]time.Time{},
 		clock:        compile.NewClock(),
-		observations: monitor.New(cfg.Limits.Window, cfg.Limits.APIs),
+		observations: monitor.New(time.Now(), cfg.Limits.Window, cfg.Limits.APIs),
 		logger:       logger,
 	}
 	c.sessions = session.New(cfg.AdminIdleTimeout, cfg.AdminSessionLifetime, cfg.AdminSessions, c.sessionEnded)
