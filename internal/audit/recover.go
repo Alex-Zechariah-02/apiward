@@ -135,27 +135,36 @@ func (a *AuditLog) reopen() error {
 	if err != nil {
 		return err
 	}
-	if a.owner != nil {
-		if err := a.owner.Accept(file); err != nil {
-			return errors.Join(err, file.Close())
-		}
-	}
-	opened, err := file.Stat()
-	if err != nil {
+	if err := a.adopt(file); err != nil {
 		return errors.Join(err, file.Close())
 	}
-	os.SameFile(opened, opened)
-	a.fresh = true
 	if err := securitylog.SyncDir(filepath.Dir(a.path)); err != nil {
 		return errors.Join(err, file.Close())
 	}
-	a.file, a.activeInfo, a.size, a.filled, a.floor, a.spare = file, opened, 0, 0, 0, false
+	a.file, a.size, a.filled, a.floor, a.spare = file, 0, 0, 0, false
 	a.boot = NewRequestID()[:16]
 	clear(a.head[:])
 	a.publishUsage()
 	return nil
 }
 
+// adopt makes the file just created at the active path the log's own before
+// anything else can fail: a later attempt deletes or renames no other file.
+func (a *AuditLog) adopt(file *os.File) error {
+	created, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	os.SameFile(created, created)
+	a.activeInfo, a.fresh = created, true
+	if a.owner == nil {
+		return nil
+	}
+	return a.owner.Accept(file)
+}
+
+// setAside moves the active file away. Any other file at its path stays there,
+// and the log stays down until it is gone.
 func (a *AuditLog) setAside() error {
 	info, err := os.Lstat(a.path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -165,7 +174,7 @@ func (a *AuditLog) setAside() error {
 	if err != nil {
 		return err
 	}
-	if a.activeInfo != nil && !os.SameFile(a.activeInfo, info) {
+	if a.activeInfo == nil || !os.SameFile(a.activeInfo, info) {
 		return fmt.Errorf("%s changed before it could be moved aside", a.path)
 	}
 	if a.fresh {
@@ -226,7 +235,7 @@ func (a *AuditLog) rotate() error {
 	if err != nil {
 		return err
 	}
-	if a.activeInfo != nil && !os.SameFile(a.activeInfo, info) {
+	if a.activeInfo == nil || !os.SameFile(a.activeInfo, info) {
 		return fmt.Errorf("%s changed before it could be rotated", a.path)
 	}
 	if err := securitylog.Rename(a.path, rotated); err != nil {
@@ -251,17 +260,10 @@ func (a *AuditLog) rotate() error {
 	if err != nil {
 		return err
 	}
-	if a.owner != nil {
-		if err := a.owner.Accept(file); err != nil {
-			return errors.Join(err, file.Close())
-		}
-	}
-	opened, err := file.Stat()
-	if err != nil {
+	if err := a.adopt(file); err != nil {
 		return errors.Join(err, file.Close())
 	}
-	os.SameFile(opened, opened)
-	a.file, a.activeInfo, a.fresh = file, opened, true
+	a.file = file
 	// The rename and the new file are durable before any record goes in it.
 	if err := securitylog.SyncDir(filepath.Dir(a.path)); err != nil {
 		return err

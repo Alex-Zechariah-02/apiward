@@ -155,7 +155,7 @@ type AuditLog struct {
 	turn       sync.Mutex
 	done       chan struct{} // closed when the writer has ended
 	fileErr    error         // the result of closing the file; set by the writer before done
-	activeInfo os.FileInfo   // identity of the accepted active file; protected by turn
+	activeInfo os.FileInfo   // identity of the active file, nil while the log has none; protected by turn
 	owner      *securitylog.Owner
 	ownerOnce  sync.Once
 	ownerErr   error
