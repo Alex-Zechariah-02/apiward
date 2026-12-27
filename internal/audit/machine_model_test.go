@@ -69,8 +69,11 @@ type unit struct {
 	torn  int // the incomplete records that crashes left
 	// owed are the admissions that this run must mark as unknown.
 	owed []string
-	may  map[string]bool // those that this run or an earlier one may mark
-	last view            // at the end of the last step, and the disk then at its path
+	// may is how often an admission may be marked: a start sees no mark on a disk
+	// that is away, and no outcome there, which away notes.
+	may  map[string]int
+	away map[string]bool
+	last view // at the end of the last step, and the disk then at its path
 	disk int
 	// marked are the admissions seen as unknown, and judged the evictions seen.
 	marked, judged map[string]bool
@@ -86,7 +89,7 @@ type unit struct {
 
 func newUnit(r *rig, name string) *unit {
 	return &unit{r: r, name: name, live: filepath.Join(r.base, name), last: view{}, seen: map[string]string{}, evicted: map[string]line{},
-		losses: map[string]uint64{}, ends: map[string]int64{}, again: map[string]bool{}, marked: map[string]bool{}, judged: map[string]bool{}, may: map[string]bool{}, read: map[string][]byte{}}
+		losses: map[string]uint64{}, ends: map[string]int64{}, again: map[string]bool{}, marked: map[string]bool{}, judged: map[string]bool{}, may: map[string]int{}, away: map[string]bool{}, read: map[string][]byte{}}
 }
 
 func (u *unit) active() string { return filepath.Join(u.live, u.name+".log") }
@@ -191,10 +194,26 @@ func (u *unit) expect(t *rapid.T) {
 	if len(lines) == 0 || last.Kind == KindClosed {
 		return
 	}
+	held := u.held(v)
 	for _, id := range order {
 		if at, waits := open[id]; waits && !at.Before(newest.Add(-outcomeLimit)) && !at.After(newest) {
 			u.owed = append(u.owed, id)
-			u.may[id] = true
+			u.may[id] = held[RequestUnknown+" "+id] + 1
+			u.away[id] = held[RequestForwarded+" "+id] > 0
 		}
 	}
+}
+
+// held counts the records of the log in v by their key.
+func (u *unit) held(v view) map[string]int {
+	found := map[string]int{}
+	for name, file := range v {
+		end, replaced := u.ends[name]
+		for _, record := range file.lines {
+			if !replaced || record.start < end {
+				found[record.key()]++
+			}
+		}
+	}
+	return found
 }

@@ -192,8 +192,8 @@ func (u *unit) records(t *rapid.T, v view) {
 		n := found[e.key()]
 		explained, certain := u.evictedFor(e)
 		// The outcome of a change that this run could not save is owed at its stop.
-		if e.kind == TransitionCommitted && !e.after.IsZero() && !explained {
-			u.gap = u.gap || e.fate == refused && n == 0
+		if e.kind == TransitionCommitted && !e.after.IsZero() {
+			u.gap = u.gap || e.fate == refused && n == 0 && !explained
 			u.vague = u.vague || e.fate == refused || e.fate == unsure
 		}
 		switch {
@@ -215,7 +215,7 @@ func (u *unit) records(t *rapid.T, v view) {
 		u.gap, u.vague = false, u.gap || u.vague
 	}
 	for id, n := range unknown {
-		if n > 1 || found[RequestForwarded+" "+id] > 0 {
+		if n > max(u.may[id], 1) || found[RequestForwarded+" "+id] > 0 && !u.away[id] {
 			u.fail(t, v, "%s is unknown %d times, and its outcome is there %d times", id, n, found[RequestForwarded+" "+id])
 		}
 	}
@@ -248,7 +248,7 @@ func (u *unit) answers(t *rapid.T, unknown map[string]int) {
 		}
 	}
 	for id := range unknown {
-		if !u.may[id] {
+		if u.may[id] == 0 {
 			t.Fatalf("the start marked %s, which it had not to", id)
 		}
 		u.marked[id] = true
