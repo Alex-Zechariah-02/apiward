@@ -109,32 +109,45 @@ func (e *Incomplete) Unwrap() []error {
 type refusals struct {
 	mu    sync.Mutex
 	kinds map[string]uint64
-	// owing holds the outcomes of changes that were not saved when their wait ended.
-	owing []*auditEntry
+	// outcomes holds, by the change's transition ID, the tries to save its outcome whose
+	// wait ended first. The change owes one record, until one of them is saved.
+	outcomes map[string][]*auditEntry
+	// failures holds the unsaved records of failed attempts, each owed on its own: no
+	// later attempt records them.
+	failures []*auditEntry
 }
 
 // owe notes that the outcome of a change that is made already is not saved.
 func (r *refusals) owe(outcome *auditEntry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.owing = append(r.owing, outcome)
-	r.prune()
+	defer r.prune()
+	if outcome.event.Kind == TransitionFailed {
+		r.failures = append(r.failures, outcome)
+		return
+	}
+	if r.outcomes == nil {
+		r.outcomes = map[string][]*auditEntry{}
+	}
+	change := outcome.event.Transition
+	// A try that the writer did not take is never saved any more.
+	tries := slices.DeleteFunc(r.outcomes[change], func(try *auditEntry) bool { return try.state.Load() != entryTaken })
+	r.outcomes[change] = append(tries, outcome)
 }
 
-// settle ends what is owed for the stored outcome of a change. The record of a
-// failed attempt stays owed: no later attempt records that one.
+// settle ends what is owed for the stored outcome of a change.
 func (r *refusals) settle(transition string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.owing = slices.DeleteFunc(r.owing, func(outcome *auditEntry) bool {
-		return outcome.event.Transition == transition && outcome.event.Kind != TransitionFailed
-	})
+	delete(r.outcomes, transition)
 	r.prune()
 }
 
-// prune drops the outcomes that the writer has saved after all; mu is held.
+// prune drops what the writer has saved after all; mu is held.
 func (r *refusals) prune() {
-	r.owing = slices.DeleteFunc(r.owing, func(outcome *auditEntry) bool { return outcome.saved.Load() })
+	saved := func(outcome *auditEntry) bool { return outcome.saved.Load() }
+	r.failures = slices.DeleteFunc(r.failures, saved)
+	maps.DeleteFunc(r.outcomes, func(_ string, tries []*auditEntry) bool { return slices.ContainsFunc(tries, saved) })
 }
 
 // none reports whether nothing is refused or owed.
@@ -142,7 +155,7 @@ func (r *refusals) none() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.prune()
-	return len(r.kinds) == 0 && len(r.owing) == 0
+	return len(r.kinds) == 0 && len(r.outcomes) == 0 && len(r.failures) == 0
 }
 
 func (r *refusals) add(kind string, count uint64) {
@@ -158,12 +171,13 @@ func (r *refusals) copy() map[string]uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.prune()
-	all := maps.Clone(r.kinds)
-	for _, outcome := range r.owing {
-		if all == nil {
-			all = map[string]uint64{}
-		}
-		all[outcome.event.Kind]++
+	all := map[string]uint64{}
+	maps.Copy(all, r.kinds)
+	for _, tries := range r.outcomes {
+		all[tries[0].event.Kind]++
+	}
+	for _, failure := range r.failures {
+		all[failure.event.Kind]++
 	}
 	return all
 }

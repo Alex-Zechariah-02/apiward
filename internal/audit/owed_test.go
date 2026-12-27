@@ -67,6 +67,56 @@ func TestLaterSuccessKeepsAnUnsavedFailureOwed(t *testing.T) {
 	}
 }
 
+// The controller tries to save an outcome again and again while the log takes none.
+// The change still owes one record, whichever try is saved in the end.
+func TestRepeatedTriesOweOneOutcome(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		taken bool // the writer has the first try when its wait ends, and saves it later
+		owed  uint64
+	}{
+		"no try saved":           {false, 1},
+		"the first try is saved": {true, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, release := heldAudit(t)
+			ended, end := context.WithCancel(t.Context())
+			end()
+			event := Event{Kind: TransitionCommitted, Transition: "change-1"}
+			var held []*auditEntry
+			if test.taken {
+				wait, stop := context.WithCancel(t.Context())
+				first := make(chan error, 1)
+				go func() { first <- a.Commit(wait, event) }()
+				held = a.take(nil, <-a.queue)
+				stop()
+				if err := <-first; !errors.Is(err, ErrTaken) {
+					t.Fatalf("commit with its record in the writer: %v", err)
+				}
+			}
+			for range 3 {
+				if err := a.Commit(ended, event); !errors.Is(err, ErrTimedOut) {
+					t.Fatalf("commit on a held log: %v", err)
+				}
+			}
+			// The one in the writer and the last one: tries that nothing writes do not pile up.
+			if n := len(a.refused.outcomes[event.Transition]); n > len(held)+1 {
+				t.Errorf("%d tries kept", n)
+			}
+			if len(held) > 0 {
+				a.settle(held, a.write(held, countedBatch))
+			}
+			release()
+			err := a.Close(t.Context())
+			incomplete, _ := errors.AsType[*Incomplete](err)
+			if test.owed == 0 && err != nil || test.owed > 0 && (incomplete == nil || incomplete.Refused[TransitionCommitted] != test.owed) {
+				t.Errorf("close: %v, want %d owed", err, test.owed)
+			}
+		})
+	}
+}
+
 // The closing write begins only while nothing is refused, however late that comes.
 func TestRefusedRecordStopsTheClosingWrite(t *testing.T) {
 	t.Parallel()
