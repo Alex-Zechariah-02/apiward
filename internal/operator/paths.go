@@ -5,8 +5,8 @@ package operator
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
-	"syscall"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
@@ -94,12 +94,11 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 		if file.readOnly {
 			check = filecheck.ReadOnlyPath
 		}
-		if err := check(file.path); err != nil {
-			// An archive folder that is temporarily unavailable (or a file in its path)
-			// falls back to live-folder compression; do not refuse startup on ENOTDIR.
-			if file.name != "archive identity file" || !errors.Is(err, syscall.ENOTDIR) {
-				return fmt.Errorf("%s: %w", file.name, err)
-			}
+		// An error of the archive's disk means that the archive is away, and the
+		// log then keeps its files in the live folder: only a wrong file refuses.
+		var disk *fs.PathError
+		if err := check(file.path); err != nil && (file.name != "archive identity file" || !errors.As(err, &disk)) {
+			return fmt.Errorf("%s: %w", file.name, err)
 		}
 		for _, previous := range protected[:i] {
 			if alias, err := pathsAlias(file.path, previous.path); err != nil {

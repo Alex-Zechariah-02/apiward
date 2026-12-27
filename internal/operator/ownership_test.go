@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -69,5 +70,52 @@ func TestCheckPathsRefusesLockAndArchiveIdentityCollisions(t *testing.T) {
 		AuditStorage: audit.Storage{Archive: archiveDir},
 	}, "run", nil); err == nil {
 		t.Fatal("CheckPaths accepted database equal to archive identity file")
+	}
+}
+
+// The log keeps its files in the live folder while the archive is away, so a
+// disk that answers with an error must not refuse the start.
+func TestCheckPathsLetsArchiveBeAway(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	denied := filepath.Join(dir, "denied")
+	if err := os.MkdirAll(filepath.Join(denied, "archive"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(denied, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(denied, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	plain := filepath.Join(dir, "plain")
+	if err := os.WriteFile(plain, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(archive string) error {
+		return CheckPaths(filepath.Join(dir, "gateway.json"), Config{
+			Database:     filepath.Join(dir, "gateway.db"),
+			AuditLog:     filepath.Join(dir, "audit.log"),
+			AuditStorage: audit.Storage{Archive: archive},
+		}, "run", nil)
+	}
+	for name, archive := range map[string]string{
+		"missing":               filepath.Join(dir, "missing"),
+		"file in its path":      filepath.Join(plain, "archive"),
+		"permission denied":     filepath.Join(denied, "archive"),
+		"refused by the system": filepath.Join(dir, strings.Repeat("a", 300)),
+	} {
+		if err := check(archive); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	wrong := filepath.Join(dir, "wrong")
+	if err := os.MkdirAll(filepath.Join(wrong, ".apiward-archive"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(wrong); err == nil {
+		t.Error("a folder in place of the archive identity file was accepted")
 	}
 }
