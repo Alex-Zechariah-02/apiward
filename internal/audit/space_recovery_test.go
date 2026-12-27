@@ -152,7 +152,7 @@ func TestSpaceEvictionUsesSmallReserve(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.evictReservePath = evictReserveName(a.path)
-	if err := securitylog.MakeReserve(a.evictReservePath, fillStep/2); err != nil {
+	if err := securitylog.MakeReserve(t.Context(), a.evictReservePath, fillStep/2); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.writeEviction(recoveryEntry(a, KindEvicted, "older.log")); err != nil {
@@ -194,7 +194,7 @@ func TestSpaceReplaceOpenENOSPCAllowsEviction(t *testing.T) {
 	a.reservePath = reserveName(a.path)
 	a.evictReservePath = evictReserveName(a.path)
 	for _, path := range []string{a.reservePath, a.evictReservePath} {
-		if err := securitylog.MakeReserve(path, 4096); err != nil {
+		if err := securitylog.MakeReserve(t.Context(), path, 4096); err != nil {
 			t.Fatal(err)
 		}
 	}

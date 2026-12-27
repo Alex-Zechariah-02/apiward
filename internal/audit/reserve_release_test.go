@@ -48,7 +48,7 @@ func TestReleaseNeverLooksDue(t *testing.T) {
 	for round := range 50 {
 		// The archiver starts each round without a release.
 		log.archive.released.Store(nil)
-		if err := securitylog.MakeReserve(log.reservePath, 4096); err != nil {
+		if err := securitylog.MakeReserve(t.Context(), log.reservePath, 4096); err != nil {
 			t.Fatal(err)
 		}
 		gone := make(chan bool, 1)

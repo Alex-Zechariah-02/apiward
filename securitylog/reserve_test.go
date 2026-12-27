@@ -5,6 +5,7 @@ package securitylog_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -36,7 +37,7 @@ func TestMakeReserve(t *testing.T) {
 		t.Fatal(err)
 	}
 	size := int64(3<<20 + 5)
-	if err := securitylog.MakeReserve(path, size); err != nil {
+	if err := securitylog.MakeReserve(t.Context(), path, size); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
@@ -52,7 +53,7 @@ func TestRemoveReserve(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "orders.reserve")
-	if err := securitylog.MakeReserve(path, 8); err != nil {
+	if err := securitylog.MakeReserve(t.Context(), path, 8); err != nil {
 		t.Fatal(err)
 	}
 	var released atomic.Pointer[time.Time]
@@ -80,7 +81,7 @@ func TestRemoveReserve(t *testing.T) {
 func TestMakeReserveRefusesNegativeSize(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orders.reserve")
-	if err := securitylog.MakeReserve(path, -1); err == nil {
+	if err := securitylog.MakeReserve(t.Context(), path, -1); err == nil {
 		t.Fatal("a negative size made a reserve")
 	}
 	for _, name := range []string{path, path + ".tmp"} {
@@ -113,5 +114,18 @@ func TestRemoveReserveKeepsTimeOnFailedUnlink(t *testing.T) {
 	}
 	if info, err := os.Stat(path); err != nil || !info.IsDir() {
 		t.Fatalf("the folder is gone: %v", err)
+	}
+}
+
+func TestMakeReserveStopsWithContext(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := securitylog.MakeReserve(ctx, filepath.Join(dir, "audit.reserve"), 4<<20); !errors.Is(err, context.Canceled) {
+		t.Errorf("MakeReserve after the stop = %v, want context.Canceled", err)
+	}
+	if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+		t.Errorf("files left = %v, %v, want none", left, err)
 	}
 }

@@ -32,11 +32,12 @@ func SplitReserve(budget int64) (general, evict int64) {
 
 // MakeReserve writes size zero bytes to path, synced, through a new
 // temporary file renamed into place, so a partial reserve never counts as
-// one and nothing is truncated in place. It refuses a negative size before
+// one and nothing is truncated in place. When ctx ends first it removes the
+// temporary file, leaves no reserve and returns the error of ctx. It refuses a negative size before
 // it touches the file system. One caller owns path and its temporary
 // path+".tmp": another caller using either name can rename or delete its file.
-func MakeReserve(path string, size int64) error {
-	return filecheck.Reserve(context.Background(), path, size)
+func MakeReserve(ctx context.Context, path string, size int64) error {
+	return filecheck.Reserve(ctx, path, size)
 }
 
 // RemoveReserve deletes the reserve at path ("" for none) and syncs its

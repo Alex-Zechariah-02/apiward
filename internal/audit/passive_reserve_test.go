@@ -15,7 +15,7 @@ func TestPassiveLogReleasesGatewayReserve(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "audit.log")
 	const size = 64 << 10
-	if err := securitylog.MakeReserve(reserveName(path), size); err != nil {
+	if err := securitylog.MakeReserve(t.Context(), reserveName(path), size); err != nil {
 		t.Fatal(err)
 	}
 	log := OpenAudit(path, Settings{MaxBytes: DefaultAuditBytes, MaxFiles: DefaultAuditFiles, Append: true, Passive: true,
