@@ -42,8 +42,9 @@ func TestInstalledSchema(t *testing.T) {
 	if !slices.Equal(tables, want) {
 		t.Fatalf("tables %v, want %v", tables, want)
 	}
-	// Besides those SQLite creates for primary keys and UNIQUE, the only
-	// indexes and triggers guard the provisional and override lifecycles.
+	// Besides those SQLite creates for primary keys and UNIQUE, the explicit
+	// indexes and triggers guard the provisional and override lifecycles and
+	// index history pruning lookups.
 	explicit, err := db.Query(`SELECT name FROM sqlite_schema WHERE type IN ('index', 'trigger', 'view') AND sql IS NOT NULL ORDER BY name`)
 	if err != nil {
 		t.Fatal(err)
@@ -60,8 +61,13 @@ func TestInstalledSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	explicit.Close()
-	if want := []string{"activation_final", "activation_fixed", "activation_kept", "activation_unresolved", "base_provisional",
-		"override_active_target", "override_final", "override_fixed", "override_kept", "override_resolution", "override_shared", "revision_kept", "transition_committed", "transition_kept"}; !slices.Equal(names, want) {
+	if want := []string{
+		"activation_final", "activation_fixed", "activation_kept", "activation_resolution", "activation_rollback_target", "activation_unresolved",
+		"base_provisional", "candidate_parent",
+		"override_active_target", "override_base", "override_final", "override_fixed", "override_kept", "override_resolution", "override_resolution_any", "override_shared",
+		"revision_kept", "revision_parent",
+		"transition_committed", "transition_kept", "transition_result_candidate", "transition_result_revision", "transition_unaudited",
+	}; !slices.Equal(names, want) {
 		t.Fatalf("explicit indexes and triggers %v, want %v", names, want)
 	}
 	// Of the override's UNIQUE constraints only creation remains on its

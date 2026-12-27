@@ -165,6 +165,8 @@ func TestFetchEventsAndTraffic(t *testing.T) {
 			P50   float64 `json:"p50_ms"`
 			P95   float64 `json:"p95_ms"`
 		} `json:"latency"`
+		CoversFrom string `json:"covers_from"`
+		Complete   bool   `json:"complete"`
 	}
 	if code != http.StatusOK || json.Unmarshal([]byte(body), &insights) != nil {
 		t.Fatalf("traffic insights: %d %s", code, body)
@@ -175,8 +177,8 @@ func TestFetchEventsAndTraffic(t *testing.T) {
 	if len(insights.TopRefused) != 1 || insights.TopRefused[0].Kind != "address" || insights.TopRefused[0].ID != "127.0.0.1" || insights.TopRefused[0].Refused != 2 || insights.TopRefused[0].LatestCode != "not_found" {
 		t.Errorf("most refused: %s", body)
 	}
-	if insights.Previous == nil || insights.Previous.Total != 0 {
-		t.Errorf("previous window, fully retained and empty: %s", body)
+	if insights.Previous != nil || insights.Complete || insights.CoversFrom == "" {
+		t.Errorf("freshly started process must omit previous and mark window incomplete: %s", body)
 	}
 	counted := 0
 	for _, entry := range insights.Latency {
