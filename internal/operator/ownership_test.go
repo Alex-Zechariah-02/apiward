@@ -120,6 +120,24 @@ func TestCheckPathsLetsArchiveBeAway(t *testing.T) {
 	}
 }
 
+// The log's own files and its rotated files take these names.
+func TestCheckPathsRefusesLogNames(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	check := func(database, log string) error {
+		return CheckPaths(filepath.Join(dir, "gateway.json"), Config{Database: filepath.Join(dir, database), AuditLog: filepath.Join(dir, log)}, "run", nil)
+	}
+	if err := check("gateway.db", "audit.log"); err != nil {
+		t.Fatalf("distinct names: %v", err)
+	}
+	if err := check("audit.log.1", "audit.log"); err == nil {
+		t.Error("a database with the name of a rotated log file was accepted")
+	}
+	if err := check("gateway.db", "audit.log.lock"); err == nil {
+		t.Error("a log with the name of a lock file was accepted")
+	}
+}
+
 // The archiver packs and deletes rotated files, so a backup with such a name
 // would be lost.
 func TestCheckPathsRefusesBackupIntoRotatedName(t *testing.T) {
