@@ -1,2 +1,5 @@
 # The Dashboard build copied in for a release build (go build -tags embedui).
 /internal/adminui/dist/
+
+# Failures that a local run of the random tests records.
+testdata/rapid/
