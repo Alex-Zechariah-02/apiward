@@ -29,6 +29,7 @@ var (
 	reservedSuffixes = []string{
 		securitylog.PackedSuffix,
 		evictedSuffix,
+		".evict",
 		reserveSuffix,
 		lockSuffix,
 		archiveSuffix,
@@ -101,9 +102,15 @@ func isRotationName(base string) bool {
 			return true
 		}
 	}
+	if hasRotationTimestamp(base) {
+		return true
+	}
 	ext := filepath.Ext(base)
-	stem := strings.TrimSuffix(base, ext)
-	if len(stem) <= len(rotatedTimeFmt)+1 {
+	return ext != "" && hasRotationTimestamp(strings.TrimSuffix(base, ext))
+}
+
+func hasRotationTimestamp(stem string) bool {
+	if len(stem) < len(rotatedTimeFmt)+1 {
 		return false
 	}
 	tail := stem[len(stem)-len(rotatedTimeFmt):]

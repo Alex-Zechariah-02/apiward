@@ -244,6 +244,7 @@ func Run(command string, cfg Config, flags map[string]string) (code int, err err
 	}
 	defer func() {
 		if o.audit != nil && !o.audit.Released() {
+			o.audit.AfterRelease(lock.Close)
 			return
 		}
 		if closeErr := lock.Close(); code == 0 && closeErr != nil {

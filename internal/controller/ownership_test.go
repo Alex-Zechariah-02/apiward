@@ -140,7 +140,7 @@ func TestControllerOpenLockOrderAndFailureClassification(t *testing.T) {
 			t.Fatalf("Open with held log and busy db = %v, want securitylog.ErrHeld", err)
 		}
 	})
-	t.Run("missing parent folder starts running with log unavailable", func(t *testing.T) {
+	t.Run("missing parent folder leaves controller open with failed audit log", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t)
 		cfg := e.controllerConfig()
@@ -157,4 +157,44 @@ func TestControllerOpenLockOrderAndFailureClassification(t *testing.T) {
 			t.Fatal("audit log reported healthy despite missing parent folder")
 		}
 	})
+}
+
+func TestReleaseAfterAuditReleasesDeploymentLock(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	cfg := e.controllerConfig()
+	lock, err := store.LockDeployment(cfg.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := audit.OpenAudit(cfg.AuditLog, audit.Settings{MaxBytes: 64 << 10, MaxFiles: 4, WhenFull: audit.FullRefuse})
+	if err := log.OpenErr(); err != nil {
+		_ = lock.Close()
+		t.Fatal(err)
+	}
+	log.AfterRelease(lock.Close)
+	// While log is still open, deployment lock must remain held.
+	if other, lockErr := store.LockDeployment(cfg.Database); !errors.Is(lockErr, store.ErrHeld) {
+		if other != nil {
+			if closeErr := other.Close(); closeErr != nil {
+				t.Logf("close competing lock: %v", closeErr)
+			}
+		}
+		if closeErr := log.Close(context.Background()); closeErr != nil {
+			t.Logf("close audit log: %v", closeErr)
+		}
+		t.Fatalf("deployment lock before audit release = %v, want store.ErrHeld", lockErr)
+	}
+	// Closing audit releases the log lock, which runs AfterRelease to close deployment lock.
+	if err := log.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	<-log.ReleasedDone()
+	other, lockErr := store.LockDeployment(cfg.Database)
+	if lockErr != nil {
+		t.Fatalf("deployment lock after audit release = %v, want nil", lockErr)
+	}
+	if err := other.Close(); err != nil {
+		t.Fatal(err)
+	}
 }

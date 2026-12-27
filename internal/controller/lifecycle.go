@@ -186,8 +186,12 @@ func (c *Controller) shutdown(ctx context.Context) error {
 	if c.store != nil {
 		errs = append(errs, c.store.Close())
 	}
-	if c.ownership != nil && (c.audit == nil || c.audit.Released()) {
-		errs = append(errs, c.ownership.Close())
+	if c.ownership != nil {
+		if c.audit == nil || c.audit.Released() {
+			errs = append(errs, c.ownership.Close())
+		} else {
+			c.audit.AfterRelease(c.ownership.Close)
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -231,6 +235,8 @@ func (c *Controller) failOpen(cause error, log *audit.AuditLog, st *store.DB, ow
 	}
 	if log.Released() {
 		closed = append(closed, ownership.Close())
+	} else {
+		log.AfterRelease(ownership.Close)
 	}
 	return errors.Join(closed...)
 }

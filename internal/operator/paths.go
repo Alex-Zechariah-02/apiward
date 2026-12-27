@@ -9,6 +9,7 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 func pathsAlias(a, b string) (bool, error) {
@@ -43,6 +44,9 @@ func resolveParentDir(abs string) string {
 // keys) are not distinct regular paths, and operator files of command that
 // would overwrite any of them.
 func CheckPaths(configPath string, cfg Config, command string, flags map[string]string) error {
+	if err := audit.CheckName(cfg.AuditLog); err != nil {
+		return fmt.Errorf("audit log: %w", err)
+	}
 	// Read-only inputs may be links (container secret mounts); writable
 	// state may not.
 	protected := []struct {
@@ -99,6 +103,11 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 				return fmt.Errorf("the %s (%s) and the %s (%s) name the same file; configuration paths must name distinct files", previous.name, previous.path, file.name, file.path)
 			}
 		}
+		if file.name != "audit log" && file.name != "security log's own file" {
+			if err := checkAuditDerived(cfg.AuditLog, file.name, file.path); err != nil {
+				return err
+			}
+		}
 	}
 	var paths []string
 	switch command {
@@ -131,6 +140,25 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 				return fmt.Errorf("%s and %s name the same file; the command's files must be distinct", other, path)
 			}
 		}
+	}
+	return nil
+}
+
+func checkAuditDerived(auditLog, name, path string) error {
+	a, err := resolveParent(auditLog)
+	if err != nil {
+		return err
+	}
+	p, err := resolveParent(path)
+	if err != nil {
+		return err
+	}
+	if !filecheck.SamePath(filepath.Dir(a), filepath.Dir(p)) {
+		return nil
+	}
+	base := filepath.Base(p)
+	if _, ok := securitylog.Parse(base, a); ok {
+		return fmt.Errorf("the %s (%s) collides with a rotated security log name of %s", name, path, auditLog)
 	}
 	return nil
 }

@@ -35,6 +35,10 @@ func ResolveDir(dir string) (resolved string, err error) {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, windows.CloseHandle(h)) }()
+	return finalPath(h, dir)
+}
+
+func finalPath(h windows.Handle, path string) (string, error) {
 	// 0 selects FILE_NAME_NORMALIZED | VOLUME_NAME_DOS.
 	const (
 		finalNameDOS = 0
@@ -48,15 +52,53 @@ func ResolveDir(dir string) (resolved string, err error) {
 			return "", err
 		}
 		if n < size {
-			resolved = stripExtendedPrefix(windows.UTF16ToString(buf[:n]))
+			resolved := stripExtendedPrefix(windows.UTF16ToString(buf[:n]))
 			return filepath.Clean(resolved), nil
 		}
 		if n >= maxPathUTF16 {
-			return "", fmt.Errorf("%s resolved path exceeds %d UTF-16 code units", dir, maxPathUTF16)
+			return "", fmt.Errorf("%s resolved path exceeds %d UTF-16 code units", path, maxPathUTF16)
 		}
 		size = n + 1
 		buf = make([]uint16, size)
 	}
+}
+
+// CanonicalPath returns the canonical long path for base inside resolvedDir so
+// Windows 8.3 short aliases derive the same lock path as the long filename.
+func CanonicalPath(resolvedDir, base string) (canonical string, unsafe bool, err error) {
+	candidate := filepath.Join(resolvedDir, base)
+	info, err := os.Lstat(candidate)
+	if errors.Is(err, fs.ErrNotExist) {
+		return candidate, false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	reparse, err := isReparsePath(candidate)
+	if err != nil {
+		return "", false, err
+	}
+	if reparse {
+		return "", true, fmt.Errorf("%s is a reparse point or link", candidate)
+	}
+	if !info.Mode().IsRegular() {
+		return "", true, fmt.Errorf("%s is not a regular file", candidate)
+	}
+	h, err := openMeta(candidate)
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { err = errors.Join(err, windows.CloseHandle(h)) }()
+	final, err := finalPath(h, candidate)
+	if err != nil {
+		return "", false, err
+	}
+	return final, false, nil
+}
+
+// CanonicalFile returns the canonical long path of an already-opened file handle.
+func CanonicalFile(file *os.File) (string, error) {
+	return finalPath(windows.Handle(file.Fd()), file.Name())
 }
 
 func stripExtendedPrefix(p string) string {

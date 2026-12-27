@@ -76,7 +76,13 @@ func Own(active string) (*Owner, error) {
 		return nil
 	}
 
-	resolved := filepath.Join(resolvedDir, base)
+	resolved, unsafe, err := filecheck.CanonicalPath(resolvedDir, base)
+	if err != nil {
+		if unsafe {
+			return nil, errors.Join(fmt.Errorf("security log %s: %w: %w", filepath.Join(resolvedDir, base), ErrUnsafe, err), cleanupDir())
+		}
+		return nil, errors.Join(err, cleanupDir())
+	}
 	lockPath := resolved + ".lock"
 
 	// Pre-check lock path before opening so a symlink, junction, FIFO, directory
@@ -197,6 +203,11 @@ func (o *Owner) Accept(file *os.File) error {
 	}
 	if !os.SameFile(opened, named) {
 		return fmt.Errorf("security log %s: %w: file changed before open completed", o.path, ErrUnsafe)
+	}
+	if canon, err := filecheck.CanonicalFile(file); err != nil {
+		return err
+	} else if canon != "" && !filecheck.SamePath(canon, o.path) {
+		return fmt.Errorf("security log %s: %w: opened file resolves to %s", o.path, ErrUnsafe, canon)
 	}
 	return nil
 }

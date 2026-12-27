@@ -112,6 +112,8 @@ func newLog(path string, s Settings) *AuditLog {
 		evictCh:       make(chan *auditEntry, 1),
 		moved:         make(chan struct{}, 1),
 		done:          make(chan struct{}),
+		releasedCh:    make(chan struct{}),
+		lateDone:      make(chan struct{}),
 	}
 }
 
@@ -225,7 +227,9 @@ func (a *AuditLog) open() (int64, error) {
 	if exists && !os.SameFile(info, opened) {
 		return -1, errors.Join(fmt.Errorf("%s changed before it could be opened", a.path), file.Close())
 	}
+	os.SameFile(opened, opened)
 	a.file = file
+	a.activeInfo = opened
 	if err := file.Chmod(fileMode); err != nil {
 		return -1, err
 	}

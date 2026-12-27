@@ -218,8 +218,14 @@ func (s *Server) traffic(window int) summary {
 	covers, complete := start, !started.After(start) && (!dropped || latest.Before(start))
 	if !complete {
 		covers = started
-		if dropped && latest.After(covers) {
-			covers = latest
+		if dropped {
+			// CompleteAfter is exclusive (requests strictly after latest); advance to
+			// the next whole millisecond so millisecond-precision clients never treat
+			// a dropped boundary second as covered.
+			afterDrop := latest.Truncate(time.Millisecond).Add(time.Millisecond)
+			if afterDrop.After(covers) {
+				covers = afterDrop
+			}
 		}
 		covers = covers.UTC()
 	}

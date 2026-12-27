@@ -232,11 +232,13 @@ func (a *AuditLog) Close(ctx context.Context) error {
 		select {
 		case <-a.done:
 		default:
+			a.scheduleRelease()
 			events, lost := a.Unconfirmed()
 			return &drainTimeout{accepted: events, refused: lost, archiving: !halted}
 		}
 	}
 	if !a.archive.closed() {
+		a.scheduleRelease()
 		events, lost := a.Unconfirmed()
 		return &drainTimeout{accepted: events, refused: lost, archiving: true}
 	}

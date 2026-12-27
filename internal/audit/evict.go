@@ -200,10 +200,10 @@ func (r *archiver) evict(picked securitylog.Eviction) (err error) {
 			return err
 		}
 	}
-	fails := r.log.spaceFails.Load()
 	if err := r.discard(root, f, seen); err != nil {
 		return err
 	}
+	fails := r.log.spaceFails.Load()
 	r.spaceSeen = picked.Seen
 	if answers != 0 {
 		r.spaceSeen = max(r.spaceSeen, fails)

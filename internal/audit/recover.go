@@ -140,11 +140,16 @@ func (a *AuditLog) reopen() error {
 			return errors.Join(err, file.Close())
 		}
 	}
+	opened, err := file.Stat()
+	if err != nil {
+		return errors.Join(err, file.Close())
+	}
+	os.SameFile(opened, opened)
 	a.fresh = true
 	if err := securitylog.SyncDir(filepath.Dir(a.path)); err != nil {
 		return errors.Join(err, file.Close())
 	}
-	a.file, a.size, a.filled, a.floor, a.spare = file, 0, 0, 0, false
+	a.file, a.activeInfo, a.size, a.filled, a.floor, a.spare = file, opened, 0, 0, 0, false
 	a.boot = NewRequestID()[:16]
 	clear(a.head[:])
 	a.publishUsage()
@@ -154,13 +159,21 @@ func (a *AuditLog) reopen() error {
 func (a *AuditLog) setAside() error {
 	info, err := os.Lstat(a.path)
 	if errors.Is(err, fs.ErrNotExist) {
+		a.activeInfo = nil
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	if a.activeInfo != nil && !os.SameFile(a.activeInfo, info) {
+		return fmt.Errorf("%s changed before it could be moved aside", a.path)
+	}
 	if a.fresh {
-		return errors.Join(os.Remove(a.path), securitylog.SyncDir(filepath.Dir(a.path)))
+		if err := os.Remove(a.path); err != nil {
+			return err
+		}
+		a.activeInfo = nil
+		return securitylog.SyncDir(filepath.Dir(a.path))
 	}
 	rotated, err := a.freeName(time.Now())
 	if err != nil {
@@ -169,6 +182,7 @@ func (a *AuditLog) setAside() error {
 	if err := securitylog.Rename(a.path, rotated); err != nil {
 		return err
 	}
+	a.activeInfo = nil
 	a.marker = filepath.Base(rotated)
 	if a.repair != nil {
 		// The torn line needs no terminator in a file that is closed.
@@ -208,9 +222,17 @@ func (a *AuditLog) rotate() error {
 	if err != nil {
 		return err
 	}
+	info, err := os.Lstat(a.path)
+	if err != nil {
+		return err
+	}
+	if a.activeInfo != nil && !os.SameFile(a.activeInfo, info) {
+		return fmt.Errorf("%s changed before it could be rotated", a.path)
+	}
 	if err := securitylog.Rename(a.path, rotated); err != nil {
 		return err
 	}
+	a.activeInfo = nil
 	fault.CrashPoint("audit-after-rename")
 	// From the rename on the closed file is rotated whatever follows: counted,
 	// named by the next file's marker and, should the next file fail, the
@@ -234,7 +256,12 @@ func (a *AuditLog) rotate() error {
 			return errors.Join(err, file.Close())
 		}
 	}
-	a.file, a.fresh = file, true
+	opened, err := file.Stat()
+	if err != nil {
+		return errors.Join(err, file.Close())
+	}
+	os.SameFile(opened, opened)
+	a.file, a.activeInfo, a.fresh = file, opened, true
 	// The rename and the new file are durable before any record goes in it.
 	if err := securitylog.SyncDir(filepath.Dir(a.path)); err != nil {
 		return err

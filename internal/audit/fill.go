@@ -26,6 +26,9 @@ const fillStep = 1 << 20
 const prefillSupported = runtime.GOOS == "linux"
 
 func (a *AuditLog) persist(data []byte) error {
+	if err := a.checkOwner(); err != nil {
+		return err
+	}
 	end := a.size + int64(len(data))
 	flush := (*os.File).Sync
 	// Recovery and eviction may have only enough space for the records.

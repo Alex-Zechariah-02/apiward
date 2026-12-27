@@ -20,6 +20,15 @@ func ResolveDir(dir string) (string, error) {
 	return filepath.EvalSymlinks(dir)
 }
 
+// CanonicalPath joins resolvedDir and base on Unix, where filenames have no 8.3
+// short aliases.
+func CanonicalPath(resolvedDir, base string) (string, bool, error) {
+	return filepath.Join(resolvedDir, base), false, nil
+}
+
+// CanonicalFile is a no-op on Unix, where filenames have no 8.3 short aliases.
+func CanonicalFile(*os.File) (string, error) { return "", nil }
+
 // SinglePath verifies that path, if it exists, is a regular file with exactly
 // one hard link and no symbolic link at the leaf.
 func SinglePath(path string) (exists bool, unsafe bool, err error) {

@@ -201,4 +201,86 @@ func TestMigrate11To12AddsPruneIndexes(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
+	assertPruneIndexes(t, path)
+
+	freshPath := filepath.Join(t.TempDir(), "fresh.db")
+	if err := store.CreatePrivate(freshPath); err != nil {
+		t.Fatal(err)
+	}
+	freshDB, err := store.Connect(ctx, freshPath, store.JournalWAL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	freshTx, err := freshDB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ApplyMigrations(ctx, freshTx, 0, store.DatabaseVersion); err != nil {
+		t.Fatal(err)
+	}
+	if err := freshTx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := freshDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := store.OpenStore(ctx, freshPath)
+	if err != nil {
+		t.Fatalf("OpenStore fresh v12: %v", err)
+	}
+	if err := fresh.Close(); err != nil {
+		t.Fatal(err)
+	}
+	assertPruneIndexes(t, freshPath)
+}
+
+func assertPruneIndexes(t *testing.T, path string) {
+	t.Helper()
+	db, err := store.Connect(t.Context(), path, store.JournalWAL)
+	if err != nil {
+		t.Fatalf("Connect(%s): %v", path, err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close %s: %v", path, err)
+		}
+	}()
+	rows, err := db.QueryContext(t.Context(), `SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL`)
+	if err != nil {
+		t.Fatalf("query sqlite_master: %v", err)
+	}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			t.Errorf("close rows: %v", err)
+		}
+	}()
+	got := map[string]string{}
+	for rows.Next() {
+		var name, table, def string
+		if err := rows.Scan(&name, &table, &def); err != nil {
+			t.Fatal(err)
+		}
+		got[name] = table + "|" + def
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"transition_result_revision":  "transition|CREATE INDEX transition_result_revision ON transition (result_revision) WHERE result_revision IS NOT NULL",
+		"transition_unaudited":        "transition|CREATE INDEX transition_unaudited ON transition (audited_at) WHERE audited_at IS NULL",
+		"transition_result_candidate": "transition|CREATE INDEX transition_result_candidate ON transition (result_candidate) WHERE result_candidate IS NOT NULL",
+		"activation_rollback_target":  "activation|CREATE INDEX activation_rollback_target ON activation (rollback_target)",
+		"activation_resolution":       "activation|CREATE INDEX activation_resolution ON activation (resolution) WHERE resolution IS NOT NULL",
+		"override_base":               "override|CREATE INDEX override_base ON override (base)",
+		"override_resolution_any":     "override|CREATE INDEX override_resolution_any ON override (resolution) WHERE resolution IS NOT NULL",
+		"candidate_parent":            "candidate|CREATE INDEX candidate_parent ON candidate (parent) WHERE parent IS NOT NULL",
+		"revision_parent":             "revision|CREATE INDEX revision_parent ON revision (parent) WHERE parent IS NOT NULL",
+	}
+	for name, wantDef := range want {
+		if gotDef, ok := got[name]; !ok {
+			t.Errorf("%s: missing expected index %s", path, name)
+		} else if gotDef != wantDef {
+			t.Errorf("%s: index %s =\n  %s\nwant:\n  %s", path, name, gotDef, wantDef)
+		}
+	}
 }
