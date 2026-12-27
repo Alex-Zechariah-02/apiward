@@ -82,3 +82,30 @@ func TestCertificateWarningRepeatsDaily(t *testing.T) {
 		}
 	})
 }
+
+// A daily check that comes after the log's last producer has nothing to record in,
+// so the watch ends and the stop stays complete.
+func TestCertificateWatchEndsWithTheLog(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		log := audit.OpenAudit(filepath.Join(t.TempDir(), "audit.log"), audit.Settings{MaxBytes: 1 << 20, MaxFiles: 2})
+		s := &servingCertificate{logger: slog.New(slog.DiscardHandler)}
+		s.current.Store(&tls.Certificate{Leaf: &x509.Certificate{NotAfter: time.Now().Add(24 * time.Hour)}})
+		done, ended := make(chan struct{}), make(chan struct{})
+		defer close(done)
+		go func() {
+			defer close(ended)
+			s.watchExpiry(log, done)
+		}()
+		synctest.Wait()
+		if err := log.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Sleep(25 * time.Hour)
+		select {
+		case <-ended:
+		default:
+			t.Error("the watch goes on without its log")
+		}
+	})
+}
