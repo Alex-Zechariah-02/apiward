@@ -19,9 +19,12 @@ import (
 type auditEntry struct {
 	event Event
 	done  chan error // nil for events that need no acknowledgement
+	owed  bool       // set when no loss count may cover the event, whatever its kind
 	// state settles an acknowledged entry once: the writer takes it, or a
 	// Commit whose wait ended withdraws it first, so it is never written.
 	state atomic.Int32
+	// saved is set once the writer has synced the event, also when nobody waits any more.
+	saved atomic.Bool
 	// answers is the refused write an eviction answers, counted as
 	// spaceFails; 0 for an eviction over a budget or for free space.
 	answers uint64
@@ -38,12 +41,32 @@ const (
 // is written; either way the caller records the refusal that supersedes it.
 var ErrTimedOut = fmt.Errorf("%w: acknowledgement timed out", errAuditFailed)
 
+// ErrTaken is ErrTimedOut for a record that the writer had already taken.
+var ErrTaken = fmt.Errorf("%w with the record in the writer", ErrTimedOut)
+
 // Commit records an event and waits for durable acknowledgement. A failed log,
 // one that has let its last producer go, a file system without space, or a full
 // queue, refuses it at once. When ctx ends first it withdraws the event if the
 // writer has not taken it, and returns ErrTimedOut.
 func (a *AuditLog) Commit(ctx context.Context, e Event) error {
 	entry := &auditEntry{event: e, done: make(chan error, 1)}
+	err := a.commit(ctx, entry)
+	if e.Transition == "" || e.Kind == TransitionIntent || errors.Is(err, errAuditClosed) {
+		return err
+	}
+	// The change is made already: its outcome is owed until one is saved.
+	if err != nil {
+		a.refused.owe(entry)
+	} else {
+		a.refused.settle(e.Transition)
+	}
+	return err
+}
+
+// Settle ends what the log is owed for a change whose outcome a search found.
+func (a *AuditLog) Settle(transition string) { a.refused.settle(transition) }
+
+func (a *AuditLog) commit(ctx context.Context, entry *auditEntry) error {
 	if err := a.enqueue(entry, time.Now().UTC()); err != nil {
 		return err
 	}
@@ -53,10 +76,13 @@ func (a *AuditLog) Commit(ctx context.Context, e Event) error {
 		a.saves.observe(time.Since(start))
 		return err
 	case <-ctx.Done():
-		if !entry.state.CompareAndSwap(entryQueued, entryWithdrawn) && e.Transition != "" {
+		if entry.state.CompareAndSwap(entryQueued, entryWithdrawn) {
+			return ErrTimedOut
+		}
+		if entry.event.Transition != "" {
 			a.late.add(entry)
 		}
-		return ErrTimedOut
+		return ErrTaken
 	}
 }
 
@@ -66,16 +92,27 @@ func (a *AuditLog) Commit(ctx context.Context, e Event) error {
 //
 // It returns the time the record is stamped with, also when it is lost,
 // so a live view of the same event shows the same time.
-func (a *AuditLog) Record(e Event) time.Time {
+func (a *AuditLog) Record(e Event) time.Time { return a.record(&auditEntry{event: e}) }
+
+// RecordOutcome is Record for the event that ends an admitted request. Losing it
+// leaves an admission without its outcome, so the loss count does not cover it.
+func (a *AuditLog) RecordOutcome(e Event) time.Time {
+	return a.record(&auditEntry{event: e, owed: true})
+}
+
+func (a *AuditLog) record(entry *auditEntry) time.Time {
 	at := time.Now().UTC()
-	if err := a.enqueue(&auditEntry{event: e}, at); err != nil && !errors.Is(err, errAuditClosed) {
+	if err := a.enqueue(entry, at); err != nil && !errors.Is(err, errAuditClosed) {
 		a.lost.Add(1)
-		if !counted(e.Kind) {
-			a.refused.add(e.Kind, 1)
+		if entry.mandatory() {
+			a.refused.add(entry.event.Kind, 1)
 		}
 	}
 	return at
 }
+
+// mandatory reports whether losing the entry prevents a clean end.
+func (e *auditEntry) mandatory() bool { return e.owed || !counted(e.event.Kind) }
 
 // ackShare divides queue capacity; the last 1/ackShare is kept for acknowledged events.
 const ackShare = 4

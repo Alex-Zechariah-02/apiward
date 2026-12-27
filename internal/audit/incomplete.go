@@ -104,10 +104,31 @@ func (e *Incomplete) Unwrap() []error {
 	return errs
 }
 
-// refusals counts, by kind, the refused records that no loss count covers.
+// refusals holds what keeps the end from being clean: by kind, the refused records
+// that no loss count covers, and the changes whose outcome is not saved.
 type refusals struct {
 	mu    sync.Mutex
 	kinds map[string]uint64
+	// owing holds, by the change's transition ID, the outcome that was not saved when
+	// its wait ended.
+	owing map[string]*auditEntry
+}
+
+// owe notes that the outcome of a change that is made already is not saved. It is no
+// longer owed once the writer has saved it after all.
+func (r *refusals) owe(outcome *auditEntry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.owing == nil {
+		r.owing = map[string]*auditEntry{}
+	}
+	r.owing[outcome.event.Transition] = outcome
+}
+
+func (r *refusals) settle(transition string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.owing, transition)
 }
 
 func (r *refusals) add(kind string, count uint64) {
@@ -122,7 +143,17 @@ func (r *refusals) add(kind string, count uint64) {
 func (r *refusals) copy() map[string]uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return maps.Clone(r.kinds)
+	all := maps.Clone(r.kinds)
+	for _, outcome := range r.owing {
+		if outcome.saved.Load() {
+			continue
+		}
+		if all == nil {
+			all = map[string]uint64{}
+		}
+		all[outcome.event.Kind]++
+	}
+	return all
 }
 
 // counted reports whether the loss count covers a lost record of kind: the

@@ -1,0 +1,16 @@
+# 2026/12/27 20:35:36.257615 [TestLogMachine] [rapid] draw plain: false
+# 2026/12/27 20:35:36.258747 [TestLogMachine] [rapid] draw clock set back: false
+# 2000/01/01 08:00:00.020000 [TestLogMachine] [rapid] draw action: "cancel"
+# 2000/01/01 08:00:00.021000 [TestLogMachine] [rapid] draw action: "change when full"
+# 2000/01/01 08:00:00.021000 [TestLogMachine] audit does not stop cleanly: audit log incomplete, did not save the accepted records (records that must be kept were refused); refused although they must be kept: transition.committed 1
+# 2000/01/01 08:00:00.021000 [TestLogMachine] audit at the end: audit log incomplete, did not save the accepted records (records that must be kept were refused); refused although they must be kept: transition.committed 1
+# 
+v0.4.8#9793530438393826591
+0x0
+0x0
+0x1084210842108
+0x17147d011d7b58
+0x0
+0x1c03182599ef93
+0x18bfd93259fd5d
+0x1

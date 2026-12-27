@@ -166,6 +166,7 @@ func (c *Controller) reconcileAudit(ctx context.Context, now time.Time) error {
 				return err
 			}
 		case audit.TraceFound:
+			c.audit.Settle(t.ID)
 		}
 		if err := c.store.MarkAudited(ctx, t.ID, now); err != nil {
 			return err

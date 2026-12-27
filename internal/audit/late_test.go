@@ -46,7 +46,7 @@ func TestLookupRefusesARecordStillWritten(t *testing.T) {
 // A record withdrawn before the writer took it never reaches the file.
 func TestLookupPassesAWithdrawnRecord(t *testing.T) {
 	t.Parallel()
-	a, _ := heldAudit(t)
+	a, release := heldAudit(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := a.Commit(ctx, Event{Kind: TransitionRejected, Transition: "x"}); !errors.Is(err, ErrTimedOut) {
@@ -55,6 +55,10 @@ func TestLookupPassesAWithdrawnRecord(t *testing.T) {
 	traces, err := a.FindTransitions(t.Context(), map[string]TransitionMatch{"x": {Kind: TransitionRejected}})
 	if err != nil || traces["x"] != TraceAbsent {
 		t.Errorf("traces %v (%v), want absent", traces, err)
+	}
+	release()
+	if err := a.Close(t.Context()); !errors.Is(err, errRefused) {
+		t.Errorf("a stop without that record: %v, want %v", err, errRefused)
 	}
 }
 

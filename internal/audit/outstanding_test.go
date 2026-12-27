@@ -153,4 +153,7 @@ func TestRecordDuringTheLastSignatureIsNamed(t *testing.T) {
 	if err := a.Close(t.Context()); !errors.As(err, &incomplete) || incomplete.Refused[RequestForwarded] != 1 {
 		t.Errorf("close after a record during the last signature: %v", err)
 	}
+	if marked(t, a.path) {
+		t.Error("the log ends with audit.closed after a refused record")
+	}
 }

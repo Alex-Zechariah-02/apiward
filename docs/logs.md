@@ -14,7 +14,8 @@ What the gateway records, when a record is waited for, and how to read the log. 
 - The active file is kept at mode `0600`, also when an existing file had a wider mode; new, renamed and deleted file names are synced to disk with their directory.
 - Records never hold tokens, passwords, cookies or request bodies.
 - **Waited for**: the gateway goes on only after the record is on disk; when it cannot be written, the action is refused.
-- **Queued**: the record is written with the next batch; a record that finds no room is counted, and the count is written as `audit.loss`. When it was not a refusal (`request.rejected`, `request.preflight`, `admin.rejected` or `admin.denied`), the next stop is reported as incomplete and names its kind.
+- **Queued**: the record is written with the next batch; a record that finds no room is counted, and the count is written as `audit.loss`. When it was not a refusal (`request.rejected`, `request.preflight`, `admin.rejected` or `admin.denied`), or when it refused a request already admitted, the next stop is reported as incomplete and names its kind.
+- **Changes already made**: when the outcome of a stored change cannot be saved, the gateway stops admitting and tries again. A stop before that outcome is saved is incomplete too.
 
 ## Request records
 

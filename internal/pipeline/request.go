@@ -41,6 +41,8 @@ type request struct {
 	forwardedFor string
 	// outcome is whether the request's outcome record is written.
 	outcome outcome
+	// admitted is set once the log holds, or can hold, the request's admission.
+	admitted bool
 	// unread is a declared HTTP/1 request body validation has not consumed,
 	// nil once it has. HTTP/2 needs no connection close for it: the server
 	// resets the stream, and "Connection: close" would end every stream on
@@ -86,9 +88,12 @@ func (q *request) refuse(stage int, result string, status int, code, recorded st
 // record writes the request's outcome, from the client address's refusal
 // budget when budgeted, and shows it to monitoring at the record's own time.
 func (q *request) record(budgeted bool) {
-	if budgeted {
+	switch {
+	case q.admitted:
+		q.event.Time = q.audit.RecordOutcome(q.event)
+	case budgeted:
 		q.event.Time = q.audit.RecordRefusal(q.event)
-	} else {
+	default:
 		q.event.Time = q.audit.Record(q.event)
 	}
 	q.outcome = outcomeRecorded

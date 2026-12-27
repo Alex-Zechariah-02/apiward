@@ -69,6 +69,10 @@ func (a *AuditLog) writeClosing(by time.Time) error {
 		batch = append(batch, &auditEntry{event: e})
 	}
 	batch = append(batch, &auditEntry{event: a.stamp(Event{Kind: KindClosed})})
+	// Signing takes time, in which a record can be refused.
+	if err := a.unsettled(); err != nil {
+		return err
+	}
 	a.startBy = by
 	return a.writeBatch(batch, internalBatch)
 }

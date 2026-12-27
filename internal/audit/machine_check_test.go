@@ -191,6 +191,11 @@ func (u *unit) records(t *rapid.T, v view) {
 	for _, e := range u.entries {
 		n := found[e.key()]
 		explained, certain := u.evictedFor(e)
+		// The outcome of a change that this run could not save is owed at its stop.
+		if e.kind == TransitionCommitted && !e.after.IsZero() && !explained {
+			u.gap = u.gap || e.fate == refused && n == 0
+			u.vague = u.vague || e.fate == refused || e.fate == unsure
+		}
 		switch {
 		case n > 1:
 			u.fail(t, v, "%s is there %d times", e.key(), n)

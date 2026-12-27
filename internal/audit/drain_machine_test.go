@@ -230,8 +230,10 @@ func (m *drainModel) judge(t *rapid.T, path string, inTime bool) {
 			closed = true
 		}
 	}
-	if closed != (inTime && !m.unsigned) {
-		t.Errorf("audit.closed %t, with a failed signature %t and in time %t", closed, m.unsigned, inTime)
+	// Only a held signature leaves time for a late record, so each one comes before
+	// the closing write.
+	if closed != (inTime && !m.unsigned && len(m.late) == 0) {
+		t.Errorf("audit.closed %t, with a failed signature %t, late records %v and in time %t", closed, m.unsigned, m.late, inTime)
 	}
 	if !slices.Equal(ids, m.owed) || counted != m.counted {
 		t.Errorf("records %v and %d counted, want each accepted one once: %v and %d", ids, counted, m.owed, m.counted)

@@ -43,6 +43,7 @@ func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule 
 	err := q.audit.Commit(ctx, admitted)
 	ended := ctx.Err()
 	cancel()
+	q.admitted = err == nil || errors.Is(err, audit.ErrTaken)
 	if err != nil {
 		// An admission whose wait ended was withdrawn, or is written and
 		// superseded by this refusal of the same request.

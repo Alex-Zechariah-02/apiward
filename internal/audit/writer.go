@@ -105,6 +105,7 @@ func (a *AuditLog) settle(batch []*auditEntry, err error) {
 	}
 	for _, entry := range batch {
 		if entry.done != nil {
+			entry.saved.Store(err == nil)
 			entry.done <- err
 		}
 	}
@@ -244,7 +245,7 @@ func (a *AuditLog) lose(scope batchScope, batch []*auditEntry) {
 	}
 	a.lost.Add(unacknowledged(batch))
 	for _, entry := range batch {
-		if entry.done == nil && !counted(entry.event.Kind) {
+		if entry.done == nil && entry.mandatory() {
 			a.refused.add(entry.event.Kind, 1)
 		}
 	}

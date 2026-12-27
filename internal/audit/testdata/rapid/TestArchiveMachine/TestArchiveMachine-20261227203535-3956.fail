@@ -1,0 +1,190 @@
+# 2026/12/27 20:35:35.128713 [TestArchiveMachine] [rapid] draw plain: false
+# 2000/01/01 08:00:00.040000 [TestArchiveMachine] [rapid] draw action: "commit"
+# 2000/01/01 08:00:00.040000 [TestArchiveMachine] [rapid] draw log: 0
+# 2000/01/01 08:00:00.040000 [TestArchiveMachine] [rapid] draw kind: "transition.committed"
+# 2000/01/01 08:00:00.040000 [TestArchiveMachine] [rapid] draw records: 1
+# 2000/01/01 08:00:00.040000 [TestArchiveMachine] [rapid] draw size: 600
+# 2000/01/01 08:00:00.040000 [TestArchiveMachine] transition.committed audit-1: <nil>
+# 2000/01/01 08:00:00.041000 [TestArchiveMachine] [rapid] draw action: "commit more"
+# 2000/01/01 08:00:00.041000 [TestArchiveMachine] [rapid] draw log: 1
+# 2000/01/01 08:00:00.041000 [TestArchiveMachine] [rapid] draw kind: "request.admitted"
+# 2000/01/01 08:00:00.041000 [TestArchiveMachine] [rapid] draw records: 2
+# 2000/01/01 08:00:00.041000 [TestArchiveMachine] [rapid] draw size: 1500
+# 2000/01/01 08:00:00.041000 [TestArchiveMachine] request.admitted guard-1: <nil>
+# 2000/01/01 08:00:00.042000 [TestArchiveMachine] [rapid] draw size: 600
+# 2000/01/01 08:00:00.042000 [TestArchiveMachine] request.admitted guard-2: <nil>
+# 2000/01/01 08:00:00.043000 [TestArchiveMachine] [rapid] draw action: "refuse a write"
+# 2000/01/01 08:00:00.043000 [TestArchiveMachine] [rapid] draw log: 1
+# 2000/01/01 08:00:00.043000 [TestArchiveMachine] [rapid] draw waited for: false
+# 2000/01/01 08:00:00.043000 [TestArchiveMachine] [rapid] draw action: "search"
+# 2000/01/01 08:00:00.043000 [TestArchiveMachine] [rapid] draw log: 0
+# 2000/01/01 08:00:00.043000 [TestArchiveMachine] [rapid] draw marks: false
+# 2000/01/01 08:00:00.043000 [TestArchiveMachine] [rapid] draw action: "commit a series"
+# 2000/01/01 08:00:00.043000 [TestArchiveMachine] [rapid] draw log: 1
+# 2000/01/01 08:00:00.043000 [TestArchiveMachine] transition.committed guard-4: <nil>
+# 2000/01/01 08:00:00.044000 [TestArchiveMachine] transition.committed guard-5: <nil>
+# 2000/01/01 08:00:00.045000 [TestArchiveMachine] transition.committed guard-6: <nil>
+# 2000/01/01 08:00:00.046000 [TestArchiveMachine] transition.committed guard-7: <nil>
+# 2000/01/01 08:00:00.047000 [TestArchiveMachine] transition.committed guard-8: <nil>
+# 2000/01/01 08:00:00.048000 [TestArchiveMachine] transition.committed guard-9: <nil>
+# 2000/01/01 08:00:00.049000 [TestArchiveMachine] transition.committed guard-10: <nil>
+# 2000/01/01 08:00:00.050000 [TestArchiveMachine] transition.committed guard-11: <nil>
+# 2000/01/01 08:00:00.051000 [TestArchiveMachine] [rapid] draw action: "disk fault"
+# 2000/01/01 08:00:00.051000 [TestArchiveMachine] [rapid] draw log: 1
+# 2000/01/01 08:00:00.051000 [TestArchiveMachine] [rapid] draw fault: "no permission"
+# 2000/01/01 08:00:00.051000 [TestArchiveMachine] [rapid] draw action: "cancel"
+# 2000/01/01 08:00:00.051000 [TestArchiveMachine] [rapid] draw log: 0
+# 2000/01/01 08:00:00.052000 [TestArchiveMachine] [rapid] draw action: "commit a series"
+# 2000/01/01 08:00:00.052000 [TestArchiveMachine] [rapid] draw log: 0
+# 2000/01/01 08:00:00.052000 [TestArchiveMachine] transition.committed audit-3: <nil>
+# 2000/01/01 08:00:00.053000 [TestArchiveMachine] transition.committed audit-4: <nil>
+# 2000/01/01 08:00:00.054000 [TestArchiveMachine] transition.committed audit-5: <nil>
+# 2000/01/01 08:00:00.055000 [TestArchiveMachine] transition.committed audit-6: <nil>
+# 2000/01/01 08:00:00.056000 [TestArchiveMachine] transition.committed audit-7: <nil>
+# 2000/01/01 08:00:00.057000 [TestArchiveMachine] transition.committed audit-8: <nil>
+# 2000/01/01 08:00:00.058000 [TestArchiveMachine] transition.committed audit-9: <nil>
+# 2000/01/01 08:00:00.059000 [TestArchiveMachine] transition.committed audit-10: <nil>
+# 2000/01/01 08:00:00.060000 [TestArchiveMachine] [rapid] draw action: "damage"
+# 2000/01/01 08:00:00.060000 [TestArchiveMachine] [rapid] draw path: 0
+# 2000/01/01 08:00:00.060000 [TestArchiveMachine] [rapid] draw damage: "long"
+# 2000/01/01 08:00:00.060000 [TestArchiveMachine] [rapid] draw action: "commit a series"
+# 2000/01/01 08:00:00.060000 [TestArchiveMachine] [rapid] draw log: 1
+# 2000/01/01 08:00:00.060000 [TestArchiveMachine] transition.committed guard-12: audit log unavailable: the audit file is being replaced
+# 2000/01/01 08:00:00.061000 [TestArchiveMachine] [rapid] draw action: "restart"
+# 2000/01/01 08:00:00.061000 [TestArchiveMachine] [rapid] draw log: 1
+# 2000/01/01 08:00:00.061000 [TestArchiveMachine] [rapid] draw off: 180000000000
+# 2000/01/01 08:03:00.081000 [TestArchiveMachine] [rapid] draw action: "commit a series"
+# 2000/01/01 08:03:00.081000 [TestArchiveMachine] [rapid] draw log: 0
+# 2000/01/01 08:03:00.081000 [TestArchiveMachine] transition.committed audit-11: <nil>
+# 2000/01/01 08:03:00.082000 [TestArchiveMachine] transition.committed audit-12: <nil>
+# 2000/01/01 08:03:00.083000 [TestArchiveMachine] transition.committed audit-13: <nil>
+# 2000/01/01 08:03:00.084000 [TestArchiveMachine] transition.committed audit-14: <nil>
+# 2000/01/01 08:03:00.085000 [TestArchiveMachine] transition.committed audit-15: <nil>
+# 2000/01/01 08:03:00.086000 [TestArchiveMachine] transition.committed audit-16: <nil>
+# 2000/01/01 08:03:00.087000 [TestArchiveMachine] transition.committed audit-17: <nil>
+# 2000/01/01 08:03:00.088000 [TestArchiveMachine] transition.committed audit-18: <nil>
+# 2000/01/01 08:03:00.089000 [TestArchiveMachine] [rapid] draw action: "commit a series"
+# 2000/01/01 08:03:00.089000 [TestArchiveMachine] [rapid] draw log: 0
+# 2000/01/01 08:03:00.089000 [TestArchiveMachine] transition.committed audit-19: <nil>
+# 2000/01/01 08:03:00.090000 [TestArchiveMachine] transition.committed audit-20: <nil>
+# 2000/01/01 08:03:00.091000 [TestArchiveMachine] transition.committed audit-21: <nil>
+# 2000/01/01 08:03:00.092000 [TestArchiveMachine] transition.committed audit-22: <nil>
+# 2000/01/01 08:03:00.093000 [TestArchiveMachine] transition.committed audit-23: <nil>
+# 2000/01/01 08:03:00.094000 [TestArchiveMachine] transition.committed audit-24: <nil>
+# 2000/01/01 08:03:00.095000 [TestArchiveMachine] transition.committed audit-25: <nil>
+# 2000/01/01 08:03:00.096000 [TestArchiveMachine] transition.committed audit-26: <nil>
+# 2000/01/01 08:03:00.097000 [TestArchiveMachine] [rapid] draw action: "change the path"
+# 2000/01/01 08:03:00.097000 [TestArchiveMachine] [rapid] draw log: 0
+# 2000/01/01 08:03:00.097000 [TestArchiveMachine] audit does not stop cleanly: audit log incomplete, did not save the accepted records (records that must be kept were refused); refused although they must be kept: transition.committed 1
+# 2000/01/01 08:03:00.097000 [TestArchiveMachine] audit at the end: audit log incomplete, did not save the accepted records (records that must be kept were refused); refused although they must be kept: transition.committed 1
+# 
+v0.4.8#5934436533326808511
+0x0
+0x86ae5ec4464e4
+0x1292868c8e846d
+0x2
+0x130265e1a0df8a
+0x195d83d7eb0423
+0x0
+0xd9744c1042d7b
+0x1
+0x506e519d15bb1
+0xaa1c6d296eab1
+0x0
+0x692a4bbe785c6
+0x1
+0x1ffa32cff3d14
+0xcd544b6c0b49e
+0x4
+0xfa61f5c309b26
+0x11d3d3525b8dd6
+0x1
+0x7845d951942e0
+0x0
+0x97a98183158a5
+0x1d4d227b46b009
+0x1
+0x15a93ed61e82a1
+0x2
+0x3ef7275145a9b
+0x1
+0x31a888c38d08d
+0x1215ad395399c5
+0xe
+0x1f4f85cd185b8e
+0x1e3c0e5cadfd1d
+0x1
+0x0
+0x17f6681823f995
+0x19d6ce6e5b8b14
+0x10
+0xa5e968c625242
+0x1b11baffbfb313
+0x0
+0x0
+0x1ec19fdb526ea7
+0xcdb95e37ae462
+0x3
+0x1fbdd1d360f56c
+0x1a1d9a2f21dd52
+0x1
+0x1225f9cfa900ca
+0x1054491ff29eb9
+0xb
+0x8c47fdebac650
+0x1c7cb64c6d8ce7
+0x1
+0xb3af9e49418df
+0x1
+0xe2f917e759c83
+0x12e9b595ce7187
+0x0
+0x19559b30506bae
+0xa78655188770c
+0x0
+0x1c0355ea6d1358
+0x6a914f9da4a03
+0x3
+0x158ed9cc30421d
+0x427f6f7d8620e
+0x0
+0x125c5c75fe7572
+0xb497b64c38853
+0x9
+0xb371bd18018c6
+0x14b637d72a225e
+0x0
+0x1f87b1aa7e3e1f
+0xffffffffffffffff
+0xcae4d7c4588db
+0x8e0b3b9fdc2c0
+0x3
+0xc4ef3714aec7d
+0x47c929df17702
+0x1
+0x1cf0ebea4d8c73
+0x1ec1afd29753ff
+0xf
+0x691e2da45b184
+0x7f615843c24
+0x1
+0x7cea1046f427c
+0x2
+0x19d0f6f46e9eb3
+0x172c15a0e2ff0b
+0x3
+0xcaa859272aec6
+0x1b33d930a8e14e
+0x0
+0x6c9a7533cf4c5
+0x13cc6c24208c65
+0x3
+0xfff9757bf9a34
+0xa759fe8cbee17
+0x0
+0x2fa3655ce8151
+0xe3cb2d3c9f8e8
+0x1
+0x5ca2ba29a0a48
+0x17cd1e35b2bdb9
+0x0
