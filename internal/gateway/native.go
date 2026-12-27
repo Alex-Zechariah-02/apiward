@@ -72,6 +72,14 @@ func runNative(configPath string, modules *module.Registry, out io.Writer) int {
 // listener, stops it and returns the exit status. A second signal ends the wait for
 // that stop.
 func (g *nativeGateway) serve(hangups, stops <-chan os.Signal, output *diagnostics, logger *slog.Logger) int {
+	// The loop below can be waiting for stderr when the data listener ends.
+	ended := make(chan error, 1)
+	go func() {
+		err := <-g.served
+		output.release()
+		ended <- err
+	}()
+	g.announce()
 	status := exitStopped
 	for running := true; running; {
 		select {
@@ -85,8 +93,7 @@ func (g *nativeGateway) serve(hangups, stops <-chan os.Signal, output *diagnosti
 			running = false
 		// The data plane is the gateway: without it the process stops
 		// rather than serve the Admin API alone.
-		case err := <-g.served:
-			output.release()
+		case err := <-ended:
 			logger.Error("the data listener failed; stopping", "error", err)
 			status, running = exitFailed, false
 		}
@@ -121,6 +128,8 @@ type nativeGateway struct {
 	served chan error
 	done   chan struct{}
 	stop   func() error
+	// announce logs where the gateway listens and whether it admits requests.
+	announce func()
 	// draining makes /readyz answer 503; set for delay before the
 	// listeners stop, all of which then share grace.
 	draining *atomic.Bool
@@ -210,7 +219,9 @@ func serveDeployment(d *deployment, logger *slog.Logger) (*nativeGateway, error)
 	if g.certificate != nil {
 		transport = "https"
 	}
-	logger.Info("listening", "data", listener.Addr().String(), "transport", transport, "http2", server.HTTP2, "admin", cfg.controller.AdminListen, "metrics", metricsListener.Addr().String(), "health", d.healthListen)
-	d.logAdmission(logger)
+	g.announce = func() {
+		logger.Info("listening", "data", listener.Addr().String(), "transport", transport, "http2", server.HTTP2, "admin", cfg.controller.AdminListen, "metrics", metricsListener.Addr().String(), "health", d.healthListen)
+		d.logAdmission(logger)
+	}
 	return g, nil
 }

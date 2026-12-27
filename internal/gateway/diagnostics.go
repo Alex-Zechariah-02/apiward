@@ -6,24 +6,28 @@
 package gateway
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
 	// waitingLines bounds the lines that wait for stderr during a stop.
-	waitingLines = 256
-	// lastLines is how long the exit waits for the lines still waiting.
-	lastLines = 100 * time.Millisecond
+	waitingLines = 4096
+	// lastLines is how long the exit waits for the lines still waiting: enough for a
+	// stderr that somebody reads, and no delay to notice for one that nobody reads.
+	lastLines = 20 * time.Millisecond
 )
 
 type diagnostics struct {
 	lines    chan *line
 	once     sync.Once
 	stopping chan struct{} // closed once nothing waits for stderr any more
+	dropped  atomic.Uint64 // the lines that found no room, not reported yet
 }
 
 type line struct {
@@ -36,7 +40,10 @@ func newDiagnostics(out io.Writer) *diagnostics {
 	d := &diagnostics{lines: make(chan *line, waitingLines), stopping: make(chan struct{})}
 	go func() {
 		for l := range d.lines {
-			if l.text != nil {
+			if n := d.dropped.Swap(0); n > 0 {
+				_, l.err = fmt.Fprintf(out, "{\"level\":\"WARN\",\"msg\":\"log lines dropped, stderr was not read\",\"lines\":%d}\n", n)
+			}
+			if l.text != nil && l.err == nil {
 				_, l.err = out.Write(l.text)
 			}
 			close(l.written)
@@ -51,10 +58,7 @@ func (d *diagnostics) Write(p []byte) (int, error) {
 	select {
 	case d.lines <- l:
 	case <-d.stopping:
-		select {
-		case d.lines <- l:
-		default: // nobody has read stderr for that many lines
-		}
+		d.push(l)
 		return len(p), nil
 	}
 	select {
@@ -65,6 +69,24 @@ func (d *diagnostics) Write(p []byte) (int, error) {
 	case <-d.stopping:
 	}
 	return len(p), nil
+}
+
+// push adds l without waiting. In a full queue the oldest line makes room, since the
+// last ones say how the stop ended.
+func (d *diagnostics) push(l *line) {
+	for {
+		select {
+		case d.lines <- l:
+			return
+		default:
+		}
+		select {
+		case old := <-d.lines:
+			close(old.written)
+			d.dropped.Add(1)
+		default:
+		}
+	}
 }
 
 // release ends every wait for stderr, also those under way.

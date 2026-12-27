@@ -4,10 +4,12 @@ package gateway
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -30,11 +32,13 @@ func TestStopDoesNotWaitForStderr(t *testing.T) {
 	for name, test := range map[string]struct {
 		stop    func() error
 		signals int
+		served  bool // the data listener fails
 		want    int
 	}{
-		"complete":      {func() error { return nil }, 1, exitStopped},
-		"incomplete":    {func() error { return errors.New("test: open work") }, 1, exitIncomplete},
-		"second signal": {nil, 2, exitForced}, // the stop never ends
+		"complete":        {func() error { return nil }, 1, false, exitStopped},
+		"incomplete":      {func() error { return errors.New("test: open work") }, 1, false, exitIncomplete},
+		"second signal":   {nil, 2, false, exitForced}, // the stop never ends
+		"failed listener": {func() error { return nil }, 0, true, exitFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -60,9 +64,12 @@ func TestStopDoesNotWaitForStderr(t *testing.T) {
 			for range test.signals {
 				signals <- os.Interrupt
 			}
-			status := make(chan int, 1)
+			g := &nativeGateway{stop: test.stop, served: make(chan error, 1), announce: func() { logger.Info("listening") }}
+			if test.served {
+				g.served <- errors.New("test: the listener failed")
+			}
+			start, status := time.Now(), make(chan int, 1)
 			go func() {
-				g := &nativeGateway{stop: test.stop, served: make(chan error)}
 				status <- g.serve(nil, output.stops(signals), output, logger)
 				output.flush()
 				close(status)
@@ -76,6 +83,9 @@ func TestStopDoesNotWaitForStderr(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("the exit waits for stderr")
 				}
+			}
+			if took := time.Since(start); took > 2*time.Second {
+				t.Errorf("the exit took %v", took)
 			}
 		})
 	}
@@ -112,6 +122,43 @@ func TestLogLinesKeepTheirOrder(t *testing.T) {
 	d.flush()
 	if got := out.String(); got != want.String() {
 		t.Errorf("written:\n%s\nwant:\n%s", got, want.String())
+	}
+}
+
+// A stop that logs more lines than may wait keeps the last ones, which say how it
+// ended, and counts the others.
+func TestBurstKeepsTheLastLines(t *testing.T) {
+	t.Parallel()
+	out := &reader{}
+	out.mu.Lock() // nobody reads
+	d := newDiagnostics(out)
+	d.release()
+	for i := range waitingLines + 100 {
+		if _, err := fmt.Fprintf(d, "line %d\n", i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out.mu.Unlock()
+	turn := &line{written: make(chan struct{})}
+	d.lines <- turn
+	<-turn.written
+	if last := fmt.Sprintf("line %d\n", waitingLines+99); !strings.HasSuffix(out.String(), last) {
+		t.Error("the last line is missing")
+	}
+	var lines int
+	for text := range strings.Lines(out.String()) {
+		if strings.HasPrefix(text, "line ") {
+			lines++
+			continue
+		}
+		var report struct{ Lines int }
+		if err := json.Unmarshal([]byte(text), &report); err != nil {
+			t.Fatalf("%q: %v", text, err)
+		}
+		lines += report.Lines
+	}
+	if lines != waitingLines+100 {
+		t.Errorf("%d lines written or counted, want %d", lines, waitingLines+100)
 	}
 }
 
