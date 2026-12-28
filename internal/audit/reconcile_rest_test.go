@@ -5,6 +5,7 @@ package audit
 
 import (
 	"context"
+	"encoding/hex"
 	"path/filepath"
 	"testing"
 	"time"
@@ -56,7 +57,8 @@ func TestLateStartWritesTheOtherOutcomes(t *testing.T) {
 			for _, id := range open[len(open)-tc.written:] {
 				write(tc.started, Event{Kind: RequestUnknown, RequestID: id})
 			}
-			write(tc.started, Event{Kind: tc.kind})
+			// A checkpoint names the chain's head.
+			write(tc.started, Event{Kind: tc.kind, Digest: hex.EncodeToString(a.head[:])})
 			if !tc.served.IsZero() {
 				if err := a.rotate(); err != nil {
 					t.Fatal(err)

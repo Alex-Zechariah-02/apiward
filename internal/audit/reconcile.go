@@ -40,7 +40,7 @@ func (a *AuditLog) reconcile(incomplete int64, own *securitylog.Archive, files .
 		a.repair = &auditEntry{event: a.stamp(tornRecord(filepath.Base(a.path), incomplete))}
 	}
 	if a.outcomeWindow <= 0 {
-		return a.flushStartup(internalBatch)
+		return a.flushStartup(startupBatch)
 	}
 	pending, unreadable, closed, err := a.unfinishedOwn(end, own, files)
 	if err != nil {
@@ -60,7 +60,7 @@ func (a *AuditLog) reconcile(incomplete int64, own *securitylog.Archive, files .
 		entry := &auditEntry{event: a.stamp(Event{Kind: KindReconciled, Counts: counts})}
 		a.startup = append(a.startup, entry)
 	}
-	return a.flushStartup(internalBatch)
+	return a.flushStartup(startupBatch)
 }
 
 // unfinishedOwn is unfinished for files, which are listed and read once more when
@@ -93,14 +93,10 @@ func (a *AuditLog) flushStartup(scope batchScope) error {
 			return err
 		}
 	}
-	for len(a.startup) > 0 {
-		count := min(len(a.startup), BatchSize)
-		batch := a.startup[:count]
+	for batch := range slices.Chunk(a.startup, BatchSize) {
 		if err := a.writeBatch(batch, scope); err != nil {
 			return err
 		}
-		clear(batch)
-		a.startup = a.startup[count:]
 	}
 	a.startup = nil
 	return nil
@@ -110,7 +106,7 @@ func (a *AuditLog) retryStartup() {
 	if a.repair == nil && len(a.startup) == 0 {
 		return
 	}
-	if err := a.flushStartup(internalBatch); err != nil {
+	if err := a.flushStartup(startupBatch); err != nil {
 		return
 	}
 	a.moveHealth(healthFull, healthWriting)
@@ -122,12 +118,10 @@ const chainBytes = 512
 // flushOwed writes the startup records that a full log owes before receipt. It
 // first closes a file that would pass what a compressed file's header may state.
 func (a *AuditLog) flushOwed(receipt *auditEntry) error {
-	mark := a.seq
 	end := a.size + chainBytes // the receipt's own batch
 	for batch := range slices.Chunk(append(slices.Clone(a.startup), receipt), BatchSize) {
 		end += int64(len(a.encode(nil, a.lost.Load(), batch))) + chainBytes
 	}
-	a.seq = mark
 	due := len(a.startup) > 0 || end <= max(a.maxBytes, a.floor)+receiptRoom
 	if due && end > receiptBound(MaxAuditBytes) {
 		if err := a.closeFull(); err != nil {

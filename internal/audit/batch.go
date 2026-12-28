@@ -3,8 +3,8 @@
 package audit
 
 import (
-	"crypto/sha256"
 	"errors"
+	"fmt"
 )
 
 // reasonRotation fills the Reason field of recovery records for rotation failures.
@@ -17,11 +17,16 @@ type batchScope uint8
 
 const (
 	countedBatch batchScope = iota
+	summaryBatch
 	internalBatch
+	// startupBatch is records that the start owes, and recoveryBatch the record
+	// that ends an outage; publish settles what they saved.
+	startupBatch
+	recoveryBatch
 	// receiptBatch is the record of an archived file, which may pass the size
 	// bound by receiptRoom while the folder has no room for another file.
 	receiptBatch
-	// owedBatch is startup records that a receipt must follow. They may all
+	// owedBatch is a startupBatch that a receipt must follow. Its records may all
 	// pass the size bound: one for each request that the last stop interrupted.
 	owedBatch
 )
@@ -44,24 +49,22 @@ func (a *AuditLog) takes(scope batchScope, size int64) bool {
 		return a.size+size <= receiptBound(max(a.maxBytes, a.floor))
 	case owedBatch:
 		return a.size+size <= receiptBound(MaxAuditBytes)
-	case countedBatch, internalBatch:
+	case countedBatch, summaryBatch, internalBatch, startupBatch, recoveryBatch:
 	}
 	return false
 }
 
 func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
-	mark := a.seq
 	lost := a.lost.Load()
-	buffer := a.encode(a.encoded[:0], lost, batch)
+	p := a.prepare(a.encoded[:0], lost, batch)
 	// A rotation before the repair would close the file on its torn line.
-	if a.repair == nil && a.size > 0 && a.size+int64(len(buffer)) > a.maxBytes {
+	if p.err == nil && a.repair == nil && a.size > 0 && p.end > a.maxBytes {
 		err := a.makeRoom()
 		full := errors.Is(err, errFull)
 		if full {
 			a.markFull(err)
 		}
-		if !full || !a.takes(scope, int64(len(buffer))) {
-			a.seq = mark
+		if !full || !a.takes(scope, int64(len(p.data))) {
 			if full {
 				a.lose(scope, batch)
 				return errStorageFull
@@ -74,20 +77,13 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 				return a.failWrite(err, reasonRotation)
 			}
 			a.moveHealth(healthFull, healthWriting)
-			mark = a.seq
-			buffer = a.encode(buffer[:0], lost, batch)
+			p = a.prepare(p.data[:0], lost, batch)
 		}
 	}
-	var cp *Checkpoint
-	for _, entry := range batch {
-		if entry.event.Kind == KindCheckpoint {
-			cp = a.checkpointFrom(entry.event)
-		}
+	if err := a.validate(&p); err != nil {
+		return err
 	}
-	if cp == nil {
-		buffer, cp = a.anchor(buffer)
-	}
-	if err := a.extend(buffer, mark, a.releaseReserve); err != nil {
+	if err := a.extend(&p, a.releaseReserve); err != nil {
 		if errors.Is(err, errLate) || errors.Is(err, errRefused) {
 			return err // nothing was written, and the file is sound
 		}
@@ -97,49 +93,26 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 		}
 		return a.failWrite(err, reasonSync)
 	}
-	if scope != receiptBatch {
-		a.floor = a.size
-	}
-	a.lost.Add(-lost)
-	a.lossTotal.Add(lost)
-	if cp != nil {
-		a.lastCheckpoint.Store(cp)
-	}
+	a.publish(&p, batch, scope, lost)
 	return nil
 }
 
-// anchor adds a checkpoint to the first batch of a file that a run goes on in, also
-// when the batch of the rotation itself was refused: without it the run cannot be
-// verified once its earlier files are gone.
-func (a *AuditLog) anchor(buffer []byte) ([]byte, *Checkpoint) {
-	if !a.fresh || a.marker == "" || a.head == [sha256.Size]byte{} {
-		return buffer, nil
+// validate fails the log for a batch that no later attempt can write. Even a
+// repair, or an eviction using reserved space, must leave the file readable.
+func (a *AuditLog) validate(p *prepared) error {
+	if p.err == nil && p.end > largestFile {
+		p.err = fmt.Errorf("%w: a batch would end at %d, past the largest readable file", errAuditFailed, p.end)
 	}
-	e, ok := a.checkpoint(a.head)
-	if !ok {
-		return buffer, nil
+	if p.err != nil && !errors.Is(p.err, errUnsigned) {
+		a.Fail(p.err)
 	}
-	return a.appendEvent(buffer, e), a.checkpointFrom(e)
+	return p.err
 }
 
-// extend chains and syncs buffer, whose records are numbered from mark, at the
-// end of the file. When the disk is full it writes once more if release frees
-// space; a failure takes the numbers back.
-func (a *AuditLog) extend(buffer []byte, mark uint64, release func() bool) error {
-	// The terminator belongs to the previous run, outside the new chain.
-	buffer, head := a.chain(buffer, a.head)
-	if a.repair != nil {
-		buffer = append([]byte{'\n'}, buffer...)
-	}
-	err := a.persist(buffer)
-	if err != nil && spaceError(err) && release() {
-		err = a.persist(buffer)
-	}
-	if err != nil {
-		a.seq = mark
+func (a *AuditLog) extend(p *prepared, release func() bool) error {
+	err := a.persist(p.data)
+	if err == nil || !spaceError(err) {
 		return err
 	}
-	a.repair = nil
-	a.finishBatch(buffer, head)
-	return nil
+	return a.retry(a.file, err, func() error { return a.exact(p.data) }, release)
 }

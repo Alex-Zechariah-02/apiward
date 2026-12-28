@@ -76,11 +76,12 @@ func TestAuditQueueReserveHoldsUnderConcurrentRecords(t *testing.T) {
 	}
 }
 
-// Places the writer has taken are free again: a stalled-then-drained queue
+// Places the writer has settled are free again: a stalled-then-drained queue
 // accepts as many records as before.
 func TestAuditQueueReusesTakenPlaces(t *testing.T) {
 	t.Parallel()
-	a := &AuditLog{boot: "test", queue: make(chan *auditEntry, 8), done: make(chan struct{})}
+	a, _ := heldAudit(t)
+	a.queue = make(chan *auditEntry, 8)
 	room := RecordRoom(cap(a.queue))
 	for round := range 3 {
 		for range room {
@@ -89,9 +90,30 @@ func TestAuditQueueReusesTakenPlaces(t *testing.T) {
 		if len(a.queue) != room || a.lost.Load() != 0 {
 			t.Fatalf("round %d: queued %d, lost %d; want %d and 0", round, len(a.queue), a.lost.Load(), room)
 		}
-		for range room {
-			a.take(nil, <-a.queue)
+		batch := a.fill(nil)
+		if a.claim(room) {
+			t.Fatalf("round %d: a place was free before its record was saved", round)
 		}
+		if err := a.write(batch, countedBatch); err != nil {
+			t.Fatal(err)
+		}
+		a.settle(batch, nil)
+	}
+}
+
+// A producer that was told finds its place free, also while others of the batch
+// still wait for their answer.
+func TestAnsweredCommitFreesItsPlace(t *testing.T) {
+	t.Parallel()
+	a := &AuditLog{}
+	batch := []*auditEntry{{done: make(chan error)}, {done: make(chan error)}}
+	a.places.Store(int64(len(batch)))
+	go a.settle(batch, nil)
+	if err := <-batch[0].done; err != nil || a.places.Load() != 0 {
+		t.Errorf("first answer %v with %d places held, want none", err, a.places.Load())
+	}
+	if err := <-batch[1].done; err != nil {
+		t.Error(err)
 	}
 }
 

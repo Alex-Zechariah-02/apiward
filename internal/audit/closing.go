@@ -32,7 +32,7 @@ func (a *AuditLog) settleOwed() error {
 	a.retryHealth() // now, not at the next tick
 	a.writeSummary()
 	if a.owed() {
-		if err := a.flushStartup(internalBatch); err != nil {
+		if err := a.flushStartup(startupBatch); err != nil {
 			return err
 		}
 	}

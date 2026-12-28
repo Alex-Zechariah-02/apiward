@@ -61,7 +61,7 @@ func TestFaultMatchesRequestRecords(t *testing.T) {
 			t.Setenv("GATEWAY_FAULT", test.point)
 			for kind, fails := range map[string]bool{test.kind: true, test.other: false} {
 				a := recoveryLog(t)
-				data := a.appendEvent(nil, Event{Kind: kind})
+				data := a.encode(nil, 0, []*auditEntry{{event: Event{Kind: kind}}})
 				err := fault.WriteAudit(a.file, data, 0, (*os.File).Sync)
 				if (err != nil) != fails {
 					t.Errorf("writing %s: %v, want a failure %t", kind, err, fails)

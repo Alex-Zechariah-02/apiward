@@ -10,34 +10,49 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
+	"testing/synctest"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
-// A batch whose records bring the active file to exactly its size bound
-// stays in it; rotation waits for a batch that would pass the bound. The
-// chain record written after each batch is not counted against the bound.
+// The first two batches have identical lengths under a fixed clock, including
+// their trailers. Only the second can cause a rotation.
 func TestRotationAtSizeBound(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		for _, tc := range []struct {
+			past int64
+			want int
+		}{{0, 0}, {1, 1}} {
+			a := recoveryLog(t)
+			length := recoverySeed(t, a)
+			a.maxBytes = 2*length - tc.past
+			recoverySeed(t, a)
+			if got := len(rotated(t, a.path)); got != tc.want {
+				t.Errorf("a batch ending %d bytes past the bound left %d rotated files, want %d", tc.past, got, tc.want)
+			}
+		}
+	})
+}
+
+// A file passes its bound only by the batch that began it: the next batch goes
+// into another file.
+func TestLargeBatchFillsItsOwnFile(t *testing.T) {
+	t.Parallel()
 	a := recoveryLog(t)
-	recoverySeed(t, a)
-	at := time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC)
-	for _, tc := range []struct {
-		past int64
-		want int
-	}{{0, 0}, {1, 1}} {
-		batch := []*auditEntry{{event: a.stampAt(Event{Kind: RequestAdmitted}, at)}}
-		mark := a.seq
-		length := int64(len(a.encode(nil, 0, batch)))
-		a.seq = mark
-		a.maxBytes = a.size + length - tc.past
+	a.maxBytes = 1
+	batch := make([]*auditEntry, BatchSize)
+	for i := range batch {
+		batch[i] = recoveryEntry(a, RequestAdmitted, "")
+	}
+	for range 2 {
 		if err := a.writeBatch(batch, internalBatch); err != nil {
 			t.Fatal(err)
 		}
-		if got := len(rotated(t, a.path)); got != tc.want {
-			t.Errorf("a batch ending %d bytes past the bound left %d rotated files, want %d", tc.past, got, tc.want)
-		}
+	}
+	files := rotated(t, a.path)
+	if len(files) != 1 || len(fileEvents(t, files[0])) != BatchSize || len(fileEvents(t, a.path)) != BatchSize+1 {
+		t.Fatalf("two batches past the bound left %d rotated files, want one with the first batch", len(files))
 	}
 }
 

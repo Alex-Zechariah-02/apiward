@@ -88,7 +88,7 @@ func WriteAudit(file *os.File, data []byte, offset int64, sync func(*os.File) er
 		published = published || bytes.Contains(data, []byte(`"kind":"`+kind+`"`))
 	}
 	switch {
-	case faultEnabled("audit-full"):
+	case faultEnabled("audit-full"), faultEnabled("audit-full-rollback"):
 		return noSpace(file)
 	case faultEnabled("audit-full-reserve") && reserveExists(file, ".reserve"):
 		// A disk that is full until the reserve file is deleted.
@@ -120,14 +120,36 @@ func WriteAudit(file *os.File, data []byte, offset int64, sync func(*os.File) er
 	})
 }
 
-// noSpace is the error a full disk gives a write to file: ENOSPC, or
-// ERROR_DISK_FULL on Windows.
-func noSpace(file *os.File) error {
-	errno := syscall.ENOSPC
-	if runtime.GOOS == "windows" {
-		errno = syscall.Errno(112)
+// FillAudit writes zeros ahead of the records, or half of them when the fault
+// leaves no space for a fill.
+func FillAudit(file *os.File, zeros []byte, offset int64) (int, error) {
+	if !faultEnabled("audit-full-fill") {
+		return file.WriteAt(zeros, offset)
 	}
-	return &os.PathError{Op: "write", Path: file.Name(), Err: errno}
+	n, err := file.WriteAt(zeros[:len(zeros)/2], offset)
+	return n, errors.Join(err, noSpace(file))
+}
+
+// AuditRollbackFault fails the sync that follows the rollback of a write
+// without space.
+func AuditRollbackFault() error {
+	if faultEnabled("audit-full-rollback") {
+		return diskFull()
+	}
+	return nil
+}
+
+// noSpace is the error a full disk gives a write to file.
+func noSpace(file *os.File) error {
+	return &os.PathError{Op: "write", Path: file.Name(), Err: diskFull()}
+}
+
+// diskFull is ENOSPC, or ERROR_DISK_FULL on Windows.
+func diskFull() error {
+	if runtime.GOOS == "windows" {
+		return syscall.Errno(112)
+	}
+	return syscall.ENOSPC
 }
 
 func reserveExists(file *os.File, suffix string) bool {

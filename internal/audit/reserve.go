@@ -1,8 +1,8 @@
 // The reserve file: space set aside on the active file's disk, zero-filled
-// and synced so it is really allocated (a ballast file). When a write finds
-// no space, the writer deletes it and writes again, so records are still
-// saved while the archiver evicts the oldest files; the archiver makes it
-// again once the disk has room.
+// and synced so it is really allocated (a ballast file). When a batch finds no
+// space at its exact size either, the writer deletes the reserve and writes
+// again, so records are still saved while the archiver evicts the oldest
+// files; the archiver makes it again once the disk has room.
 
 package audit
 
@@ -84,5 +84,5 @@ func removeReserve(path, name, warning string, released *atomic.Pointer[time.Tim
 	if removed {
 		slog.Warn(warning, "reserve", path)
 	}
-	return removed
+	return removed && err == nil
 }

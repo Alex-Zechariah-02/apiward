@@ -6,6 +6,7 @@ package audit
 import (
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -35,6 +36,32 @@ func TestRefusedBatchCountsOnce(t *testing.T) {
 				t.Errorf("%d events of a refused batch still count as accepted", events)
 			}
 		})
+	}
+}
+
+// A batch that fails the log counts once too: its events stay accepted and
+// unconfirmed, and a summary, which no queue accepted, joins the loss count.
+func TestFailedBatchCountsOnce(t *testing.T) {
+	t.Parallel()
+	// Not even its substitute fits a line.
+	wide := Event{Kind: RequestForwarded, RequestID: strings.Repeat("x", MaxRecordBytes)}
+	a := recoveryLog(t)
+	a.queue = make(chan *auditEntry, ackShare)
+	a.Record(wide)
+	batch := a.fill(nil)
+	a.settle(batch, a.write(batch, countedBatch))
+	if events, lost := a.Unconfirmed(); a.currentHealth() != healthFailed || events != 1 || lost != 0 || len(a.refused.copy()) != 0 {
+		t.Errorf("a record that failed the log counts as %d accepted, %d lost and %v refused, want one accepted", events, lost, a.refused.copy())
+	}
+
+	b := recoveryLog(t)
+	b.startup = []*auditEntry{{event: b.stamp(wide)}}
+	for range 3 {
+		b.Summarise("overload", "192.0.2.1")
+	}
+	b.writeSummary()
+	if lost := b.Lost(); b.currentHealth() != healthFailed || lost != 3 {
+		t.Errorf("a summary of 3 requests behind a failed startup record counted %d lost", lost)
 	}
 }
 

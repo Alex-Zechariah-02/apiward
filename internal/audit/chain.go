@@ -40,12 +40,10 @@ func link(head [sha256.Size]byte, batch []byte) [sha256.Size]byte {
 	return out
 }
 
-// chain appends the batch's audit.chain record to buffer, which holds only
-// this batch, and returns it with the new head; the caller keeps the head
-// only once the batch is synced.
-func (a *AuditLog) chain(buffer []byte, head [sha256.Size]byte) ([]byte, [sha256.Size]byte) {
-	head = link(head, buffer)
-	return a.appendEvent(buffer, a.stamp(Event{Kind: KindChain, Digest: hex.EncodeToString(head[:])})), head
+// The trailer carries the new head but is outside its own digest.
+func (p *prepared) chain(a *AuditLog) {
+	p.head = link(a.head, p.data)
+	p.appendEvent(a.stamp(Event{Kind: KindChain, Digest: hex.EncodeToString(p.head[:])}))
 }
 
 // checkpoint returns the signed checkpoint of head, or false without a

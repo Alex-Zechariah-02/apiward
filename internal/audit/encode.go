@@ -3,24 +3,82 @@
 
 package audit
 
-import "log/slog"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
+)
 
-// encode appends the pending rotation marker, the pending repair, the loss
-// record for lost and the events of batch to buffer, numbering each.
+// A prepared batch borrows the writer's scratch space until sync or discard.
+type prepared struct {
+	boot       string
+	seq        uint64
+	head       [sha256.Size]byte
+	end        int64
+	checkpoint *Checkpoint
+	data       []byte
+	err        error
+}
+
+// encode measures the event lines for the startup receipt budget.
 func (a *AuditLog) encode(buffer []byte, lost uint64, batch []*auditEntry) []byte {
+	p := prepared{boot: a.boot, seq: a.seq, data: buffer}
+	p.events(a, lost, batch)
+	return p.data
+}
+
+func (a *AuditLog) prepare(buffer []byte, lost uint64, batch []*auditEntry) prepared {
+	p := prepared{boot: a.boot, seq: a.seq, data: buffer}
+	p.events(a, lost, batch)
+	if p.err != nil {
+		return p
+	}
+	// A refused first write leaves the rotated file in need of its anchor.
+	if p.checkpoint == nil && a.fresh && a.marker != "" && a.head != [sha256.Size]byte{} {
+		if e, ok := a.checkpoint(a.head); ok {
+			p.appendEvent(e)
+			p.checkpoint = a.checkpointFrom(e)
+		}
+	}
+	p.chain(a)
+	// The terminator belongs to the previous run, outside the new chain.
+	if a.repair != nil {
+		p.data = append([]byte{'\n'}, p.data...)
+	}
+	p.end = a.size + int64(len(p.data))
+	return p
+}
+
+func (p *prepared) events(a *AuditLog, lost uint64, batch []*auditEntry) {
 	if a.marker != "" {
-		buffer = a.appendEvent(buffer, a.stamp(Event{Kind: KindRotated, File: a.marker}))
+		p.appendEvent(a.stamp(Event{Kind: KindRotated, File: a.marker}))
 	}
 	if a.repair != nil {
-		buffer = a.appendEvent(buffer, a.repair.event)
+		p.appendEvent(a.repair.event)
 	}
 	if lost > 0 {
-		buffer = a.appendEvent(buffer, a.stamp(Event{Kind: KindLoss, Lost: lost}))
+		p.appendEvent(a.stamp(Event{Kind: KindLoss, Lost: lost}))
 	}
 	for _, entry := range batch {
-		buffer = a.appendEvent(buffer, entry.event)
+		e := entry.event
+		if e.Kind == KindCheckpoint {
+			// Startup work can commit between signing and submission.
+			if e.Digest != hex.EncodeToString(a.head[:]) {
+				var ok bool
+				e, ok = a.checkpoint(a.head)
+				if !ok {
+					p.err = errUnsigned
+					return
+				}
+			}
+			p.checkpoint = a.checkpointFrom(e)
+		}
+		p.appendEvent(e)
+		if p.err != nil {
+			return
+		}
 	}
-	return buffer
 }
 
 // keptBatchBytes bounds the batch memory the writer keeps for reuse: about
@@ -31,16 +89,20 @@ const keptBatchBytes = 256 << 10
 // reflection, no copy). A record that would exceed MaxRecordBytes, which
 // recovery relies on, is replaced by an audit.unwritable record that keeps
 // its identity and decision and says why.
-func (a *AuditLog) appendEvent(buffer []byte, e Event) []byte {
-	a.seal(&e)
-	start := len(buffer)
-	buffer = append(appendRecord(buffer, &e), '\n')
-	if len(buffer)-start <= MaxRecordBytes {
-		return buffer
+func (p *prepared) appendEvent(e Event) {
+	p.seal(&e)
+	start := len(p.data)
+	p.data = append(appendRecord(p.data, &e), '\n')
+	size := len(p.data) - start
+	if size <= MaxRecordBytes {
+		return
 	}
-	slog.Error("audit record replaced", "kind", e.Kind, "request_id", e.RequestID, "reason", "too_large", "bytes", len(buffer)-start)
 	substitute := Event{Schema: e.Schema, ID: e.ID, Time: e.Time, Seq: e.Seq, Kind: KindUnwritable, RequestID: e.RequestID,
-		Stage: e.Stage, Decision: e.Decision, Status: e.Status, Reason: "too_large", Target: e.Kind, Bytes: int64(len(buffer) - start)}
-	// Every field of the substitute is bounded.
-	return append(appendRecord(buffer[:start], &substitute), '\n')
+		Stage: e.Stage, Decision: e.Decision, Status: e.Status, Reason: "too_large", Target: e.Kind, Bytes: int64(size)}
+	p.data = append(appendRecord(p.data[:start], &substitute), '\n')
+	if len(p.data)-start > MaxRecordBytes || e.Kind == KindCheckpoint {
+		p.err = fmt.Errorf("%w: record cannot fit in %d bytes", errAuditFailed, MaxRecordBytes)
+		return
+	}
+	slog.Error("audit record replaced", "kind", e.Kind, "request_id", e.RequestID, "reason", "too_large", "bytes", size)
 }

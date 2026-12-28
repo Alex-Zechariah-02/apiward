@@ -75,7 +75,7 @@ func (a *AuditLog) resume() {
 	if err := a.checkOwner(); err != nil {
 		return
 	}
-	if err := a.flushStartup(internalBatch); err != nil {
+	if err := a.flushStartup(startupBatch); err != nil {
 		return
 	}
 	since := a.spaceSince
@@ -88,13 +88,8 @@ func (a *AuditLog) resume() {
 	e.Lost = a.lost.Load()
 	off := time.Since(since)
 	e.DurationMS = float64(off) / float64(time.Millisecond)
-	if err := a.writeBatch([]*auditEntry{{event: a.stamp(e)}}, internalBatch); err != nil {
+	if err := a.writeBatch([]*auditEntry{{event: a.stamp(e)}}, recoveryBatch); err != nil {
 		return
-	}
-	if replacement {
-		a.downSince = time.Time{}
-		a.downReason, a.suspect, a.suspectEnd = "", "", 0
-		a.recoveries.Add(1)
 	}
 	if !a.moveHealth(from, healthWriting) {
 		return

@@ -3,8 +3,6 @@
 package audit
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"time"
 )
@@ -76,12 +74,12 @@ func (a *AuditLog) retryHealth() {
 	}
 }
 
-// take releases entry's queue place and adds it to batch unless its Commit
-// withdrew it; a withdrawn entry is no longer accepted and is never written.
+// take adds entry, which keeps its queue place until settle, to batch unless its
+// Commit withdrew it; a withdrawn entry is no longer accepted and is never written.
 func (a *AuditLog) take(batch []*auditEntry, entry *auditEntry) []*auditEntry {
-	a.places.Add(-1)
 	if entry.done != nil && !entry.state.CompareAndSwap(entryQueued, entryTaken) {
 		a.accepted.Add(^uint64(0))
+		a.places.Add(-1)
 		return batch
 	}
 	return append(batch, entry)
@@ -93,19 +91,17 @@ func refusal(err error) bool {
 	return errors.Is(err, errStorageFull) || errors.Is(err, errNoSpace) || errors.Is(err, errDown)
 }
 
-// settle counts a written batch and acknowledges its waiting entries with
-// err. A batch refused for want of room (files or space) is no longer
-// accepted, as at a full queue; write counted those nobody waits for as lost.
+// settle frees the queue places of a written batch, then acknowledges its
+// waiting entries with err: a producer that was told finds its place free. A
+// batch refused for want of room (files or space) is no longer accepted, as at a
+// full queue; write counted those nobody waits for as lost.
 func (a *AuditLog) settle(batch []*auditEntry, err error) {
-	switch {
-	case err == nil:
-		a.written.Add(uint64(len(batch)))
-	case refusal(err):
+	if refusal(err) {
 		a.accepted.Add(-uint64(len(batch)))
 	}
+	a.places.Add(-int64(len(batch)))
 	for _, entry := range batch {
 		if entry.done != nil {
-			entry.saved.Store(err == nil)
 			entry.done <- err
 		}
 	}
@@ -157,11 +153,12 @@ func (a *AuditLog) writeSummary() {
 		return
 	}
 	summary := []*auditEntry{{event: a.stamp(e)}}
-	err := a.write(summary, countedBatch)
-	if err != nil && !refusal(err) {
-		a.lose(countedBatch, summary)
+	if err := a.write(summary, summaryBatch); err != nil {
+		if !refusal(err) {
+			a.lose(summaryBatch, summary)
+		}
+		a.summary.settle(unacknowledged(summary))
 	}
-	a.summary.settle(unacknowledged(summary))
 }
 
 // write writes batch at the end of the log, after a pending rotation marker
@@ -183,31 +180,19 @@ func (a *AuditLog) write(batch []*auditEntry, scope batchScope) error {
 		return errDown
 	case healthFull:
 		// The log's own records still go in the room the active file has.
-		if !a.leaveFull() && scope == countedBatch {
+		if !a.leaveFull() && (scope == countedBatch || scope == summaryBatch) {
 			a.lose(scope, batch)
 			return errStorageFull
 		}
 	case healthWriting:
 	}
-	if err := a.flushStartup(internalBatch); err != nil {
-		a.lose(scope, batch)
+	if err := a.flushStartup(startupBatch); err != nil {
+		if refusal(err) {
+			a.lose(scope, batch)
+		}
 		return err
 	}
-	a.renew(batch)
 	return a.writeBatch(batch, scope)
-}
-
-// renew signs the checkpoint of batch again when startup records written since it
-// was made have moved the chain's head.
-func (a *AuditLog) renew(batch []*auditEntry) {
-	for _, entry := range batch {
-		if entry.event.Kind != KindCheckpoint || entry.event.Digest == hex.EncodeToString(a.head[:]) {
-			continue
-		}
-		if e, ok := a.checkpoint(a.head); ok {
-			entry.event = e
-		}
-	}
 }
 
 func (a *AuditLog) checkpointFrom(e Event) *Checkpoint {
@@ -220,14 +205,47 @@ func (a *AuditLog) checkpointFrom(e Event) *Checkpoint {
 	}
 }
 
-func (a *AuditLog) finishBatch(buffer []byte, head [sha256.Size]byte) {
+// publish applies a synced batch before exposing its end to Snapshot.
+func (a *AuditLog) publish(p *prepared, batch []*auditEntry, scope batchScope, lost uint64) {
+	a.size = p.end
+	a.filled = max(a.filled, p.end)
+	if scope != receiptBatch {
+		a.floor = p.end
+	}
+	a.repair = nil
 	a.marker = ""
 	a.fresh = false
-	a.head = head
+	a.seq = p.seq
+	a.head = p.head
+	if p.checkpoint != nil {
+		a.lastCheckpoint.Store(p.checkpoint)
+	}
 	a.chainBatches.Add(1)
+	a.lost.Add(-lost)
+	a.lossTotal.Add(lost)
+	switch scope {
+	case countedBatch:
+		a.written.Add(uint64(len(batch)))
+		for _, entry := range batch {
+			if entry.done != nil {
+				entry.saved.Store(true)
+			}
+		}
+	case summaryBatch:
+		a.summary.settle(unacknowledged(batch))
+	case startupBatch, owedBatch:
+		clear(batch)
+		a.startup = a.startup[len(batch):]
+	case recoveryBatch:
+		if a.downReason != "" {
+			a.downSince, a.downReason, a.suspect, a.suspectEnd = time.Time{}, "", "", 0
+			a.recoveries.Add(1)
+		}
+	case internalBatch, receiptBatch:
+	}
 	// A rare huge batch is not kept: memory stays bounded by ordinary batches.
-	if cap(buffer) <= keptBatchBytes {
-		a.encoded = buffer
+	if cap(p.data) <= keptBatchBytes {
+		a.encoded = p.data
 	}
 	a.publishUsage()
 }
@@ -240,7 +258,7 @@ func (a *AuditLog) publishUsage() {
 // lose counts the records of a refused batch that nobody waits for: all of them
 // in the pending loss count, and by kind those that a clean stop must not miss.
 func (a *AuditLog) lose(scope batchScope, batch []*auditEntry) {
-	if scope != countedBatch {
+	if scope != countedBatch && scope != summaryBatch {
 		return
 	}
 	a.lost.Add(unacknowledged(batch))

@@ -27,13 +27,21 @@ const fillStep = 1 << 20
 const prefillSupported = runtime.GOOS == "linux"
 
 func (a *AuditLog) persist(data []byte) error {
+	return a.attempt(data, a.prefill && a.currentHealth() != healthNoSpace)
+}
+
+func (a *AuditLog) exact(data []byte) error {
+	return a.attempt(data, false)
+}
+
+func (a *AuditLog) attempt(data []byte, fill bool) error {
 	if err := a.checkOwner(); err != nil {
-		return err
+		return syncError{err}
 	}
 	end := a.size + int64(len(data))
 	flush := (*os.File).Sync
 	// Recovery and eviction may have only enough space for the records.
-	if a.prefill && a.currentHealth() != healthNoSpace {
+	if fill {
 		if err := a.reserve(end); err != nil {
 			return err
 		}
@@ -49,17 +57,12 @@ func (a *AuditLog) persist(data []byte) error {
 		}
 		a.startBy = time.Time{} // begun: the attempt is finished
 	}
-	if err := fault.WriteAudit(a.file, data, a.size, func(file *os.File) error {
+	return fault.WriteAudit(a.file, data, a.size, func(file *os.File) error {
 		if err := flush(file); err != nil {
 			return syncError{err}
 		}
 		return nil
-	}); err != nil {
-		return err
-	}
-	a.size = end
-	a.filled = max(a.filled, end)
-	return nil
+	})
 }
 
 // zeros is written in place of new zero buffers at every fill step; it is
@@ -75,7 +78,7 @@ func (a *AuditLog) reserve(need int64) error {
 	}
 	target := min((need+fillStep-1)/fillStep*fillStep, max(a.maxBytes, need))
 	for at := a.filled; at < target; {
-		n, err := a.file.WriteAt(zeros[:min(int64(fillStep), target-at)], at)
+		n, err := fault.FillAudit(a.file, zeros[:min(int64(fillStep), target-at)], at)
 		if err != nil {
 			return err
 		}
@@ -88,9 +91,34 @@ func (a *AuditLog) reserve(need int64) error {
 	return nil
 }
 
-func (a *AuditLog) rollback(err error) error {
-	if truncErr := a.file.Truncate(a.size); truncErr != nil {
-		return a.failWrite(errors.Join(err, truncErr), reasonSync)
+type rollbackFile interface {
+	Truncate(int64) error
+	Sync() error
+}
+
+// Even the last failed attempt must leave a durable committed prefix.
+func (a *AuditLog) retry(file rollbackFile, err error, exact func() error, release func() bool) error {
+	for attempt := 0; spaceError(err); attempt++ {
+		if failure := a.rollback(file); failure != nil {
+			return syncError{errors.Join(err, failure)}
+		}
+		if attempt > 1 || attempt == 1 && !release() {
+			break
+		}
+		err = exact()
+	}
+	return err
+}
+
+func (a *AuditLog) rollback(file rollbackFile) error {
+	if err := a.checkOwner(); err != nil {
+		return err
+	}
+	if err := file.Truncate(a.size); err != nil {
+		return err
+	}
+	if err := errors.Join(file.Sync(), fault.AuditRollbackFault()); err != nil {
+		return err
 	}
 	a.filled = a.size
 	return nil

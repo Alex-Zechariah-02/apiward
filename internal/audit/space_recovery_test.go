@@ -135,7 +135,11 @@ func TestSpaceTruncatesPrefilledTail(t *testing.T) {
 	if _, err := a.file.WriteAt([]byte("partial audit record"), end); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.enterNoSpace(diskFullError()); !errors.Is(err, errNoSpace) {
+	failure := a.retry(a.file, diskFullError(), diskFullError, a.releaseReserve)
+	if !spaceError(failure) {
+		t.Fatal(failure)
+	}
+	if err := a.enterNoSpace(failure); !errors.Is(err, errNoSpace) {
 		t.Fatal(err)
 	}
 	assertFileSize(t, a, end)

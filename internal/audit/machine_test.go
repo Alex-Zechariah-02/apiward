@@ -12,6 +12,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -192,8 +193,13 @@ func (r *rig) image(next string) error {
 		if strings.HasSuffix(name, ".tmp") || strings.HasSuffix(name, ".lock") {
 			return nil // an unfinished copy or active lock file
 		}
-		data, err := os.ReadFile(path)
+		// The archiver holds a file for its deletion now and then.
+		file, err := OpenShared(path)
 		if err != nil {
+			return err
+		}
+		data, err := io.ReadAll(file)
+		if err := errors.Join(err, file.Close()); err != nil {
 			return err
 		}
 		return os.WriteFile(filepath.Join(next, name), data, 0o600)

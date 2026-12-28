@@ -18,6 +18,12 @@ func WriteAudit(file *os.File, data []byte, offset int64, sync func(*os.File) er
 	return writeAudit(file, data, offset, sync)
 }
 
+func FillAudit(file *os.File, zeros []byte, offset int64) (int, error) {
+	return file.WriteAt(zeros, offset)
+}
+
+func AuditRollbackFault() error { return nil }
+
 func RateClockFault() (int64, bool) { return 0, false }
 
 func TimerFault() bool { return false }

@@ -1,4 +1,4 @@
-// Durable audit queue: accepting, stamping and closing.
+// Queue entry ownership, withdrawal and durable acknowledgement.
 
 package audit
 
@@ -6,12 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
-	"strconv"
-	"strings"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 )
 
 // auditEntry is one queued event. The queue holds pointers, so its ring
@@ -84,158 +80,4 @@ func (a *AuditLog) commit(ctx context.Context, entry *auditEntry) error {
 		}
 		return ErrTaken
 	}
-}
-
-// Record queues an event without waiting. An event that cannot be queued,
-// because the log has failed or its queue has no room for it (see RecordRoom),
-// is counted; the writer writes the count with its next batch, or as it ends.
-//
-// It returns the time the record is stamped with, also when it is lost,
-// so a live view of the same event shows the same time.
-func (a *AuditLog) Record(e Event) time.Time { return a.record(&auditEntry{event: e}) }
-
-// RecordOutcome is Record for the event that ends an admitted request. Losing it
-// leaves an admission without its outcome, so the loss count does not cover it.
-func (a *AuditLog) RecordOutcome(e Event) time.Time {
-	return a.record(&auditEntry{event: e, owed: true})
-}
-
-func (a *AuditLog) record(entry *auditEntry) time.Time {
-	at := time.Now().UTC()
-	if err := a.enqueue(entry, at); err != nil && !errors.Is(err, errAuditClosed) {
-		a.lost.Add(1)
-		if entry.mandatory() {
-			a.refused.add(entry.event.Kind, 1)
-		}
-	}
-	return at
-}
-
-// mandatory reports whether losing the entry prevents a clean end.
-func (e *auditEntry) mandatory() bool { return e.owed || !counted(e.event.Kind) }
-
-// ackShare divides queue capacity; the last 1/ackShare is kept for acknowledged events.
-const ackShare = 4
-
-// RecordRoom is how many queued events still leave room for an event nobody
-// waits for: the last quarter of a queue of capacity events is kept for
-// acknowledged ones (admissions, administrator intents). Refused requests
-// need no sign-in, and a flood of their records must not refuse those.
-func RecordRoom(capacity int) int { return capacity - capacity/ackShare }
-
-// enqueue stamps and queues an entry, unless the log's health refuses it or its
-// queue has no room for it: an acknowledged entry (done set) may take any free
-// place, any other only within RecordRoom. An entry that comes after the last
-// producer returned has no right to be written: whatever its kind, it is
-// refused and the stop reports it. The writer numbers only written records, so
-// seq rises by one in file order. Queueing never waits.
-func (a *AuditLog) enqueue(entry *auditEntry, at time.Time) error {
-	if !a.producers.submit() {
-		a.refused.add(entry.event.Kind, 1)
-		return errAuditClosed
-	}
-	defer a.producers.release()
-	switch h := a.currentHealth(); {
-	case h == healthFailed, entry.done != nil && (h == healthNoSpace || h == healthDown):
-		return errAuditFailed
-	}
-	// Counted before the writer can receive it, so written never exceeds
-	// accepted.
-	a.accepted.Add(1)
-	entry.event = a.stampAt(entry.event, at)
-	limit := cap(a.queue)
-	if entry.done == nil {
-		limit = RecordRoom(limit)
-	}
-	if !a.claim(limit) {
-		a.accepted.Add(^uint64(0))
-		return errQueueFull
-	}
-	// Cannot block: the reserved place is free until the writer takes it.
-	a.queue <- entry
-	return nil
-}
-
-func (a *AuditLog) claim(limit int) bool {
-	for {
-		taken := a.places.Load()
-		if taken >= int64(limit) {
-			return false
-		}
-		if a.places.CompareAndSwap(taken, taken+1) {
-			return true
-		}
-	}
-}
-
-// stamp sets the schema and time of e and bounds its client-controlled
-// strings; the writer numbers it (seal) as it writes it.
-func (a *AuditLog) stamp(e Event) Event { return a.stampAt(e, time.Now().UTC()) }
-
-func (a *AuditLog) stampAt(e Event, at time.Time) Event {
-	e.Schema = EventSchema
-	e.Time = at
-	if e.ClientAddress != "" && a.privacy.Mode != "" {
-		e.ClientAddress = a.privacy.address(e.ClientAddress)
-	}
-	// The list is the caller's: mask a copy.
-	e.Addresses = slices.Clone(e.Addresses)
-	for i := range e.Addresses {
-		e.Addresses[i].Address = a.privacy.address(e.Addresses[i].Address)
-	}
-	// The method is cut silently: Truncated (path_truncated) is the path's.
-	if len(e.Method) > MaxLoggedMethod {
-		e.Method = e.Method[:MaxLoggedMethod]
-	}
-	e.Bound()
-	// A substring can retain the complete request target's backing storage.
-	e.Method, e.Path, e.ForwardedPath = strings.Clone(e.Method), strings.Clone(e.Path), strings.Clone(e.ForwardedPath)
-	return e
-}
-
-// Bound cuts the paths of e to the length a record keeps and notes the cut.
-func (e *Event) Bound() {
-	if len(e.Path) > MaxLoggedPath {
-		e.Path = Cut(e.Path, MaxLoggedPath)
-		e.Truncated = true
-	}
-	if len(e.ForwardedPath) > MaxLoggedPath {
-		e.ForwardedPath = Cut(e.ForwardedPath, MaxLoggedPath)
-		e.Truncated = true
-	}
-}
-
-// PathCut reports whether the cut that a record notes may be its path's: a
-// cut text ends within one character of the bound.
-func (e *Event) PathCut() bool {
-	const whole = MaxLoggedPath - utf8.UTFMax
-	return e.Truncated && (len(e.Path) > whole || len(e.ForwardedPath) <= whole)
-}
-
-// seal numbers e as the next record in file order; only the writer calls it.
-func (a *AuditLog) seal(e *Event) {
-	a.seq++
-	e.Seq = a.seq
-	e.ID = a.boot + "-" + strconv.FormatUint(a.seq, 10)
-}
-
-// Unconfirmed returns the number of accepted events not yet written and
-// synced, and the count of refused events not yet in the file.
-func (a *AuditLog) Unconfirmed() (events, lost uint64) {
-	// written first: accepted only grows and never trails it, so the
-	// difference cannot wrap below zero.
-	written := a.written.Load()
-	return a.accepted.Load() - written, a.lost.Load()
-}
-
-// Cut returns text's first bound bytes, fewer when the bound falls inside a
-// UTF-8 sequence, so a stored copy and every view of it hold the same text.
-func Cut(text string, bound int) string {
-	if len(text) <= bound {
-		return text
-	}
-	for bound > 0 && !utf8.RuneStart(text[bound]) {
-		bound--
-	}
-	return text[:bound]
 }

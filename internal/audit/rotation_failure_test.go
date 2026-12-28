@@ -104,7 +104,7 @@ func TestRotationFailureCountsTheUnwaitedEventsOfItsBatch(t *testing.T) {
 	go func() {
 		refused <- a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "second", Path: strings.Repeat("p", 400)})
 	}()
-	waitFor(t, time.Now().Add(5*time.Second), "both events to be queued", func() bool { return a.places.Load() == 2 })
+	waitFor(t, time.Now().Add(5*time.Second), "both events to be queued", func() bool { return len(a.queue) == 2 })
 	close(release)
 	if err := <-refused; err == nil {
 		t.Fatal("a batch whose rotation failed was acknowledged")

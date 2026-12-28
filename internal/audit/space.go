@@ -1,5 +1,5 @@
-// A file system without space: the writer first releases the reserve file
-// and writes again (reserve.go); without one, the log refuses admission,
+// A file system without space: the writer retries at exact size before
+// spending the reserve. If both fail, the log refuses admission,
 // fail closed, and retries until a write and its sync succeed again. A
 // failed sync, or any other write error, replaces the active file instead
 // (recover.go): after a failed sync the kernel may have dropped the written
@@ -25,9 +25,6 @@ const spaceRetry = time.Second
 var errNoSpace = fmt.Errorf("%w: no space left for the audit log", errAuditFailed)
 
 func (a *AuditLog) enterNoSpace(err error) error {
-	if failure := a.rollback(err); failure != nil {
-		return failure
-	}
 	a.noteSpace(err)
 	return errNoSpace
 }
@@ -135,26 +132,23 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 		return errAuditFailed
 	}
 	if a.repair != nil {
-		if err := a.flushStartup(internalBatch); err != nil {
+		if err := a.flushStartup(startupBatch); err != nil {
 			return err
 		}
 	}
-	mark := a.seq
-	buffer, cp := a.anchor(a.encode(a.encoded[:0], 0, []*auditEntry{entry}))
+	p := a.prepare(a.encoded[:0], 0, []*auditEntry{entry})
+	if err := a.validate(&p); err != nil {
+		return err
+	}
 	// The reserve for ordinary records stays: only its own was released.
 	keep := func() bool { return false }
-	if err := a.extend(buffer, mark, keep); err != nil {
+	if err := a.extend(&p, keep); err != nil {
 		if !spaceError(err) {
 			return a.failWrite(err, reasonSync)
 		}
-		if failure := a.rollback(err); failure != nil {
-			return failure
-		}
 		return err
 	}
-	if cp != nil {
-		a.lastCheckpoint.Store(cp)
-	}
+	a.publish(&p, nil, internalBatch, 0)
 	return nil
 }
 
@@ -166,7 +160,7 @@ func (a *AuditLog) retrySpace() {
 	a.resume()
 }
 
-// syncError marks an error of a sync rather than of a write.
+// syncError excludes sync, ownership and rollback errors from write retries.
 type syncError struct{ err error }
 
 func (e syncError) Error() string { return e.err.Error() }
