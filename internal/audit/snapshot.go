@@ -27,6 +27,17 @@ type Snapshot struct {
 	// Newest is the newest file that the log has evicted since its start, ""
 	// for none.
 	Newest string
+	// Doubts are the files that failed writes left, until a record names them.
+	Doubts []Doubt
+}
+
+// Exclusions knows what a failed write took out of the log before a record says it.
+func (s *Snapshot) Exclusions() *Exclusions {
+	x := NewExclusions(s.Path)
+	for _, d := range s.Doubts {
+		x.exclude(d.File, span{d.End, toEnd})
+	}
+	return x
 }
 
 // Snapshot calls read with the files of one moment. The archiver removes none
@@ -39,7 +50,7 @@ func (a *AuditLog) Snapshot(ctx context.Context, read func(Snapshot) error) erro
 	defer a.removal.Unlock()
 	a.turn.Lock()
 	active, err := OpenShared(a.path)
-	last, synced := a.lastName, a.snapshot().active
+	last, usage := a.lastName, a.snapshot()
 	a.turn.Unlock()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -51,7 +62,7 @@ func (a *AuditLog) Snapshot(ctx context.Context, read func(Snapshot) error) erro
 		}
 		return err
 	}
-	s.Synced = synced
+	s.Synced, s.Doubts = usage.active, usage.doubts
 	return read(s)
 }
 

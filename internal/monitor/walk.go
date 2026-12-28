@@ -97,7 +97,7 @@ func (w *walk) search(ctx context.Context, start *Cursor, query Query, limit int
 
 // scan reads the files from w.at, the first one from offset.
 func (w *walk) scan(ctx context.Context, offset int64, query Query, limit int, budget int64, result *Result) error {
-	w.known = audit.NewExclusions(w.log.Path)
+	w.known = w.log.Exclusions()
 	if err := w.newer(ctx, &budget, result); err != nil {
 		return err
 	}

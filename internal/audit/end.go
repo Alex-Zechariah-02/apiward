@@ -78,6 +78,28 @@ func End(file *os.File) (int64, error) {
 	return endAt(file, info.Size())
 }
 
+// EndBefore is the end of log, at most synced, where a batch ends. It reads
+// nothing after synced.
+func EndBefore(log LogReader, synced int64) (int64, error) {
+	plain, ok := log.(plainLog)
+	if !ok {
+		end, err := log.End()
+		return min(end, synced), err
+	}
+	info, err := plain.Stat()
+	if err != nil {
+		return 0, err
+	}
+	return endBefore(plain, info.Size(), synced)
+}
+
+func endBefore(r io.ReaderAt, size, synced int64) (int64, error) {
+	if size >= synced {
+		return synced, nil
+	}
+	return endAt(r, size)
+}
+
 func endAt(r io.ReaderAt, end int64) (int64, error) {
 	window := make([]byte, min(end, MaxRecordBytes))
 	read := func(dst []byte, off int64) error {

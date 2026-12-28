@@ -49,9 +49,11 @@ func (a *AuditLog) reconcile(incomplete int64, own *securitylog.Archive, files .
 	if !closed {
 		for _, r := range pending {
 			event := Event{Kind: RequestUnknown, RequestID: r.RequestID, Decision: DecisionUnknown, Operation: r.Operation, API: r.API,
-				Subject: r.Subject, Method: r.Method, Path: r.Path, ClientAddress: r.ClientAddress, Reason: "unclean_stop",
+				Subject: r.Subject, Method: r.Method, Path: r.Path, Reason: "unclean_stop",
 				Generation: r.Generation, Revision: r.Revision, Overrides: r.Overrides, Stages: r.Stages}
-			a.startup = append(a.startup, &auditEntry{event: a.stamp(event)})
+			event = a.stamp(event)
+			event.ClientAddress = r.ClientAddress // masked when it was admitted
+			a.startup = append(a.startup, &auditEntry{event: event})
 		}
 		counts := map[string]uint64{"outcome_unknown": uint64(len(pending))}
 		if unreadable > 0 {

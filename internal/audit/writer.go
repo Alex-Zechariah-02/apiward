@@ -238,7 +238,7 @@ func (a *AuditLog) publish(p *prepared, batch []*auditEntry, scope batchScope, l
 		a.startup = a.startup[len(batch):]
 	case recoveryBatch:
 		if a.downReason != "" {
-			a.downSince, a.downReason, a.suspect, a.suspectEnd = time.Time{}, "", "", 0
+			a.downSince, a.downReason, a.suspect, a.suspectEnd, a.later = time.Time{}, "", "", 0, nil
 			a.recoveries.Add(1)
 		}
 	case internalBatch, receiptBatch:
@@ -252,7 +252,11 @@ func (a *AuditLog) publish(p *prepared, batch []*auditEntry, scope batchScope, l
 
 // publishUsage copies the writer's sizes and file count for other readers.
 func (a *AuditLog) publishUsage() {
-	a.usage.Store(&usageState{active: a.size, used: a.size + a.rotatedBytes, files: int64(a.rotated) + 1})
+	u := usageState{active: a.size, used: a.size + a.rotatedBytes, files: int64(a.rotated) + 1}
+	if a.downReason != "" {
+		u.doubts = append([]Doubt{{a.suspect, a.downReason, a.suspectEnd}}, a.later...)
+	}
+	a.usage.Store(&u)
 }
 
 // lose counts the records of a refused batch that nobody waits for: all of them

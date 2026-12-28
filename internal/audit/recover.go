@@ -32,7 +32,8 @@ import (
 var errDown = fmt.Errorf("%w: the audit file is being replaced", errAuditFailed)
 
 func (a *AuditLog) failWrite(err error, reason string) error {
-	if !a.moveHealth(a.currentHealth(), healthDown) {
+	from := a.currentHealth()
+	if from != healthDown && !a.moveHealth(from, healthDown) {
 		return errDown
 	}
 	if a.downReason == "" {
@@ -40,6 +41,12 @@ func (a *AuditLog) failWrite(err error, reason string) error {
 		if !a.fresh && (a.file != nil || a.marker == "") {
 			a.suspect, a.suspectEnd = filepath.Base(a.path), a.size
 		}
+	} else if !a.fresh && a.file != nil {
+		// The replacement holds synced startup records before the batch that failed.
+		a.later = append(a.later, Doubt{filepath.Base(a.path), reason, a.size})
+	}
+	if from == healthDown {
+		return errDown // the retry replaces this file too
 	}
 	slog.Error("audit file failed; replacing it, protected admission refused until the new file is written", "reason", reason, "error", err)
 	// A disk that keeps failing gets a new file once per spaceRetry, not
@@ -88,7 +95,11 @@ func (a *AuditLog) resume() {
 	e.Lost = a.lost.Load()
 	off := time.Since(since)
 	e.DurationMS = float64(off) / float64(time.Millisecond)
-	if err := a.writeBatch([]*auditEntry{{event: a.stamp(e)}}, recoveryBatch); err != nil {
+	batch := []*auditEntry{{event: a.stamp(e)}}
+	for _, d := range a.later {
+		batch = append(batch, &auditEntry{event: a.stamp(replacedRecord(d.Reason, d.File, d.End))})
+	}
+	if err := a.writeBatch(batch, recoveryBatch); err != nil {
 		return
 	}
 	if !a.moveHealth(from, healthWriting) {
@@ -112,6 +123,7 @@ func (a *AuditLog) resume() {
 func (a *AuditLog) reopen() error {
 	a.turn.Lock()
 	defer a.turn.Unlock()
+	defer a.publishUsage()
 	if err := a.checkOwner(); err != nil {
 		return err
 	}
@@ -139,7 +151,6 @@ func (a *AuditLog) reopen() error {
 	a.file, a.size, a.filled, a.floor, a.spare = file, 0, 0, 0, false
 	a.boot = NewRequestID()[:16]
 	clear(a.head[:])
-	a.publishUsage()
 	return nil
 }
 
@@ -196,6 +207,11 @@ func (a *AuditLog) setAside() error {
 	}
 	if a.suspect == filepath.Base(a.path) {
 		a.suspect = a.marker
+	}
+	for i := range a.later {
+		if a.later[i].File == filepath.Base(a.path) {
+			a.later[i].File = a.marker
+		}
 	}
 	a.rotated++
 	a.rotatedBytes += info.Size()

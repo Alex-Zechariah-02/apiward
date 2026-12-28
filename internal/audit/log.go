@@ -16,9 +16,16 @@ import (
 )
 
 // usageState records the active file's bytes in active, the active folder's
-// bytes in used, and the file count in files.
+// bytes in used, and the file count in files; doubts is as in Snapshot.
 type usageState struct {
 	active, used, files int64
+	doubts              []Doubt
+}
+
+// Doubt is a file that a failed write left: its bytes from End on do not count.
+type Doubt struct {
+	File, Reason string
+	End          int64
 }
 
 // AuditLog writes events to a local file. Events that gate a decision wait
@@ -112,6 +119,8 @@ type AuditLog struct {
 	spaceSince, downSince time.Time
 	downReason, suspect   string
 	suspectEnd            int64
+	// later are the replacements that failed too before a record named suspect.
+	later []Doubt
 	// fresh marks an active file opened by a recovery that holds no synced
 	// record yet, and replaced is when the last replacement began; used
 	// only by the writer.

@@ -41,10 +41,7 @@ type synced struct {
 }
 
 // End comes before the synced end when another program has cut the file.
-func (s synced) End() (int64, error) {
-	end, err := s.LogReader.End()
-	return min(end, s.end), err
-}
+func (s synced) End() (int64, error) { return audit.EndBefore(s.LogReader, s.end) }
 
 func (s synced) ReadAt(p []byte, off int64) (int, error) {
 	return io.NewSectionReader(s.LogReader, 0, s.end).ReadAt(p, off)
@@ -86,7 +83,7 @@ func (w *walk) newer(ctx context.Context, budget *int64, result *Result) (err er
 			break
 		}
 		from--
-		w.known = audit.NewExclusions(w.log.Path)
+		w.known = w.log.Exclusions()
 		if more, err = w.section(ctx, w.files[from], budget, result); err != nil {
 			return err
 		}
