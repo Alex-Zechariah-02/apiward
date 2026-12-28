@@ -53,12 +53,14 @@ type verifier struct {
 	// only once a verified checkpoint signs a chain head covering them);
 	// excluded names those that a recovery took records from.
 	evicted, excluded map[string]bool
+	// ended is the name of each run that finished: it never starts again.
+	ended map[string]bool
 }
 
 // VerifyChain checks the files, oldest first, with the checkpoint keys by
 // key ID (Ed25519 or ECDSA P-256 public keys).
 func VerifyChain(paths []string, keys map[string]crypto.PublicKey) (ChainReport, error) {
-	v := &verifier{keys: keys, report: ChainReport{Anchored: []string{}, Problems: []string{}, Missing: []string{}}, evicted: map[string]bool{}, excluded: map[string]bool{}}
+	v := &verifier{keys: keys, report: ChainReport{Anchored: []string{}, Problems: []string{}, Missing: []string{}}, evicted: map[string]bool{}, excluded: map[string]bool{}, ended: map[string]bool{}}
 	h := newHistory(&Opener{}, activeOf(paths))
 	for _, path := range paths {
 		s := source{path: path, file: securitylog.File{Dir: filepath.Dir(path), Name: filepath.Base(path), Packed: strings.HasSuffix(path, securitylog.PackedSuffix)}}
@@ -88,7 +90,7 @@ func VerifyChain(paths []string, keys map[string]crypto.PublicKey) (ChainReport,
 	if err != nil {
 		return v.report, err
 	}
-	v.finishRun()
+	v.endRun()
 	// The first file's predecessor is not checked: a subset may be given.
 	for i := 1; i < len(h.list); i++ {
 		if name := h.list[i].previous(); h.missing(name) && !v.evicted[name] {
@@ -192,13 +194,24 @@ func (v *verifier) batch(b *Batch) {
 	}
 }
 
+// endRun finishes the current run; a run without a name is never remembered.
+func (v *verifier) endRun() {
+	v.finishRun()
+	if v.boot != "" {
+		v.ended[v.boot] = true
+	}
+}
+
 // enter makes the run of b the current one, or notes that it goes on after a
 // file that was not read. A line without a run belongs to the run around it.
 func (v *verifier) enter(b *Batch) {
 	apart := b.Anchor != AnchorChain && !b.Broken
 	switch {
 	case v.phase == runEmpty || b.Run != "" && b.Run != v.boot:
-		v.finishRun()
+		v.endRun()
+		if v.ended[b.Run] {
+			v.problem(position(v.file, b.Start), "the run goes on after another run")
+		}
 		v.origin, v.boot, v.phase, v.failed = v.file, b.Run, runUnsigned, false
 		apart = apart || (b.State == BatchCorrupt || b.State == BatchLegacy) && b.inside()
 	case !apart || b.Anchor == AnchorNone && v.phase == runUnanchored:

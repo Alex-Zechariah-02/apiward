@@ -15,7 +15,6 @@ import (
 	"bytes"
 	"errors"
 	"io"
-	"slices"
 )
 
 // readAhead is the reader's first buffer, and searchAhead what a reader of
@@ -52,12 +51,14 @@ type BatchReader struct {
 	link  Link   // of the last batch gathered
 	ended bool
 
-	queue  []*Batch // gathered and not returned
-	spare  []*Batch // of a window read before, to use again
-	last   *Batch   // returned last
-	past   string   // the run of the last batch returned that has one
-	broken string   // the run of a batch returned that is not whole
-	err    error
+	queue    []*Batch // gathered and not returned
+	startups int      // of the batches after queue[0], those known all-startup and following it
+	cuts     []claim  // records of a cut line in queued batches, ordered by the offset they name
+	spare    []*Batch // of a window read before, to use again
+	last     *Batch   // returned last
+	past     string   // the run of the last batch returned that has one
+	broken   string   // the run of a batch returned that is not whole
+	err      error
 }
 
 // NewBatchReader reads content, the uncompressed content of the log file of the
@@ -86,7 +87,10 @@ func (r *BatchReader) Next() (*Batch, error) {
 	}
 	b := r.queue[0]
 	r.settle(b, goesOn)
-	r.queue = slices.Delete(r.queue, 0, 1)
+	r.queue = r.queue[1:]
+	if r.startups > 0 {
+		r.startups--
+	}
 	r.last = b
 	return b, nil
 }
@@ -201,6 +205,7 @@ func (r *BatchReader) single(b *Batch) {
 
 func (r *BatchReader) push(b *Batch) {
 	r.link = b.link(r.link)
+	r.claim(b)
 	r.queue = append(r.queue, b)
 }
 

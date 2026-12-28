@@ -4,6 +4,8 @@
 // head, events), and a run starts with a head of zeros. The sequence numbers are
 // not compared, as the digest covers them. Schema 10: the trailer also holds the
 // previous head, the numbers of the batch and its position, all in the digest.
+// A trailer is outside its own digest, so the numbers of a schema 9 trailer are
+// compared to the last event's.
 //
 // A file can start inside a run, with audit.rotated as its first event. Its first
 // batch is checked against the head that the older file ends with. When that one
@@ -172,6 +174,12 @@ func (b *Batch) chain(before Link, goesOn bool, events []byte) string {
 	want, valid := headOf(b.Trailer.Control.Digest)
 	if !valid {
 		return reasonHead
+	}
+	if last := b.Lines[len(b.Lines)-1]; last.Seq != 0 && b.Trailer.Seq != 0 && b.Trailer.Seq != last.Seq+1 {
+		return reasonSequence
+	}
+	if b.Trailer.identified && b.Trailer.Seq != 0 && !b.Trailer.tied {
+		return reasonTrailer
 	}
 	b.Head = want
 	b.Previous, b.Anchor = b.lead(before, goesOn)

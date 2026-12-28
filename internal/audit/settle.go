@@ -4,6 +4,7 @@ package audit
 import (
 	"cmp"
 	"io"
+	"slices"
 )
 
 // ready gathers the next batch, and the startup section after it when it is the
@@ -17,13 +18,14 @@ func (r *BatchReader) ready() (goesOn bool, err error) {
 	if err != nil || goesOn || b.State == BatchIncomplete || b.State == BatchUnsupported || b.Reason == reasonLong || len(r.apart) > 0 {
 		return goesOn, err
 	}
-	for i := 1; ; i++ {
+	for i := r.startups + 1; ; i++ {
 		if found, err := r.has(i); err != nil || !found {
 			return false, err
 		}
 		if _, all := r.queue[i].startup(); !all || !r.queue[i].follows(b) {
 			return false, nil
 		}
+		r.startups = i
 	}
 }
 
@@ -58,18 +60,62 @@ func (b *Batch) follows(end *Batch) bool {
 	return (end.Run == "" || b.Run != end.Run) && b.End-end.End <= MaxBatchBytes
 }
 
+// claim is a record of a cut line in the startup lines of a queued batch, by
+// the offset it names.
+type claim struct {
+	after *Batch // the batch holding the record
+	start int64  // its Start when it was queued: a returned batch's is used again
+	at    int64  // the offset the record names
+}
+
+// claim takes in the records of a cut line that the startup lines of b, just
+// queued, hold.
+func (r *BatchReader) claim(b *Batch) {
+	lines, _ := b.startup()
+	for i := range lines {
+		l := &lines[i]
+		if l.Kind != KindRecovered || l.Schema >= numberSchema || recoveryOf(l.Kind, l.Control.File, l.Control.Reason) != recoveryTorn {
+			continue
+		}
+		var at int64
+		if l.Control.Offset != nil {
+			at = *l.Control.Offset
+		}
+		c := claim{after: b, start: b.Start, at: at}
+		pos, _ := slices.BinarySearchFunc(r.cuts, c.at, func(x claim, at int64) int { return cmp.Compare(x.at, at) })
+		r.cuts = slices.Insert(r.cuts, pos, c)
+	}
+}
+
 // cut reports whether the start of the next run names a cut line in b, the first
 // batch of the queue.
 func (r *BatchReader) cut(b *Batch) bool {
-	for _, after := range r.queue[1:] {
-		if !after.follows(b) {
-			return false
+	for len(r.cuts) > 0 && r.cuts[0].at < b.Start {
+		r.cuts = r.cuts[1:]
+	}
+	for _, c := range r.cuts {
+		if c.at >= b.End {
+			break
 		}
-		lines, all := after.startup()
-		if after.State.Trusted() && !r.known.excludes(after) && r.known.names(b, lines) {
+		if c.start <= b.Start || !c.after.State.Trusted() || r.known.excludes(c.after) || !r.reaches(b, c.after) {
+			continue
+		}
+		lines, _ := c.after.startup()
+		if r.known.names(b, lines) {
 			return true
 		}
-		if !all {
+	}
+	return false
+}
+
+// reaches reports whether after's records can apply to b: each queued batch
+// between them belongs to the startup section of b, and after follows it.
+func (r *BatchReader) reaches(b, after *Batch) bool {
+	for _, x := range r.queue[1:] {
+		if x == after {
+			return x.follows(b)
+		}
+		if _, all := x.startup(); !all || !x.follows(b) {
 			return false
 		}
 	}
