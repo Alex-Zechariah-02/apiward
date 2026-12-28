@@ -194,7 +194,7 @@ func (u *unit) expect(t *rapid.T) {
 		case RequestAdmitted:
 			open[record.RequestID] = record.Time
 			order = append(order, record.RequestID)
-		case RequestForwarded, RequestUnknown:
+		case RequestForwarded, RequestRejected, RequestUnknown:
 			delete(open, record.RequestID)
 		}
 	}
@@ -225,12 +225,31 @@ func (u *unit) held(v view) map[string]int {
 	return found
 }
 
+// assemble drops the records of a batch that a crash can leave without its trailer.
+func assemble(lines []line) []line {
+	var whole, batch []line
+	var run string
+	for _, record := range lines {
+		if len(batch) > 0 && boot(record) != run {
+			batch = nil
+		}
+		batch = append(batch, record)
+		run = boot(record)
+		if record.Kind == KindChain {
+			whole = append(whole, batch...)
+			batch = nil
+		}
+	}
+	return whole
+}
+
 // The machine builds its own view of the retained records. Only a recovery
 // in a supplied file can take the failed tail out of that view.
+// A record counts only as part of a batch that its trailer closes.
 func retained(v view, files []string, name string) []line {
 	lines := v[name].lines
 	for _, next := range files {
-		for _, r := range v[next].lines {
+		for _, r := range assemble(v[next].lines) {
 			if r.Kind == KindRecovered && r.File == name && (r.Reason == reasonSync || r.Reason == reasonRotation) {
 				for len(lines) > 0 && lines[len(lines)-1].start >= r.Offset {
 					lines = lines[:len(lines)-1]
@@ -238,5 +257,5 @@ func retained(v view, files []string, name string) []line {
 			}
 		}
 	}
-	return lines
+	return assemble(lines)
 }
