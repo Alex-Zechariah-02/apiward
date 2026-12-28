@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/audittest"
 )
 
 func TestOperatorRecordsUnknownOutcomes(t *testing.T) {
@@ -22,11 +23,9 @@ func TestOperatorRecordsUnknownOutcomes(t *testing.T) {
 	// The crashed gateway's last record: an admission synced without an
 	// outcome or a clean-stop marker.
 	id := audit.NewRequestID()
-	seed, err := json.Marshal(audit.Event{Schema: audit.EventSchema, Time: time.Now().UTC(), Kind: audit.RequestAdmitted, RequestID: id})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(o.config.AuditLog, append(seed, '\n'), 0o600); err != nil {
+	log := audittest.NewLog(9)
+	log.Batch(audittest.Admitted(id))
+	if err := os.WriteFile(o.config.AuditLog, log.Content(), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	output := filepath.Join(filepath.Dir(o.config.Database), "backup.db")

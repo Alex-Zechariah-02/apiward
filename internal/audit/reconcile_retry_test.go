@@ -15,7 +15,7 @@ import (
 func TestFullStartupRetryKeepsFailure(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "audit.log")
-	seed, err := json.Marshal(Event{Schema: EventSchema, Time: time.Now().UTC(), Kind: "request.admitted", RequestID: NewRequestID()})
+	seed, err := json.Marshal(Event{Schema: 8, Time: time.Now().UTC(), Kind: "request.admitted", RequestID: NewRequestID()})
 	if err != nil {
 		t.Fatal(err)
 	}

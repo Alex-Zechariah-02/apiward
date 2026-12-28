@@ -75,11 +75,12 @@ func TestHeldFilesOutliveTheirMoves(t *testing.T) {
 	}
 }
 
-// The active file can be listed between its creation and its first record; the
-// next page still finds it.
+// The active file can be listed between its creation and its first record: what comes
+// after the listing belongs to a later search.
 func TestCursorNamesAFileHeldEmpty(t *testing.T) {
 	t.Parallel()
 	active := filepath.Join(t.TempDir(), "audit.log")
+	writeAuditFile(t, active+".1", 1, 2, "")
 	if err := os.WriteFile(active, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -87,14 +88,14 @@ func TestCursorNamesAFileHeldEmpty(t *testing.T) {
 	list := w.snapshot
 	w.snapshot = func(read func(audit.Snapshot) error) error {
 		err := list(read)
-		writeAuditFile(t, active, 1, 2, "")
+		writeAuditFile(t, active, 3, 4, "")
 		return err
 	}
 	first, err := w.search(t.Context(), nil, Query{}, 1, PageScan)
-	if err != nil || first.Next == nil {
-		t.Fatalf("next %v (%v), want a stopped search", first.Next, err)
+	if err != nil || first.Next == nil || !slices.Equal(refsOf(first.Items), []string{"2"}) {
+		t.Fatalf("requests %v, next %v (%v), want 2 and a stopped search", refsOf(first.Items), first.Next, err)
 	}
-	rest, err := searchPaths(t.Context(), []string{active}, first.Next, Query{}, 1, PageScan)
+	rest, err := searchPaths(t.Context(), []string{active, active + ".1"}, first.Next, Query{}, 1, PageScan)
 	if err != nil || !slices.Equal(refsOf(rest.Items), []string{"1"}) {
 		t.Fatalf("after %+v: %v, error %v", first.Next, refsOf(rest.Items), err)
 	}
@@ -111,11 +112,14 @@ func TestHoldOpensOnlyWhatTheScanReaches(t *testing.T) {
 		past   int64 // the budget beyond the active file; 0 leaves PageScan
 		opened []string
 		next   string
+		// reads counts those of a whole file: smallReads for one that the scan reaches, and
+		// one more for the first record of the one that it stops in or before.
+		reads int64
 	}{
 		"limit in the active file":  {limit: 1, next: "audit.log"},
-		"budget of the active file": {limit: 100, past: -1, opened: []string{"audit.log.9.gz"}, next: "audit.log.9.gz"},
-		"limit in the next file":    {limit: 3, opened: []string{"audit.log.9.gz"}, next: "audit.log.9.gz"},
-		"budget of the next file":   {limit: 100, past: 1, opened: []string{"audit.log.9.gz", "audit.log.8.gz"}, next: "audit.log.8.gz"},
+		"budget of the active file": {limit: 100, past: -1, opened: []string{"audit.log.9.gz"}, next: "audit.log.9.gz", reads: 1},
+		"limit in the next file":    {limit: 3, opened: []string{"audit.log.9.gz"}, next: "audit.log.9.gz", reads: smallReads + 1},
+		"budget of the next file":   {limit: 100, past: 1, opened: []string{"audit.log.9.gz", "audit.log.8.gz"}, next: "audit.log.8.gz", reads: smallReads + 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -126,7 +130,7 @@ func TestHoldOpensOnlyWhatTheScanReaches(t *testing.T) {
 			}
 			scan := int64(PageScan)
 			if tc.past != 0 {
-				scan = active.Size() + max(tc.past, 0)*size
+				scan = smallReads * (active.Size() + max(tc.past, 0)*size)
 			}
 			var used ledger
 			used.watch(w)
@@ -137,10 +141,7 @@ func TestHoldOpensOnlyWhatTheScanReaches(t *testing.T) {
 			if err := w.renew(&result); err != nil {
 				t.Fatal(err)
 			}
-			read := int64(len(tc.opened)) * size
-			if tc.limit < 100 && slices.Contains(tc.opened, tc.next) {
-				read += size // the first record of the file it stopped in, which a read of so small a file takes whole
-			}
+			read := tc.reads * size
 			if !slices.Equal(used.opened, tc.opened) || used.bytes != read || used.open != 0 {
 				t.Errorf("opened %v, read %d bytes, %d left open; want %v, %d bytes and none", used.opened, used.bytes, used.open, tc.opened, read)
 			}

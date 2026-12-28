@@ -212,7 +212,7 @@ func TestVerifyIgnoresUnchainedEviction(t *testing.T) {
 	inserted := false
 	for _, line := range lines {
 		if strings.Contains(line, `"kind":"audit.checkpoint"`) {
-			var r chainLine
+			var r envelope
 			if err := json.Unmarshal([]byte(line), &r); err != nil {
 				t.Fatal(err)
 			}

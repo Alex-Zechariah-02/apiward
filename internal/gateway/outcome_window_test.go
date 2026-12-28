@@ -6,7 +6,9 @@ package gateway
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -67,15 +69,22 @@ func TestCrashSettlesTheLongestRequest(t *testing.T) {
 	inside, outside := audit.NewRequestID(), audit.NewRequestID()
 	var crashed bytes.Buffer
 	encoder := json.NewEncoder(&crashed)
-	for _, event := range []audit.Event{
+	for i, event := range []audit.Event{
 		{Time: stopped.Add(-longest - time.Millisecond), Kind: audit.RequestAdmitted, RequestID: outside},
 		{Time: stopped.Add(-longest + time.Millisecond), Kind: audit.RequestAdmitted, RequestID: inside},
 		{Time: stopped, Kind: audit.RequestRejected, RequestID: audit.NewRequestID()},
 	} {
 		event.Schema = audit.EventSchema
+		event.Seq = uint64(i + 1)
+		event.ID = fmt.Sprintf("crashed-%d", event.Seq)
 		if err := encoder.Encode(event); err != nil {
 			t.Fatal(err)
 		}
+	}
+	head := sha256.Sum256(append(make([]byte, sha256.Size), crashed.Bytes()...))
+	trailer := audit.Event{Schema: audit.EventSchema, ID: "crashed-4", Seq: 4, Kind: audit.KindChain, Time: stopped, Digest: fmt.Sprintf("%x", head)}
+	if err := encoder.Encode(trailer); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(e.AuditLog, crashed.Bytes(), 0o600); err != nil {
 		t.Fatal(err)

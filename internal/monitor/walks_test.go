@@ -30,7 +30,11 @@ func snapshotOf(paths ...string) (audit.Snapshot, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
 	}
+	if err != nil {
+		return s, err
+	}
 	s.Active = active
+	s.Synced, err = active.End()
 	return s, err
 }
 
@@ -120,6 +124,10 @@ func (c *counted) Close() error {
 	c.ledger.open--
 	return c.LogReader.Close()
 }
+
+// smallReads is how often a scan reads a small file: whole for its startup section,
+// and again for its records.
+const smallReads = 2
 
 // listLog lists the files of a log at rest and names the missing ones, which a
 // search of the whole log finds.

@@ -1,0 +1,3 @@
+{"schema":9,"event_id":"706fdcd4f9323f3d-1","time":"2026-12-27T17:59:04.8503014Z","seq":1,"kind":"audit.loss","lost":2}
+{"schema":9,"event_id":"706fdcd4f9323f3d-2","time":"2026-12-27T17:59:04.8503014Z","seq":2,"kind":"request.admitted"}
+{"schema":9,"event_id":"706fdcd4f9323f3d-3","time":"2026-12-27T17:59:04.8503014Z","seq":3,"kind":"audit.chain","sha256":"31b4fb97747e0d5b6a241a284e0979dff1a6b9184cc52293a1ffa83c4a96084f"}

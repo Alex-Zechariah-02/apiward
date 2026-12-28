@@ -3,8 +3,6 @@
 package monitor
 
 import (
-	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -14,85 +12,70 @@ import (
 	"testing"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
-func scanPath(ctx context.Context, path string, end, floor int64, budget *int64, visit func([]byte, int64) bool) (int64, bool, error) {
-	file, err := audit.OpenLog(path)
-	if err != nil {
-		return 0, false, err
-	}
-	stop, stopped, err := scanLinesBackward(ctx, file, end, floor, budget, visit)
-	return stop, stopped, errors.Join(err, file.Close())
-}
-
-func writeMultiWindowLines(t *testing.T, path string) (prefixBytes int64, firstLine, lastLine string) {
-	t.Helper()
-	var buf bytes.Buffer
-	firstLine = "line-first-00000000"
-	buf.WriteString(firstLine + "\n")
-	buf.WriteString("line-second-0000000\n")
-	// Fill past one securityLogWindow so backward scanning reads two windows
-	// and reuses its buffer for the earlier prefix.
-	target := securityLogWindow + 256
-	for i := 0; buf.Len() < target; i++ {
-		fmt.Fprintf(&buf, "filler-%08d-%048d\n", i, i)
-	}
-	lastLine = "line-last-99999999"
-	buf.WriteString(lastLine + "\n")
-	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	prefixBytes = int64(buf.Len()) - securityLogWindow
-	return prefixBytes, firstLine, lastLine
-}
-
+// A page whose bytes run out inside a record stops before it, and the next page
+// shows it. The same few bytes on a page that has read nothing else would never
+// do: that page leaves the record out and says so.
 func TestScanLinesBackwardStopsOnBudgetCut(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "audit.log")
-	content := append([]byte("first\n"), bytes.Repeat([]byte("x"), 100)...)
-	if err := os.WriteFile(path, content, 0o600); err != nil {
+	active := filepath.Join(t.TempDir(), "audit.log")
+	writeAuditFile(t, active+".1", 1, 1, "")
+	writeAuditFile(t, active, 2, 2, "")
+	info, err := os.Stat(active)
+	if err != nil {
 		t.Fatal(err)
 	}
-	budget := int64(10)
-	visited := 0
-	stop, stopped, err := scanPath(t.Context(), path, -1, 0, &budget, func([]byte, int64) bool {
-		visited++
-		return false
-	})
-	end := int64(len(content))
+	size := info.Size()
+	old, err := os.Stat(active + ".1")
 	if err != nil {
-		t.Fatalf("budget-cut scan: %v", err)
+		t.Fatal(err)
 	}
-	if !stopped || stop != end {
-		t.Fatalf("budget-cut scan stopped %v at %d, want true at %d", stopped, stop, end)
+	page, err := searchPaths(t.Context(), []string{active, active + ".1"}, nil, Query{}, 100, smallReads*size+old.Size()+10)
+	if err != nil || page.Next == nil || page.Next.File != "audit.log.1" || page.Next.Offset != old.Size() || page.Gap || !slices.Equal(refsOf(page.Items), []string{"2"}) {
+		t.Fatalf("requests %v, next %+v, gap %t (%v); want 2 and a cursor to the end of audit.log.1", refsOf(page.Items), page.Next, page.Gap, err)
 	}
-	if budget != 0 || visited != 0 {
-		t.Fatalf("budget-cut scan left budget %d and visited %d lines", budget, visited)
+	rest, err := searchPaths(t.Context(), []string{active, active + ".1"}, page.Next, Query{}, 100, PageScan)
+	if err != nil || rest.Next != nil || rest.Gap || !slices.Equal(refsOf(rest.Items), []string{"1"}) {
+		t.Errorf("requests %v, next %+v, gap %t (%v); want 1 and no gap", refsOf(rest.Items), rest.Next, rest.Gap, err)
 	}
+	next, pages := (*Cursor)(nil), 0
+	for ; pages == 0 || next != nil; pages++ {
+		result, err := searchPaths(t.Context(), []string{active}, next, Query{}, 100, size+10) // after its startup section
+		if err != nil || len(result.Items) != 0 || !result.Gap || result.Next != nil && next != nil && result.Next.Offset >= next.Offset {
+			t.Fatalf("page %d after %+v: requests %v, next %+v, gap %t (%v); want none, a gap and an earlier place", pages, next, refsOf(result.Items), result.Next, result.Gap, err)
+		}
+		next = result.Next
+	}
+}
+
+// cutting calls cut after the first read past the start of a file.
+type cutting struct {
+	audit.LogReader
+	cut func()
+}
+
+func (c *cutting) ReadAt(p []byte, off int64) (int, error) {
+	n, err := c.LogReader.ReadAt(p, off)
+	if off > 0 && c.cut != nil {
+		c.cut()
+		c.cut = nil
+	}
+	return n, err
 }
 
 func TestScanLinesBackwardRejectsShortRead(t *testing.T) {
 	t.Parallel()
+	const count = 20000 // more than one window
 	t.Run("complete multi-window file", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "audit.log")
-		_, firstLine, lastLine := writeMultiWindowLines(t, path)
-		budget := int64(securityLogWindow * 4)
-		var firstSeen, lastSeen string
-		var count int
-		_, stopped, err := scanPath(t.Context(), path, -1, 0, &budget, func(line []byte, _ int64) bool {
-			if count == 0 {
-				firstSeen = string(line)
-			}
-			lastSeen = string(line)
-			count++
-			return false
-		})
-		if err != nil || stopped {
-			t.Fatalf("complete scan: stopped=%v err=%v", stopped, err)
-		}
-		if firstSeen != lastLine || lastSeen != firstLine {
-			t.Fatalf("visited endpoints %q .. %q, want %q .. %q", firstSeen, lastSeen, lastLine, firstLine)
+		writeAuditFile(t, path, 1, count, "")
+		result, err := searchPaths(t.Context(), []string{path}, nil, Query{}, 1<<20, PageScan)
+		refs := refsOf(result.Items)
+		if err != nil || result.Next != nil || len(refs) != count || refs[0] != fmt.Sprintf("%x", count) || refs[count-1] != "1" {
+			t.Fatalf("%d requests, next %+v (%v); want all %d", len(refs), result.Next, err, count)
 		}
 	})
 
@@ -105,36 +88,41 @@ func TestScanLinesBackwardRejectsShortRead(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			path := filepath.Join(t.TempDir(), "audit.log")
-			prefixBytes, _, lastLine := writeMultiWindowLines(t, path)
-			budget := int64(securityLogWindow * 4)
-			truncated := false
-			var extraLines []string
-			_, _, err := scanPath(t.Context(), path, -1, 0, &budget, func(line []byte, lineStart int64) bool {
-				if !truncated {
-					if string(line) != lastLine {
-						t.Errorf("first visited line %q, want %q", string(line), lastLine)
-					}
-					var target int64
-					if tc.ratio > 0 {
-						target = prefixBytes / tc.ratio
-					}
-					if err := os.Truncate(path, target); err != nil {
-						t.Fatalf("truncate: %v", err)
-					}
-					truncated = true
-					return false
-				}
-				if lineStart < prefixBytes {
-					extraLines = append(extraLines, string(line))
-				}
-				return false
-			})
-			if !errors.Is(err, io.ErrUnexpectedEOF) {
-				t.Fatalf("short read error = %v, want %v (extra prefix lines visited: %d)", err, io.ErrUnexpectedEOF, len(extraLines))
+			active := filepath.Join(t.TempDir(), "audit.log")
+			path := active + ".1"
+			writeAuditFile(t, path, 1, count, "")
+			writeAuditFile(t, active, count+1, count+1, "")
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if len(extraLines) != 0 {
-				t.Fatalf("visited %d lines from short-read prefix: %v", len(extraLines), extraLines)
+			prefix := info.Size() - securityLogWindow
+			if prefix <= 0 {
+				t.Fatalf("the file has %d bytes, want more than one window", info.Size())
+			}
+			var target int64
+			if tc.ratio > 0 {
+				target = prefix / tc.ratio
+			}
+			w := pathWalk(active, path)
+			w.open = func(f securitylog.File) (audit.LogReader, error) {
+				file, err := byPath(f)
+				return &cutting{LogReader: file, cut: func() {
+					if err := os.Truncate(path, target); err != nil {
+						t.Errorf("truncate: %v", err)
+					}
+				}}, err
+			}
+			result, err := w.search(t.Context(), nil, Query{}, 1<<20, PageScan)
+			if !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Fatalf("short read error = %v, want %v", err, io.ErrUnexpectedEOF)
+			}
+			// The requests are of like size, so those of the prefix have low numbers.
+			for _, item := range result.Items {
+				var number int64
+				if _, err := fmt.Sscanf(item.RequestID, "%x", &number); err != nil || number*info.Size() < (prefix/2)*count {
+					t.Fatalf("request %s of the short prefix is shown (%v)", item.RequestID, err)
+				}
 			}
 		})
 	}

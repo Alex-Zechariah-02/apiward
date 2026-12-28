@@ -204,7 +204,7 @@ func (r *rig) search(t *rapid.T) {
 		explained, _ := u.evictedFor(e)
 		switch {
 		case near[e.key()] != (trace == TraceFound):
-			t.Fatalf("the search says %d of %s, which is at hand: %t", trace, e.id, near[e.key()])
+			u.fail(t, v, "the search says %d of %s, which is at hand: %t, after %v", trace, e.id, near[e.key()], wanted[e.id].After)
 		case trace == TraceAbsent && e.fate == kept && !explained && !u.owns():
 			t.Fatalf("the search calls %s absent while the archive that has it is away", e.id)
 		}

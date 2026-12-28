@@ -21,7 +21,7 @@ func TestUnfinishedCountsUnreadableLines(t *testing.T) {
 	if err != nil || closed {
 		t.Fatalf("unfinished: closed %v, err %v", closed, err)
 	}
-	if unreadable != 1 || len(pending) != 2 {
-		t.Fatalf("unreadable %d, pending %d; want 1 and 2", unreadable, len(pending))
+	if unreadable != 1 || len(pending) != 1 || pending[0].RequestID != "r2" {
+		t.Fatalf("unreadable %d, pending %d; want 1 and only r2", unreadable, len(pending))
 	}
 }

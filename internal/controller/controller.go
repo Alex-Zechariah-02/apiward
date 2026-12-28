@@ -250,6 +250,11 @@ func (c *Controller) Open() error {
 	}
 	log := openAuditLog(logOwner, cfg.AuditLog, audit.Settings{MaxBytes: cfg.AuditMaxBytes, MaxFiles: cfg.AuditMaxFiles, WhenFull: cfg.AuditWhenFull, Queue: cfg.AuditQueue, Window: cfg.AuditSyncWindow, Append: cfg.AuditAppend, Privacy: cfg.AuditPrivacy, OutcomeWindow: cfg.AuditOutcomeWindow, Signer: auditSigner, Storage: cfg.AuditStorage})
 	held := holdings{log: log, store: st, lock: ownership}
+	if _, refused := errors.AsType[*audit.SchemaError](log.OpenErr()); refused {
+		// The log released its owner without starting a writer.
+		held.log = nil
+		return c.abandonOpen(c.failOpen(ctx, log.OpenErr(), held))
+	}
 	if openErr := log.OpenErr(); errors.Is(openErr, securitylog.ErrHeld) || errors.Is(openErr, securitylog.ErrUnsafe) {
 		return c.abandonOpen(c.failOpen(ctx, openErr, held))
 	}

@@ -33,20 +33,23 @@ func TestAdminSecurityLog(t *testing.T) {
 	}
 	var code int
 	var body string
-	// The audit writer is asynchronous: wait for the record.
-	e.EventsWhen(func(events []map[string]any) bool {
-		return gatewaytest.FindEvent(events, audit.RequestForwarded, ref) != nil
+	// A search shows a record once its sync has ended.
+	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "the request in a search", func() bool {
+		code, body, _ = e.As(admin, "GET", "/admin/security-log?ref="+ref, "")
+		return strings.Contains(body, ref)
 	})
-	code, body, _ = e.As(admin, "GET", "/admin/security-log?ref="+ref, "")
 	if code != http.StatusOK || json.Unmarshal([]byte(body), &page) != nil || len(page.Items) != 1 || page.Items[0]["subject"] != "bob" || page.Items[0]["decision"] != "allowed" || !page.Complete || len(page.FilesSearched) == 0 || page.FilesMissing == nil {
 		t.Fatalf("search by ref: %d %s", code, body)
 	}
 	if strings.Contains(body, "Bearer") {
 		t.Fatal("the search results hold a bearer credential")
 	}
-	// The refused request's record is written asynchronously too.
-	e.EventsWhen(func(events []map[string]any) bool { return gatewaytest.CountKind(events, audit.RequestRejected) >= 1 })
-	code, csvBody, header := e.As(admin, "GET", "/admin/security-log?decision=refused&format=csv", "")
+	var csvBody string
+	var header http.Header
+	gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "the refused request in an export", func() bool {
+		code, csvBody, header = e.As(admin, "GET", "/admin/security-log?decision=refused&format=csv", "")
+		return strings.Contains(csvBody, ",refused,")
+	})
 	if code != http.StatusOK || !strings.HasPrefix(header.Get("Content-Type"), "text/csv") || !strings.HasPrefix(csvBody, "time,request_id,decision") || !strings.Contains(csvBody, ",refused,401,") {
 		t.Errorf("csv export: %d %s", code, csvBody)
 	}

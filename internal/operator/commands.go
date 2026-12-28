@@ -98,6 +98,11 @@ func (o *operatorContext) openAudit() error {
 	} else {
 		o.audit = audit.OpenAudit(o.config.AuditLog, settings)
 	}
+	if _, refused := errors.AsType[*audit.SchemaError](o.audit.OpenErr()); refused {
+		err := o.audit.OpenErr()
+		o.audit, o.owner = nil, nil // startup already released the owner
+		return err
+	}
 	return nil
 }
 

@@ -1,0 +1,4 @@
+{"schema":9,"event_id":"602cfafbfb10525e-1","time":"2026-12-27T17:59:04.8989506Z","seq":1,"kind":"audit.rotated","file":"audit-2026-12-27T17-59-04.897.log"}
+{"schema":9,"event_id":"602cfafbfb10525e-2","time":"2026-12-27T17:59:04.8989506Z","seq":2,"kind":"audit.loss","lost":2}
+{"schema":9,"event_id":"602cfafbfb10525e-3","time":"2026-12-27T17:59:04.8989506Z","seq":3,"kind":"audit.recovered","duration_ms":48.1214,"reason":"sync_failed","lost":2,"file":"audit-2026-12-27T17-59-04.897.log"}
+{"schema":9,"event_id":"602cfafbfb10525e-4","time":"2026-12-27T17:59:04.8989506Z","seq":4,"kind":"audit.chain","sha256":"f6e499217ad448808940da42d8eb2aad87c6a172cc4ed6e16c00a137aebeeecb"}

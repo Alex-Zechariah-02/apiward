@@ -107,16 +107,6 @@ func lastTime(ctx context.Context, file *os.File, end int64) (time.Time, error) 
 	}
 }
 
-// recordTime reads a record's time without decoding the rest of it.
-func recordTime(line []byte) (time.Time, bool) {
-	text, ok := timeBytes(line)
-	if !ok {
-		return time.Time{}, false
-	}
-	at, err := time.Parse(time.RFC3339Nano, string(text))
-	return at, err == nil
-}
-
 // timeBytes locates a record's raw RFC3339 time field without allocating.
 // Valid RFC3339Nano strings are 20 to 35 bytes long.
 func timeBytes(line []byte) ([]byte, bool) {

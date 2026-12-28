@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/audittest"
 )
 
 // writeAuditFile writes request records numbered from..to (oldest first) with
@@ -99,11 +100,17 @@ func TestSecurityLogSearch(t *testing.T) {
 		t.Errorf("projection: %+v", all.Items[:2])
 	}
 
-	// Pages of three, and a tiny scan budget, both reach every record once.
+	// Pages of three, and a tiny scan budget, both reach every record once. Each
+	// page first reads the startup sections of its file and the newer one, here all
+	// of their records.
+	section, err := os.Stat(active + ".3")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		limit int
 		scan  int64
-	}{{3, PageScan}, {100, 400}} {
+	}{{3, PageScan}, {100, 2*section.Size() + 1400}} {
 		got := []string{}
 		var cursor *Cursor
 		for range 50 {
@@ -222,26 +229,30 @@ func TestScanAllowsRotation(t *testing.T) {
 	dir := t.TempDir()
 	active := filepath.Join(dir, "audit.log")
 	writeAuditFile(t, active, 1, 4, "")
-	budget := int64(1 << 20)
-	var renamed error
-	if _, _, err := scanPath(t.Context(), active, -1, 0, &budget, func([]byte, int64) bool {
-		renamed = os.Rename(active, active+".1")
-		return true
-	}); err != nil {
-		t.Fatal(err)
+	during := func(w *walk, act func() error) error {
+		t.Helper()
+		failed := errors.New("nothing was read")
+		used := ledger{act: func() { failed = act() }}
+		used.watch(w)
+		list := w.snapshot
+		w.snapshot = func(read func(audit.Snapshot) error) error {
+			return list(func(s audit.Snapshot) error {
+				if s.Active != nil {
+					s.Active = &counted{LogReader: s.Active, ledger: &used}
+				}
+				return read(s)
+			})
+		}
+		if result, err := w.search(t.Context(), nil, Query{}, 4, PageScan); err != nil || len(result.Items) != 4 {
+			t.Fatalf("requests %v (%v), want all four", refsOf(result.Items), err)
+		}
+		return failed
 	}
-	if renamed != nil {
-		t.Fatalf("rotation rename during a scan: %v", renamed)
+	if err := during(pathWalk(active), func() error { return os.Rename(active, active+".1") }); err != nil {
+		t.Fatalf("rotation rename during a scan: %v", err)
 	}
-	var removed error
-	if _, _, err := scanPath(t.Context(), active+".1", -1, 0, &budget, func([]byte, int64) bool {
-		removed = os.Remove(active + ".1")
-		return true
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if removed != nil {
-		t.Fatalf("eviction delete during a scan: %v", removed)
+	if err := during(pathWalk(active, active+".1"), func() error { return os.Remove(active + ".1") }); err != nil {
+		t.Fatalf("eviction delete during a scan: %v", err)
 	}
 	if _, err := os.Stat(active + ".1"); !os.IsNotExist(err) {
 		t.Fatalf("evicted file still listed: %v", err)
@@ -258,20 +269,15 @@ func TestSearchStopsWhenCancelled(t *testing.T) {
 	}
 }
 
-func requestLine(boot string, n int, role string) string {
-	return fmt.Sprintf(`{"schema":%d,"event_id":"%s-%d","time":"2026-11-02T09:00:%02dZ","kind":"request.forwarded","request_id":"r%d","stage":"FORWARD","decision":"forwarded","status":200,"operation":"read","roles":[%q]}`+"\n", audit.EventSchema, boot, n, n%60, n, role)
-}
-
-// A record of a newer schema than this gateway writes is counted as
+// A record of a newer schema than this gateway reads is counted as
 // unreadable, not shown with fields it may have changed.
 func TestSecurityLogNewerSchema(t *testing.T) {
-	current := requestLine("a", 1, "R")
-	newer := strings.Replace(current, fmt.Sprintf(`"schema":%d`, audit.EventSchema), fmt.Sprintf(`"schema":%d`, audit.EventSchema+1), 1)
-	var result Result
-	if _, ok := securityLogRecord([]byte(strings.TrimSpace(current)), Query{}, &result); !ok || result.Unreadable != 0 {
-		t.Fatalf("current schema: ok %t, unreadable %d", ok, result.Unreadable)
-	}
-	if _, ok := securityLogRecord([]byte(strings.TrimSpace(newer)), Query{}, &result); ok || result.Unreadable != 1 {
-		t.Fatalf("newer schema: ok %t, unreadable %d", ok, result.Unreadable)
+	for schema, want := range map[int][]string{audit.EventSchema: {"1"}, audit.ReadSchema: {"1"}, audit.ReadSchema + 1: {}} {
+		log := audittest.NewLog(schema)
+		log.Batch(audittest.Forwarded("1"))
+		result, err := searchPaths(t.Context(), []string{log.Save(t)}, nil, Query{}, 100, PageScan)
+		if readable := len(want) > 0; err != nil || !slices.Equal(refsOf(result.Items), want) || (result.Unreadable == 0) != readable || result.Gap == readable {
+			t.Errorf("schema %d: requests %v, %d unreadable, gap %t (%v); want %v", schema, refsOf(result.Items), result.Unreadable, result.Gap, err, want)
+		}
 	}
 }

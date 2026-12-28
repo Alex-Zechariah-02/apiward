@@ -158,7 +158,7 @@ func (c *Controller) reconcileAudit(ctx context.Context, now time.Time) error {
 	for _, t := range records {
 		switch found[t.ID] {
 		case audit.TraceUnknown:
-			c.logger.Warn("the archive folder that may hold this outcome is away or lists no files, or a damaged log file may hold it; the outcome stays pending until a start with that archive, or with a file in a new one, or without the damaged file", "transition", t.ID)
+			c.logger.Warn("a security log file that may hold this outcome is away, missing or damaged; the outcome stays pending until a start that reads it, or that has an archived file in a new archive folder", "transition", t.ID, "log", c.config.AuditLog)
 			continue
 		case audit.TraceAbsent:
 			c.pending[t.ID] = mark // the search found no older record

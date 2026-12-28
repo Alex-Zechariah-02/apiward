@@ -5,13 +5,13 @@
 package audit
 
 import (
+	"cmp"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"fmt"
 	"math/big"
 )
 
@@ -35,34 +35,13 @@ const (
 
 func (p runPhase) anchoring() bool { return p == runAnchoring || p == runRefused }
 
-// anchor verifies the first checkpoint of a mid-run rotated file by signature
-// only so later chain records of the run can be checked from its digest.
-func (v *verifier) anchor(r chainLine) {
-	v.report.Checkpoints++
-	if v.phase == runRefused {
-		return
-	}
-	v.phase = runRefused
-	head, ok := parseDigest(r.Digest)
-	if !ok {
-		return
-	}
-	signature, err := base64.RawURLEncoding.DecodeString(r.Signature)
-	key := v.keys[r.Target]
-	if key == nil || err != nil || !checkpointSigned(key, checkpointMessage(v.boot, r.Digest), signature) {
-		return
-	}
-	v.head = head
-	v.markVerified()
-	v.report.Anchored = append(v.report.Anchored, v.origin)
-}
-
+// markVerified notes that a checkpoint signs what the run holds before it.
 func (v *verifier) markVerified() {
-	v.phase = runSigned
-	for _, name := range v.runChained {
+	v.phase, v.claims = runSigned, nil
+	for _, name := range v.chained {
 		v.evicted[name] = true
 	}
-	v.runChained = nil
+	v.chained = nil
 }
 
 func (v *verifier) finishRun() {
@@ -70,17 +49,15 @@ func (v *verifier) finishRun() {
 		v.reportUnanchored()
 	}
 	if len(v.keys) > 0 && v.phase == runUnsigned {
-		name := v.boot
-		if name == "" {
-			name = "unknown"
-		}
-		v.report.Problems = append(v.report.Problems, fmt.Sprintf("%s: run %s has no verifiable checkpoint; its records are not signed by any given key", v.origin, name))
+		v.problem(v.origin, "run "+cmp.Or(v.boot, "unknown")+" has no verifiable checkpoint; its records are not signed by any given key")
+	} else {
+		v.report.Problems = append(v.report.Problems, v.claims...)
 	}
-	v.phase, v.runEvicted, v.runChained = runEmpty, nil, nil
+	v.phase, v.claims, v.chained = runEmpty, nil, nil
 }
 
 func (v *verifier) reportUnanchored() {
-	v.report.Problems = append(v.report.Problems, fmt.Sprintf("%s: run %s starts here without a verifiable checkpoint; earlier records of this run cannot be checked", v.origin, v.boot))
+	v.problem(v.origin, "run "+v.boot+" starts here without a verifiable checkpoint; earlier records of this run cannot be checked")
 	v.phase = runUnanchored
 }
 
@@ -94,18 +71,30 @@ func parseDigest(text string) ([sha256.Size]byte, bool) {
 	return out, true
 }
 
-func (v *verifier) checkpoint(r chainLine, where string) {
+// checkpoint verifies the checkpoint l of b. The first one of a run that starts
+// inside a file anchors the run when it signs the head that b goes on from. The
+// records of a batch that is not whole, or after a break, are not covered.
+func (v *verifier) checkpoint(b *Batch, l *Line) {
 	v.report.Checkpoints++
+	r, where := l.Control, position(v.file, l.Start)
 	signature, err := base64.RawURLEncoding.DecodeString(r.Signature)
 	key := v.keys[r.Target]
+	signed := key != nil && err == nil && checkpointSigned(key, checkpointMessage(v.boot, r.Digest), signature)
+	names := r.Digest == hex.EncodeToString(b.Previous[:])
 	switch {
-	case r.Digest != hex.EncodeToString(v.head[:]):
-		v.report.Problems = append(v.report.Problems, where+": the checkpoint does not name the chain head before it")
+	case v.phase == runRefused:
+	case v.phase == runAnchoring && signed && names && b.Anchor == AnchorCheckpoint:
+		v.markVerified()
+		v.report.Anchored = append(v.report.Anchored, v.origin)
+	case v.phase == runAnchoring:
+		v.phase = runRefused
+	case b.State == BatchWhole && b.Anchor != AnchorNone && !names:
+		v.problem(where, "the checkpoint does not name the chain head before it")
 	case key == nil:
-		v.report.Problems = append(v.report.Problems, where+": the checkpoint's key "+r.Target+" is not among the keys given")
-	case err != nil || !checkpointSigned(key, checkpointMessage(v.boot, r.Digest), signature):
-		v.report.Problems = append(v.report.Problems, where+": the checkpoint's signature does not verify")
-	default:
+		v.problem(where, "the checkpoint's key "+r.Target+" is not among the keys given")
+	case !signed:
+		v.problem(where, "the checkpoint's signature does not verify")
+	case b.State == BatchWhole && !b.Broken:
 		v.markVerified()
 	}
 }

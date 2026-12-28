@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
+	"github.com/Alex-Zechariah-02/apiward/internal/audittest"
 )
 
 func TestOperatorReconcilesArchivedAdmission(t *testing.T) {
@@ -27,11 +28,9 @@ func TestOperatorReconcilesArchivedAdmission(t *testing.T) {
 	// The crashed gateway's last synced record: an admission in a rotated
 	// file already moved to the archive, with no outcome after it.
 	id := audit.NewRequestID()
-	seed, err := json.Marshal(audit.Event{Schema: audit.EventSchema, Time: time.Now().UTC(), Kind: audit.RequestAdmitted, RequestID: id})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(o.config.AuditStorage.Archive, "audit.log.1"), append(seed, '\n'), 0o600); err != nil {
+	log := audittest.NewLog(9)
+	log.Batch(audittest.Admitted(id))
+	if err := os.WriteFile(filepath.Join(o.config.AuditStorage.Archive, "audit.log.1"), log.Content(), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	output := filepath.Join(filepath.Dir(o.config.Database), "backup.db")
@@ -70,19 +69,15 @@ func TestOperatorKeepsArchivedOutcome(t *testing.T) {
 	// The older rotated file holding the admission stayed in the log folder
 	// while the later one holding its outcome moved to the archive.
 	id := audit.NewRequestID()
-	now := time.Now().UTC()
-	admitted, err := json.Marshal(audit.Event{Schema: audit.EventSchema, Time: now, Kind: audit.RequestAdmitted, RequestID: id})
-	if err != nil {
+	log := audittest.NewLog(9)
+	log.Batch(audittest.Admitted(id))
+	admitted := log.Rotate()
+	log.Batch(audittest.Forwarded(id))
+	forwarded := log.Rotate()
+	if err := os.WriteFile(filepath.Join(filepath.Dir(o.config.AuditLog), admitted.Name), admitted.Content, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	forwarded, err := json.Marshal(audit.Event{Schema: audit.EventSchema, Time: now.Add(time.Second), Kind: audit.RequestForwarded, RequestID: id, Decision: audit.DecisionForwarded})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(filepath.Dir(o.config.AuditLog), "audit.log.1"), append(admitted, '\n'), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(o.config.AuditStorage.Archive, "audit.log.2"), append(forwarded, '\n'), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(o.config.AuditStorage.Archive, forwarded.Name), forwarded.Content, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	output := filepath.Join(filepath.Dir(o.config.Database), "backup.db")

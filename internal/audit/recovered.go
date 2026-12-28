@@ -6,11 +6,15 @@ package audit
 // reasonSpace fills the Reason field of the record written when space returns.
 const reasonSpace = "storage_space"
 
+// reasonBatch fills the Reason field of a schema 10 record for the incomplete
+// batch that a crash left at the end of a file.
+const reasonBatch = "incomplete_batch"
+
 // recovery is the form of an audit.recovered record.
 type recovery uint8
 
 const (
-	// recoveryNone: another kind, or a damaged record.
+	// recoveryNone: another kind, a damaged record or an unknown reason.
 	recoveryNone recovery = iota
 	// recoveryTorn: File holds an incomplete record at Offset.
 	recoveryTorn
@@ -38,12 +42,19 @@ func recoveryOf(kind, file, reason string) recovery {
 	switch {
 	case kind != KindRecovered:
 		return recoveryNone
-	case file != "" && reason == "":
-		return recoveryTorn
-	case file != "":
-		return recoveryReplaced
-	case reason != "":
+	case reason == reasonSpace:
 		return recoverySpace
+	case file == "":
+		return recoveryNone
+	case reason == "":
+		return recoveryTorn
+	case reason == reasonSync || reason == reasonRotation || reason == reasonBatch:
+		return recoveryReplaced
 	}
 	return recoveryNone
+}
+
+// replaces reports a record that takes the end of the file that it names out of the log.
+func (l *Line) replaces() bool {
+	return l.Kind == KindRecovered && recoveryOf(l.Kind, l.Control.File, l.Control.Reason) == recoveryReplaced
 }

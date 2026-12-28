@@ -18,9 +18,11 @@ import (
 // Missing names the files found gone between those read, and Result.Stale says
 // when the files could not be checked after the scan, or the next one not read. Only the final record of
 // each request (request.rejected, request.forwarded or
-// request.outcome_unknown) is read, as the live views do. A line still being
-// written at the end of the active file is skipped. The search stops with
-// ctx's error when ctx ends, such as when the client that asked has gone.
+// request.outcome_unknown) is read, as the live views do, and only from a batch
+// that counts by the rules of the log (audit.BatchReader); Result.Gap says when a
+// part did not. The active file ends where it was synced at the snapshot. The
+// search stops with ctx's error when ctx ends, such as when the client that asked
+// has gone.
 func SearchLog(ctx context.Context, log *audit.AuditLog, start *Cursor, query Query, limit int, scan int64) (result Result, err error) {
 	files := log.Opener()
 	defer func() { err = errors.Join(err, files.Close()) }()

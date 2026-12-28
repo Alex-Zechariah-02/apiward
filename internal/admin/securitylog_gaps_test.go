@@ -15,8 +15,8 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 )
 
-// A damaged first record names no earlier file, so only the listing shows
-// that the archive folder was not read.
+// The oldest file names no earlier one, so only the listing shows that the archive
+// folder was not read.
 func TestSecurityLogUnlistedArchiveIsIncomplete(t *testing.T) {
 	t.Parallel()
 	replace := func(archive string) error { return os.WriteFile(archive, nil, 0o600) }
@@ -27,7 +27,10 @@ func TestSecurityLogUnlistedArchiveIsIncomplete(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			active, archive := filepath.Join(dir, "audit.log"), filepath.Join(dir, "archive")
-			log := audit.OpenAudit(active, audit.Settings{Storage: audit.Storage{Archive: archive}})
+			if err := os.WriteFile(active, []byte(`{"event_id":"rotation","kind":"audit.rotated","file":"audit.log.1"}`+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			log := audit.OpenAudit(active, audit.Settings{MaxBytes: audit.DefaultAuditBytes, MaxFiles: 64, Append: true, Storage: audit.Storage{Archive: archive}})
 			if err := errors.Join(log.OpenErr(), log.Close(t.Context())); err != nil {
 				t.Fatal(err)
 			}
@@ -36,13 +39,8 @@ func TestSecurityLogUnlistedArchiveIsIncomplete(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			for path, content := range map[string]string{
-				active:        `{"event_id":"rotation","kind":"audit.rotated","file":"audit.log.1"}` + "\n",
-				active + ".1": "damaged\n",
-			} {
-				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-					t.Fatal(err)
-				}
+			if err := os.WriteFile(active+".1", []byte(`{"event_id":"oldest","kind":"admin.read"}`+"\n"), 0o600); err != nil {
+				t.Fatal(err)
 			}
 			s := testServer(openController(t))
 			s.audit = log

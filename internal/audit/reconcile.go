@@ -9,87 +9,27 @@
 package audit
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"path/filepath"
 	"slices"
-	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // scanned is what reconciliation reads of one record.
 type scanned struct {
-	Kind          string    `json:"kind"`
-	Time          time.Time `json:"time"`
-	RequestID     string    `json:"request_id"`
-	Operation     string    `json:"operation"`
-	API           string    `json:"api"`
-	Subject       string    `json:"subject"`
-	Method        string    `json:"method"`
-	Path          string    `json:"path"`
-	ClientAddress string    `json:"client_address"`
-	Generation    string    `json:"generation"`
-	Revision      int64     `json:"revision"`
-	Overrides     []int64   `json:"overrides"`
-	Stages        stages    `json:"stages"`
-}
-
-// closedTail checks whether file's first end bytes are empty or end with
-// audit.closed (followed only by audit.chain records), reading at most two
-// record windows from the tail so a clean stop skips decoding the file.
-func closedTail(file io.ReaderAt, end int64) (bool, error) {
-	if end <= 0 {
-		return true, nil
-	}
-	start := max(int64(0), end-2*MaxRecordBytes)
-	tail := make([]byte, end-start)
-	if err := readAt(file, tail, start); err != nil {
-		return false, err
-	}
-	if start > 0 {
-		cut := bytes.IndexByte(tail, '\n')
-		if cut < 0 {
-			return false, nil
-		}
-		tail = tail[cut+1:]
-	}
-	for len(tail) > 0 {
-		tail = bytes.TrimRight(tail, "\r\n")
-		if len(tail) == 0 {
-			break
-		}
-		var line []byte
-		if cut := bytes.LastIndexByte(tail, '\n'); cut >= 0 {
-			line, tail = tail[cut+1:], tail[:cut]
-		} else {
-			line, tail = tail, nil
-		}
-		kind, ok := recordKind(line)
-		if !ok {
-			return false, nil
-		}
-		if kind == KindChain {
-			continue
-		}
-		return kind == KindClosed, nil
-	}
-	return false, nil
-}
-
-// recordKind reads the kind of one security log line; ok is false for a line
-// that is not a JSON object, which a log closed cleanly never ends with.
-func recordKind(line []byte) (string, bool) {
-	var r struct {
-		Kind string `json:"kind"`
-	}
-	if json.Unmarshal(bytes.TrimSpace(line), &r) != nil {
-		return "", false
-	}
-	return r.Kind, true
+	RequestID     string  `json:"request_id"`
+	Operation     string  `json:"operation"`
+	API           string  `json:"api"`
+	Subject       string  `json:"subject"`
+	Method        string  `json:"method"`
+	Path          string  `json:"path"`
+	ClientAddress string  `json:"client_address"`
+	Generation    string  `json:"generation"`
+	Revision      int64   `json:"revision"`
+	Overrides     []int64 `json:"overrides"`
+	Stages        stages  `json:"stages"`
 }
 
 // Recovery work survives a storage outage instead of entering the lossy queue.
@@ -117,7 +57,7 @@ func (a *AuditLog) reconcile(incomplete int64, own *securitylog.Archive, files .
 		if unreadable > 0 {
 			counts["unreadable"] = uint64(unreadable)
 		}
-		entry := &auditEntry{event: a.stamp(Event{Kind: "audit.reconciled", Counts: counts})}
+		entry := &auditEntry{event: a.stamp(Event{Kind: KindReconciled, Counts: counts})}
 		a.startup = append(a.startup, entry)
 	}
 	return a.flushStartup(internalBatch)

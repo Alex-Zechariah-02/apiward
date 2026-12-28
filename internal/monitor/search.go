@@ -18,9 +18,12 @@ const (
 	// size (audit.DefaultAuditBytes) and lists at most as many requests as
 	// the live window keeps by default (policy.DefaultWindow).
 	securityLogWindow = 4 << 20
-	PageScan          = 16 << 20
-	ExportScan        = 256 << 20
-	ExportRows        = 10000
+	// firstWindow is what a file is read by at first, then twice as much each time:
+	// the newest page needs little.
+	firstWindow = 4 * audit.MaxRecordBytes
+	PageScan    = 16 << 20
+	ExportScan  = 256 << 20
+	ExportRows  = 10000
 )
 
 // Query holds the filters of one search. Empty filters match all.
@@ -29,14 +32,14 @@ type Query struct {
 	from, to time.Time
 }
 
-// decodeRecord decodes a request's record; a record of a newer schema than
-// this gateway writes, or without a request ID, is unreadable.
-func decodeRecord(line []byte) (audit.Event, bool) {
-	var event audit.Event
-	if json.Unmarshal(line, &event) != nil || event.RequestID == "" || event.Schema > audit.EventSchema {
-		return audit.Event{}, false
+// decodeRecord decodes a request's record into event; one without a request ID is
+// unreadable.
+func decodeRecord(line []byte, event *audit.Event) bool {
+	*event = audit.Event{}
+	if err := json.Unmarshal(line, event); err != nil {
+		return false
 	}
-	return event, true
+	return event.RequestID != ""
 }
 
 // Cursor is where a search stopped: lines before Offset in File are still to
@@ -45,7 +48,8 @@ func decodeRecord(line []byte) (audit.Event, bool) {
 // or a different one has taken its place. A rotation renames the active file, so a cursor to that
 // one also holds the file rotated before it in Prior. Archived is the folder of
 // a rotated file.
-// Gap says that the search has found files missing so far.
+// Gap says that the search has found files missing so far, or a part of the log
+// that does not count.
 type Cursor struct {
 	File     string `json:"f"`
 	First    string `json:"i"`
@@ -60,12 +64,15 @@ type Result struct {
 	Next     *Cursor
 	Searched []string
 	Missing  []string
-	// Gap reports files that earlier pages of this search found missing.
+	// Gap reports a part of the log that does not count, as it is damaged, contradicted
+	// or too large for a page to judge, and what earlier pages of this search found
+	// missing.
 	Gap bool
 	// Unlisted reports an archive folder that could not be listed, or that is
 	// not the one the log uses: the archive may hold files that Missing does
 	// not name.
-	Unlisted   bool
+	Unlisted bool
+	// Unreadable counts the records in damaged parts, and the damaged requests.
 	Unreadable int
 	// Stale is why the files could not be read again after the scan, or the next
 	// one not at its end: Next may then name a file that is gone, and Missing may

@@ -30,7 +30,7 @@ func unreadPage(t *testing.T, write func(file string)) (active, archive string, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := folderWalk(active, archive).search(t.Context(), nil, Query{}, 100, info.Size())
+	first, err := folderWalk(active, archive).search(t.Context(), nil, Query{}, 100, smallReads*info.Size())
 	if err != nil || first.Next == nil || first.Next.Offset != -1 || !slices.Equal(refsOf(first.Items), []string{"6", "5"}) {
 		t.Fatalf("requests %v, next %+v (%v); want 6 and 5 and a cursor to an unread file", refsOf(first.Items), first.Next, err)
 	}
@@ -117,7 +117,7 @@ func TestPageEndsBeforeAnUnreadableFile(t *testing.T) {
 			}
 			w := folderWalk(active, archive)
 			w.open = func(securitylog.File) (audit.LogReader, error) { return nil, tc.fault }
-			first, err := w.search(t.Context(), nil, Query{}, 100, info.Size())
+			first, err := w.search(t.Context(), nil, Query{}, 100, smallReads*info.Size())
 			if err != nil || first.Next == nil || first.Unlisted != tc.away || errors.Is(first.Stale, tc.fault) == tc.away {
 				t.Fatalf("next %+v, unlisted %t, stale %v (%v); want a cursor and the fault", first.Next, first.Unlisted, first.Stale, err)
 			}
@@ -150,7 +150,7 @@ func TestSearchReportsTheUnreadNextFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := SearchLog(t.Context(), log, nil, Query{}, 100, info.Size())
+	result, err := SearchLog(t.Context(), log, nil, Query{}, 100, smallReads*info.Size())
 	if err != nil || result.Next == nil || !slices.Equal(refsOf(result.Items), []string{"6", "5"}) {
 		t.Fatalf("requests %v, next %+v (%v); want 6 and 5 and a cursor", refsOf(result.Items), result.Next, err)
 	}

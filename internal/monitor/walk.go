@@ -22,7 +22,8 @@ const maxFiles = 256
 // opener opens a listed file.
 type opener func(securitylog.File) (audit.LogReader, error)
 
-// walk is where one search is in the log's files. At most one is open.
+// walk is where one search is in the log's files. At most one is open, and for a
+// moment the older one that its first batch goes on from.
 type walk struct {
 	snapshot func(read func(audit.Snapshot) error) error
 	open     opener
@@ -34,6 +35,9 @@ type walk struct {
 	file     audit.LogReader     // that file while it is open
 	last     int                 // the last file read to its start
 	head     headRecord          // the first record of that one, if any
+	known    *audit.Exclusions   // what the recoveries read so far took out of the log
+	passed   bool                // the page has read, or left out, a part of the log
+	event    audit.Event         // the record decoded last, to use its memory again
 }
 
 // entries lists the files of s newest first, the active one first when it is
@@ -56,7 +60,7 @@ func (w *walk) active(f securitylog.File) bool { return f.Name == filepath.Base(
 // are read.
 func (w *walk) search(ctx context.Context, start *Cursor, query Query, limit int, scan int64) (result Result, err error) {
 	result = Result{Items: []RequestView{}, Searched: []string{}, Missing: []string{}}
-	if err := w.snapshot(func(s audit.Snapshot) error {
+	if err := w.list(func(s audit.Snapshot) error {
 		w.log, w.file = s, s.Active
 		return nil
 	}); err != nil {
@@ -93,6 +97,10 @@ func (w *walk) search(ctx context.Context, start *Cursor, query Query, limit int
 
 // scan reads the files from w.at, the first one from offset.
 func (w *walk) scan(ctx context.Context, offset int64, query Query, limit int, budget int64, result *Result) error {
+	w.known = audit.NewExclusions(w.log.Path)
+	if err := w.newer(ctx, &budget, result); err != nil {
+		return err
+	}
 	for first := w.at; w.at < len(w.files); w.at++ {
 		if w.at > first && ctx.Err() != nil {
 			return ctx.Err()
@@ -109,10 +117,11 @@ func (w *walk) scan(ctx context.Context, offset int64, query Query, limit int, b
 			continue
 		}
 		result.Searched = append(result.Searched, w.files[w.at].Name)
-		end, err := scanLogFile(ctx, w.file, offset, query, limit, &budget, result)
+		end, err := w.scanFile(ctx, offset, query, limit, &budget, result)
 		if err != nil {
 			return err
 		}
+		w.contradicted(result)
 		if end.stopped {
 			return w.stop(end.offset, result)
 		}
@@ -137,13 +146,8 @@ func (w *walk) enter(result *Result) (bool, error) {
 		return false, err
 	}
 	file, err := w.acquire(f, result)
-	if errors.Is(err, securitylog.ErrAway) {
-		result.Unlisted = true
-		result.miss(f.Plain())
-		return false, nil
-	}
-	if errors.Is(err, fs.ErrNotExist) {
-		if f.Path() == w.from {
+	if result.gone(f, err) {
+		if f.Path() == w.from && !errors.Is(err, securitylog.ErrAway) {
 			return false, ErrCursorGone
 		}
 		return false, nil
@@ -205,7 +209,7 @@ func closeOpen(file audit.LogReader) error {
 
 // again reads the log's files of this moment.
 func (w *walk) again(result *Result, read func(audit.Snapshot) error) error {
-	return w.snapshot(func(s audit.Snapshot) (err error) {
+	return w.list(func(s audit.Snapshot) (err error) {
 		if s.Active != nil {
 			defer func() { err = errors.Join(err, s.Active.Close()) }()
 		}
@@ -216,8 +220,8 @@ func (w *walk) again(result *Result, read func(audit.Snapshot) error) error {
 
 // stop sets the cursor to offset in the file at w.at, or, when offset is -1, to
 // the first file from there on that the log still has: the scan has not reached
-// it. That takes one listing at most, however many files have gone. A file read in part is open and gives its identity now, as the active one
-// can be listed before its first record.
+// it. That takes one listing at most, however many files have gone. A file read in
+// part is open and gives its identity now.
 func (w *walk) stop(offset int64, result *Result) error {
 	if offset < 0 {
 		next, err := result.unread(w.files[w.at], func(f securitylog.File) (audit.LogReader, error) { return w.openFile(f, f) })

@@ -39,7 +39,7 @@ func (a *AuditLog) appendEvent(buffer []byte, e Event) []byte {
 		return buffer
 	}
 	slog.Error("audit record replaced", "kind", e.Kind, "request_id", e.RequestID, "reason", "too_large", "bytes", len(buffer)-start)
-	substitute := Event{Schema: e.Schema, ID: e.ID, Time: e.Time, Seq: e.Seq, Kind: "audit.unwritable", RequestID: e.RequestID,
+	substitute := Event{Schema: e.Schema, ID: e.ID, Time: e.Time, Seq: e.Seq, Kind: KindUnwritable, RequestID: e.RequestID,
 		Stage: e.Stage, Decision: e.Decision, Status: e.Status, Reason: "too_large", Target: e.Kind, Bytes: int64(len(buffer) - start)}
 	// Every field of the substitute is bounded.
 	return append(appendRecord(buffer[:start], &substitute), '\n')

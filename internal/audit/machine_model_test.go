@@ -6,6 +6,7 @@ package audit
 
 import (
 	"path/filepath"
+	"slices"
 	"time"
 
 	"pgregory.net/rapid"
@@ -149,7 +150,8 @@ func (u *unit) evictedFor(e *entry) (explained, certain bool) {
 
 // expect works out which admissions a start on the present files must mark as
 // unknown: those without an outcome that are at most outcomeLimit older than the
-// last record of a run that was not stopped cleanly.
+// last record of a run that was not stopped cleanly, and after each file that is
+// missing.
 func (u *unit) expect(t *rapid.T) {
 	u.owed = nil
 	v := u.look(t)
@@ -165,7 +167,7 @@ func (u *unit) expect(t *rapid.T) {
 	}
 	var lines []line
 	for _, name := range files {
-		lines = append(lines, v[name].lines...)
+		lines = append(lines, retained(v, files, name)...)
 	}
 	var last line
 	var newest time.Time // of the last record that shows a gateway at work
@@ -184,6 +186,11 @@ func (u *unit) expect(t *rapid.T) {
 		switch record.Kind {
 		case KindClosed:
 			clear(open)
+		case KindRotated, KindRecovered:
+			// A file that is not at hand can hold an outcome of what came before.
+			if (record.Kind == KindRotated || record.Reason == reasonSync || record.Reason == reasonRotation) && !slices.Contains(files, record.File) {
+				clear(open)
+			}
 		case RequestAdmitted:
 			open[record.RequestID] = record.Time
 			order = append(order, record.RequestID)
@@ -216,4 +223,20 @@ func (u *unit) held(v view) map[string]int {
 		}
 	}
 	return found
+}
+
+// The machine builds its own view of the retained records. Only a recovery
+// in a supplied file can take the failed tail out of that view.
+func retained(v view, files []string, name string) []line {
+	lines := v[name].lines
+	for _, next := range files {
+		for _, r := range v[next].lines {
+			if r.Kind == KindRecovered && r.File == name && (r.Reason == reasonSync || r.Reason == reasonRotation) {
+				for len(lines) > 0 && lines[len(lines)-1].start >= r.Offset {
+					lines = lines[:len(lines)-1]
+				}
+			}
+		}
+	}
+	return lines
 }

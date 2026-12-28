@@ -87,7 +87,7 @@ func TestCursorNamesRemainingFile(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				scan = info.Size()
+				scan = smallReads * info.Size()
 			}
 			w := folderWalk(active, "")
 			result, err := w.search(t.Context(), nil, Query{}, tc.limit, scan)

@@ -255,13 +255,13 @@ func TestStartupRestoresRotationMarker(t *testing.T) {
 	}
 }
 
-// seedEvents writes events as the writer encodes them, without its chain.
+// seedEvents writes unchained fixtures in the legacy format that allowed them.
 func seedEvents(t *testing.T, path string, events ...Event) {
 	t.Helper()
 	var data []byte
 	for _, event := range events {
 		if event.Schema == 0 {
-			event.Schema = EventSchema
+			event.Schema = 8
 		}
 		data = append(appendRecord(data, &event), '\n')
 	}

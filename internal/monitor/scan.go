@@ -1,14 +1,16 @@
-// Security log file scanning: reading records backward from a cursor's place.
+// Security log file scanning: reading the batches of a file backward from a
+// cursor's place. The log's common reader judges each batch, and only the records
+// of one that counts are shown.
 
 package monitor
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
@@ -27,120 +29,133 @@ type scanEnd struct {
 	head    headRecord
 }
 
-// scanLogFile searches one file backwards from end (-1: its logical size).
-func scanLogFile(ctx context.Context, file audit.LogReader, end int64, query Query, limit int, budget *int64, result *Result) (scanned scanEnd, err error) {
-	scanned.offset, scanned.stopped, err = scanLinesBackward(ctx, file, end, 0, budget, func(line []byte, start int64) bool {
-		if start == 0 {
-			scanned.head = decodeHead(line)
-		}
-		if view, ok := securityLogRecord(line, query, result); ok {
-			result.Items = append(result.Items, view)
-			return len(result.Items) >= limit
-		}
-		return false
-	})
-	if err == nil && end == 0 {
-		scanned.head, err = readHead(file) // no line was left to pass
-	}
-	return scanned, err
-}
-
-// scanLinesBackward calls visit for each complete line of a file, newest
-// first, from end (-1: its logical end, audit.End) down to floor, a line
-// start, reading at most *budget bytes in windows of one reused buffer. visit
-// returns true to stop; the line is valid only during visit. stop is where
-// reading can resume: lines before it are unread. When the scan reaches
-// floor, stop is the end it started from. A line still being written at the
-// end of the file is skipped. It returns ctx's error once ctx ends.
-func scanLinesBackward(ctx context.Context, file audit.LogReader, end, floor int64, budget *int64, visit func(line []byte, lineStart int64) bool) (stop int64, stopped bool, err error) {
-	logical, err := file.End()
+// scanFile searches the open file backwards from end (-1: its logical size) until
+// the page holds limit requests or has used up its budget.
+func (w *walk) scanFile(ctx context.Context, end int64, query Query, limit int, budget *int64, result *Result) (scanned scanEnd, err error) {
+	size, err := w.file.End()
 	if err != nil {
-		return 0, false, err
+		return scanned, err
 	}
-	// A cursor offset past the content names no line of this file.
-	if end > logical {
-		return 0, false, ErrCursorGone
+	// A cursor offset past the content names no record of this file.
+	if end > size {
+		return scanned, ErrCursorGone
 	}
 	if end < 0 {
-		end = logical
+		end = size
 	}
-	start := end
-	var buffer []byte
-	for end > floor {
+	result.Gap = result.Gap || w.active(w.files[w.at]) && size < w.log.Synced
+	stopped := func() (scanEnd, error) { return scanEnd{stopped: true, offset: end}, nil }
+	if _, err := w.startup(w.file, w.files[w.at], size, budget); err != nil {
+		return scanned, err
+	}
+	if *budget <= 0 { // too little for the startup sections, or for a batch
+		if !w.skip(result) {
+			return stopped()
+		}
+		return scanned, nil
+	}
+	if end == 0 {
+		scanned.head, err = readHead(w.file) // no record was left to pass
+		return scanned, err
+	}
+	windows, linked := w.windows(size, audit.Link{}, budget), w.at+1 == len(w.files)
+	for span := int64(firstWindow); end > 0; span = min(2*span, securityLogWindow) {
 		if err := ctx.Err(); err != nil {
-			return 0, false, err
+			return scanned, err
 		}
 		if *budget <= 0 {
-			return end, true, nil
+			return stopped()
 		}
-		size := min(end-floor, securityLogWindow, *budget)
-		base := end - size
-		if buffer == nil {
-			buffer = make([]byte, size)
+		window, err := windows.Read(end, span, *budget)
+		if err != nil {
+			return scanned, err
 		}
-		window := buffer[:size]
-		n, err := file.ReadAt(window, base)
-		if err != nil && !errors.Is(err, io.EOF) {
-			return 0, false, err
-		}
-		if n < len(window) {
-			return 0, false, io.ErrUnexpectedEOF
-		}
-		*budget -= size
-		// Start at the first whole line; the part before it is read with
-		// the next window. Records are at most maxRecordBytes, far smaller
-		// than a window, so a window always holds a line break.
-		if base > floor {
-			cut := bytes.IndexByte(window, '\n')
-			if cut < 0 {
-				if size < min(end-floor, securityLogWindow) {
-					return end, true, nil
-				}
-				return 0, false, errors.New("audit line longer than the read window")
+		if window.Short {
+			if !w.skip(result) {
+				return stopped()
 			}
-			window, base = window[cut+1:], base+int64(cut+1)
+			end = window.Next
+			continue
 		}
-		// Keep complete lines only.
-		window = window[:bytes.LastIndexByte(window, '\n')+1]
-		for len(window) > 0 {
-			cut := bytes.LastIndexByte(window[:len(window)-1], '\n')
-			line, lineStart := window[cut+1:len(window)-1], base+int64(cut+1)
-			window = window[:cut+1]
-			if visit(line, lineStart) {
-				return lineStart, true, nil
+		first, batches, next := window.Batches[0], window.Batches, window.Next
+		again := !linked && first.Start == 0 && first.Trailer != nil
+		if again {
+			batches, next = batches[1:], min(end, first.End)
+		}
+		for _, b := range slices.Backward(batches) {
+			if stop, full := w.show(b, end, query, limit, result); full {
+				return scanEnd{stopped: true, offset: stop}, nil
 			}
+			if b.Start == 0 {
+				scanned.head = batchHead(b)
+			}
+			w.passed = true
 		}
-		end = base
+		end = next
+		if !again {
+			continue
+		}
+		// The older file tells what its first batch goes on from: judge it with that.
+		link, err := w.link(first, budget, result)
+		if err != nil && !errors.Is(err, errBudget) {
+			return scanned, err
+		}
+		if *budget <= 0 {
+			if !w.skip(result) {
+				return stopped()
+			}
+			scanned.head = batchHead(first)
+			return scanned, nil
+		}
+		windows, linked = w.windows(size, link, budget), true
 	}
-	return start, false, nil
+	return scanned, nil
 }
 
-// finalKind reports whether line is a request's final record: refused,
-// forwarded, of unknown outcome, or answered by the gateway itself.
-func finalKind(line []byte) bool {
-	for _, kind := range [...]string{audit.RequestForwarded, audit.RequestRejected, audit.RequestUnknown, audit.RequestPreflight} {
-		if bytes.Contains(line, []byte(`"kind":"`+kind+`"`)) {
-			return true
+// show adds the requests of b before end that query matches to r, newest first.
+// full reports that the page holds limit requests then, and stop where the next one
+// goes on.
+func (w *walk) show(b *audit.Batch, end int64, query Query, limit int, r *Result) (stop int64, full bool) {
+	lines := b.Lines
+	if cut := slices.IndexFunc(lines, func(l audit.Line) bool { return l.Start >= end }); cut >= 0 {
+		lines = lines[:cut]
+	}
+	if b.State == audit.BatchIncomplete || b.State == audit.BatchExcluded {
+		return 0, false // the writer never confirmed these records
+	}
+	if !b.State.Trusted() {
+		r.Gap = true
+		r.Unreadable += max(len(lines), 1)
+		return 0, false
+	}
+	r.Gap = r.Gap || b.Broken // the older file ends with an open batch of its run
+	for i := range slices.Backward(lines) {
+		if view, ok := w.request(&lines[i], query, r); ok {
+			r.Items = append(r.Items, view)
+			if len(r.Items) >= limit {
+				return lines[i].Start, true
+			}
 		}
 	}
-	return false
+	return 0, false
 }
 
-// securityLogRecord decodes a request's final record and applies the
-// filters. A request record that cannot be decoded is counted, not hidden.
-func securityLogRecord(line []byte, query Query, result *Result) (RequestView, bool) {
-	if !finalKind(line) {
+// request decodes a request's final record and applies the filters. One that
+// cannot be decoded is counted, not hidden.
+func (w *walk) request(l *audit.Line, query Query, r *Result) (RequestView, bool) {
+	switch l.Kind {
+	case audit.RequestForwarded, audit.RequestRejected, audit.RequestUnknown, audit.RequestPreflight:
+	default:
 		return RequestView{}, false
 	}
-	if query.ref != "" && !bytes.Contains(line, []byte(query.ref)) {
+	if query.ref != "" && l.RequestID != query.ref {
 		return RequestView{}, false
 	}
-	record, ok := decodeRecord(line)
-	if !ok {
-		result.Unreadable++
+	if !decodeRecord(l.Text, &w.event) {
+		r.Unreadable++
 		return RequestView{}, false
 	}
-	view := View(record)
+	view := View(w.event)
 	return view, query.matches(view)
 }
 

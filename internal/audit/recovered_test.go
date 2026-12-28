@@ -40,12 +40,20 @@ func TestTransitionsIgnoreVoidedRecords(t *testing.T) {
 	t.Parallel()
 	const kind = "policy.applied"
 	now := time.Now().UTC()
-	first := Event{Schema: EventSchema, ID: "e-1", Kind: kind, Transition: "synced", Time: now}
-	second := Event{Schema: EventSchema, ID: "e-2", Kind: kind, Transition: "voided", Time: now}
+	first := Event{Schema: 8, ID: "e-1", Kind: kind, Transition: "synced", Time: now}
+	second := Event{Schema: 8, ID: "e-2", Kind: kind, Transition: "voided", Time: now}
 	end := int64(len(appendRecord(nil, &first))) + 1
 	for name, void := range map[string]func(file string) Event{
-		"torn":     func(file string) Event { return tornRecord(file, end) },
-		"replaced": func(file string) Event { return replacedRecord(reasonSync, file, end) },
+		"torn": func(file string) Event {
+			e := tornRecord(file, end)
+			e.Time = now
+			return e
+		},
+		"replaced": func(file string) Event {
+			e := replacedRecord(reasonSync, file, end)
+			e.Time = now
+			return e
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

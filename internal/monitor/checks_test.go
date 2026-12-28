@@ -149,7 +149,8 @@ func TestViewCarriesChecksAndPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, ok := decodeRecord(line)
+	var decoded audit.Event
+	ok := decodeRecord(line, &decoded)
 	if !ok || decoded.Stages[audit.StageJWT] != audit.StageReject {
 		t.Fatalf("decodeRecord: ok %t stages %v", ok, decoded.Stages)
 	}

@@ -56,12 +56,12 @@ func (u *unit) listing(t *rapid.T, v view) {
 		return
 	}
 	for _, problem := range report.Problems {
-		if !slices.ContainsFunc(unsigned, func(run string) bool { return strings.Contains(problem, "run "+run) }) {
+		if !slices.ContainsFunc(unsigned, func(want string) bool { return strings.Contains(problem, want) }) {
 			u.fail(t, v, "%s: the verification reports %s", u.name, problem)
 		}
 	}
 	if len(report.Problems) != len(unsigned) {
-		u.fail(t, v, "%s: the verification reports %v, want one problem for each of the runs %v", u.name, report.Problems, unsigned)
+		u.fail(t, v, "%s: the verification reports %v, want one problem for each gap in %v", u.name, report.Problems, unsigned)
 	}
 }
 
@@ -108,31 +108,47 @@ func signatures(v view, files []string) (unsigned []string, evicted map[string]b
 	evicted = map[string]bool{}
 	var run string
 	var open, chained []string
+	var recoveries, unsignedRanges []string
+	absent := map[string]bool{}
 	signed := true
 	for _, name := range files {
 		if len(v[name].data) == 0 {
 			continue
 		}
 		if first := v[name].broken; len(first) > 0 && first[0] == 0 {
-			unsigned = append(unsigned, "unknown") // a crash left a part of a run's first record
+			unsigned = append(unsigned, "run unknown has no verifiable checkpoint") // a crash left a part of a run's first record
 		}
 		break
 	}
 	for _, name := range files {
-		for _, record := range v[name].lines {
+		for _, record := range retained(v, files, name) {
 			if boot(record) != run {
 				if !signed {
-					unsigned = append(unsigned, run)
+					unsignedRanges = []string{"run " + run + " has no verifiable checkpoint"}
 				}
+				unsigned = append(unsigned, unsignedRanges...)
+				recoveries, unsignedRanges = nil, nil
 				run, open, chained, signed = boot(record), nil, nil, false
 			}
 			switch record.Kind {
+			case KindRecovered:
+				if record.File == "" || record.Reason != reasonSync && record.Reason != reasonRotation {
+					continue
+				}
+				if !slices.Contains(files, record.File) {
+					absent[record.File] = true
+				} else if int64(len(v[record.File].data)) > record.Offset {
+					recoveries = append(recoveries, "no verified checkpoint covers the recovery of "+record.File)
+				}
 			case KindEvicted:
 				open = append(open, record.File)
 			case KindChain:
+				unsignedRanges = append(unsignedRanges, recoveries...)
+				recoveries = nil
 				chained, open = append(chained, open...), nil
 			case KindCheckpoint:
 				signed = true
+				unsignedRanges = nil
 				for _, covered := range chained {
 					evicted[covered] = true
 				}
@@ -140,9 +156,15 @@ func signatures(v view, files []string) (unsigned []string, evicted map[string]b
 		}
 	}
 	if !signed {
-		unsigned = append(unsigned, run)
+		unsignedRanges = []string{"run " + run + " has no verifiable checkpoint"}
 	}
-	return unsigned, evicted
+	for name := range absent {
+		// The files at hand can be a part of a log: a file from before them is not missed.
+		if first := files[0]; !evicted[name] && strings.HasPrefix(first, strings.SplitAfter(name, "-")[0]) && name > first {
+			unsigned = append(unsigned, name+": offset ")
+		}
+	}
+	return append(unsigned, unsignedRanges...), evicted
 }
 
 // settled checks, after a pass of the archiver, the bounds and what the log

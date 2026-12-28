@@ -2,4 +2,4 @@
 /internal/adminui/dist/
 
 # Failures that a local run of the random tests records.
-testdata/rapid/
+**/testdata/rapid/

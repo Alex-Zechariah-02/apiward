@@ -12,32 +12,37 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/storetest"
 )
 
-func TestRestartReusesSettlementIntents(t *testing.T) {
-	e := newEnv(t)
-	cfg := e.controllerConfig()
-	ctx := t.Context()
-	now := time.Now()
-	deadline := now.Add(-time.Minute)
-	base := storetest.Protected()
-	storetest.Seed(t, e.database, base, storetest.Options{Provisional: &base, Deadline: deadline})
-	db, err := store.OpenStore(t.Context(), e.database)
-	if err != nil {
-		t.Fatal(err)
-	}
+// expired stores override 1 of base policy 1, which ended at end.
+func expired(t *testing.T, db *store.DB, end time.Time) {
+	t.Helper()
 	creation := store.TransitionRecord{ID: "override-creation", Kind: store.KindCreate, Actor: "admin", Target: "read-b", Digest: "create"}
 	override, err := operationContainment("read-b", 60).check()
 	if err != nil {
 		t.Fatal(err)
 	}
 	override.ID, override.Base = 1, 1
-	override.CreatedAt, override.ExpiresAt = deadline.Add(-time.Minute), deadline
+	override.CreatedAt, override.ExpiresAt = end.Add(-time.Minute), end
 	override.Actor = creation.Actor
-	if err := db.CommitOverride(ctx, creation, override, override.CreatedAt); err != nil {
+	if err := db.CommitOverride(t.Context(), creation, override, override.CreatedAt); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.MarkAudited(ctx, creation.ID, now); err != nil {
+	if err := db.MarkAudited(t.Context(), creation.ID, time.Now()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestRestartReusesSettlementIntents(t *testing.T) {
+	e := newEnv(t)
+	cfg := e.controllerConfig()
+	ctx := t.Context()
+	deadline := time.Now().Add(-time.Minute)
+	base := storetest.Protected()
+	storetest.Seed(t, e.database, base, storetest.Options{Provisional: &base, Deadline: deadline})
+	db, err := store.OpenStore(t.Context(), e.database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired(t, db, deadline)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}

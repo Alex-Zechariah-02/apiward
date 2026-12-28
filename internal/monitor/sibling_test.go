@@ -54,7 +54,7 @@ func TestCursorProvesItsFile(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				scan = int64(1+tc.read) * info.Size()
+				scan = int64(1+tc.read) * smallReads * info.Size()
 			}
 			first, err := folderWalk(active, archive).search(t.Context(), nil, Query{}, tc.limit, scan)
 			if err != nil || first.Next == nil {

@@ -1,175 +1,179 @@
-// Startup scans the audit history backwards to match admissions with later outcomes.
-
+// What a start learns from the retained log: the admissions without an outcome
+// near the end of a run that did not stop cleanly. Damage or a missing file can
+// hide an outcome, so no admission before one counts.
 package audit
 
 import (
-	"bufio"
-	"bytes"
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"log/slog"
+	"maps"
+	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
+// recordTail is what the batches read so far say about the last run.
 type recordTail struct {
-	records    []scanned
-	last       time.Time
-	kind       string
+	open       map[string]admission // without an outcome, by request ID
+	admitted   int
+	last       time.Time // of the last event that shows the gateway at work
+	kind       string    // of the last event
 	unreadable int
 }
 
-// unfinished reads the first end bytes of active, the file at path, then files,
-// those of the archive folder own included, from the newest. It stops at the
-// outcome window or the last clean stop, whichever comes first. The window ends
-// at the last record that a start writes only once it owes no outcome.
-func unfinished(active io.ReaderAt, path string, end int64, window time.Duration, own *securitylog.Archive, files ...securitylog.File) (pending []scanned, unreadable int, closed bool, err error) {
-	open := &Opener{own: own}
-	defer func() { err = errors.Join(err, open.Close()) }()
-	var newest, cutoff time.Time
-	seen, found := map[string]bool{}, false
-	for i := len(files); i >= 0; i-- {
-		name := path
-		var tail recordTail
-		var err error
-		if i < len(files) {
-			name = files[i].Path()
-			tail, err = scanTail(open, files[i], cutoff)
-		} else {
-			tail, err = scanPlain(active, end, cutoff)
-		}
-		if err != nil {
-			return nil, 0, false, fmt.Errorf("reading audit history %s: %w", name, err)
-		}
-		if tail.kind == "" {
-			unreadable += tail.unreadable
-			continue
-		}
-		if tail.kind == KindClosed && !found {
-			return nil, unreadable + tail.unreadable, true, nil
-		}
-		if tail.kind == KindClosed || !tail.last.IsZero() && tail.last.Before(cutoff) {
-			break
-		}
-		found = true
-		if newest.IsZero() && !tail.last.IsZero() {
-			newest = tail.last
-			cutoff = newest.Add(-window)
-		}
+type admission struct {
+	place int
+	at    time.Time
+	text  []byte
+}
 
-		unreadable += tail.unreadable
-		for _, record := range slices.Backward(tail.records) {
-			// An outcome that a start wrote counts whenever that start was.
-			late := record.Kind != RequestUnknown && (record.Time.Before(cutoff) || record.Time.After(newest))
-			if late || seen[record.RequestID] {
+// unfinished reads the first end bytes of active, the file at path, and those of
+// files, oldest first and those of the archive folder own included, that reach
+// back to the outcome window. That window ends at the last event that shows the
+// gateway at work.
+func unfinished(active io.ReaderAt, path string, end int64, window time.Duration, own *securitylog.Archive, files ...securitylog.File) (pending []scanned, unreadable int, closed bool, err error) {
+	if closed, err := closedTail(active, end); closed || err != nil {
+		return nil, 0, closed, err
+	}
+	h := newHistory(&Opener{own: own}, path)
+	defer func() { err = errors.Join(err, h.files.Close()) }()
+	for _, f := range files {
+		h.add(source{file: f}, true)
+	}
+	h.add(source{file: securitylog.File{Dir: filepath.Dir(path), Name: filepath.Base(path)}, active: active, end: end}, true)
+	// No event at work is older than the first record of the newest file that has one.
+	var oldest time.Time
+	inside := func(at time.Time) bool { return at.IsZero() || !at.Before(oldest) }
+	start, err := h.heads(context.Background(), len(h.list), func(s *source) bool {
+		if oldest.IsZero() && s.served && !s.head.Time.IsZero() {
+			oldest = s.head.Time.Add(-window)
+		}
+		return inside(s.head.Time)
+	})
+	if err != nil {
+		return nil, 0, false, err
+	}
+	var tail recordTail
+	noted := map[Conflict]bool{}
+	// A conflict in a file before end hides what is in that file and before it. One
+	// in no file of the list hides everything.
+	conflicts := func(end int) {
+		for _, c := range h.known.Conflicts() {
+			at := max(h.place(c.doubt), h.place(c.holder))
+			if !noted[c] && at < end && (at >= 0 || end == len(h.list)) {
+				noted[c] = true
+				tail.gap(c.File, c.Offset, 1)
+			}
+		}
+	}
+	err = h.scan(context.Background(), start, len(h.list), func(s *source, b *Batch) {
+		if b.Start == 0 {
+			conflicts(h.place(s.file.Plain()))
+		}
+		if b.Start == 0 && inside(s.head.Time) && h.missing(s.previous()) {
+			tail.gap(s.previous(), 0, 1)
+		}
+		if b.authoritative() {
+			for i := range b.Lines {
+				if l := &b.Lines[i]; l.replaces() && inside(l.Time) && h.missing(l.Control.File) {
+					tail.gap(l.Control.File, 0, 1)
+				}
+			}
+		}
+		tail.accept(b)
+	})
+	if err != nil {
+		return nil, 0, false, err
+	}
+	conflicts(len(h.list))
+	pending = tail.pending(window)
+	return pending, tail.unreadable, tail.kind == KindClosed || tail.kind == "" && tail.unreadable == 0, nil
+}
+
+// closedTail reports whether the last whole batch of the first end bytes of file
+// ends with audit.closed. It reads two records' length, so a clean stop skips
+// decoding the file, and a break of the run counts when it is that near. A batch
+// that goes on from an older file is not judged here.
+func closedTail(file io.ReaderAt, end int64) (bool, error) {
+	known := NewExclusions("")
+	win, err := NewBatchWindows(file, "", end, Link{}, known).Read(end, 2*MaxRecordBytes, 2*MaxRecordBytes)
+	if err != nil {
+		return false, err
+	}
+	var tail recordTail
+	run, linked := "", true // of the last batch that counts, and whether what was read of it hangs together
+	for _, b := range win.Batches {
+		tail.accept(b)
+		if b.authoritative() {
+			run, linked = b.Run, b.Anchor == AnchorChain && (linked || b.Run != run)
+		}
+	}
+	return tail.kind == KindClosed && linked && len(known.Conflicts()) == 0, nil
+}
+
+// gap notes count records of the file name, from offset on, that can hold any
+// outcome still missing.
+func (tail *recordTail) gap(name string, offset int64, count int) {
+	if tail.unreadable == 0 {
+		slog.Warn("incomplete audit history", "file", name, "offset", offset, "unreadable", count)
+	}
+	tail.open, tail.kind = nil, ""
+	tail.unreadable += count
+}
+
+func (tail *recordTail) accept(b *Batch) {
+	if b.State == BatchIncomplete || b.State == BatchExcluded {
+		return
+	}
+	if !b.authoritative() {
+		tail.gap(b.File, b.Start, b.physical())
+		return
+	}
+	for i := range b.Lines {
+		l := &b.Lines[i]
+		tail.kind = l.Kind
+		if !owingKind(l.Kind) {
+			tail.last = l.Time
+		}
+		switch l.Kind {
+		case KindClosed:
+			if i == len(b.Lines)-1 {
+				tail.open, tail.unreadable = nil, 0
+			}
+		case RequestAdmitted:
+			if l.RequestID == "" {
 				continue
 			}
-			seen[record.RequestID] = true
-			if record.Kind == RequestAdmitted {
-				pending = append(pending, record)
+			if tail.open == nil {
+				tail.open = map[string]admission{}
 			}
-		}
-		if len(tail.records) > 0 && tail.records[0].Kind == KindClosed {
-			break
-		}
-	}
-	slices.Reverse(pending)
-	return pending, unreadable, !found, nil
-}
-
-// scanTail scans the rotated file f, which open opens.
-func scanTail(open *Opener, f securitylog.File, cutoff time.Time) (tail recordTail, err error) {
-	file, _, err := open.regular(f)
-	if err != nil {
-		return tail, err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	if f.Packed {
-		damage, err := unpack(file, func(input io.Reader) error {
-			var scanErr error
-			tail, scanErr = scanRecords(input, cutoff)
-			return scanErr
-		})
-		return tail, errors.Join(damage, err)
-	}
-	end, err := End(file)
-	if err != nil {
-		return tail, err
-	}
-	if end > largestFile {
-		return tail, fmt.Errorf("audit history exceeds %d bytes", largestFile)
-	}
-	return scanPlain(file, end, cutoff)
-}
-
-// scanPlain scans the first end bytes of file. Without a cutoff it reads only
-// the tail of a file that ends with a clean stop.
-func scanPlain(file io.ReaderAt, end int64, cutoff time.Time) (tail recordTail, err error) {
-	if cutoff.IsZero() {
-		closed, err := closedTail(file, end)
-		if err != nil {
-			return tail, err
-		}
-		if closed && end > 0 {
-			return recordTail{kind: KindClosed}, nil
-		}
-	}
-	return scanRecords(io.NewSectionReader(file, 0, end), cutoff)
-}
-
-func scanRecords(input io.Reader, cutoff time.Time) (recordTail, error) {
-	var tail recordTail
-	reader := bufio.NewReaderSize(input, MaxRecordBytes)
-	overflow := false
-	for {
-		line, err := reader.ReadSlice('\n')
-		switch {
-		case errors.Is(err, io.EOF):
-			return tail, nil
-		case errors.Is(err, bufio.ErrBufferFull):
-			overflow = true
-		case err == nil:
-			var record scanned
-			if overflow || json.Unmarshal(bytes.TrimSpace(line), &record) != nil || record.Kind == "" || record.Time.IsZero() {
-				tail.unreadable++
-			} else {
-				tail.add(record, cutoff)
-			}
-			overflow = false
-		default:
-			return recordTail{}, err
+			tail.open[l.RequestID] = admission{tail.admitted, l.Time, slices.Clone(l.Text)}
+			tail.admitted++
+		case RequestForwarded, RequestRejected, RequestUnknown:
+			delete(tail.open, l.RequestID)
 		}
 	}
 }
 
-// early reports a kind that a start can write while it still owes outcomes, so
-// its time does not show that the gateway served requests again.
-func early(kind string) bool {
-	switch kind {
-	case RequestUnknown, KindRecovered, KindRotated, KindCheckpoint, KindChain, KindEvicted, KindLoss:
-		return true
-	}
-	return false
-}
-
-func (tail *recordTail) add(record scanned, cutoff time.Time) {
-	if !early(record.Kind) {
-		tail.last = record.Time
-	}
-	if record.Kind != KindChain {
-		tail.kind = record.Kind
-	}
-	switch record.Kind {
-	case KindClosed:
-		clear(tail.records)
-		tail.records = append(tail.records[:0], record)
-		tail.unreadable = 0
-	case RequestAdmitted, RequestForwarded, RequestRejected, RequestUnknown:
-		if record.RequestID != "" && (record.Kind == RequestUnknown || !record.Time.Before(cutoff)) {
-			tail.records = append(tail.records, record)
+// pending decodes the admissions of the last window without an outcome.
+func (tail *recordTail) pending(window time.Duration) (found []scanned) {
+	cutoff := tail.last.Add(-window)
+	for _, a := range slices.SortedFunc(maps.Values(tail.open), func(a, b admission) int { return cmp.Compare(a.place, b.place) }) {
+		if a.at.Before(cutoff) || a.at.After(tail.last) {
+			continue
 		}
+		var record scanned
+		if json.Unmarshal(a.text, &record) != nil {
+			tail.unreadable++
+			continue
+		}
+		found = append(found, record)
 	}
+	return found
 }

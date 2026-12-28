@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
@@ -22,7 +23,13 @@ import (
 // requestView returns the one request view endpoint answers for ref.
 func requestView(e *gatewaytest.Env, s gatewaytest.AdminSession, endpoint, ref string) map[string]any {
 	e.T.Helper()
-	code, body, _ := e.As(s, http.MethodGet, endpoint+"?ref="+ref, "")
+	var code int
+	var body string
+	// A view shows a record once its sync has ended.
+	gatewaytest.WaitFor(e.T, time.Now().Add(10*time.Second), ref+" in "+endpoint, func() bool {
+		code, body, _ = e.As(s, http.MethodGet, endpoint+"?ref="+ref, "")
+		return strings.Contains(body, `"request_id":"`+ref)
+	})
 	var page struct {
 		Items []map[string]any `json:"items"`
 	}

@@ -127,6 +127,9 @@ func (a *AuditLog) start(s Settings, owner *securitylog.Owner) {
 		a.owner = owner
 		a.path = owner.Path()
 	}
+	if err == nil {
+		err = a.refuseNewer(s.Archive)
+	}
 	var incomplete int64
 	if err == nil {
 		incomplete, err = a.open()

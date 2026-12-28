@@ -1,29 +1,23 @@
-// Verifying the chain: the files read in order, each batch's bytes hashed
-// onto the head of its run, every audit.chain record compared and every
-// audit.checkpoint signature checked with the gateway's public keys. A run
-// starts at each start of the gateway (its boot ID); records written after
-// a run's last chain record (an unclean stop) are reported as unchained, not
-// as tampered. Compressed files are read through gzip and their content
-// checked against the SHA-256 in their header; a file named by the next
-// file's audit.rotated record that was neither given nor evicted (an
+// Verifying the chain: the batches of the files in order, as the common reader
+// judges them, and every audit.checkpoint signature with the gateway's public
+// keys. The first break of a run is a problem, and what follows from it is none.
+// Incomplete batches (an unclean stop) are reported as unchained, and those that
+// a recovery took out of the log as excluded, not as tampered. A compressed
+// file's content is checked against the SHA-256 in its header. A file named by
+// the next file's audit.rotated record that was neither given nor evicted (an
 // audit.evicted record names it) is reported missing.
 
 package audit
 
 import (
-	"bufio"
-	"bytes"
+	"cmp"
+	"context"
 	"crypto"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
 
-	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -36,192 +30,200 @@ type ChainReport struct {
 	Anchored    []string `json:"anchored_files"`
 	Problems    []string `json:"problems"`
 	Missing     []string `json:"missing_files"`
+	Excluded    int      `json:"excluded_records"`
 }
 
 // Valid reports whether nothing was found altered or missing.
 func (r ChainReport) Valid() bool { return len(r.Problems) == 0 && len(r.Missing) == 0 }
 
-type chainLine struct {
-	ID        string `json:"event_id"`
-	Kind      string `json:"kind"`
-	Digest    string `json:"sha256"`
-	Target    string `json:"target"`
-	Signature string `json:"signature"`
-	File      string `json:"file"`
-}
-
-// verifier is the state carried from line to line, across files.
+// verifier is the state carried from batch to batch, across files.
 type verifier struct {
-	keys       map[string]crypto.PublicKey
-	report     ChainReport
-	file       string
-	origin     string // the file where the current run starts
-	boot       string
-	head       [sha256.Size]byte
-	pending    []byte
-	lines      int
-	phase      runPhase
-	runEvicted []string // audit.evicted files no chain record covers yet
-	runChained []string // audit.evicted files chained but not yet signed
+	keys   map[string]crypto.PublicKey
+	report ChainReport
+	file   string
+	origin string // the file where the current run, or the given part of it, starts
+	boot   string
+	failed bool   // the run is broken, and its problem reported
+	open   string // where the last incomplete batch starts
+	phase  runPhase
+	// chained names the files of the run's audit.evicted records, and claims
+	// holds a problem for each of its recoveries, that no checkpoint signs yet.
+	chained, claims []string
 	// evicted names the files audit.evicted records name (with keys given,
 	// only once a verified checkpoint signs a chain head covering them);
-	// before names each file's predecessor from its first audit.rotated
-	// record.
-	evicted map[string]bool
-	before  []string
+	// excluded names those that a recovery took records from.
+	evicted, excluded map[string]bool
 }
 
 // VerifyChain checks the files, oldest first, with the checkpoint keys by
 // key ID (Ed25519 or ECDSA P-256 public keys).
 func VerifyChain(paths []string, keys map[string]crypto.PublicKey) (ChainReport, error) {
-	v := &verifier{
-		keys:    keys,
-		report:  ChainReport{Anchored: []string{}, Problems: []string{}, Missing: []string{}},
-		evicted: map[string]bool{},
-	}
-	given := map[string]bool{}
+	v := &verifier{keys: keys, report: ChainReport{Anchored: []string{}, Problems: []string{}, Missing: []string{}}, evicted: map[string]bool{}, excluded: map[string]bool{}}
+	h := newHistory(&Opener{}, activeOf(paths))
 	for _, path := range paths {
-		given[strings.TrimSuffix(filepath.Base(path), securitylog.PackedSuffix)] = true
-		v.file = path
-		v.before = append(v.before, "")
-		data, err := v.content(path)
-		if err != nil {
-			return v.report, err
-		}
-		reader := bufio.NewReaderSize(bytes.NewReader(data), MaxRecordBytes)
-		for n := 1; ; n++ {
-			line, err := reader.ReadBytes('\n')
-			if len(line) > 0 {
-				v.line(line, fmt.Sprintf("%s:%d", path, n), n == 1)
-			}
-			if err == io.EOF {
-				break
-			}
+		s := source{path: path, file: securitylog.File{Dir: filepath.Dir(path), Name: filepath.Base(path), Packed: strings.HasSuffix(path, securitylog.PackedSuffix)}}
+		var damage error
+		if s.file.Packed {
+			var err error
+			damage, err = readPacked(path, func(input io.Reader) error {
+				_, err := io.Copy(io.Discard, input)
+				return err
+			})
 			if err != nil {
 				return v.report, err
 			}
 		}
+		if damage != nil {
+			v.problem(path, damage.Error())
+		}
+		h.add(s, damage == nil)
+	}
+	if _, err := h.heads(context.Background(), len(h.list), func(*source) bool { return true }); err != nil {
+		return v.report, err
+	}
+	err := h.scan(context.Background(), 0, len(h.list), func(s *source, b *Batch) {
+		v.file = s.path
+		v.batch(b)
+	})
+	if err != nil {
+		return v.report, err
 	}
 	v.finishRun()
-	v.report.Unchained += v.lines
 	// The first file's predecessor is not checked: a subset may be given.
-	for i, name := range v.before {
-		if i > 0 && name != "" && !given[name] && !v.evicted[name] {
+	for i := 1; i < len(h.list); i++ {
+		if name := h.list[i].previous(); h.missing(name) && !v.evicted[name] {
 			v.report.Missing = append(v.report.Missing, name)
 		}
+	}
+	h.known.Absent(func(name string) bool { return !h.missing(name) || v.evicted[name] || h.precedes(name) })
+	for _, c := range h.known.Conflicts() {
+		v.problem(position(c.File, c.Offset), c.Reason)
 	}
 	return v.report, nil
 }
 
-// content reads a file's records: a plain one of at most largestFile, a
-// compressed one whole through gzip, with a changed or damaged one reported
-// and read as empty. Anything but a regular file is refused unopened.
-func (v *verifier) content(path string) ([]byte, error) {
-	if !strings.HasSuffix(path, securitylog.PackedSuffix) {
-		return plainContent(path)
+// precedes reports whether name is a file of the log from before the first one of
+// the list, which can be a part of the log.
+func (h *history) precedes(name string) bool {
+	active := activeOf([]string{name})
+	if active == "" || len(h.list) == 0 {
+		return false
 	}
-	var content []byte
-	damage, err := readPacked(path, func(input io.Reader) error {
-		data, err := io.ReadAll(input)
-		if err != nil {
-			return err
+	file, _ := securitylog.Parse(name, active)
+	first := h.list[0].file.Plain()
+	oldest, rotated := securitylog.Parse(first, active)
+	return first == active || rotated && securitylog.LowFirst.Compare(file, oldest) < 0
+}
+
+// activeOf is the name of the log's active file as a rotated one of paths tells it.
+// Without one it is "": a file can be a copy with a name of its own.
+func activeOf(paths []string) string {
+	const stamp = len("-2006-01-02T15-04-05.000")
+	for _, path := range paths {
+		name := strings.TrimSuffix(filepath.Base(path), securitylog.PackedSuffix)
+		if active := strings.TrimSuffix(name, filepath.Ext(name)); rotationOf(name, active) {
+			return active
 		}
-		content = data
-		return nil
-	})
-	if damage != nil {
-		v.report.Problems = append(v.report.Problems, path+": "+damage.Error())
-	}
-	return content, err
-}
-
-// plainContent is ReadContent for a regular uncompressed file of at most
-// largestFile.
-func plainContent(path string) (data []byte, err error) {
-	file, info, err := filecheck.OpenRegular(path)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	if info.Size() > largestFile {
-		return nil, fmt.Errorf("%w than %d bytes", filecheck.ErrTooLarge, largestFile)
-	}
-	return contentOf(file, info.Size())
-}
-
-// line takes one record with its newline; where names it in problems, and
-// head marks a file's first record.
-func (v *verifier) line(line []byte, where string, head bool) {
-	v.report.Records++
-	var r chainLine
-	parsed := json.Unmarshal(bytes.TrimSpace(line), &r) == nil
-	if head && parsed && r.Kind == KindRotated {
-		v.before[len(v.before)-1] = r.File
-	}
-	if parsed {
-		if boot, _, found := strings.Cut(r.ID, "-"); found && boot != v.boot {
-			v.finishRun()
-			// A new run: what the last one left unchained is not its.
-			v.report.Unchained += v.lines
-			v.boot, v.head, v.pending, v.lines = boot, [sha256.Size]byte{}, nil, 0
-			v.origin = v.file
-			if head && r.Kind == KindRotated {
-				v.phase = runAnchoring
+		for i := range max(len(name)-stamp+1, 0) {
+			if active := name[:i] + name[i+stamp:]; name[i] == '-' && rotationOf(name, active) {
+				return active
 			}
 		}
 	}
-	if v.phase == runEmpty {
-		v.phase = runUnsigned
-		if v.origin == "" {
-			v.origin = v.file
-		}
-	}
-	if parsed && r.Kind == KindEvicted {
-		if len(v.keys) == 0 {
-			v.evicted[r.File] = true
-		} else {
-			v.runEvicted = append(v.runEvicted, r.File)
-		}
-	}
-	if parsed && r.Kind == KindChain {
-		head := link(v.head, v.pending)
-		matches := hex.EncodeToString(head[:]) == r.Digest
-		// A restart can mark a predecessor while starting its own chain at zero.
-		if v.phase == runAnchoring && matches {
-			v.phase = runUnsigned
-		}
-		if v.phase.anchoring() {
-			v.reportUnanchored()
-			head, ok := parseDigest(r.Digest)
-			if !ok {
-				v.report.Problems = append(v.report.Problems, where+": the chain record has an invalid SHA-256 digest")
-			}
-			v.head = head
-			v.pending, v.lines = v.pending[:0], 0
-			v.runEvicted = nil
-			v.report.Chains++
-			return
-		}
-		if matches {
-			v.runChained = append(v.runChained, v.runEvicted...)
-		} else {
-			v.report.Problems = append(v.report.Problems, where+": the records before this chain record were altered, added or removed")
-		}
-		v.runEvicted = nil
-		v.head, v.pending, v.lines = head, v.pending[:0], 0
+	return ""
+}
+
+func rotationOf(name, active string) bool {
+	_, rotated := securitylog.Parse(name, active)
+	return rotated
+}
+
+func position(file string, offset int64) string { return fmt.Sprintf("%s: offset %d", file, offset) }
+
+func (v *verifier) problem(where, reason string) {
+	v.report.Problems = append(v.report.Problems, where+": "+reason)
+}
+
+func (v *verifier) batch(b *Batch) {
+	n := b.physical()
+	v.report.Records += n
+	if b.Trailer != nil {
 		v.report.Chains++
+	}
+	switch b.State {
+	case BatchExcluded:
+		v.excluded[b.File] = true
+		v.report.Excluded += n
+		return
+	case BatchIncomplete, BatchLegacy:
+		v.report.Unchained += n
+	case BatchWhole, BatchCorrupt, BatchUnsupported:
+	}
+	v.enter(b)
+	switch {
+	case b.State == BatchIncomplete:
+		v.open = position(v.file, b.Start)
+		return
+	case b.State == BatchCorrupt || b.State == BatchUnsupported || b.Broken && !v.failed:
+		v.failure(b)
+	}
+	for i := range b.Lines {
+		if b.Lines[i].Kind == KindCheckpoint {
+			v.checkpoint(b, &b.Lines[i])
+		}
+	}
+	if v.phase.anchoring() {
+		v.reportUnanchored()
+	}
+	if !b.authoritative() {
 		return
 	}
-	if parsed && r.Kind == KindCheckpoint {
-		if v.phase == runAnchoring && r.Digest == hex.EncodeToString(v.head[:]) {
-			v.phase = runUnsigned
-		}
-		if v.phase.anchoring() {
-			v.anchor(r)
-		} else {
-			v.checkpoint(r, where)
+	// A checkpoint in this batch covers only what is before it.
+	for i := range b.Lines {
+		l := &b.Lines[i]
+		switch {
+		case l.Kind == KindEvicted && len(v.keys) == 0:
+			v.evicted[l.Control.File] = true
+		case l.Kind == KindEvicted:
+			v.chained = append(v.chained, l.Control.File)
+		case len(v.keys) > 0 && l.replaces() && v.excluded[l.Control.File]:
+			v.claims = append(v.claims, position(v.file, l.Start)+": no verified checkpoint covers the recovery of "+l.Control.File)
 		}
 	}
-	v.pending = append(v.pending, line...)
-	v.lines++
+}
+
+// enter makes the run of b the current one, or notes that it goes on after a
+// file that was not read. A line without a run belongs to the run around it.
+func (v *verifier) enter(b *Batch) {
+	apart := b.Anchor != AnchorChain && !b.Broken
+	switch {
+	case v.phase == runEmpty || b.Run != "" && b.Run != v.boot:
+		v.finishRun()
+		v.origin, v.boot, v.phase, v.failed = v.file, b.Run, runUnsigned, false
+		apart = apart || (b.State == BatchCorrupt || b.State == BatchLegacy) && b.inside()
+	case !apart || b.Anchor == AnchorNone && v.phase == runUnanchored:
+		return
+	default:
+		// No later checkpoint of the run covers what is before that file.
+		v.report.Problems = append(v.report.Problems, v.claims...)
+		v.origin, v.claims, v.chained = v.file, nil, nil
+	}
+	if apart {
+		v.phase = runAnchoring
+	}
+}
+
+// failure reports the first break of a run, and later ones that do not follow from it.
+func (v *verifier) failure(b *Batch) {
+	where, reason := position(v.file, b.Start), b.Reason
+	switch {
+	case v.failed && reason == reasonDigest:
+		return
+	case b.State == BatchUnsupported:
+		reason = fmt.Sprintf("unsupported schema %d", b.Schema)
+	case reason == "":
+		where, reason = cmp.Or(v.open, where), reasonOpen
+	}
+	v.failed = true
+	v.problem(where, reason)
 }

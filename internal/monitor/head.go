@@ -54,6 +54,17 @@ func rotatedHead(file io.ReaderAt) (headRecord, error) {
 	return decodeHead(line), nil
 }
 
+// batchHead is the head of the file that starts with b.
+func batchHead(b *audit.Batch) headRecord {
+	if len(b.Lines) > 0 {
+		return decodeHead(b.Lines[0].Text)
+	}
+	if b.Trailer != nil {
+		return decodeHead(b.Trailer.Text)
+	}
+	return headRecord{}
+}
+
 // firstLine is the first line of file, without the zero bytes that can follow the
 // content of a plain file, and whether no later write changes it.
 func firstLine(file io.ReaderAt) (line []byte, whole bool, err error) {

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/audittest"
 )
 
 func TestRecoveryPersistsOutcomesBeyondQueueAllowance(t *testing.T) {
@@ -26,7 +28,7 @@ func TestRecoveryPersistsOutcomesBeyondQueueAllowance(t *testing.T) {
 	for range count {
 		id := NewRequestID()
 		want[id] = true
-		if err := encoder.Encode(Event{Schema: EventSchema, Time: now, Kind: "request.admitted", RequestID: id}); err != nil {
+		if err := encoder.Encode(Event{Schema: 8, Time: now, Kind: "request.admitted", RequestID: id}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -61,7 +63,7 @@ func TestDisabledOutcomeWindowDoesNotReconcile(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "audit.log")
 	admitted := NewRequestID()
-	seed, err := json.Marshal(Event{Schema: EventSchema, Time: time.Now().UTC(), Kind: "request.admitted", RequestID: admitted})
+	seed, err := json.Marshal(Event{Schema: 8, Time: time.Now().UTC(), Kind: "request.admitted", RequestID: admitted})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +90,7 @@ func TestStartupRecoveryResumesWhenFolderHasRoom(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
-	seed, err := json.Marshal(Event{Schema: EventSchema, Time: time.Now().UTC(), Kind: "request.admitted", RequestID: NewRequestID()})
+	seed, err := json.Marshal(Event{Schema: 8, Time: time.Now().UTC(), Kind: "request.admitted", RequestID: NewRequestID()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,47 +217,19 @@ func TestUncleanStopMarksUnknownOutcomes(t *testing.T) {
 }
 
 // A clean-stopped active file ending in audit.closed (and its audit.chain)
-// skips decoding the whole file at startup.
+// skips decoding the whole file at startup, also when one run wrote all of it.
 func TestCleanStopSkipsFullDecode(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	seed := filepath.Join(dir, "seed.log")
-	a := OpenAudit(seed, Settings{MaxBytes: 1 << 20, MaxFiles: 4, Append: true})
-	for range 4 {
-		if err := a.Commit(context.Background(), Event{Kind: "request.admitted", RequestID: "r1", Operation: "orders.list", API: "orders", Subject: "cust-001", Method: "GET", Path: "/orders/items", ClientAddress: "203.0.113.9"}); err != nil {
-			t.Fatal(err)
-		}
+	l := audittest.NewLog(9)
+	for l.Size() < 4<<20 {
+		l.Batch(slicesOfEvents(BatchSize, 256)...)
 	}
-	if err := a.Close(context.Background()); err != nil {
+	l.Batch(audittest.Closed())
+	path, content := filepath.Join(t.TempDir(), "audit.log"), l.Content()
+	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(seed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
-	var block []byte
-	for _, l := range lines {
-		block = append(append(block, l...), '\n')
-	}
-	path := filepath.Join(dir, "audit.log")
-	out, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var size int64
-	for size < 4<<20 {
-		n, err := out.Write(block)
-		if err != nil {
-			out.Close()
-			t.Fatal(err)
-		}
-		size += int64(n)
-	}
-	if err := out.Close(); err != nil {
-		t.Fatal(err)
-	}
-
+	size := int64(len(content))
 	file, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)

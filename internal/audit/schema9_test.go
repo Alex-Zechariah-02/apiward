@@ -128,7 +128,8 @@ func TestSchema9Verifies(t *testing.T) {
 		"altered checkpoint":        {fixture: "checkpoint-altered", signed: true, want: ChainReport{Records: 17, Chains: 7, Checkpoints: 2}, problem: forged},
 		"altered checkpoint suffix": {fixture: "checkpoint-altered", signed: true, skip: 1, want: ChainReport{Records: 7, Chains: 2, Checkpoints: 2}, problem: unanchored},
 		"closing without its chain": {fixture: "closing-unchained", want: ChainReport{Records: 7, Chains: 3, Unchained: 1}},
-		"replaced file":             {fixture: "recovered-replaced", want: ChainReport{Records: 13, Chains: 6}},
+		"loss before replacement":   {fixture: "loss-replaced", want: ChainReport{Records: 7, Chains: 2, Excluded: 3}},
+		"replaced file":             {fixture: "recovered-replaced", want: ChainReport{Records: 13, Chains: 6, Excluded: 2}},
 		"space again":               {fixture: "recovered-space", want: ChainReport{Records: 10, Chains: 5}},
 		"torn record":               {fixture: "recovered-torn", want: ChainReport{Records: 12, Chains: 5, Unchained: 1}},
 		"plain copy":                {fixture: "copies", want: ChainReport{Records: 9, Chains: 4}},
@@ -190,9 +191,7 @@ func TestSchema9Verifies(t *testing.T) {
 }
 
 // One start on each fixture: the records it adds before it serves a request, and
-// what a lookup then knows of the transitions. "closing without its chain"
-// reflects the present schema 9 reader; the schema 10 reader requires a chain
-// trailer on audit.closed and must update that case to reconcile request b.
+// what a lookup then knows of the transitions.
 func TestSchema9Starts(t *testing.T) {
 	t.Parallel()
 	unknown := func(letter string) []string {
@@ -210,7 +209,7 @@ func TestSchema9Starts(t *testing.T) {
 		"clean stop":                {fixture: "clean"},
 		"unclean stop":              {fixture: "unclean", wrote: unknown("b")},
 		"signed rotation":           {fixture: "rotation-signed", traces: map[string]Trace{"kept": TraceFound}},
-		"closing without its chain": {fixture: "closing-unchained"},
+		"closing without its chain": {fixture: "closing-unchained", wrote: unknown("b")},
 		"replaced file":             {fixture: "recovered-replaced", wrote: unknown("b"), traces: map[string]Trace{"kept": TraceFound, "voided": TraceAbsent}},
 		"space again":               {fixture: "recovered-space", wrote: unknown("b"), traces: map[string]Trace{"kept": TraceFound, "refused": TraceAbsent}},
 		"torn record":               {fixture: "recovered-torn", traces: map[string]Trace{"kept": TraceFound, "voided": TraceAbsent}},

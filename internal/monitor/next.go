@@ -78,6 +78,17 @@ func (w *walk) older(s audit.Snapshot, result *Result) (*Cursor, error) {
 	return nil, nil
 }
 
+// gone reports whether err says that the log no longer has f, or that its archive
+// is away, and then names f missing.
+func (r *Result) gone(f securitylog.File, err error) bool {
+	if errors.Is(err, securitylog.ErrAway) {
+		r.Unlisted = true
+		r.miss(f.Plain())
+		return true
+	}
+	return errors.Is(err, fs.ErrNotExist)
+}
+
 // miss names a file that is gone.
 func (r *Result) miss(name string) {
 	if !slices.Contains(r.Missing, name) {

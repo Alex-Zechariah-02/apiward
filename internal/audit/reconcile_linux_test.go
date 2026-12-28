@@ -18,7 +18,7 @@ func TestStartupRecoversAfterRetryableWriteFailure(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "audit.log")
 	id := NewRequestID()
-	seed, err := json.Marshal(Event{Schema: EventSchema, Time: time.Now().UTC(), Kind: "request.admitted", RequestID: id})
+	seed, err := json.Marshal(Event{Schema: 8, Time: time.Now().UTC(), Kind: "request.admitted", RequestID: id})
 	if err != nil {
 		t.Fatal(err)
 	}
