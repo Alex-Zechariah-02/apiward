@@ -97,10 +97,10 @@ func (s *DB) Enrolment(ctx context.Context, secretHash string) (Enrolment, bool,
 	return e, err == nil, err
 }
 
-// IssueEnrolment replaces any pending enrolment for the administrator and
-// records the operator transition, in one transaction. A reset of an existing
-// administrator disables its password and sessions at once; consuming the
-// new enrolment makes it active again.
+// IssueEnrolment replaces any pending enrolment for the administrator, removes
+// the expired ones and records the operator transition, in one transaction. A
+// reset of an existing administrator disables its password and sessions at
+// once; consuming the new enrolment makes it active again.
 func (s *DB) IssueEnrolment(ctx context.Context, t TransitionRecord, e Enrolment, now time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -109,6 +109,9 @@ func (s *DB) IssueEnrolment(ctx context.Context, t TransitionRecord, e Enrolment
 	defer tx.Rollback()
 
 	if _, err := tx.ExecContext(ctx, disableAdministrator, now.UnixMilli(), e.Name); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM enrolment WHERE expires_at <= ?`, now.UnixMilli()); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `
