@@ -61,6 +61,8 @@ func TestOpenAuditOpenerErrorFails(t *testing.T) {
 	a := openWith(path, Settings{MaxBytes: 1 << 20, MaxFiles: 4}, func(string, int, os.FileMode) (*os.File, error) {
 		return nil, os.ErrPermission
 	})
+	// The log keeps its lock and goes on trying until it is closed.
+	defer finish(t, a)
 	if !a.Failed() || a.OpenErr() == nil {
 		t.Fatalf("failed=%v openErr=%v, want failed log", a.Failed(), a.OpenErr())
 	}

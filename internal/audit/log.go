@@ -52,6 +52,7 @@ type AuditLog struct {
 	maxFiles int
 	opener   func(string, int, os.FileMode) (*os.File, error)
 	closer   func(*os.File) error // closes the active file as the writer ends
+	syncer   func(*os.File) error // syncs what an opened file holds, before its first record
 	// lister lists a Snapshot's files; never changes.
 	lister func(ctx context.Context, active string, archive folder) (Listing, error)
 	// relist lists once more the files of an archive that went away during the
@@ -93,9 +94,8 @@ type AuditLog struct {
 	lastCheckpoint atomic.Pointer[Checkpoint]
 	// window is how long a batch with siblings waits for more events
 	// before its sync; 0 syncs each batch as soon as it is drained.
-	window  time.Duration
-	openErr error // why openAudit could not open the file; never changes
-	queue   chan *auditEntry
+	window time.Duration
+	queue  chan *auditEntry
 	// places counts the queue places of the events queued and of those in the
 	// writer's batch until it is settled: the one authority for RecordRoom, so
 	// concurrent senders cannot pass it.
@@ -109,7 +109,7 @@ type AuditLog struct {
 	late    lateEntries
 	// moved tells the writer a rotated file left the active folder.
 	moved  chan struct{}
-	health atomic.Int32 // logHealth: writing, full, down, noSpace, or terminal failed
+	health atomic.Int32 // logHealth
 	// spaceFails counts writes refused for want of space; the archiver evicts
 	// one file on the log disk for each.
 	spaceFails atomic.Uint64
@@ -125,8 +125,8 @@ type AuditLog struct {
 	// later are the replacements that failed too before a record named suspect.
 	later []Doubt
 	// fresh marks an active file opened by a recovery that holds no synced
-	// record yet, and replaced is when the last replacement began; used
-	// only by the writer.
+	// record yet, and replaced is when the last replacement ended, also one that
+	// failed; used only by the writer.
 	fresh    bool
 	replaced time.Time
 	// lastName is the time in the last rotated name, or of the start before
@@ -178,9 +178,10 @@ type AuditLog struct {
 	// may wait before the writer counts as stalled (0: for ever); never changes.
 	progress progress
 	timeout  time.Duration
+	opening  opening
 }
 
-// Fail stops admission until a restart: for a log that never opened, or an
+// Fail stops admission until a restart: for a log that can never open, or an
 // administrator outcome that could not be recorded (its reconciliation runs
 // at the next start).
 func (a *AuditLog) Fail(err error) {
@@ -203,17 +204,19 @@ func (a *AuditLog) snapshot() usageState {
 	return usageState{}
 }
 
-// Failed reports whether the log refuses new records: it has failed, its
-// folder is full under FullRefuse, the file system has no space, the active
-// file is being replaced, or the writer is stalled. It never waits for the disk.
+// Failed reports whether the log refuses new records: it has failed or is not
+// open yet, records of the start are not saved, its folder is full under
+// FullRefuse, the file system has no space, the active file is being replaced,
+// or the writer is stalled. It never waits for the disk.
 func (a *AuditLog) Failed() bool {
-	return a.currentHealth() != healthWriting || a.progress.stalled(a.timeout)
+	return a.currentHealth() != healthWriting || a.opening.owed.Load() > 0 || a.progress.stalled(a.timeout)
 }
 
-// OpenErr is why the log could not open its file, or nil.
-func (a *AuditLog) OpenErr() error { return a.openErr }
-
-func (a *AuditLog) Path() string { return a.path }
+// Path is the active file's path, with its links resolved once the log has its lock.
+func (a *AuditLog) Path() string {
+	path, _ := a.view()
+	return path
+}
 
 // Lost is the number of refused events not yet counted in the file.
 func (a *AuditLog) Lost() uint64 { return a.lost.Load() }

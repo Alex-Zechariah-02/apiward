@@ -23,8 +23,12 @@ type Opener struct {
 	err  error // why the archive folder did not open: one operation tries once
 }
 
-// Opener opens the files that a Snapshot lists.
+// Opener opens the files that a Snapshot lists. A log that is not open lists none, and
+// its archive folder is not known yet.
 func (a *AuditLog) Opener() *Opener {
+	if a.unopened() {
+		return &Opener{err: errNotOpen}
+	}
 	if a.archive == nil {
 		return &Opener{}
 	}

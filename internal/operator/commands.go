@@ -84,9 +84,10 @@ func operatorActor() string {
 }
 
 // openAudit opens the deployment's audit log, its checkpoints signed as the
-// gateway signs its own. Commands that act on an existing database call it
-// only after that database proved not to be held by a running gateway, whose
-// audit log has a single writer.
+// gateway signs its own. A command does not wait for a log that cannot be opened
+// now: it fails before it changes anything. Commands that act on an existing
+// database call it only after that database proved not to be held by a running
+// gateway, whose audit log has a single writer.
 func (o *operatorContext) openAudit() error {
 	signer, err := o.config.Signer()
 	if err != nil {
@@ -98,18 +99,22 @@ func (o *operatorContext) openAudit() error {
 	} else {
 		o.audit = audit.OpenAudit(o.config.AuditLog, settings)
 	}
-	if _, refused := errors.AsType[*audit.SchemaError](o.audit.OpenErr()); refused {
-		err := o.audit.OpenErr()
-		o.audit, o.owner = nil, nil // startup already released the owner
-		return err
+	err = o.audit.OpenErr()
+	if err == nil {
+		return nil
 	}
-	return nil
+	// The end of the log gives its lock back, and names err again when it is not open.
+	if closed := o.close(); !errors.Is(closed, err) {
+		err = errors.Join(err, closed)
+	}
+	o.audit, o.owner = nil, nil
+	return err
 }
 
 // auditSettings are the settings a command opens the audit log with. The
-// queue, sync window, address privacy and stall limit keep their zero values: a
-// command waits for each record it writes, records no client address of its own
-// and has no requests to refuse.
+// queue, sync window, address privacy, stall limit and path check keep their zero
+// values: a command waits for each record it writes, records no client address of
+// its own, has no requests to refuse and has checked the paths already.
 func (c Config) auditSettings(signer audit.Signer) audit.Settings {
 	return audit.Settings{MaxBytes: c.AuditMaxBytes, MaxFiles: c.AuditMaxFiles, WhenFull: c.AuditWhenFull, Append: c.AuditAppend,
 		OutcomeWindow: c.AuditOutcomeWindow, Signer: signer, Storage: c.AuditStorage, Passive: true}

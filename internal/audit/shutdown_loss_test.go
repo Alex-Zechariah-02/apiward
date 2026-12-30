@@ -132,6 +132,7 @@ func TestAuditCloseKeepsLossAfterFailedRotation(t *testing.T) {
 		maxFiles: 2,
 		queue:    make(chan *auditEntry, AuditQueueSize),
 		done:     make(chan struct{}),
+		opening:  opening{last: make(chan struct{})},
 	}
 	if _, err := a.open(); err != nil {
 		t.Fatal(err)

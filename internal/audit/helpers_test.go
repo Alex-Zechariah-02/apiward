@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // waitFor polls cond until it holds or the limit passes.
@@ -48,6 +50,27 @@ func openWith(path string, s Settings, opener func(string, int, os.FileMode) (*o
 	a.opener = opener
 	a.start(s, nil)
 	return a
+}
+
+// open is the opening of a log up to its first record, for a test that runs no writer.
+func (a *AuditLog) open() (int64, error) {
+	if a.syncer == nil {
+		a.syncer = (*os.File).Sync
+	}
+	incomplete, err := a.openActive()
+	if err != nil {
+		return -1, err
+	}
+	a.publishUsage()
+	return incomplete, a.settleEnd()
+}
+
+// reconcile finds the records that the start owes and writes them.
+func (a *AuditLog) reconcile(incomplete int64, own *securitylog.Archive, files ...securitylog.File) error {
+	if err := a.findOwed(incomplete, own, files...); err != nil {
+		return err
+	}
+	return a.flushStartup(startupBatch)
 }
 
 // heldAudit opens an audit log in a new directory without starting its

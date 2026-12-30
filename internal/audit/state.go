@@ -36,15 +36,17 @@ type ArchiveState struct {
 
 // ArchivePath is the archive folder, "" without an archiver.
 func (a *AuditLog) ArchivePath() string {
-	if a.archive == nil {
+	_, r := a.view()
+	if r == nil {
 		return ""
 	}
-	return a.archive.dir
+	return r.dir
 }
 
-// Archive reports the archiver's state; false without an archiver.
+// Archive reports the archiver's state; false without an archiver, also before the log
+// is open.
 func (a *AuditLog) Archive() (ArchiveState, bool) {
-	r := a.archive
+	_, r := a.view()
 	if r == nil {
 		return ArchiveState{}, false
 	}

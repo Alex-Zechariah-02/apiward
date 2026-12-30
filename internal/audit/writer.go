@@ -10,28 +10,34 @@ import (
 // run is the writer. It writes the queued events in batches, in queue order,
 // until the queue is closed and empty, which only the drain does; receiving
 // from a closed channel yields every value still buffered first. Once per
-// SummaryInterval it writes the ingress refusals counted, and while the file
-// system has no space, or the active file is being replaced, it retries
-// once per spaceRetry. It ends with finish (closing.go).
+// SummaryInterval it writes the ingress refusals counted, and it makes the
+// attempts of a log that is not open or cannot write (retryDue). The queue of a
+// log that is not open waits for the attempt that opens it, or for a stop. It
+// ends with finish (closing.go).
 func (a *AuditLog) run() {
 	defer close(a.done)
 	tick := time.NewTicker(SummaryInterval)
 	defer tick.Stop()
 	checkpoints := time.NewTicker(CheckpointInterval)
 	defer checkpoints.Stop()
-	retry := time.NewTicker(spaceRetry)
+	retry := time.NewTimer(spaceRetry)
 	defer retry.Stop()
 	window := time.NewTimer(0)
 	defer window.Stop()
 	batch := make([]*auditEntry, 0, BatchSize)
+	last := a.opening.last
 	for {
+		queue := a.queue
+		if last != nil && a.unopened() {
+			queue = nil
+		}
 		select {
 		case entry := <-a.evictCh:
 			// A record its caller withdrew is never written: the file stays.
 			if entry.state.CompareAndSwap(entryQueued, entryTaken) {
 				entry.done <- a.writeMaintenance(entry)
 			}
-		case entry, open := <-a.queue:
+		case entry, open := <-queue:
 			if !open {
 				a.finish()
 				return
@@ -48,18 +54,43 @@ func (a *AuditLog) run() {
 		case <-a.moved:
 			a.recount()
 		case <-tick.C:
-			a.writeSummary()
+			if !a.unopened() {
+				a.writeSummary()
+			}
 		case <-checkpoints.C:
-			a.writeCheckpoint()
+			if !a.unopened() {
+				a.writeCheckpoint()
+			}
+		case <-a.opening.wake:
+			if a.currentHealth() == healthWriting {
+				a.retryStartup()
+			}
 		case <-retry.C:
-			a.retryHealth()
+			retry.Reset(a.retryDue())
+		case <-last:
+			last = nil
+			if a.unopened() {
+				a.retryHealth()
+			}
 		}
 	}
 }
 
-// retryHealth tries once to write again after an outage.
+// retryDue makes the attempt that is due and returns the time to the next one, which
+// starts when this one has returned. A replacement that a failed write began counts too.
+func (a *AuditLog) retryDue() time.Duration {
+	if rest := spaceRetry - time.Since(a.replaced); rest > 0 {
+		return rest
+	}
+	a.retryHealth()
+	return spaceRetry
+}
+
+// retryHealth tries once to open the log, or to write again after an outage.
 func (a *AuditLog) retryHealth() {
 	switch a.currentHealth() {
+	case healthOpening, healthConflict:
+		a.await(a.opening.attempt())
 	case healthDown:
 		a.replace()
 	case healthNoSpace:
@@ -67,7 +98,9 @@ func (a *AuditLog) retryHealth() {
 	case healthFull:
 		a.retryStartup()
 		a.leaveFull()
-	case healthWriting, healthFailed:
+	case healthWriting:
+		a.retryStartup()
+	case healthFailed:
 	}
 }
 
@@ -170,6 +203,8 @@ func (a *AuditLog) writeSummary() {
 // active file (recover.go).
 func (a *AuditLog) write(batch []*auditEntry, scope batchScope) error {
 	switch a.currentHealth() {
+	case healthOpening, healthConflict:
+		return errNotOpen // no refusal: the records stay accepted and not written
 	case healthFailed:
 		return errAuditFailed
 	case healthNoSpace:
@@ -203,91 +238,4 @@ func (a *AuditLog) checkpointFrom(e Event) *Checkpoint {
 		Signature: e.Signature,
 		Time:      e.Time,
 	}
-}
-
-// publish applies a synced batch before exposing its end to Snapshot.
-func (a *AuditLog) publish(p *prepared, batch []*auditEntry, scope batchScope, lost uint64) {
-	a.size = p.end
-	a.filled = max(a.filled, p.end)
-	if scope != receiptBatch {
-		a.floor = p.end
-	}
-	a.repair = nil
-	a.marker = ""
-	a.fresh = false
-	a.seq = p.seq
-	a.head = p.head
-	if p.checkpoint != nil {
-		a.lastCheckpoint.Store(p.checkpoint)
-	}
-	a.chainBatches.Add(1)
-	a.lost.Add(-lost)
-	a.lossTotal.Add(lost)
-	switch scope {
-	case countedBatch:
-		a.written.Add(uint64(len(batch)))
-		for _, entry := range batch {
-			if entry.done != nil {
-				entry.saved.Store(true)
-			}
-		}
-	case summaryBatch:
-		a.summary.settle(unacknowledged(batch))
-	case startupBatch, owedBatch:
-		clear(batch)
-		a.startup = a.startup[len(batch):]
-	case recoveryBatch:
-		if a.downReason != "" {
-			a.downSince, a.downReason, a.suspect, a.suspectEnd, a.later = time.Time{}, "", "", 0, nil
-			a.recoveries.Add(1)
-		}
-	case internalBatch, receiptBatch:
-	}
-	// A rare huge batch is not kept: memory stays bounded by ordinary batches.
-	if cap(p.data) <= keptBatchBytes {
-		a.encoded = p.data
-	}
-	a.publishUsage()
-}
-
-// publishUsage copies the writer's sizes and file count for other readers.
-func (a *AuditLog) publishUsage() {
-	u := usageState{active: a.size, used: a.size + a.rotatedBytes, files: int64(a.rotated) + 1}
-	if a.downReason != "" {
-		u.doubts = append([]Doubt{{a.suspect, a.downReason, a.suspectEnd}}, a.later...)
-	}
-	a.usage.Store(&u)
-}
-
-// lose counts the records of a refused batch that nobody waits for: all of them
-// in the pending loss count, and by kind those that a clean stop must not miss.
-func (a *AuditLog) lose(scope batchScope, batch []*auditEntry) {
-	if scope != countedBatch && scope != summaryBatch {
-		return
-	}
-	a.lost.Add(unacknowledged(batch))
-	for _, entry := range batch {
-		if entry.done == nil && entry.mandatory() {
-			a.refused.add(entry.event.Kind, 1)
-		}
-	}
-}
-
-// unacknowledged counts the requests behind the events of batch nobody waits
-// for: one each, or every refusal an ingress summary counts.
-func unacknowledged(batch []*auditEntry) uint64 {
-	var n uint64
-	for _, entry := range batch {
-		if entry.done != nil {
-			continue
-		}
-		if entry.event.Kind != summaryKind {
-			n++
-			continue
-		}
-		for _, count := range entry.event.Counts {
-			n += count
-		}
-	}
-	return n
 }

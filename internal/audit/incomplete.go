@@ -50,13 +50,16 @@ type Failure struct {
 // Incomplete says what a stop has not done, at the moment it was made. It
 // matches ErrIncomplete and the errors of its steps.
 type Incomplete struct {
-	// Steps are the steps that failed, or the one that still runs.
+	// Steps are the steps that failed, or the one that still runs and then an opening
+	// that failed.
 	Steps []Failure
 	// Producers counts the requests and background tasks still at work.
 	Producers uint64
 	// Accepted counts the accepted records not confirmed written, and Counted
 	// the refusals whose count is not.
 	Accepted, Counted uint64
+	// Startup counts the records of the start that are not saved.
+	Startup int64
 	// Refused counts, by kind, the refused records that no loss count covers.
 	Refused map[string]uint64
 	// Archiving is set while the archiver still works on a file.
@@ -81,6 +84,9 @@ func (e *Incomplete) Error() string {
 	}
 	if e.Accepted > 0 || e.Counted > 0 {
 		fmt.Fprintf(&b, "; %d accepted events and the count of %d refused events not confirmed written", e.Accepted, e.Counted)
+	}
+	if e.Startup > 0 {
+		fmt.Fprintf(&b, "; %d startup records not saved", e.Startup)
 	}
 	for i, kind := range slices.Sorted(maps.Keys(e.Refused)) {
 		if i == 0 {

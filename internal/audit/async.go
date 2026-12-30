@@ -54,7 +54,7 @@ func (a *AuditLog) enqueue(entry *auditEntry, at time.Time) error {
 	}
 	defer a.producers.release()
 	switch h := a.currentHealth(); {
-	case h == healthFailed, entry.done != nil && (h == healthNoSpace || h == healthDown):
+	case h == healthFailed, entry.done != nil && h != healthWriting && h != healthFull:
 		return errAuditFailed
 	case entry.done != nil && h == healthWriting && a.progress.stalled(a.timeout):
 		return errAuditFailed

@@ -113,7 +113,7 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 	}
 	state := a.currentHealth()
 	switch state {
-	case healthFailed:
+	case healthFailed, healthOpening, healthConflict:
 		return errAuditFailed
 	case healthDown, healthNoSpace:
 	case healthWriting, healthFull:

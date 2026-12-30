@@ -126,7 +126,7 @@ func (a *AuditLog) Recoveries() int64 { return a.recoveries.Load() }
 // markFull records that the active folder is at its bound. The log keeps its
 // file and retries at each later rotation, so it is not failed.
 func (a *AuditLog) markFull(err error) {
-	if a.moveHealth(healthWriting, healthFull) {
+	if a.moveHealth(a.currentHealth(), healthFull) {
 		diagnose(slog.LevelError, "audit log full; protected admission refused until rotated files are moved away (gateway.audit_when_full is \"refuse\")", "error", err)
 	}
 }

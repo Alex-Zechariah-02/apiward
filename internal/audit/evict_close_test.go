@@ -14,7 +14,7 @@ func TestCloseKeepsItsBoundBesideAWaitingEviction(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		// No writer runs, as while one is stuck in a sync, and the only place is taken.
-		a := &AuditLog{queue: make(chan *auditEntry, 1), evictCh: make(chan *auditEntry, 1), done: make(chan struct{})}
+		a := &AuditLog{queue: make(chan *auditEntry, 1), evictCh: make(chan *auditEntry, 1), done: make(chan struct{}), opening: opening{last: make(chan struct{})}}
 		a.evictCh <- &auditEntry{}
 		wait, cancel := context.WithCancel(t.Context())
 		evicted := make(chan error, 1)

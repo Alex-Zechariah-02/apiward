@@ -6,8 +6,12 @@ package audit
 
 import "time"
 
-// finish runs on the writer once nothing can be queued any more.
+// finish runs on the writer once nothing can be queued any more. A log that never
+// opened has no file, and the drain names the cause.
 func (a *AuditLog) finish() {
+	if a.unopened() {
+		return
+	}
 	d := &a.drain
 	if err := a.settleOwed(); err != nil {
 		d.fail(StepRecords, err)
@@ -44,6 +48,8 @@ func (a *AuditLog) settleOwed() error {
 	}
 	switch a.currentHealth() {
 	case healthWriting:
+	case healthOpening, healthConflict:
+		return errNotOpen
 	case healthFull:
 		return errStorageFull
 	case healthNoSpace:

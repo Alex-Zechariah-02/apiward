@@ -6,10 +6,13 @@ package operator
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -49,6 +52,48 @@ func TestOperatorInstallRefusedWhenLogHeld(t *testing.T) {
 	}
 	if _, statErr := os.Stat(dbPath); !os.IsNotExist(statErr) {
 		t.Fatalf("install created database %s despite held log", dbPath)
+	}
+}
+
+// A log that a later attempt could open refuses the command too, and keeps no lock.
+func TestCommandRefusesAnUnopenedLog(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "audit.log")
+	// The start reads the older file for the outcome of the request, and cannot.
+	admitted := fmt.Sprintf(`{"schema":8,"time":%q,"kind":"request.admitted","request_id":"open"}`+"\n", time.Now().UTC().Format(time.RFC3339Nano))
+	damaged := securitylog.RotatedName(logPath, time.Now().Add(-time.Second)) + securitylog.PackedSuffix
+	for name, text := range map[string]string{logPath: admitted, damaged: "not gzip", filepath.Join(dir, "gateway.json"): "{}"} {
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := Config{
+		Database:           filepath.Join(dir, "gateway.db"),
+		AuditLog:           logPath,
+		AuditMaxBytes:      audit.DefaultAuditBytes,
+		AuditMaxFiles:      audit.DefaultAuditFiles,
+		AuditAppend:        true,
+		AuditOutcomeWindow: time.Minute,
+		IdentityKey:        filepath.Join(dir, "identity.pem"),
+		Signer:             func() (audit.Signer, error) { return nil, nil },
+	}
+	code, err := Run("install", cfg, map[string]string{"config": filepath.Join(dir, "gateway.json"), "admin": "ops"})
+	if code != 1 || !errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, audit.ErrIncomplete) {
+		t.Errorf("install beside a damaged log = (%d, %v), want exit 1 and the cause alone", code, err)
+	}
+	if _, err := os.Stat(cfg.Database); !os.IsNotExist(err) {
+		t.Errorf("install created a database: %v", err)
+	}
+	if text, err := os.ReadFile(logPath); err != nil || string(text) != admitted {
+		t.Errorf("the log holds %q (%v), want it unchanged", text, err)
+	}
+	owner, err := securitylog.Own(logPath)
+	if err != nil {
+		t.Fatalf("the command kept the lock of the log: %v", err)
+	}
+	if err := owner.Close(); err != nil {
+		t.Error(err)
 	}
 }
 

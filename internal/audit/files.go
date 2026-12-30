@@ -1,4 +1,4 @@
-// Audit file opening, recovery and rotation.
+// The settings of the log, and the open of its active file, which changes nothing in it.
 
 package audit
 
@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
@@ -61,6 +60,8 @@ type Settings struct {
 	Passive bool
 	// Timeout is how long the oldest record may wait without progress before the log counts as failed (gateway.audit_timeout); 0 sets no limit.
 	Timeout time.Duration
+	// CheckPath checks the names of the deployment's files at each attempt to take the log's lock, before it makes the lock file; nil checks none (Own).
+	CheckPath func() error
 	Storage
 }
 
@@ -79,8 +80,9 @@ type Storage struct {
 	Reserve      int64
 }
 
-// OpenAudit never fails: an unusable file yields a log in the failed state,
-// which refuses every acknowledgement and therefore every admission.
+// OpenAudit never fails: a log that cannot be opened refuses every
+// acknowledgement and therefore every admission (OpenErr). Its writer goes on
+// trying, unless the error is Fatal.
 func OpenAudit(path string, s Settings) *AuditLog {
 	a := newLog(path, s)
 	a.start(s, nil)
@@ -116,78 +118,21 @@ func newLog(path string, s Settings) *AuditLog {
 		moved:         make(chan struct{}, 1),
 		done:          make(chan struct{}),
 		closer:        (*os.File).Close,
+		syncer:        (*os.File).Sync,
 		timeout:       s.Timeout,
+		opening:       opening{refused: make(chan struct{}), last: make(chan struct{}), wake: make(chan struct{}, 1)},
 	}
-}
-
-// start opens the file, recovers what an earlier run left and starts the
-// archiver and the writer; a failure leaves the log in the failed state.
-func (a *AuditLog) start(s Settings, owner *securitylog.Owner) {
-	var err error
-	if owner == nil {
-		owner, err = securitylog.Own(a.path)
-	}
-	if err == nil {
-		a.owner = owner
-		a.path = owner.Path()
-	}
-	if err == nil {
-		err = a.refuseNewer(s.Archive)
-	}
-	var incomplete int64
-	if err == nil {
-		incomplete, err = a.open()
-	}
-	var files, history []securitylog.File
-	if err == nil {
-		files, history, err = startFiles(a.path, s.Archive)
-	}
-	if err == nil {
-		err = a.rise(files)
-	}
-	if err != nil {
-		if a.file != nil {
-			err = errors.Join(err, a.file.Close())
-			a.file = nil
-		}
-		a.Fail(fmt.Errorf("opening audit log: %w", err))
-		close(a.done)
-		// No worker was started, so the lock goes back now.
-		a.openErr = errors.Join(err, a.release())
-		return
-	}
-	if a.size == 0 && len(files) > 0 {
-		a.marker = files[len(files)-1].Plain()
-		a.fresh = true
-	}
-	if s.Reserve > 0 {
-		a.reservePath = reserveName(a.path)
-		a.evictReservePath = evictReserveName(a.path)
-	}
-	if s.Archive != "" && !s.Passive {
-		a.archive = newArchiver(a, s.Storage)
-	}
-	if err := a.reconcile(incomplete, archiveOf(a.path, s.Archive), history...); err != nil && !refusal(err) {
-		a.openErr = err
-		a.Fail(fmt.Errorf("reconciling the audit log: %w", err))
-	}
-	if a.archive != nil {
-		a.archive.checked = true
-		go a.archive.run()
-	}
-	go a.run()
 }
 
 func (a *AuditLog) openFile(name string, flag int, perm os.FileMode) (*os.File, error) {
 	return a.opener(name, flag, perm)
 }
 
-// open checks and opens the active file and finds the rotated files. It
-// truncates the file to its logical end (End), removing the zero tail a
-// crash left. A non-empty file whose content does not end with a newline
-// holds an incomplete record from a crash. Its offset is returned, or -1
-// when the file is complete.
-func (a *AuditLog) open() (int64, error) {
+// openActive checks and opens the active file, or makes one private to this
+// user, and finds the rotated files and the file's logical end (End). A
+// non-empty file whose content does not end with a newline holds an incomplete
+// record from a crash. Its offset is returned, or -1 when the file is complete.
+func (a *AuditLog) openActive() (int64, error) {
 	if err := a.checkOwner(); err != nil {
 		return -1, err
 	}
@@ -211,9 +156,6 @@ func (a *AuditLog) open() (int64, error) {
 		return -1, err
 	}
 	a.rotated, a.rotatedBytes = set.count, set.bytes
-	// 0600 keeps the audit file readable and writable only by the gateway's
-	// user: set on creation, and again on a file an earlier version or an
-	// operator left with a wider mode.
 	file, err := a.openFile(a.path, os.O_CREATE|os.O_RDWR, fileMode)
 	if err != nil {
 		return -1, err
@@ -236,12 +178,6 @@ func (a *AuditLog) open() (int64, error) {
 	os.SameFile(opened, opened)
 	a.file = file
 	a.activeInfo = opened
-	if err := file.Chmod(fileMode); err != nil {
-		return -1, err
-	}
-	if err := securitylog.SyncDir(filepath.Dir(a.path)); err != nil {
-		return -1, err
-	}
 	end, err := End(file)
 	if err != nil {
 		return -1, err
@@ -250,12 +186,7 @@ func (a *AuditLog) open() (int64, error) {
 	if err != nil {
 		return -1, err
 	}
-	if err := a.trim(end); err != nil {
-		return -1, err
-	}
-	a.size, a.filled = end, end
-	a.floor = end
-	a.publishUsage()
+	a.size, a.filled, a.floor = end, end, end
 	return incomplete, nil
 }
 

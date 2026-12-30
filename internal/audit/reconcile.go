@@ -32,20 +32,24 @@ type scanned struct {
 	Stages        stages  `json:"stages"`
 }
 
-// Recovery work survives a storage outage instead of entering the lossy queue.
-// files are the rotated ones, those of the archive folder own included.
-func (a *AuditLog) reconcile(incomplete int64, own *securitylog.Archive, files ...securitylog.File) error {
-	end := a.size
+// findOwed notes the records that the start owes. They survive a storage outage
+// instead of entering the lossy queue. An error leaves none of them, so a later
+// attempt finds them all. files are the rotated ones, those of the archive folder own
+// included.
+func (a *AuditLog) findOwed(incomplete int64, own *securitylog.Archive, files ...securitylog.File) error {
+	var repair *auditEntry
 	if incomplete >= 0 {
-		a.repair = &auditEntry{event: a.stamp(tornRecord(filepath.Base(a.path), incomplete))}
+		repair = &auditEntry{event: a.stamp(tornRecord(filepath.Base(a.path), incomplete))}
 	}
 	if a.outcomeWindow <= 0 {
-		return a.flushStartup(startupBatch)
+		a.repair = repair
+		return nil
 	}
-	pending, unreadable, closed, err := a.unfinishedOwn(end, own, files)
+	pending, unreadable, closed, err := a.unfinishedOwn(a.size, own, files)
 	if err != nil {
 		return err
 	}
+	a.repair = repair
 	if !closed {
 		for _, r := range pending {
 			event := Event{Kind: RequestUnknown, RequestID: r.RequestID, Decision: DecisionUnknown, Operation: r.Operation, API: r.API,
@@ -62,7 +66,7 @@ func (a *AuditLog) reconcile(incomplete int64, own *securitylog.Archive, files .
 		entry := &auditEntry{event: a.stamp(Event{Kind: KindReconciled, Counts: counts})}
 		a.startup = append(a.startup, entry)
 	}
-	return a.flushStartup(startupBatch)
+	return nil
 }
 
 // unfinishedOwn is unfinished for files, which are listed and read once more when
@@ -88,7 +92,54 @@ func (a *AuditLog) unfinishedOwn(end int64, own *securitylog.Archive, files []se
 	return pending, unreadable, closed, err
 }
 
+// RecordStartup hands over records of the gateway's own start. They are saved in this
+// order and before any record of the queue that comes later; until then the log counts
+// as failed. The channel closes once they are saved.
+func (a *AuditLog) RecordStartup(events ...Event) <-chan struct{} {
+	o := &a.opening
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, e := range events {
+		o.handed = append(o.handed, &auditEntry{event: a.stamp(e)})
+	}
+	o.owed.Add(int64(len(events)))
+	if o.saved == nil {
+		o.saved = make(chan struct{})
+	}
+	select {
+	case o.wake <- struct{}{}:
+	default:
+	}
+	return o.saved
+}
+
+// takeHanded puts the records that RecordStartup handed over behind the others owed.
+func (a *AuditLog) takeHanded() {
+	a.opening.mu.Lock()
+	a.startup = append(a.startup, a.opening.handed...)
+	a.opening.handed = nil
+	a.opening.mu.Unlock()
+	a.owe()
+}
+
+// owe publishes how many records the start still owes, and that all are saved.
+func (a *AuditLog) owe() {
+	o := &a.opening
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	owed := len(a.startup) + len(o.handed)
+	if a.repair != nil {
+		owed++
+	}
+	o.owed.Store(int64(owed))
+	if owed == 0 && o.saved != nil {
+		close(o.saved)
+		o.saved = nil
+	}
+}
+
 func (a *AuditLog) flushStartup(scope batchScope) error {
+	a.takeHanded()
 	if a.repair != nil {
 		// Alone: it skips the rotation, so what passes the size bound stays small.
 		if err := a.writeBatch(nil, scope); err != nil {
@@ -105,7 +156,8 @@ func (a *AuditLog) flushStartup(scope batchScope) error {
 }
 
 func (a *AuditLog) retryStartup() {
-	if a.repair == nil && len(a.startup) == 0 {
+	a.takeHanded()
+	if !a.owed() {
 		return
 	}
 	if err := a.flushStartup(startupBatch); err != nil {

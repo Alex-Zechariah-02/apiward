@@ -11,6 +11,8 @@ const (
 	healthDown
 	healthNoSpace
 	healthFailed
+	healthOpening  // no active file yet, or the records that the start owes are not saved
+	healthConflict // not open, because another process holds the lock
 )
 
 func allowedMove(from, to logHealth) bool {
@@ -23,6 +25,10 @@ func allowedMove(from, to logHealth) bool {
 		return to == healthWriting || to == healthDown || to == healthFailed
 	case healthDown:
 		return to == healthWriting || to == healthNoSpace || to == healthFailed
+	case healthOpening:
+		return to == healthWriting || to == healthFull || to == healthDown || to == healthNoSpace || to == healthFailed || to == healthConflict
+	case healthConflict:
+		return to == healthOpening || to == healthFailed
 	case healthFailed:
 		return false
 	default:

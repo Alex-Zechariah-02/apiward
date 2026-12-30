@@ -59,7 +59,8 @@ func (a *AuditLog) failWrite(err error, reason string) error {
 }
 
 func (a *AuditLog) replace() {
-	a.replaced = time.Now()
+	// The pause before the next attempt starts when this one has returned.
+	defer func() { a.replaced = time.Now() }()
 	err := a.reopen()
 	if spaceError(err) {
 		a.releaseReserve()

@@ -73,6 +73,8 @@ func (a *AuditLog) rise(files []securitylog.File) error {
 	if f, ok := securitylog.Parse(named, a.path); ok {
 		files = append(slices.Clone(files), f)
 	}
+	a.turn.Lock()
+	defer a.turn.Unlock()
 	for _, f := range files {
 		if f.Rotated.After(a.lastName) {
 			a.lastName = f.Rotated

@@ -41,10 +41,14 @@ func (a *AuditLog) Drain(by time.Time) <-chan struct{} {
 		d.by, d.ended = by, make(chan struct{})
 		d.enter(StepProducers)
 		d.idle = a.producers.shut()
-		a.archive.quit()
+		a.opening.mu.Lock()
+		a.opening.stopped = true
+		running := a.archive // no other one can start any more
+		a.opening.mu.Unlock()
+		running.quit()
 		go func() {
 			defer close(d.ended)
-			d.err = a.end()
+			d.err = a.end(running)
 		}()
 	})
 	return d.idle
@@ -72,26 +76,36 @@ func (a *AuditLog) Ended() error {
 	case <-a.drain.ended:
 		return a.drain.err
 	default:
-		return a.outstanding(Failure{Step: *a.drain.step.Load()})
+		steps := []Failure{{Step: *a.drain.step.Load()}}
+		if err := a.OpenErr(); err != nil {
+			steps = append(steps, openFailure(err))
+		}
+		return a.outstanding(steps...)
 	}
 }
 
+// openFailure is the step that a log not open for cause has not done.
+func openFailure(cause error) Failure {
+	return Failure{Step: StepOpen, Err: fmt.Errorf("%w: %w", errStartFailed, cause)}
+}
+
 // end runs the steps of the drain and returns its result.
-func (a *AuditLog) end() error {
+func (a *AuditLog) end(running *archiver) error {
 	d := &a.drain
 	<-d.idle
 	d.enter(StepArchiver)
-	a.archive.wait()
+	running.wait()
 	// Every producer and the archiver have returned, so nothing sends any more.
 	d.enter(StepRecords)
+	close(a.opening.last)
 	close(a.queue)
 	<-a.done
 	d.enter(StepLock)
 	if err := a.release(); err != nil {
 		d.fail(StepLock, err)
 	}
-	if a.openErr != nil {
-		d.fail(StepOpen, fmt.Errorf("%w: %w", errStartFailed, a.openErr))
+	if err := a.OpenErr(); err != nil {
+		d.failed = append(d.failed, openFailure(err))
 	}
 	if len(d.failed) == 0 {
 		// A record refused after the writer had judged the end.
@@ -110,8 +124,9 @@ func (a *AuditLog) end() error {
 
 func (a *AuditLog) outstanding(steps ...Failure) *Incomplete {
 	accepted, lost := a.Unconfirmed()
+	_, running := a.view()
 	return &Incomplete{Steps: steps, Producers: a.producers.active(), Accepted: accepted, Counted: lost + a.summary.waiting(),
-		Refused: a.refused.copy(), Archiving: !a.archive.closed()}
+		Startup: a.opening.owed.Load(), Refused: a.refused.copy(), Archiving: !running.closed()}
 }
 
 // unsettled is why the records taken so far do not allow a clean end, or nil.
@@ -119,7 +134,7 @@ func (a *AuditLog) unsettled() error {
 	if len(a.refused.copy()) > 0 {
 		return errRefused
 	}
-	if accepted, lost := a.Unconfirmed(); accepted > 0 || lost > 0 || a.summary.waiting() > 0 {
+	if accepted, lost := a.Unconfirmed(); accepted > 0 || lost > 0 || a.summary.waiting() > 0 || a.opening.owed.Load() > 0 {
 		return errUnsaved
 	}
 	return nil

@@ -169,7 +169,7 @@ func restartAtEviction(t *testing.T) {
 	// The writer is held by not starting it, as heldAudit does: the eviction
 	// record waits in its one-slot channel until its wait ends.
 	a := &AuditLog{boot: "test", opener: os.OpenFile, closer: (*os.File).Close, path: path, maxBytes: 1 << 20, maxFiles: 4,
-		queue: make(chan *auditEntry, AuditQueueSize), evictCh: make(chan *auditEntry, 1), done: make(chan struct{})}
+		queue: make(chan *auditEntry, AuditQueueSize), evictCh: make(chan *auditEntry, 1), done: make(chan struct{}), opening: opening{last: make(chan struct{})}}
 	if _, err := a.open(); err != nil {
 		t.Fatal(err)
 	}

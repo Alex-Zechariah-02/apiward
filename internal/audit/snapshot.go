@@ -7,6 +7,7 @@ package audit
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"slices"
@@ -45,18 +46,24 @@ func (s *Snapshot) Exclusions() *Exclusions {
 // of them until read returns, which delays its deletions for disk space too, so
 // a long reader takes the listing only and opens each file later. read closes
 // Active. The writer waits only while the active file is opened. The listing
-// ends with ctx's error when ctx ends.
+// ends with ctx's error when ctx ends. A log that is not open has no files to read.
 func (a *AuditLog) Snapshot(ctx context.Context, read func(Snapshot) error) error {
+	if a.unopened() {
+		return errNotOpen
+	}
 	a.removal.Lock()
 	defer a.removal.Unlock()
 	a.turn.Lock()
 	active, err := filecheck.Open(a.path)
-	last, usage := a.lastName, a.snapshot()
+	last, usage, own := a.lastName, a.snapshot(), a.activeInfo
 	a.turn.Unlock()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	s, err := a.list(ctx, active, last)
+	var s Snapshot
+	if err = checkFile(active, own); err == nil {
+		s, err = a.list(ctx, active, last)
+	}
 	if err != nil {
 		if active != nil {
 			err = errors.Join(err, active.Close())
@@ -65,6 +72,22 @@ func (a *AuditLog) Snapshot(ctx context.Context, read func(Snapshot) error) erro
 	}
 	s.Synced, s.Doubts = usage.active, usage.doubts
 	return read(s)
+}
+
+// checkFile returns an error when active, nil for none, is not the log's file own: another
+// program put it at the path, and the synced end is not about it.
+func checkFile(active *os.File, own os.FileInfo) error {
+	if active == nil {
+		return nil
+	}
+	info, err := active.Stat()
+	if err != nil {
+		return err
+	}
+	if own == nil || !os.SameFile(info, own) {
+		return fmt.Errorf("%s is not the file that the log writes", active.Name())
+	}
+	return nil
 }
 
 // list completes the snapshot of the moment active was opened, when last was
