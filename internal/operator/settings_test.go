@@ -22,8 +22,9 @@ func TestAuditSettingsCarryTheConfig(t *testing.T) {
 	if !settings.Passive {
 		t.Error("a command would run the archiver")
 	}
-	// A command waits for each record and records no client address.
-	unused := []string{"Queue", "Window", "Privacy"}
+	// A command waits for each record, records no client address and serves no
+	// request that a stalled writer would have to refuse.
+	unused := []string{"Queue", "Window", "Privacy", "Timeout"}
 	value := reflect.ValueOf(settings)
 	for i := range value.NumField() {
 		name := value.Type().Field(i).Name

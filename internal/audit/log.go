@@ -174,6 +174,10 @@ type AuditLog struct {
 	done       chan struct{} // closed when the writer has ended
 	activeInfo os.FileInfo   // identity of the active file, nil while the log has none; protected by turn
 	owner      *securitylog.Owner
+	// progress is the clock of the queue, and timeout how long its oldest record
+	// may wait before the writer counts as stalled (0: for ever); never changes.
+	progress progress
+	timeout  time.Duration
 }
 
 // Fail stops admission until a restart: for a log that never opened, or an
@@ -200,10 +204,10 @@ func (a *AuditLog) snapshot() usageState {
 }
 
 // Failed reports whether the log refuses new records: it has failed, its
-// folder is full under FullRefuse, the file system has no space, or the
-// active file is being replaced.
+// folder is full under FullRefuse, the file system has no space, the active
+// file is being replaced, or the writer is stalled. It never waits for the disk.
 func (a *AuditLog) Failed() bool {
-	return a.currentHealth() != healthWriting
+	return a.currentHealth() != healthWriting || a.progress.stalled(a.timeout)
 }
 
 // OpenErr is why the log could not open its file, or nil.

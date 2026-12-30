@@ -56,6 +56,8 @@ func (a *AuditLog) enqueue(entry *auditEntry, at time.Time) error {
 	switch h := a.currentHealth(); {
 	case h == healthFailed, entry.done != nil && (h == healthNoSpace || h == healthDown):
 		return errAuditFailed
+	case entry.done != nil && h == healthWriting && a.progress.stalled(a.timeout):
+		return errAuditFailed
 	}
 	// Counted before the writer can receive it, so written never exceeds
 	// accepted.
@@ -69,8 +71,7 @@ func (a *AuditLog) enqueue(entry *auditEntry, at time.Time) error {
 		a.accepted.Add(^uint64(0))
 		return errQueueFull
 	}
-	// Cannot block: every queued entry holds one of the queue's places.
-	a.queue <- entry
+	a.progress.submit(a.queue, entry)
 	return nil
 }
 

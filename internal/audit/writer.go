@@ -50,10 +50,7 @@ func (a *AuditLog) run() {
 		case <-tick.C:
 			a.writeSummary()
 		case <-checkpoints.C:
-			if e, ok := a.checkpoint(a.head); ok {
-				// #nosec G104 -- write records a failure in the log's health; no caller waits on a checkpoint
-				a.write([]*auditEntry{{event: e}}, internalBatch)
-			}
+			a.writeCheckpoint()
 		case <-retry.C:
 			a.retryHealth()
 		}
@@ -100,6 +97,7 @@ func (a *AuditLog) settle(batch []*auditEntry, err error) {
 		a.accepted.Add(-uint64(len(batch)))
 	}
 	a.places.Add(-int64(len(batch)))
+	a.progress.settle(batch, err == nil)
 	for _, entry := range batch {
 		if entry.done != nil {
 			entry.done <- err
@@ -128,6 +126,8 @@ func (a *AuditLog) fill(batch []*auditEntry) []*auditEntry {
 // event is synced at once (PostgreSQL's commit_siblings). No event is
 // acknowledged before the sync that covers it.
 func (a *AuditLog) gather(batch []*auditEntry, window *time.Timer) []*auditEntry {
+	a.progress.gather(true)
+	defer a.progress.gather(false)
 	window.Reset(a.window)
 	for len(batch) < BatchSize {
 		select {
@@ -153,7 +153,7 @@ func (a *AuditLog) writeSummary() {
 		return
 	}
 	summary := []*auditEntry{{event: a.stamp(e)}}
-	if err := a.write(summary, summaryBatch); err != nil {
+	if err := a.writeOwn(summary[0], summaryBatch); err != nil {
 		if !refusal(err) {
 			a.lose(summaryBatch, summary)
 		}

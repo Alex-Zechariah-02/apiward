@@ -107,8 +107,9 @@ func (o *operatorContext) openAudit() error {
 }
 
 // auditSettings are the settings a command opens the audit log with. The
-// queue, sync window and address privacy keep their zero values: a command
-// waits for each record it writes and records no client address of its own.
+// queue, sync window, address privacy and stall limit keep their zero values: a
+// command waits for each record it writes, records no client address of its own
+// and has no requests to refuse.
 func (c Config) auditSettings(signer audit.Signer) audit.Settings {
 	return audit.Settings{MaxBytes: c.AuditMaxBytes, MaxFiles: c.AuditMaxFiles, WhenFull: c.AuditWhenFull, Append: c.AuditAppend,
 		OutcomeWindow: c.AuditOutcomeWindow, Signer: signer, Storage: c.AuditStorage, Passive: true}

@@ -61,6 +61,18 @@ func (a *AuditLog) checkpoint(head [sha256.Size]byte) (Event, bool) {
 	return a.stamp(Event{Kind: KindCheckpoint, Digest: digest, Target: kid, Signature: base64.RawURLEncoding.EncodeToString(signature)}), true
 }
 
+// writeCheckpoint writes the checkpoint that is due. The log has told a refusal
+// already, by its state.
+func (a *AuditLog) writeCheckpoint() {
+	e, ok := a.checkpoint(a.head)
+	if !ok {
+		return
+	}
+	if err := a.writeOwn(&auditEntry{event: e}, internalBatch); err != nil && !refusal(err) {
+		diagnose(slog.LevelWarn, "audit checkpoint not written; the next one signs the chain again", "error", err)
+	}
+}
+
 // Checkpoint is the last synced signed checkpoint, returned by GET /admin/status
 // for off-host anchoring.
 type Checkpoint struct {

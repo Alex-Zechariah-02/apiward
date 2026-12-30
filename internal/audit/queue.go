@@ -24,6 +24,10 @@ type auditEntry struct {
 	// answers is the refused write an eviction answers, counted as
 	// spaceFails; 0 for an eviction over a budget or for free space.
 	answers uint64
+	// queued is when the entry joined the queue, and settled that the writer has
+	// answered it; both guarded by progress.mu.
+	queued  time.Time
+	settled bool
 }
 
 const (
@@ -41,8 +45,8 @@ var ErrTimedOut = fmt.Errorf("%w: acknowledgement timed out", errAuditFailed)
 var ErrTaken = fmt.Errorf("%w with the record in the writer", ErrTimedOut)
 
 // Commit records an event and waits for durable acknowledgement. A failed log,
-// one that has let its last producer go, a file system without space, or a full
-// queue, refuses it at once. When ctx ends first it withdraws the event if the
+// one that has let its last producer go, a file system without space, a stalled
+// writer, or a full queue, refuses it at once. When ctx ends first it withdraws the event if the
 // writer has not taken it, and returns ErrTimedOut.
 func (a *AuditLog) Commit(ctx context.Context, e Event) error {
 	entry := &auditEntry{event: e, done: make(chan error, 1)}

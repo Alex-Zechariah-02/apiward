@@ -59,6 +59,8 @@ type Settings struct {
 	Signer Signer
 	// Passive opens the log without an archiver: rotated files in Archive are read, none is moved or evicted (operator commands, which run while the gateway is stopped).
 	Passive bool
+	// Timeout is how long the oldest record may wait without progress before the log counts as failed (gateway.audit_timeout); 0 sets no limit.
+	Timeout time.Duration
 	Storage
 }
 
@@ -114,6 +116,7 @@ func newLog(path string, s Settings) *AuditLog {
 		moved:         make(chan struct{}, 1),
 		done:          make(chan struct{}),
 		closer:        (*os.File).Close,
+		timeout:       s.Timeout,
 	}
 }
 
