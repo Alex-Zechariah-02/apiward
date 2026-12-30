@@ -51,12 +51,12 @@ func untilFree(t *testing.T, act func() error) {
 	})
 }
 
-// named is the file that the marker at the head of f names.
+// named is the file that the first record of f names as the one before it.
 func named(t *testing.T, f securitylog.File) string {
 	t.Helper()
 	head := allRecords(t, f.Path())[0]
-	if head.Kind != KindRotated {
-		t.Fatalf("%s starts with %s, want %s", f.Name, head.Kind, KindRotated)
+	if head.Kind != KindRotated && (head.Kind != KindRecovered || head.File == "") {
+		t.Fatalf("%s starts with %s, want %s, or %s with a file", f.Name, head.Kind, KindRotated, KindRecovered)
 	}
 	return head.File
 }

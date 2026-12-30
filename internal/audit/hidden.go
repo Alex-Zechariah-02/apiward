@@ -99,15 +99,32 @@ func predecessor(path string) (name string, err error) {
 	return rotatedBefore(line), nil
 }
 
-// rotatedBefore is the file that line names when it is an audit.rotated
-// record, or "".
+// rotatedBefore is the file that line, the first of a file, names as the one
+// before it, or "".
 func rotatedBefore(line []byte) string {
-	var marker struct {
-		Kind string `json:"kind"`
-		File string `json:"file"`
+	var first struct {
+		Kind   string `json:"kind"`
+		Reason string `json:"reason"`
+		File   string `json:"file"`
 	}
-	if json.Unmarshal(line, &marker) != nil || marker.Kind != KindRotated {
+	if json.Unmarshal(line, &first) != nil {
 		return ""
 	}
-	return marker.File
+	return FileBefore(first.Kind, first.Reason, first.File)
+}
+
+// FileBefore is the file that the first record of a file, of this kind, names in
+// its fields reason and file as the one before it, or "". The record of a
+// replacement stands in place of audit.rotated.
+func FileBefore(kind, reason, name string) string {
+	// Older versions could name the active file, which is not one before it.
+	if kind == KindRotated || replacement(kind, reason) && activeOf([]string{name}) != "" {
+		return name
+	}
+	return ""
+}
+
+// replacement reports a record that a file was replaced after a failure.
+func replacement(kind, reason string) bool {
+	return kind == KindRecovered && (reason == reasonSync || reason == reasonRotation)
 }

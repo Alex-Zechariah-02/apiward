@@ -1,6 +1,7 @@
 //go:build faultinject
 
-// A loss count can precede recovery in the replacement's first batch.
+// The record that names a replaced file comes before the loss count, and takes the
+// failed batch out of the log.
 package audit
 
 import (
@@ -23,21 +24,19 @@ func TestLossBeforeRecovery(t *testing.T) {
 	}
 	t.Setenv("GATEWAY_FAULT", "")
 	a.replace()
+	if err := a.writeBatch([]*auditEntry{recoveryEntry(a, RequestAdmitted, "")}, internalBatch); err != nil {
+		t.Fatal(err)
+	}
 	data := readBytes(t, a.path)
 	x := NewExclusions(a.path)
 	if _, err := x.Startup(bytes.NewReader(data), filepath.Base(a.path)); err != nil {
 		t.Fatal(err)
 	}
 	events := records(t, a.path)
-	var name string
-	for i, e := range events {
-		if e.Kind == KindRecovered && i > 0 && events[i-1].Kind == KindLoss {
-			name = e.File
-		}
+	if len(events) != 3 || events[0].Kind != KindRecovered || events[0].File == "" || events[1].Kind != KindLoss || events[1].Lost != 2 {
+		t.Fatalf("want the recovery, then the loss of 2 with the next record: %s", data)
 	}
-	if name == "" {
-		t.Fatalf("missing recovery after loss: %s", data)
-	}
+	name := events[0].File
 	suspect := readBytes(t, filepath.Join(filepath.Dir(a.path), name))
 	b, err := NewBatchReader(bytes.NewReader(suspect), name, Link{}, x).Next()
 	if err != nil || b.State != BatchExcluded {

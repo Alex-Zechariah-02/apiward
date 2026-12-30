@@ -31,7 +31,8 @@ func (a *AuditLog) finish() {
 func (a *AuditLog) settleOwed() error {
 	a.retryHealth() // now, not at the next tick
 	a.writeSummary()
-	if a.owed() {
+	// A replacement file takes nothing before the record that names the old one.
+	if a.owed() && a.downReason == "" {
 		if err := a.flushStartup(startupBatch); err != nil {
 			return err
 		}

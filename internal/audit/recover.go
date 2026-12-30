@@ -6,9 +6,10 @@
 // therefore closes the suspect file, keeps it as a rotated file, opens a new
 // active file under a new run ID (as a restart does, so verification counts
 // the suspect file's unsynced tail as unchained, not altered) and writes
-// audit.recovered naming the suspect file and the end of its last synced
-// batch. Admission is refused only until that record is synced; while the
-// replacement fails the writer tries again every spaceRetry.
+// audit.recovered first, naming the suspect file and the end of its last
+// synced batch. Admission is refused only until that record and what the start
+// still owes are synced; while the replacement fails the writer tries again
+// every spaceRetry.
 
 package audit
 
@@ -82,41 +83,36 @@ func (a *AuditLog) resume() {
 	if err := a.checkOwner(); err != nil {
 		return
 	}
-	if err := a.flushStartup(startupBatch); err != nil {
+	replaced, suspect, end := a.downReason != "", a.suspect, a.suspectEnd
+	if err := a.bound(a.writeBatch); err != nil {
 		return
 	}
-	since := a.spaceSince
-	replacement := a.downReason != ""
-	e := spaceRecord()
-	if replacement {
-		since = a.downSince
-		e = replacedRecord(a.downReason, a.suspect, a.suspectEnd)
+	if err := a.flushStartup(startupBatch); err != nil {
+		// The new file is sound and only lacks room, so another one would not help.
+		if from == healthDown && errors.Is(err, errStorageFull) && a.moveHealth(from, healthWriting) {
+			a.markFull(err)
+			a.archive.signal()
+		}
+		return
 	}
-	e.Lost = a.lost.Load()
-	off := time.Since(since)
-	e.DurationMS = float64(off) / float64(time.Millisecond)
-	batch := []*auditEntry{{event: a.stamp(e)}}
-	for _, d := range a.later {
-		batch = append(batch, &auditEntry{event: a.stamp(replacedRecord(d.Reason, d.File, d.End))})
-	}
-	// A batch holds at most BatchSize of them; the last one ends the outage.
-	for more := range slices.Chunk(batch[min(len(batch), BatchSize):], BatchSize) {
-		if err := a.writeBatch(more, internalBatch); err != nil {
+	off := time.Since(a.spaceSince)
+	if !replaced {
+		e := spaceRecord()
+		e.Lost = a.lost.Load()
+		e.DurationMS = float64(off) / float64(time.Millisecond)
+		if err := a.writeBatch([]*auditEntry{{event: a.stamp(e)}}, recoveryBatch); err != nil {
 			return
 		}
-	}
-	if err := a.writeBatch(batch[:min(len(batch), BatchSize)], recoveryBatch); err != nil {
-		return
 	}
 	if !a.moveHealth(from, healthWriting) {
 		return
 	}
 	a.spaceSettled.Store(a.spaceFails.Load())
-	if replacement {
-		// Not before: an eviction that fails in a file just opened would wake the
-		// archiver to try again at once.
-		a.archive.signal()
-		diagnose(slog.LevelInfo, "audit file replaced; protected admission resumed", "suspect", e.File, "synced_end", e.Offset)
+	// Not before: an eviction that fails in a file just opened would wake the
+	// archiver to try again at once.
+	a.archive.signal()
+	if replaced {
+		diagnose(slog.LevelInfo, "audit file replaced; protected admission resumed", "suspect", suspect, "synced_end", end)
 		return
 	}
 	diagnose(slog.LevelInfo, "audit log has space again; protected admission resumed", "off", off.String())

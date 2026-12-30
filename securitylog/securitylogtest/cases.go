@@ -140,7 +140,7 @@ func Scenarios() []Scenario {
 		},
 		{
 			ID:   "full-disk-while-down",
-			Rule: "A write fails with an I/O error, so the log is down. Opening the replacement active file fails for want of space while the eviction reserve exists. The log releases its general reserve, counts a space failure and refuses admissions. The archiver writes a synced eviction record through the eviction reserve into the replacement file and removes the oldest file. The log then writes its recovery record and admits again. In the replacement file the eviction record comes first, then the recovery record, then the first admission accepted after the failure.",
+			Rule: "A write fails with an I/O error, so the log is down. Opening the replacement active file fails for want of space while the eviction reserve exists. The log releases its general reserve, counts a space failure and refuses admissions. The archiver writes a synced eviction record through the eviction reserve into the replacement file, after the recovery record that names the replaced file, and removes the oldest file. Admission stays closed until the log writes the recovery record of the returned space. In the replacement file the record that names the replaced file comes first, then the eviction record, then the record of the returned space, then the first admission accepted after the failure.",
 		},
 		{
 			ID:   "restart-at-eviction",

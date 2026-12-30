@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -61,7 +62,8 @@ func evictedBeforeUnlink(t *testing.T) {
 // full-disk-while-down: a down log whose replacement cannot be opened for
 // want of space releases the general reserve and counts a space failure; the
 // archiver evicts through the eviction reserve into the replacement file,
-// whose records read evicted, recovered, admitted in that order.
+// whose records name the replaced file, then the evicted one, then the end of
+// the outage, then the admission.
 func evictWhileDown(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, securitylogtest.Active)
@@ -73,7 +75,15 @@ func evictWhileDown(t *testing.T) {
 	fn := func(name string, flag int, perm os.FileMode) (*os.File, error) {
 		if name == path {
 			if fault.CompareAndSwap(1, 2) {
-				return os.OpenFile(name, flag&^(os.O_RDWR|os.O_WRONLY)|os.O_RDONLY, perm)
+				// Windows makes a new file writable whatever the flags say.
+				file, err := os.OpenFile(name, flag, perm)
+				if err != nil {
+					return nil, err
+				}
+				if err := file.Close(); err != nil {
+					return nil, err
+				}
+				return os.Open(name)
 			}
 			if _, err := os.Stat(evictReserveName(path)); err == nil && fault.Load() == 2 {
 				return nil, &os.PathError{Op: "open", Path: name, Err: diskFullError()}
@@ -116,30 +126,19 @@ func evictWhileDown(t *testing.T) {
 		paths = append(paths, f.Path())
 	}
 	paths = append(paths, path)
-	// The replacement file holds the eviction record that made room, then the
-	// recovery record, then the first admission accepted after the failure.
 	found := false
 	for _, p := range paths {
-		step := 0
-		for _, e := range records(t, p) {
-			if e.Kind == KindEvicted && step == 0 {
-				step = 1
-			}
-			if e.Kind == KindRecovered && step == 1 {
-				step = 2
-			}
-			if e.Kind != RequestAdmitted || e.Method != "AFTER" {
-				continue
-			}
-			found = true
-			if step != 2 {
-				t.Errorf("%s: the admission after the failure is not behind an eviction and a recovery record", p)
-			}
-			break
+		// The archiver can save the receipt of a rotated file at any point.
+		got := slices.DeleteFunc(records(t, p), func(e Event) bool { return e.Kind == KindArchived })
+		at := slices.IndexFunc(got, func(e Event) bool { return e.Kind == RequestAdmitted && e.Method == "AFTER" })
+		if at < 0 {
+			continue
 		}
-		if found {
-			break
+		found = true
+		if want := []string{KindRecovered, KindEvicted, KindRecovered, RequestAdmitted}; !slices.Equal(kinds(got[:at+1]), want) || got[0].File == "" || got[2].Reason != reasonSpace {
+			t.Errorf("%s: records %v, want %v, the first with the replaced file and the third for the returned space", p, kinds(got[:at+1]), want)
 		}
+		break
 	}
 	if !found {
 		t.Fatal("no log file holds the admission after the failure")

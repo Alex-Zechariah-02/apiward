@@ -103,7 +103,8 @@ func (a *AuditLog) writeMaintenance(entry *auditEntry) error {
 	return a.write(batch, receiptBatch)
 }
 
-// Only the archiver's eviction record may spend the eviction reserve.
+// Only the archiver's eviction record may spend the eviction reserve, and the
+// records that a replacement file must start with before it.
 func (a *AuditLog) writeEviction(entry *auditEntry) error {
 	// Recovery runs on this goroutine too, so it cannot settle the failure
 	// between this check and the record.
@@ -131,12 +132,20 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 	if a.currentHealth() != healthNoSpace {
 		return errAuditFailed
 	}
+	if err := a.bound(a.writeReserved); err != nil {
+		return err
+	}
 	if a.repair != nil {
 		if err := a.flushStartup(startupBatch); err != nil {
 			return err
 		}
 	}
-	p := a.prepare(a.encoded[:0], 0, []*auditEntry{entry})
+	return a.writeReserved([]*auditEntry{entry}, internalBatch)
+}
+
+// writeReserved writes a batch in the space that the eviction reserve gave back.
+func (a *AuditLog) writeReserved(batch []*auditEntry, scope batchScope) error {
+	p := a.prepare(a.encoded[:0], 0, batch)
 	if err := a.validate(&p); err != nil {
 		return err
 	}
@@ -148,7 +157,7 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 		}
 		return err
 	}
-	a.publish(&p, nil, internalBatch, 0)
+	a.publish(&p, batch, scope, 0)
 	return nil
 }
 

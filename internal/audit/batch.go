@@ -5,6 +5,7 @@ package audit
 import (
 	"errors"
 	"fmt"
+	"time"
 )
 
 // reasonRotation fills the Reason field of recovery records for rotation failures.
@@ -19,8 +20,9 @@ const (
 	countedBatch batchScope = iota
 	summaryBatch
 	internalBatch
-	// startupBatch is records that the start owes, and recoveryBatch the record
-	// that ends an outage; publish settles what they saved.
+	// startupBatch is records that the start owes, and recoveryBatch the last one
+	// that names files in doubt, or the record that space returned; publish settles
+	// what they saved.
 	startupBatch
 	recoveryBatch
 	// receiptBatch is the record of an archived file, which may pass the size
@@ -56,6 +58,10 @@ func (a *AuditLog) takes(scope batchScope, size int64) bool {
 
 func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 	lost := a.lost.Load()
+	// Owed records, and those that name replaced files, come before the count.
+	if _, boundary := bounds(batch); boundary || scope == startupBatch {
+		lost = 0
+	}
 	p := a.prepare(a.encoded[:0], lost, batch)
 	// A rotation before the repair would close the file on its torn line.
 	if p.err == nil && a.repair == nil && a.size > 0 && p.end > a.maxBytes {
@@ -94,6 +100,32 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 		return a.failWrite(err, reasonSync)
 	}
 	a.publish(&p, batch, scope, lost)
+	return nil
+}
+
+// bound starts a replacement file with the records that name the files in doubt,
+// the oldest first. write saves them; the log stays unavailable.
+func (a *AuditLog) bound(write func([]*auditEntry, batchScope) error) error {
+	if a.downReason == "" {
+		return nil
+	}
+	e := replacedRecord(a.downReason, a.suspect, a.suspectEnd)
+	e.Lost = a.lost.Load()
+	e.DurationMS = float64(time.Since(a.downSince)) / float64(time.Millisecond)
+	batch := []*auditEntry{{event: a.stamp(e)}}
+	for _, d := range a.later {
+		batch = append(batch, &auditEntry{event: a.stamp(replacedRecord(d.Reason, d.File, d.End))})
+	}
+	// A batch holds at most BatchSize of them; the last one ends the doubt.
+	for ; len(batch) > BatchSize; batch = batch[BatchSize:] {
+		if err := write(batch[:BatchSize], internalBatch); err != nil {
+			return err
+		}
+	}
+	if err := write(batch, recoveryBatch); err != nil {
+		return err
+	}
+	a.spaceSince = time.Now() // these records count the time until now
 	return nil
 }
 

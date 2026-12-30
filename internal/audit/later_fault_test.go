@@ -84,6 +84,20 @@ func TestFailedReplacementIsNamedToo(t *testing.T) {
 	}
 }
 
+// A stop writes no owed record into a replacement whose first record was not saved.
+func TestStopKeepsOwedRecordsOutOfAnUnnamedReplacement(t *testing.T) {
+	// Serial: the fault switch applies to the entire process.
+	a, _ := failed(t)
+	a.startup = []*auditEntry{recoveryEntry(a, RequestUnknown, "")}
+	t.Setenv("GATEWAY_FAULT", "audit-sync")
+	if err := a.settleOwed(); !errors.Is(err, errDown) {
+		t.Errorf("a stop on a failing disk: %v, want %v", err, errDown)
+	}
+	if data := readBytes(t, a.path); bytes.Contains(data, []byte(RequestUnknown)) || len(a.startup) != 1 {
+		t.Errorf("the replacement holds %q with %d records still owed, want none of them written", data, len(a.startup))
+	}
+}
+
 // Until the record is saved, a snapshot names the file.
 func TestSnapshotNamesTheFailedFile(t *testing.T) {
 	// Serial: the fault switch applies to the entire process.

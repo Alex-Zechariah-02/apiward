@@ -1,6 +1,6 @@
-// A rotation that fails after its rename: the renamed file stays a counted,
-// marked rotated file, and the recovery record names it, not the active
-// path that no longer holds it.
+// A rotation that fails after its rename: the renamed file stays a counted
+// rotated file, and the recovery record names it in place of a marker, not the
+// active path that no longer holds it.
 
 package audit
 
@@ -67,8 +67,15 @@ func TestRotationFailureAfterRenameKeepsTheRotatedFile(t *testing.T) {
 			}
 		}
 	}
-	if !marked || !recovered {
-		t.Errorf("next file marks the rotated file %v, records its recovery %v", marked, recovered)
+	if marked || !recovered {
+		t.Errorf("next file marks the rotated file %v, records its recovery %v; want the recovery alone", marked, recovered)
+	}
+	next := path
+	if len(rotated) > 1 {
+		next = rotated[1].Path()
+	}
+	if first := records(t, next)[0]; first.Kind != KindRecovered || first.File != rotated[0].Name {
+		t.Errorf("the next file starts with %s of %q, want the recovery of %s", first.Kind, first.File, rotated[0].Name)
 	}
 }
 

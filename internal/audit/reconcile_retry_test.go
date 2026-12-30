@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -56,9 +57,16 @@ func TestSpaceRecoveryWritesStartupBeforeRecovery(t *testing.T) {
 			a := recoveryLog(t)
 			a.startup = []*auditEntry{recoveryEntry(a, RequestUnknown, "")}
 			recoverSpace(t, a, name)
-			got := records(t, a.path)
-			if len(got) != 2 || got[0].Kind != RequestUnknown || got[1].Kind != KindRecovered || a.Failed() {
-				t.Fatalf("recovery records = %v, unavailable = %v, want startup then recovery then admission", got, a.Failed())
+			want := map[string][]string{
+				"space":       {RequestUnknown, KindRecovered},
+				"replacement": {KindRecovered, RequestUnknown},
+			}[name]
+			var got []string
+			for _, e := range records(t, a.path) {
+				got = append(got, e.Kind)
+			}
+			if !slices.Equal(got, want) || a.Failed() {
+				t.Fatalf("recovery records = %v, unavailable = %v, want %v then admission", got, a.Failed(), want)
 			}
 		})
 	}
@@ -74,27 +82,63 @@ func TestSpaceRecoveryKeepsAdmissionsClosedOnStartupFailure(t *testing.T) {
 			for range BatchSize + 1 {
 				a.startup = append(a.startup, recoveryEntry(a, RequestUnknown, ""))
 			}
-			want := recoverSpace(t, a, name)
-			if a.currentHealth() != want || a.Recoveries() != 0 || len(a.startup) != 1 {
-				t.Errorf("after startup failure: health = %d (want %d), recoveries = %d, startup remaining = %d", a.currentHealth(), want, a.Recoveries(), len(a.startup))
+			recoverSpace(t, a, name)
+			// The record of a replacement comes first and takes the room of a full file.
+			want, named, left := healthNoSpace, 0, 1
+			if name == "replacement" {
+				want, named, left = healthFull, 1, BatchSize+1
 			}
+			if a.currentHealth() != want || a.Recoveries() != int64(named) || len(a.startup) != left {
+				t.Errorf("after startup failure: health = %d (want %d), recoveries = %d (want %d), startup remaining = %d (want %d)",
+					a.currentHealth(), want, a.Recoveries(), named, len(a.startup), left)
+			}
+			count := 0
 			for _, e := range records(t, a.path) {
 				if e.Kind == KindRecovered {
-					t.Error("outage recovery was recorded before startup completed")
+					count++
 				}
+			}
+			if count != named {
+				t.Errorf("%d recovery records before startup completed, want %d", count, named)
 			}
 		})
 	}
 }
 
-func recoverSpace(t *testing.T, a *AuditLog, name string) logHealth {
+// A replacement without room for the owed records is a full log: it keeps its file
+// and goes on once there is room.
+func TestFullReplacementKeepsItsFile(t *testing.T) {
+	t.Parallel()
+	a := recoveryLog(t)
+	a.maxBytes, a.maxFiles = 1, 1
+	a.startup = []*auditEntry{recoveryEntry(a, RequestUnknown, "")}
+	recoverSpace(t, a, "replacement")
+	a.retryHealth()
+	if files := rotated(t, a.path); len(files) != 0 || a.currentHealth() != healthFull {
+		t.Fatalf("a retry in a full folder left health %d and the files %v, want %d and none", a.currentHealth(), files, healthFull)
+	}
+	a.maxFiles = 3
+	a.retryHealth()
+	if a.Failed() || len(a.startup) != 0 {
+		t.Errorf("with room again: health %d, %d records owed", a.currentHealth(), len(a.startup))
+	}
+	for _, path := range append(rotated(t, a.path), a.path) {
+		for _, e := range records(t, path) {
+			if e.Reason == reasonSpace {
+				t.Error("a full folder was recorded as a full disk")
+			}
+		}
+	}
+}
+
+func recoverSpace(t *testing.T, a *AuditLog, name string) {
 	t.Helper()
 	if name == "space" {
 		if err := a.enterNoSpace(diskFullError()); !errors.Is(err, errNoSpace) {
 			t.Fatal(err)
 		}
 		a.retrySpace()
-		return healthNoSpace
+		return
 	}
 	a.fresh = true
 	a.replaced = time.Now()
@@ -102,7 +146,6 @@ func recoverSpace(t *testing.T, a *AuditLog, name string) logHealth {
 		t.Fatal(err)
 	}
 	a.replace()
-	return healthDown
 }
 
 // A torn file that is replaced before its repair is written keeps its bytes,
@@ -149,9 +192,9 @@ func TestReplacedTornFileIsNamedByItsRepair(t *testing.T) {
 	}
 	got := records(t, path)
 	name := filepath.Base(files[0])
-	if len(got) < 2 || got[0].Kind != KindRotated || got[0].File != name ||
+	if len(got) < 2 || got[0].Kind != KindRecovered || got[0].File != name || got[0].Offset != int64(len(seed)) || got[0].Reason != reasonSync ||
 		got[1].Kind != KindRecovered || got[1].File != name || got[1].Offset != offset || got[1].Reason != "" {
-		t.Errorf("the new file starts with %+v, want its marker and the repair of %s at %d", got, name, offset)
+		t.Errorf("the new file starts with %+v, want its replacement and the repair of %s at %d", got, name, offset)
 	}
 	if report, err := VerifyChain([]string{files[0], path}, nil); err != nil || !report.Valid() {
 		t.Errorf("chain over both files: %+v (%v)", report, err)

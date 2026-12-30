@@ -34,8 +34,10 @@ func (a *AuditLog) prepare(buffer []byte, lost uint64, batch []*auditEntry) prep
 	if p.err != nil {
 		return p
 	}
+	_, boundary := bounds(batch)
 	// A refused first write leaves the rotated file in need of its anchor.
-	if p.checkpoint == nil && a.fresh && a.marker != "" && a.head != [sha256.Size]byte{} {
+	anchors := a.marker != "" && a.head != [sha256.Size]byte{}
+	if p.checkpoint == nil && a.fresh && (boundary || anchors) {
 		if e, ok := a.checkpoint(a.head); ok {
 			p.appendEvent(e)
 			p.checkpoint = a.checkpointFrom(e)
@@ -43,18 +45,30 @@ func (a *AuditLog) prepare(buffer []byte, lost uint64, batch []*auditEntry) prep
 	}
 	p.chain(a)
 	// The terminator belongs to the previous run, outside the new chain.
-	if a.repair != nil {
+	if a.repair != nil && !boundary {
 		p.data = append([]byte{'\n'}, p.data...)
 	}
 	p.end = a.size + int64(len(p.data))
 	return p
 }
 
+// bounds reports a batch of the records that name replaced files, and the file that
+// the first one names. They come before all other records of a replacement file.
+func bounds(batch []*auditEntry) (file string, ok bool) {
+	if len(batch) == 0 {
+		return "", false
+	}
+	first := &batch[0].event
+	return first.File, replacement(first.Kind, first.Reason)
+}
+
 func (p *prepared) events(a *AuditLog, lost uint64, batch []*auditEntry) {
-	if a.marker != "" {
+	replaced, boundary := bounds(batch)
+	// Without a file in doubt, only the marker names the file before this one.
+	if a.marker != "" && (!boundary || replaced == "") {
 		p.appendEvent(a.stamp(Event{Kind: KindRotated, File: a.marker}))
 	}
-	if a.repair != nil {
+	if a.repair != nil && !boundary {
 		p.appendEvent(a.repair.event)
 	}
 	if lost > 0 {

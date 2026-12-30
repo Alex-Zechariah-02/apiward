@@ -32,10 +32,10 @@ type source struct {
 
 // previous is the file that s names as rotated before it, or "".
 func (s *source) previous() string {
-	if s.head.Kind != KindRotated {
+	if s.head.Control == nil {
 		return ""
 	}
-	return s.head.Control.File
+	return FileBefore(s.head.Kind, s.head.Control.Reason, s.head.Control.File)
 }
 
 // read gives the content of s to use. With whole, a compressed file must match its header.

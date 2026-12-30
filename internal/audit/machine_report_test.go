@@ -74,7 +74,7 @@ func (u *unit) unmarked(v view, files []string, evicted map[string]bool) string 
 	}
 	for i, name := range files {
 		lines := v[name].lines
-		if len(lines) == 0 || lines[0].Kind != KindRotated {
+		if len(lines) == 0 || precursor(lines[0]) == "" {
 			continue
 		}
 		// The oldest file at hand has older ones only in an archive that is away.
@@ -90,16 +90,28 @@ func (u *unit) unmarked(v view, files []string, evicted map[string]bool) string 
 }
 
 // broken reports whether files lack one between two others, as when it is in another
-// place, or was evicted while the older ones were away: the verification does not
-// follow the chain across it.
+// place, or was evicted while the older ones were away: the verification then
+// starts again at the next signed checkpoint, which this model does not work out.
 func broken(v view, files []string) bool {
 	for i, name := range files[1:] {
 		lines := v[name].lines
-		if len(lines) > 0 && lines[0].Kind == KindRotated && lines[0].File != files[i] {
+		if len(lines) == 0 {
+			continue
+		}
+		if older := precursor(lines[0]); older != "" && older != files[i] {
 			return true
 		}
 	}
 	return false
+}
+
+// precursor is the file that first, the first record of a file, names as the one
+// before it, or "": a replacement names there the file that it replaced.
+func precursor(first line) string {
+	if first.Kind == KindRotated || first.Kind == KindRecovered && (first.Reason == reasonSync || first.Reason == reasonRotation) {
+		return first.File
+	}
+	return ""
 }
 
 // signatures lists the runs in files that hold no signed checkpoint, and the files

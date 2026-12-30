@@ -227,15 +227,18 @@ func TestSpaceReplaceOpenENOSPCAllowsEviction(t *testing.T) {
 	if err := a.writeEviction(recoveryEntry(a, KindEvicted, "older.log")); err != nil {
 		t.Fatalf("eviction could not reopen a clean file: %v", err)
 	}
-	if !a.Failed() || a.Recoveries() != 0 {
-		t.Error("eviction resumed admissions before recovery")
+	if !a.Failed() || a.Recoveries() != 1 {
+		t.Errorf("after the eviction: unavailable %v, %d replaced files named, want unavailable and one", a.Failed(), a.Recoveries())
 	}
 	got := records(t, a.path)
-	if len(got) != 2 || got[0].Kind != KindRotated || got[1].Kind != KindEvicted {
-		t.Errorf("clean file has %v, want its rotation marker and eviction", got)
+	if len(got) != 2 || got[0].Kind != KindRecovered || got[1].Kind != KindEvicted {
+		t.Errorf("clean file has %v, want the record of the replaced file and the eviction", got)
 	}
 	a.retrySpace()
 	assertReplacement(t, a, end)
+	if got = records(t, a.path); len(got) != 3 || got[2].Kind != KindRecovered || got[2].Reason != reasonSpace {
+		t.Errorf("after the retry the file has %v, want the record of the returned space last", got)
+	}
 }
 
 func assertReplacement(t *testing.T, a *AuditLog, end int64) {
@@ -252,9 +255,12 @@ func assertReplacement(t *testing.T, a *AuditLog, end int64) {
 		t.Errorf("suspect file has %v, want only its original admission", got)
 	}
 	count := 0
-	for _, e := range records(t, a.path) {
-		if e.Kind != KindRecovered {
+	for i, e := range records(t, a.path) {
+		if e.Kind != KindRecovered || e.Reason == reasonSpace {
 			continue
+		}
+		if i != 0 {
+			t.Errorf("record %d names the replaced file, want the first one", i)
 		}
 		count++
 		if e.Reason != "sync_failed" || e.File != filepath.Base(files[0]) || e.Offset != end {

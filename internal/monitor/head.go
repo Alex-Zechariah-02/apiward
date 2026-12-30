@@ -17,22 +17,18 @@ import (
 )
 
 type headRecord struct {
-	ID   string    `json:"event_id"`
-	Time time.Time `json:"time"`
-	Kind string    `json:"kind"`
-	File string    `json:"file"`
+	ID     string    `json:"event_id"`
+	Time   time.Time `json:"time"`
+	Kind   string    `json:"kind"`
+	Reason string    `json:"reason"`
+	File   string    `json:"file"`
 }
 
 // headBytes is the most that reading a head takes.
 const headBytes = audit.MaxRecordBytes + 1
 
-// previous is the file that a rotation record names, or "".
-func (h headRecord) previous() string {
-	if h.Kind != audit.KindRotated {
-		return ""
-	}
-	return h.File
-}
+// previous is the file that h names as rotated or replaced before its own, or "".
+func (h headRecord) previous() string { return audit.FileBefore(h.Kind, h.Reason, h.File) }
 
 // readHead reads the head of the active file, where an incomplete first line has
 // no identity yet.
