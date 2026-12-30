@@ -71,11 +71,11 @@ func (a *AuditLog) newestSchema(archive string) (schema int, err error) {
 	for _, f := range slices.Backward(found.Files) {
 		// A file that cannot be read has no readable record. The start reports it
 		// where it reads the history.
-		schema := open.schema(f)
-		for _, c := range found.Copies {
-			if c.Plain() == f.Plain() {
-				// A copy can hold a record that the listed form does not.
-				schema = max(schema, open.schema(c))
+		schema := 0
+		for _, form := range slices.Concat(found.Files, found.Copies) {
+			if form.Plain() == f.Plain() {
+				// One form can hold a record that another does not.
+				schema = max(schema, open.schema(form))
 			}
 		}
 		if schema > 0 {
