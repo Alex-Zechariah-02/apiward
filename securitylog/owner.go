@@ -113,8 +113,8 @@ func Own(active string) (*Owner, error) {
 		}
 		return closeAll(err)
 	}
-	if err := matchLockPath(lockPath, lockInfo); err != nil {
-		return closeAll(fmt.Errorf("security log %s: %w: %w", resolved, ErrUnsafe, err))
+	if err := checkLock(resolved, lockPath, lockInfo); err != nil {
+		return closeAll(err)
 	}
 
 	if err := filecheck.Lock(lockFile); err != nil {
@@ -135,8 +135,8 @@ func Own(active string) (*Owner, error) {
 		}
 		return closeAll(err)
 	}
-	if err := matchLockPath(lockPath, lockInfo); err != nil {
-		return closeAll(fmt.Errorf("security log %s: %w: %w", resolved, ErrUnsafe, err))
+	if err := checkLock(resolved, lockPath, lockInfo); err != nil {
+		return closeAll(err)
 	}
 	if runtime.GOOS != "windows" {
 		if err := lockFile.Chmod(0o600); err != nil {
@@ -226,7 +226,7 @@ func (o *Owner) Check() error {
 	if _, _, err := filecheck.SingleFile(o.lockFile); err != nil {
 		return fmt.Errorf("security log lock file changed: %w", err)
 	}
-	if err := matchLockPath(o.lockPath, o.lockInfo); err != nil {
+	if _, err := matchLockPath(o.lockPath, o.lockInfo); err != nil {
 		return fmt.Errorf("security log lock file changed: %w", err)
 	}
 	return nil
@@ -252,20 +252,30 @@ func (o *Owner) Close() error {
 	return errors.Join(errs...)
 }
 
-func matchLockPath(lockPath string, want os.FileInfo) error {
-	exists, _, err := filecheck.SinglePath(lockPath)
+// checkLock compares the lock file at lockPath with want. The error wraps
+// ErrUnsafe only for the file's kind or identity: a disk error can pass later.
+func checkLock(active, lockPath string, want os.FileInfo) error {
+	unsafe, err := matchLockPath(lockPath, want)
+	if unsafe {
+		return fmt.Errorf("security log %s: %w: %w", active, ErrUnsafe, err)
+	}
+	return err
+}
+
+func matchLockPath(lockPath string, want os.FileInfo) (unsafe bool, err error) {
+	exists, unsafe, err := filecheck.SinglePath(lockPath)
 	if err != nil {
-		return err
+		return unsafe, err
 	}
 	if !exists {
-		return fmt.Errorf("%s: %w", lockPath, fs.ErrNotExist)
+		return true, fmt.Errorf("%s: %w", lockPath, fs.ErrNotExist)
 	}
 	named, err := os.Lstat(lockPath)
 	if err != nil {
-		return err
+		return errors.Is(err, fs.ErrNotExist), err
 	}
 	if !os.SameFile(want, named) {
-		return fmt.Errorf("%s changed", lockPath)
+		return true, fmt.Errorf("%s changed", lockPath)
 	}
-	return nil
+	return false, nil
 }
