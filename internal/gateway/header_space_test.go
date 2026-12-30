@@ -1,0 +1,52 @@
+// Header values that only HTTP/2 can carry with white space around them.
+
+package gateway
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/gatewaytest"
+	"github.com/Alex-Zechariah-02/apiward/internal/pipeline"
+	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+)
+
+// The upstream reads such a value without the space. A client could so miss the
+// condition of a denied operation and still send the upstream its value.
+func TestSpaceAroundHeaderIsRefused(t *testing.T) {
+	t.Parallel()
+	e := gatewaytest.NewEnv(t)
+	p := e.Policy(e.A, false)
+	p.Operations = append(p.Operations, policy.Operation{ID: "admin-a", API: "a", Method: http.MethodGet, Target: "/a/*", Access: "deny", Auth: "none",
+		When: &policy.When{Headers: []policy.HeaderCondition{{Name: "X-Mode", Value: "admin"}}}})
+	_, h, f := serveEnforcement(e, p, pipeline.Limits{})
+	server := httptest.NewUnstartedServer(h)
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	for value, want := range map[string]int{
+		"admin": http.StatusForbidden, " admin": http.StatusBadRequest, "admin ": http.StatusBadRequest, "\tadmin": http.StatusBadRequest,
+		"a guest": http.StatusOK,
+	} {
+		before := len(f.handed())
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/a/x", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header["X-Mode"] = []string{value}
+		reply, err := server.Client().Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := reply.Body.Close(); err != nil {
+			t.Error(err)
+		}
+		if reply.ProtoMajor != 2 || reply.StatusCode != want {
+			t.Errorf("X-Mode %q over HTTP/%d: %d, want %d", value, reply.ProtoMajor, reply.StatusCode, want)
+		}
+		if sent := len(f.handed()) - before; (sent == 1) != (want == http.StatusOK) {
+			t.Errorf("X-Mode %q: %d requests reached the upstream", value, sent)
+		}
+	}
+}

@@ -59,10 +59,27 @@ func (h *Handler) ingressRefusal(r *http.Request) string {
 		return "connection_header"
 	case slices.ContainsFunc(r.Header.Values("Content-Length"), func(v string) bool { return v != strconv.FormatInt(r.ContentLength, 10) }):
 		return "content_length"
+	case r.ProtoMajor > 1 && spaced(r.Header):
+		return "header_space"
 	case r.ContentLength > h.maxBodyBytes:
 		return reasonTooLarge
 	}
 	return ""
+}
+
+// spaced reports whether a field value begins or ends with white space, which
+// HTTP/2 forbids (RFC 9113 section 8.2.1) and net/http lets through. The
+// HTTP/1 request to the upstream drops the space, so the policy and the
+// upstream would read two values.
+func spaced(header http.Header) bool {
+	for _, values := range header {
+		for _, value := range values {
+			if value != strings.Trim(value, " \t") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // absoluteForm accepts an absolute-form target (RFC 9112 section 3.2.2),
