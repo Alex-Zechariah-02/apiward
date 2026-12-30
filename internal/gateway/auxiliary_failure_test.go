@@ -57,8 +57,10 @@ func TestListenerFailureLeavesTheDataPlane(t *testing.T) {
 		}
 		return string(text)
 	}
-	if status(t, cfg.healthListen, "/readyz") != http.StatusOK || !strings.Contains(scrape(), "gateway_listener_failures_total 0\n") {
-		t.Fatal("the listeners do not serve before the failure")
+	// The listeners answer before the security log is open.
+	gatewaytest.WaitFor(t, time.Now().Add(requestTimeout), "a ready gateway", func() bool { return status(t, cfg.healthListen, "/readyz") == http.StatusOK })
+	if !strings.Contains(scrape(), "gateway_listener_failures_total 0\n") {
+		t.Fatal("a listener is counted as failed before the failure")
 	}
 	// The socket ends without a stop of the gateway, as when the system takes it.
 	if err := health.Close(); err != nil {
