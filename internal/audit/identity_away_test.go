@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
@@ -58,6 +59,7 @@ func TestArchiveCauseIsLoggedOncePerChange(t *testing.T) {
 	}{{full, true}, {full, false}, {securitylog.ErrAway, true}, {securitylog.ErrAway, false}, {full, true}, {nil, true}, {nil, false}} {
 		output.Reset()
 		r.note(step.err)
+		Flush(time.Minute)
 		if told := strings.Contains(output.String(), "archive folder"); told != step.told {
 			t.Errorf("step %d (%v): logged %t, want %t", i, step.err, told, step.told)
 		}

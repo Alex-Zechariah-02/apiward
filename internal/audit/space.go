@@ -31,7 +31,7 @@ func (a *AuditLog) enterNoSpace(err error) error {
 
 func (a *AuditLog) noteSpace(err error) {
 	if a.markSpace() {
-		slog.Error("audit log has no space; protected admission refused until space returns", "error", err)
+		diagnose(slog.LevelError, "audit log has no space; protected admission refused until space returns", "error", err)
 	}
 	a.spaceFails.Add(1)
 	a.archive.signal()

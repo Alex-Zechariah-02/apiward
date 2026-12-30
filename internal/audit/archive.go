@@ -181,7 +181,7 @@ func (r *archiver) pass() {
 		return
 	}
 	if listErr != nil {
-		slog.Error("listing security log files; archived at the next pass", "error", listErr)
+		diagnose(slog.LevelError, "listing security log files; archived at the next pass", "error", listErr)
 	} else {
 		r.prune(found.Files)
 		r.judge(found)
@@ -206,7 +206,7 @@ func (r *archiver) pass() {
 				return
 			}
 			if !errors.Is(err, securitylog.ErrAway) {
-				slog.Error("archiving security log files; retried at the next pass", "file", f.Name, "error", err)
+				diagnose(slog.LevelError, "archiving security log files; retried at the next pass", "file", f.Name, "error", err)
 			}
 			break
 		}

@@ -254,6 +254,11 @@ func TestPressureEvictsOldest(t *testing.T) {
 }
 
 func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
+	// Serial: temporarily owns the process-wide default logger.
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	// No writer takes the receipt, so the attempt waits out its whole time limit.
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
@@ -266,10 +271,6 @@ func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
 		if err := os.WriteFile(src, []byte(`{"time":"2026-11-27T01:00:00Z","kind":"request.forwarded"}`+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		var logs bytes.Buffer
-		prev := slog.Default()
-		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-		t.Cleanup(func() { slog.SetDefault(prev) })
 		r := newArchiver(&AuditLog{path: path, opener: os.OpenFile}, Storage{Archive: archive})
 		if err := r.archive(securitylog.File{Name: filepath.Base(src), Dir: dir}); err == nil {
 			t.Fatal("archive into a regular file succeeded")
@@ -278,8 +279,9 @@ func TestArchiverFailureSyncsUsabilityState(t *testing.T) {
 			t.Fatal("archive still marked usable after archive failure")
 		}
 		r.note(nil)
-		if !strings.Contains(logs.String(), "archive folder unavailable") || !strings.Contains(logs.String(), "archive folder available again") {
-			t.Fatalf("missing archive state transition logs: %s", logs.String())
-		}
 	})
+	Flush(time.Minute)
+	if !strings.Contains(logs.String(), "archive folder unavailable") || !strings.Contains(logs.String(), "archive folder available again") {
+		t.Fatalf("missing archive state transition logs: %s", logs.String())
+	}
 }

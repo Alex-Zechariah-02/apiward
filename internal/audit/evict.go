@@ -44,7 +44,7 @@ func (r *archiver) trimListed(cached *Listing) {
 			return listWholeContext(r.ctx, active, archive)
 		}); err != nil {
 			if r.ctx.Err() == nil {
-				slog.Error("listing security log files for eviction", "error", err)
+				diagnose(slog.LevelError, "listing security log files for eviction", "error", err)
 			}
 			return
 		}
@@ -81,7 +81,7 @@ func (r *archiver) trimListed(cached *Listing) {
 // deleted stays, any other failure ends the pass; both are retried at the next pass.
 func (r *archiver) reportEviction(f securitylog.File, err error) {
 	if errors.Is(err, securitylog.ErrUnreadable) {
-		slog.Error("a security log file cannot be read or deleted, so it is not evicted; retried at the next pass", "file", f.Name, "error", err)
+		diagnose(slog.LevelError, "a security log file cannot be read or deleted, so it is not evicted; retried at the next pass", "file", f.Name, "error", err)
 		return
 	}
 	if errors.Is(err, securitylog.ErrAway) {
@@ -89,13 +89,13 @@ func (r *archiver) reportEviction(f securitylog.File, err error) {
 		return
 	}
 	if errors.Is(err, errSettled) {
-		slog.Info("the security log recovered; no file is evicted for its last failure", "file", f.Name)
+		diagnose(slog.LevelInfo, "the security log recovered; no file is evicted for its last failure", "file", f.Name)
 		return
 	}
 	if errors.Is(err, context.Canceled) {
 		return // a stop ended the pass
 	}
-	slog.Error("evicting a security log file; retried at the next pass", "file", f.Name, "error", err)
+	diagnose(slog.LevelError, "evicting a security log file; retried at the next pass", "file", f.Name, "error", err)
 }
 
 // evict records picked.File and deletes it; a file newer than another still
@@ -227,7 +227,7 @@ func (r *archiver) sweep(files []securitylog.File) {
 	}
 	names, err := Tombstones(r.log.path)
 	if err != nil {
-		slog.Error("listing security log tombstones; swept at the next pass", "error", err)
+		diagnose(slog.LevelError, "listing security log tombstones; swept at the next pass", "error", err)
 		return
 	}
 	if len(names) == 0 {

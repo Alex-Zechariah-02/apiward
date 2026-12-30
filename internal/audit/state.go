@@ -69,7 +69,7 @@ func (d *diskSpace) reading() (free, total int64) {
 func readDisk(dir string) *diskSpace {
 	d, err := securitylog.DiskOf(dir)
 	if err != nil {
-		slog.Error("reading a security log disk; its free space is unknown", "folder", dir, "error", err)
+		diagnose(slog.LevelError, "reading a security log disk; its free space is unknown", "folder", dir, "error", err)
 		return &diskSpace{free: -1, total: -1}
 	}
 	return &diskSpace{free: d.Free, total: d.Total}
@@ -92,7 +92,7 @@ func (r *archiver) measure() {
 	}
 	files, err := RotatedFiles(r.log.path, "")
 	if err != nil {
-		slog.Error("listing live security log files; the backlog keeps its last reading", "error", err)
+		diagnose(slog.LevelError, "listing live security log files; the backlog keeps its last reading", "error", err)
 		return
 	}
 	r.waiting.Store(int64(len(files)))
@@ -152,7 +152,7 @@ func (r *archiver) keepReserve() {
 			if r.ctx.Err() != nil {
 				return
 			}
-			slog.Error("making the audit reserve; retried at the next pass", "path", item.path, "error", err)
+			diagnose(slog.LevelError, "making the audit reserve; retried at the next pass", "path", item.path, "error", err)
 			continue
 		}
 		held += item.size

@@ -55,7 +55,7 @@ func (a *AuditLog) checkpoint(head [sha256.Size]byte) (Event, bool) {
 	digest := hex.EncodeToString(head[:])
 	kid, signature, err := a.signer(checkpointMessage(a.boot, digest))
 	if err != nil {
-		slog.Error("audit checkpoint not signed", "error", err)
+		diagnose(slog.LevelError, "audit checkpoint not signed", "error", err)
 		return Event{}, false
 	}
 	return a.stamp(Event{Kind: KindCheckpoint, Digest: digest, Target: kid, Signature: base64.RawURLEncoding.EncodeToString(signature)}), true

@@ -59,7 +59,7 @@ func (r *archiver) forget(name string) {
 	if err == nil || errors.Is(err, fs.ErrNotExist) {
 		return
 	}
-	slog.Error("removing a security log tombstone", "name", name, "error", err)
+	diagnose(slog.LevelError, "removing a security log tombstone", "name", name, "error", err)
 }
 
 // rise makes later rotated names follow those of files and the one that the active

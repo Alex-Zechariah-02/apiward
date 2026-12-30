@@ -73,8 +73,8 @@ func (a *AuditLog) unfinishedOwn(end int64, own *securitylog.Archive, files []se
 	if !errors.Is(err, securitylog.ErrAway) {
 		return pending, unreadable, closed, err
 	}
-	slog.Warn("audit archive folder gone during the start: its files are listed and read once more", "archive", own.Dir, "error", err)
-	found, listing := listOwn(a.path, own, listWhole)
+	diagnose(slog.LevelWarn, "audit archive folder gone during the start: its files are listed and read once more", "archive", own.Dir, "error", err)
+	found, listing := a.relist(a.path, own, listWhole)
 	if listing != nil {
 		return nil, 0, false, listing
 	}
@@ -82,7 +82,7 @@ func (a *AuditLog) unfinishedOwn(end int64, own *securitylog.Archive, files []se
 		pending, unreadable, closed, err = unfinished(a.file, a.path, end, a.outcomeWindow, own, found.Files...)
 	}
 	if errors.Is(err, securitylog.ErrAway) {
-		slog.Error("audit archive folder still gone: the start reconciliation reads the active file only", "archive", own.Dir, "error", err)
+		diagnose(slog.LevelError, "audit archive folder still gone: the start reconciliation reads the active file only", "archive", own.Dir, "error", err)
 		return unfinished(a.file, a.path, end, a.outcomeWindow, nil)
 	}
 	return pending, unreadable, closed, err

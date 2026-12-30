@@ -48,7 +48,7 @@ func (a *AuditLog) failWrite(err error, reason string) error {
 	if from == healthDown {
 		return errDown // the retry replaces this file too
 	}
-	slog.Error("audit file failed; replacing it, protected admission refused until the new file is written", "reason", reason, "error", err)
+	diagnose(slog.LevelError, "audit file failed; replacing it, protected admission refused until the new file is written", "reason", reason, "error", err)
 	// A disk that keeps failing gets a new file once per spaceRetry, not
 	// one per failed batch.
 	if time.Since(a.replaced) >= spaceRetry {
@@ -68,7 +68,7 @@ func (a *AuditLog) replace() {
 		if spaceError(err) {
 			a.noteSpace(err)
 		}
-		slog.Error("audit file not replaced yet; retrying", "error", err)
+		diagnose(slog.LevelError, "audit file not replaced yet; retrying", "error", err)
 		return
 	}
 	a.resume()
@@ -116,10 +116,10 @@ func (a *AuditLog) resume() {
 		// Not before: an eviction that fails in a file just opened would wake the
 		// archiver to try again at once.
 		a.archive.signal()
-		slog.Info("audit file replaced; protected admission resumed", "suspect", e.File, "synced_end", e.Offset)
+		diagnose(slog.LevelInfo, "audit file replaced; protected admission resumed", "suspect", e.File, "synced_end", e.Offset)
 		return
 	}
-	slog.Info("audit log has space again; protected admission resumed", "off", off.String())
+	diagnose(slog.LevelInfo, "audit log has space again; protected admission resumed", "off", off.String())
 }
 
 // reopen closes the active file and moves it aside: a file this recovery

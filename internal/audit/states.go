@@ -139,7 +139,7 @@ func (r *archiver) decide(f securitylog.File, p *recorded, err error) error {
 }
 
 func (p *recorded) report(f securitylog.File, cause error) {
-	slog.Error("security log file stays in the log folder: "+p.state.advice(), "file", f.Path(), "next_try", p.wait, "error", cause)
+	diagnose(slog.LevelError, "security log file stays in the log folder: "+p.state.advice(), "file", f.Path(), "next_try", p.wait, "error", cause)
 }
 
 // fault returns the fault of a folder or a disk behind err, for which the pass must

@@ -62,7 +62,7 @@ func refillDue(path string, released *atomic.Pointer[time.Time], pause time.Dura
 	if _, err := os.Stat(path); err == nil {
 		return true, false
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		slog.Error("checking the audit reserve", "path", path, "error", err)
+		diagnose(slog.LevelError, "checking the audit reserve", "path", path, "error", err)
 		return false, false
 	}
 	// Read after the stat: removeReserve sets the time before the file goes.
@@ -75,14 +75,14 @@ func refillDue(path string, released *atomic.Pointer[time.Time], pause time.Dura
 func removeReserve(path, name, warning string, released *atomic.Pointer[time.Time]) bool {
 	removed, err := securitylog.RemoveReserve(path, released)
 	if err != nil && !removed {
-		slog.Error("releasing the "+name, "error", err)
+		diagnose(slog.LevelError, "releasing the "+name, "error", err)
 		return false
 	}
 	if err != nil {
-		slog.Error("syncing the folder after releasing the "+name, "error", err)
+		diagnose(slog.LevelError, "syncing the folder after releasing the "+name, "error", err)
 	}
 	if removed {
-		slog.Warn(warning, "reserve", path)
+		diagnose(slog.LevelWarn, warning, "reserve", path)
 	}
 	return removed && err == nil
 }

@@ -70,7 +70,7 @@ func (s *saves) report(wait time.Duration) {
 	count, longest := s.pending, s.longest
 	s.since, s.pending, s.longest = now, 0, 0
 	s.mu.Unlock()
-	slog.Warn("security log saves are slow", "count", count, "longest", longest.String(), "threshold", SlowSave.String())
+	diagnose(slog.LevelWarn, "security log saves are slow", "count", count, "longest", longest.String(), "threshold", SlowSave.String())
 }
 
 // SaveTimes is the histogram: the count per bucket of Bounds (not

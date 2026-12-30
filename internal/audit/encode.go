@@ -104,5 +104,5 @@ func (p *prepared) appendEvent(e Event) {
 		p.err = fmt.Errorf("%w: record cannot fit in %d bytes", errAuditFailed, MaxRecordBytes)
 		return
 	}
-	slog.Error("audit record replaced", "kind", e.Kind, "request_id", e.RequestID, "reason", "too_large", "bytes", size)
+	diagnose(slog.LevelError, "audit record replaced", "kind", e.Kind, "request_id", e.RequestID, "reason", "too_large", "bytes", size)
 }

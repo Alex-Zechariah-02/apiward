@@ -227,7 +227,7 @@ func (s *transitionScan) gap(name string, offset int64) {
 		}
 	}
 	if hides {
-		slog.Warn("incomplete transition evidence", "file", name, "offset", offset)
+		diagnose(slog.LevelWarn, "incomplete transition evidence", "file", name, "offset", offset)
 	}
 }
 

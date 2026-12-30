@@ -121,7 +121,7 @@ func closedTail(file io.ReaderAt, end int64) (bool, error) {
 // outcome still missing.
 func (tail *recordTail) gap(name string, offset int64, count int) {
 	if tail.unreadable == 0 {
-		slog.Warn("incomplete audit history", "file", name, "offset", offset, "unreadable", count)
+		diagnose(slog.LevelWarn, "incomplete audit history", "file", name, "offset", offset, "unreadable", count)
 	}
 	tail.open, tail.kind = nil, ""
 	tail.unreadable += count

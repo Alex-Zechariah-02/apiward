@@ -169,16 +169,16 @@ func startFiles(active, archive string) (files, history []securitylog.File, err 
 		return nil, nil, err
 	}
 	for _, f := range found.Hidden {
-		slog.Warn("two security log files share one name and this one is damaged or cannot be read: searches leave it out", "file", f.Path())
+		diagnose(slog.LevelWarn, "two security log files share one name and this one is damaged or cannot be read: searches leave it out", "file", f.Path())
 	}
 	history = slices.Clone(found.Files)
 	for _, lost := range found.Unproven {
-		slog.Error("a damaged security log file and the archived one of its name may differ: the start reconciliation reads the files after it only", "file", lost.Path())
+		diagnose(slog.LevelError, "a damaged security log file and the archived one of its name may differ: the start reconciliation reads the files after it only", "file", lost.Path())
 		history = slices.DeleteFunc(history, func(f securitylog.File) bool { return securitylog.LowFirst.Compare(f, lost) <= 0 })
 	}
 	// ENOTDIR (a file in the path) is an error although Windows also reports it as ErrNotExist.
 	if found.Unlisted != nil && (!errors.Is(found.Unlisted, fs.ErrNotExist) || errors.Is(found.Unlisted, syscall.ENOTDIR)) {
-		slog.Error("audit archive folder not listed: the start reconciliation reads the active file only", "archive", archive, "error", found.Unlisted)
+		diagnose(slog.LevelError, "audit archive folder not listed: the start reconciliation reads the active file only", "archive", archive, "error", found.Unlisted)
 		history = nil
 	}
 	return found.Files, history, nil

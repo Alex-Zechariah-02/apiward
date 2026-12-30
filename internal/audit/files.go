@@ -101,6 +101,7 @@ func newLog(path string, s Settings) *AuditLog {
 		maxFiles:      s.MaxFiles,
 		opener:        os.OpenFile,
 		lister:        listEnds,
+		relist:        listOwn,
 		lastName:      nameTime(time.Now()),
 		evict:         s.WhenFull == FullEvict && s.Archive != "" && !s.Passive,
 		window:        s.Window,

@@ -62,7 +62,9 @@ func TestListingNamesTheFileItHides(t *testing.T) {
 	if len(found.Hidden) != 1 || found.Hidden[0].Path() != damaged {
 		t.Errorf("left out %v, want %s", found.Hidden, damaged)
 	}
-	if _, _, err := startFiles(path, ""); err != nil || !strings.Contains(output.String(), filepath.Base(damaged)) {
+	_, _, err = startFiles(path, "")
+	Flush(time.Minute)
+	if err != nil || !strings.Contains(output.String(), filepath.Base(damaged)) {
 		t.Errorf("a start logged %q (%v), want a line that names %s", output.String(), err, damaged)
 	}
 }

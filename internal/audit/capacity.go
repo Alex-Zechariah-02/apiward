@@ -106,7 +106,7 @@ func (a *AuditLog) liveChanged() {
 func (a *AuditLog) recount() {
 	set, err := rotatedFiles(a.path, a.maxBytes)
 	if err != nil {
-		slog.Error("counting security log files; counted again at the next rotation", "error", err)
+		diagnose(slog.LevelError, "counting security log files; counted again at the next rotation", "error", err)
 		return
 	}
 	a.rotated, a.rotatedBytes = set.count, set.bytes
@@ -127,7 +127,7 @@ func (a *AuditLog) Recoveries() int64 { return a.recoveries.Load() }
 // file and retries at each later rotation, so it is not failed.
 func (a *AuditLog) markFull(err error) {
 	if a.moveHealth(healthWriting, healthFull) {
-		slog.Error("audit log full; protected admission refused until rotated files are moved away (gateway.audit_when_full is \"refuse\")", "error", err)
+		diagnose(slog.LevelError, "audit log full; protected admission refused until rotated files are moved away (gateway.audit_when_full is \"refuse\")", "error", err)
 	}
 }
 

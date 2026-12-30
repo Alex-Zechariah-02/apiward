@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestRecoveryReportsAdmissionResumed(t *testing.T) {
@@ -30,6 +31,7 @@ func TestRecoveryReportsAdmissionResumed(t *testing.T) {
 		if a.Failed() {
 			t.Fatal("recovered storage still refuses admission")
 		}
+		Flush(time.Minute)
 		if !strings.Contains(output.String(), "audit log has space again; protected admission resumed") {
 			t.Fatalf("successful space recovery was not reported: %s", output.String())
 		}
@@ -47,6 +49,7 @@ func TestRecoveryReportsAdmissionResumed(t *testing.T) {
 		if a.Failed() {
 			t.Fatal("replacement storage still refuses admission")
 		}
+		Flush(time.Minute)
 		if !strings.Contains(output.String(), "audit file replaced; protected admission resumed") {
 			t.Fatalf("successful replacement was not reported: %s", output.String())
 		}

@@ -100,8 +100,8 @@ func (r *archiver) note(err error) {
 	r.away = away
 	switch {
 	case !usable && (wasUsable || changed):
-		slog.Error("security log archive folder unavailable; rotated files are compressed in the log folder until it works", "archive", r.dir, "error", err)
+		diagnose(slog.LevelError, "security log archive folder unavailable; rotated files are compressed in the log folder until it works", "archive", r.dir, "error", err)
 	case usable && !wasUsable:
-		slog.Info("security log archive folder available again", "archive", r.dir)
+		diagnose(slog.LevelInfo, "security log archive folder available again", "archive", r.dir)
 	}
 }

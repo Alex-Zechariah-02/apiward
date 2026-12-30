@@ -238,6 +238,7 @@ func TestDisconnectInsideAPassIsLoggedOnce(t *testing.T) {
 	<-done
 	r.reportEviction(waiting[1], r.own.Check())
 	r.pass()
+	Flush(time.Minute)
 	if n := strings.Count(output.String(), "is not the folder that"); n != 1 {
 		t.Errorf("the cause was logged %d times, want once:\n%s", n, output.String())
 	}

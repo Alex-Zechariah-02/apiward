@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/admin"
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/once"
 	"github.com/Alex-Zechariah-02/apiward/internal/openapi"
 	"github.com/Alex-Zechariah-02/apiward/internal/operator"
@@ -131,6 +132,7 @@ func MainWith(args []string, modules *module.Registry) int {
 		return exitFailed
 	}
 	code, err := operator.Run(command, operatorConfig(cfg), values)
+	audit.Flush(lastLines)
 	if err != nil {
 		logger.Error("command failed", "command", command, "error", err)
 		return exitFailed

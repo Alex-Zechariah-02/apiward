@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestCheckpointSignerFailureIsLogged(t *testing.T) {
@@ -31,6 +32,7 @@ func TestCheckpointSignerFailureIsLogged(t *testing.T) {
 	if cp := a.Checkpoint(); cp != nil {
 		t.Fatalf("failed signer published a checkpoint: %+v", cp)
 	}
+	Flush(time.Minute)
 	for line := range bytes.Lines(output.Bytes()) {
 		var event struct {
 			Level   string `json:"level"`

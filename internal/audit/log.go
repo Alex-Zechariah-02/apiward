@@ -54,6 +54,9 @@ type AuditLog struct {
 	closer   func(*os.File) error // closes the active file as the writer ends
 	// lister lists a Snapshot's files; never changes.
 	lister func(ctx context.Context, active string, archive folder) (Listing, error)
+	// relist lists once more the files of an archive that went away during the
+	// start; never changes.
+	relist func(active string, archive *securitylog.Archive, list lister) (Listing, error)
 	file   *os.File // used only by the writer, which closes it as it ends
 	size   int64    // logical size of the active file; used only by the writer
 	// prefill zero-fills the active file ahead of the writer up to filled,
@@ -178,7 +181,7 @@ type AuditLog struct {
 // at the next start).
 func (a *AuditLog) Fail(err error) {
 	if a.failHealth() {
-		slog.Error("audit log failed; protected admission disabled", "error", err)
+		diagnose(slog.LevelError, "audit log failed; protected admission disabled", "error", err)
 	}
 }
 

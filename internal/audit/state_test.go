@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPassMeasuresDisksWhenListingFails(t *testing.T) {
@@ -38,6 +39,7 @@ func TestUnreadableDiskIsLogged(t *testing.T) {
 	r := newArchiver(&AuditLog{path: filepath.Join(dir, "audit.log")}, Storage{Archive: filepath.Join(dir, "archive")})
 	r.live = "not a\x00path"
 	r.measure()
+	Flush(time.Minute)
 	if state, _ := (&AuditLog{archive: r}).Archive(); state.FreeLog != -1 || !strings.Contains(output.String(), "reading a security log disk") {
 		t.Errorf("free bytes of an unreadable disk %d, want -1 and a log line; log: %s", state.FreeLog, output.String())
 	}

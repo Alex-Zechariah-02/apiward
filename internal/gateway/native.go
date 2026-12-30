@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/admin"
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/connections"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
@@ -40,8 +41,11 @@ const (
 func runNative(configPath string, modules *module.Registry, out io.Writer) int {
 	output := newDiagnostics(out)
 	defer output.flush()
+	defer audit.Flush(lastLines) // first: its lines go through output
 	logger := slog.New(slog.NewJSONHandler(output, nil))
 	slog.SetDefault(logger)
+	// A write to a stderr whose reader has ended would end the process.
+	signal.Ignore(syscall.SIGPIPE)
 	// Signals are taken before startup, so one that arrives while the
 	// gateway is starting stops it gracefully once it has started.
 	signals := make(chan os.Signal, 2)
