@@ -187,8 +187,9 @@ func (u *unit) expect(t *rapid.T) {
 		case KindClosed:
 			clear(open)
 		case KindRotated, KindRecovered:
-			// A file that is not at hand can hold an outcome of what came before.
-			if (record.Kind == KindRotated || record.Reason == reasonSync || record.Reason == reasonRotation) && !slices.Contains(files, record.File) {
+			// A file that is not at hand can hold an outcome of what came before. A
+			// replaced file without a name was new and held nothing.
+			if (record.Kind == KindRotated || record.Reason == reasonSync || record.Reason == reasonRotation) && record.File != "" && !slices.Contains(files, record.File) {
 				clear(open)
 			}
 		case RequestAdmitted:

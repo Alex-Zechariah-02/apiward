@@ -77,3 +77,17 @@ func TestExcludedClosing(t *testing.T) {
 		t.Errorf("counts %v and unknown outcomes %v, want that of open", counts, unknown)
 	}
 }
+
+// The first write of a new file failed: the replacement names no file, and what came
+// before is still open.
+func TestReplacedNewFileHidesNothing(t *testing.T) {
+	t.Parallel()
+	l := audittest.NewLog(9)
+	l.Batch(audittest.Admitted("open"))
+	l.Rotate()
+	l.Run(9)
+	l.Batch(audittest.Replaced(reasonSync, "", 0))
+	if _, unknown, counts := reopen(t, l.Save(t)); counts == nil || !slices.Equal(unknown, []string{"open"}) {
+		t.Errorf("counts %v and unknown outcomes %v, want that of open", counts, unknown)
+	}
+}
