@@ -117,3 +117,57 @@ func TestSnapshotNamesTheFailedFile(t *testing.T) {
 		t.Errorf("after the recovery record: %v", left)
 	}
 }
+
+// A lookup sees the refused event of a file that no recovery record names yet, here
+// since the disk has no space for one.
+func TestLookupLeavesOutARefusedEvent(t *testing.T) {
+	// Serial: the fault switch applies to the entire process.
+	a := recoveryLog(t)
+	a.lister = listEnds
+	recoverySeed(t, a)
+	a.replaced = time.Now() // the test replaces the file
+	entry := recoveryEntry(a, TransitionRejected, "")
+	entry.event.Transition = "x"
+	t.Setenv("GATEWAY_FAULT", "audit-sync")
+	if err := a.writeBatch([]*auditEntry{entry}, internalBatch); !errors.Is(err, errDown) {
+		t.Fatalf("the event on a failing disk: %v", err)
+	}
+	t.Setenv("GATEWAY_FAULT", "")
+	if err := a.reopen(); err != nil {
+		t.Fatal(err)
+	}
+	if !a.markSpace() {
+		t.Fatal("the log does not take the full disk")
+	}
+	traces, err := a.FindTransitions(t.Context(), map[string]TransitionMatch{"x": {Kind: TransitionRejected}})
+	if err != nil || traces["x"] == TraceFound {
+		t.Fatalf("trace of the refused event: %d, %v", traces["x"], err)
+	}
+}
+
+// More files in doubt than one batch can name still end in records that a reader takes.
+func TestManyFailedFilesAreNamed(t *testing.T) {
+	// Serial: the fault switch applies to the entire process.
+	a := recoveryLog(t)
+	recoverySeed(t, a)
+	a.replaced = time.Now() // the test replaces the file
+	t.Setenv("GATEWAY_FAULT", "audit-sync")
+	if err := a.writeBatch([]*auditEntry{recoveryEntry(a, RequestAdmitted, "")}, internalBatch); !errors.Is(err, errDown) {
+		t.Fatalf("a record on a failing disk: %v", err)
+	}
+	t.Setenv("GATEWAY_FAULT", "")
+	for i := range 2 * BatchSize {
+		a.later = append(a.later, Doubt{fmt.Sprintf("audit-2026-12-28T00-%02d-%02d.000.log", i/60, i%60), reasonSync, 1})
+	}
+	a.replace()
+	if a.currentHealth() != healthWriting || a.later != nil {
+		t.Fatalf("health %d, still in doubt %d files", a.currentHealth(), len(a.later))
+	}
+	known := NewExclusions(a.path)
+	if _, err := known.Startup(bytes.NewReader(readBytes(t, a.path)), filepath.Base(a.path)); err != nil {
+		t.Fatal(err)
+	}
+	if want := 2*BatchSize + 1; len(known.spans) != want {
+		t.Errorf("a reader knows %d of the %d files", len(known.spans), want)
+	}
+}

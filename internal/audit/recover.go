@@ -99,7 +99,13 @@ func (a *AuditLog) resume() {
 	for _, d := range a.later {
 		batch = append(batch, &auditEntry{event: a.stamp(replacedRecord(d.Reason, d.File, d.End))})
 	}
-	if err := a.writeBatch(batch, recoveryBatch); err != nil {
+	// A batch holds at most BatchSize of them; the last one ends the outage.
+	for more := range slices.Chunk(batch[min(len(batch), BatchSize):], BatchSize) {
+		if err := a.writeBatch(more, internalBatch); err != nil {
+			return
+		}
+	}
+	if err := a.writeBatch(batch[:min(len(batch), BatchSize)], recoveryBatch); err != nil {
 		return
 	}
 	if !a.moveHealth(from, healthWriting) {

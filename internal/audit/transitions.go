@@ -112,6 +112,7 @@ func (a *AuditLog) FindTransitions(ctx context.Context, wanted map[string]Transi
 // read from its start. What the files read may lack is noted as unknown.
 func (s *transitionScan) all(ctx context.Context, snapshot Snapshot) error {
 	h := newHistory(s.files, snapshot.Path)
+	h.known = snapshot.Exclusions()
 	for _, f := range snapshot.Files {
 		if err := s.add(ctx, h, f, snapshot.Copies); err != nil {
 			return err
