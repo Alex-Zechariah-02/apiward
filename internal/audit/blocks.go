@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -225,7 +226,7 @@ func (p plainLog) End() (int64, error) { return End(p.File) }
 
 // OpenLog opens an audit file, plain or compressed, for reading at offsets.
 func OpenLog(path string) (LogReader, error) {
-	file, err := OpenShared(path)
+	file, err := filecheck.Open(path)
 	if err != nil {
 		return nil, err
 	}

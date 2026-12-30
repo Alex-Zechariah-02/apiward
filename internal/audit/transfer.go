@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -229,7 +230,7 @@ func intact(ctx context.Context, root *os.Root, name string, packed bool, e Even
 // copyFile writes the content of src to out, synced, and closes out.
 func copyFile(ctx context.Context, src string, out *os.File) (err error) {
 	defer func() { err = errors.Join(err, out.Close()) }()
-	in, err := OpenShared(src)
+	in, err := filecheck.Open(src)
 	if err != nil {
 		return err
 	}

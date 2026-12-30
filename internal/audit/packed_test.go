@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -144,7 +145,7 @@ func TestPackedKeepsSingleEmptyMember(t *testing.T) {
 	if content, err := io.ReadAll(member); err != nil || len(content) != 0 {
 		t.Errorf("gzip reads %d bytes (%v), want none", len(content), err)
 	}
-	file, err := OpenShared(path)
+	file, err := filecheck.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

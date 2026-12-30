@@ -27,12 +27,12 @@ func LogOwn(kind string) bool {
 // readLiveAudit reads the active audit file up to its logical end without
 // blocking Windows renames or scanning a Linux prefill zero tail.
 func readLiveAudit(path string) (data []byte, err error) {
-	file, err := audit.OpenShared(path)
+	file, err := audit.OpenLog(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	end, err := audit.End(file)
+	end, err := file.End()
 	if err != nil || end == 0 {
 		return nil, err
 	}

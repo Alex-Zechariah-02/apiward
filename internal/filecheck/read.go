@@ -43,8 +43,7 @@ func OpenRegular(path string) (*os.File, os.FileInfo, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	// #nosec G304 -- callers pass operator-configured paths
-	file, err := os.OpenFile(path, readFlags, 0)
+	file, err := Open(path)
 	if err != nil {
 		return nil, nil, err
 	}

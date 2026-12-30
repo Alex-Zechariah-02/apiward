@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"pgregory.net/rapid"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 )
 
 // A normal run stays short. RAPID_CHECKS and -rapid.checks still decide: the
@@ -194,7 +196,7 @@ func (r *rig) image(next string) error {
 			return nil // an unfinished copy or active lock file
 		}
 		// The archiver holds a file for its deletion now and then.
-		file, err := OpenShared(path)
+		file, err := filecheck.Open(path)
 		if err != nil {
 			return err
 		}

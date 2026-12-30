@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/fault"
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -93,7 +94,7 @@ func packInto(ctx context.Context, src string, root *os.Root, room int64) (place
 // syncs and closes out and returns its size.
 func writePacked(ctx context.Context, src string, out *os.File, e Event) (stored int64, err error) {
 	defer func() { err = errors.Join(err, out.Close()) }()
-	in, err := OpenShared(src)
+	in, err := filecheck.Open(src)
 	if err != nil {
 		return 0, err
 	}
@@ -111,7 +112,7 @@ func writePacked(ctx context.Context, src string, out *os.File, e Event) (stored
 
 // ReadPacked reads the description in the header of the compressed file path.
 func ReadPacked(path string) (h securitylog.Header, err error) {
-	file, err := OpenShared(path)
+	file, err := filecheck.Open(path)
 	if err != nil {
 		return securitylog.Header{}, err
 	}
@@ -140,7 +141,7 @@ func readPackedHeader(name string, zr *gzip.Reader) (securitylog.Header, error) 
 // OpenRecords opens a log file for reading its records: a compressed file
 // through a gzip reader. Closing the result closes the file.
 func OpenRecords(path string) (io.ReadCloser, error) {
-	file, err := OpenShared(path)
+	file, err := filecheck.Open(path)
 	if err != nil || !strings.HasSuffix(path, securitylog.PackedSuffix) {
 		return file, err
 	}

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -49,7 +50,7 @@ func (a *AuditLog) Snapshot(ctx context.Context, read func(Snapshot) error) erro
 	a.removal.Lock()
 	defer a.removal.Unlock()
 	a.turn.Lock()
-	active, err := OpenShared(a.path)
+	active, err := filecheck.Open(a.path)
 	last, usage := a.lastName, a.snapshot()
 	a.turn.Unlock()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

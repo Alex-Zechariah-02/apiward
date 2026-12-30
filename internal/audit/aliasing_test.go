@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 )
 
 func TestStampKeepsCallerAddresses(t *testing.T) {
@@ -45,7 +47,7 @@ func TestPackedReadAtRefusesNegativeOffset(t *testing.T) {
 	if err := os.WriteFile(path, packed.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	file, err := OpenShared(path)
+	file, err := filecheck.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

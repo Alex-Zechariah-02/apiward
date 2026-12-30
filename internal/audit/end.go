@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
@@ -34,7 +35,7 @@ func ReadContent(path string) (data []byte, err error) {
 	if strings.HasSuffix(path, securitylog.PackedSuffix) {
 		return unpacked(path)
 	}
-	file, err := OpenShared(path)
+	file, err := filecheck.Open(path)
 	if err != nil {
 		return nil, err
 	}

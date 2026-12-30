@@ -18,13 +18,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Alex-Zechariah-02/apiward/internal/filecheck"
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 // describe reads a rotated file once: its size, SHA-256 and the times of its
 // first and last records, as an event of kind.
 func describe(ctx context.Context, name, kind string) (e Event, err error) {
-	file, err := OpenShared(name)
+	file, err := filecheck.Open(name)
 	if err != nil {
 		return Event{}, err
 	}
@@ -124,7 +125,7 @@ func timeBytes(line []byte) ([]byte, bool) {
 // describeStored describes a file: from its gzip header when compressed,
 // else by reading it.
 func describeStored(ctx context.Context, f securitylog.File) (e Event, err error) {
-	file, err := OpenShared(f.Path())
+	file, err := filecheck.Open(f.Path())
 	if err != nil {
 		return Event{}, err
 	}
