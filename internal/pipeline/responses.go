@@ -5,6 +5,7 @@ package pipeline
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
@@ -50,7 +51,7 @@ func writeError(w http.ResponseWriter, status int, code, requestID string) {
 
 // statusRecorder notes the final status the forwarder wrote. It removes the
 // upstream headers the API's response rule names, before the gateway adds
-// its own, and keeps the gateway's reference on the response.
+// its own, and the fields that only the gateway may set.
 type statusRecorder struct {
 	http.ResponseWriter
 	response  *compile.ResponseRule // nil: the API has none
@@ -67,7 +68,7 @@ func (s *statusRecorder) WriteHeader(status int) {
 	if s.response != nil {
 		s.response.Strip(s.Header())
 	}
-	refer(s.Header(), s.requestID)
+	s.own()
 	s.ResponseWriter.WriteHeader(status)
 }
 
@@ -76,6 +77,20 @@ func (s *statusRecorder) Write(data []byte) (int, error) {
 		s.WriteHeader(http.StatusOK)
 	}
 	return s.ResponseWriter.Write(data)
+}
+
+// own deletes the upstream's copies of the fields that only the gateway may
+// set, so an upstream cannot speak for it or hand an assertion to the client,
+// and keeps the gateway's reference. After the body the header map holds the
+// trailers, and an embedding program may still read the reference from it.
+func (s *statusRecorder) own() {
+	header := s.Header()
+	for name := range header {
+		if name != compile.RequestIDHeader && compile.IsGatewayHeader(strings.TrimPrefix(name, http.TrailerPrefix)) {
+			delete(header, name)
+		}
+	}
+	refer(header, s.requestID)
 }
 
 // Unwrap lets http.ResponseController reach the underlying writer, so a

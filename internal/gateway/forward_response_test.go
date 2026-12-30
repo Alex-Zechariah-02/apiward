@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -119,6 +120,47 @@ func TestNativeForwardingResponses(t *testing.T) {
 		resp, body := e.Exchange(http.MethodGet, "/a/x", "", "")
 		if resp.StatusCode != http.StatusOK || body != "body" || resp.Trailer.Get("X-Checksum") != "c0ffee" {
 			t.Fatalf("response %d %q, trailers %v", resp.StatusCode, body, resp.Trailer)
+		}
+	})
+
+	// An upstream that repeats what it received would hand the client the
+	// gateway's assertion, or speak in the gateway's name.
+	t.Run("fields of the gateway", func(t *testing.T) {
+		e.A.Respond(func(w http.ResponseWriter, r *http.Request) {
+			for _, status := range []int{http.StatusEarlyHints, http.StatusOK} {
+				w.Header().Set("X-Gateway-Assertion", r.Header.Get("X-Gateway-Assertion"))
+				w.Header().Set("X-Upstream", "kept")
+				w.Header().Set("Trailer", "X-Gateway-Roles, X-Checksum")
+				w.WriteHeader(status)
+			}
+			if _, err := io.WriteString(w, "body"); err != nil {
+				t.Errorf("writing the body: %v", err)
+				return
+			}
+			w.Header().Set("X-Gateway-Roles", "ADMIN")
+			w.Header().Set("X-Checksum", "c0ffee")
+			w.Header().Set(http.TrailerPrefix+"X-Gateway-Subject", "root")
+		})
+		conn, err := net.DialTimeout("tcp", e.DataAddr, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(conn, "GET /a/x HTTP/1.1\r\nHost: gw\r\nConnection: close\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		answer, err := io.ReadAll(conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if named := regexp.MustCompile(`(?im)^x-gateway-[\w-]+:.*$`).FindAllString(string(answer), -1); named != nil {
+			t.Errorf("the client received %q", named)
+		}
+		if strings.Count(string(answer), "X-Upstream: kept\r\n") != 2 || !strings.Contains(string(answer), "X-Checksum: c0ffee\r\n") {
+			t.Errorf("fields of the upstream are missing: %q", answer)
 		}
 	})
 

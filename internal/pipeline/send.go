@@ -91,6 +91,9 @@ func (h *Handler) send(q *request, r *http.Request, g *compile.Generation, rule 
 	}(bound)
 	forwardErr := h.forward(recorder, r)
 	finished = true
+	if recorder.wrote {
+		recorder.own()
+	}
 	q.event.UpstreamMS = upstreamMS(bound)
 	if forwardErr != nil {
 		status, code := forward.ForwardFailure(forwardErr)
