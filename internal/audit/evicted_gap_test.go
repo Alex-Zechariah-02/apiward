@@ -24,6 +24,7 @@ func TestEvictionInTheMiddleOfARunVerifies(t *testing.T) {
 				if err := a.Commit(t.Context(), Event{Kind: RequestAdmitted, RequestID: NewRequestID()}); err != nil {
 					t.Fatal(err)
 				}
+				synctest.Wait() // Windows renames no folder with an open file in it
 			}
 		}
 		// One archived file, with a checkpoint in it.
