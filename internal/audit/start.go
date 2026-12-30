@@ -31,6 +31,8 @@ type opening struct {
 	last    chan struct{}         // closed once a stop lets no more records in
 	wake    chan struct{}         // tells the writer that records were handed over
 	owed    atomic.Int64          // records of the start that are not saved yet
+	// contested: the active file is in a conflict, so this run adds nothing to it (seal).
+	contested bool
 	// mu guards the fields below, and the log's path and archiver until it is open. It
 	// is held during no file operation, and nothing else is locked under it.
 	mu      sync.Mutex
@@ -117,7 +119,7 @@ func (a *AuditLog) begin(s Settings) error {
 		return err
 	}
 	a.expose(files, s)
-	if a.settleEnd() == nil && a.flushStartup(startupBatch) == nil {
+	if a.settleEnd() == nil && a.seal() == nil && a.flushStartup(startupBatch) == nil {
 		a.moveHealth(healthOpening, healthWriting)
 	}
 	// Also for a log that cannot write yet: the archiver makes room.

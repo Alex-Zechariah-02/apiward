@@ -240,9 +240,9 @@ func TestCleanStopSkipsFullDecode(t *testing.T) {
 		}
 	})
 	counted := &countedReader{ReaderAt: file}
-	pending, _, closed, err := unfinished(counted, path, size, time.Minute, nil)
-	if err != nil || !closed || len(pending) != 0 {
-		t.Fatalf("unfinished: pending %d closed %v err %v", len(pending), closed, err)
+	found, err := unfinished(counted, path, size, time.Minute, nil)
+	if err != nil || !found.closed || len(found.pending) != 0 {
+		t.Fatalf("unfinished: pending %d closed %v err %v", len(found.pending), found.closed, err)
 	}
 	if counted.bytes > 2*MaxRecordBytes {
 		t.Fatalf("a clean stop read %d bytes of a %d MiB file, want at most %d", counted.bytes, size>>20, 2*MaxRecordBytes)

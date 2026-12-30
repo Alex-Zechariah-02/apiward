@@ -62,8 +62,9 @@ func startOn(t *testing.T, path string, window time.Duration) (log *audit.AuditL
 	if err != nil {
 		t.Fatal(err)
 	}
+	added, _ := bytes.CutPrefix(after, before) // a new file, when the start sets the old one aside
 	whole = true
-	for line := range bytes.Lines(after[len(before):]) {
+	for line := range bytes.Lines(added) {
 		var record struct {
 			Kind      string            `json:"kind"`
 			RequestID string            `json:"request_id"`

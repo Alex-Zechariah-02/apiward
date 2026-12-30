@@ -143,7 +143,7 @@ func BenchmarkBatchReader(b *testing.B) {
 						}
 					}
 				case "startup":
-					if _, _, _, err := unfinished(bytes.NewReader(data), "log", size, time.Minute, nil); err != nil {
+					if _, err := unfinished(bytes.NewReader(data), "log", size, time.Minute, nil); err != nil {
 						b.Fatal(err)
 					}
 				case "sha256":

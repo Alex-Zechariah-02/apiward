@@ -10,9 +10,11 @@ package audit
 
 import (
 	"errors"
+	"io"
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
@@ -41,17 +43,24 @@ func (a *AuditLog) findOwed(incomplete int64, own *securitylog.Archive, files ..
 	if incomplete >= 0 {
 		repair = &auditEntry{event: a.stamp(tornRecord(filepath.Base(a.path), incomplete))}
 	}
-	if a.outcomeWindow <= 0 {
-		a.repair = repair
-		return nil
-	}
-	pending, unreadable, closed, err := a.unfinishedOwn(a.size, own, files)
+	doubtful, err := contested(a.file, a.path, a.size)
 	if err != nil {
 		return err
 	}
+	found := lastRun{closed: true}
+	if a.outcomeWindow > 0 {
+		look := unfinished
+		if doubtful {
+			look = lookBack // a clean stop that the conflict takes out of the log is none
+		}
+		if found, err = a.unfinishedOwn(look, own, files); err != nil {
+			return err
+		}
+	}
 	a.repair = repair
-	if !closed {
-		for _, r := range pending {
+	a.opening.contested = doubtful || found.contested
+	if !found.closed {
+		for _, r := range found.pending {
 			event := Event{Kind: RequestUnknown, RequestID: r.RequestID, Decision: DecisionUnknown, Operation: r.Operation, API: r.API,
 				Subject: r.Subject, Method: r.Method, Path: r.Path, Reason: "unclean_stop",
 				Generation: r.Generation, Revision: r.Revision, Overrides: r.Overrides, Stages: r.Stages}
@@ -59,9 +68,9 @@ func (a *AuditLog) findOwed(incomplete int64, own *securitylog.Archive, files ..
 			event.ClientAddress = r.ClientAddress // masked when it was admitted
 			a.startup = append(a.startup, &auditEntry{event: event})
 		}
-		counts := map[string]uint64{"outcome_unknown": uint64(len(pending))}
-		if unreadable > 0 {
-			counts["unreadable"] = uint64(unreadable)
+		counts := map[string]uint64{"outcome_unknown": uint64(len(found.pending))}
+		if found.unreadable > 0 {
+			counts["unreadable"] = uint64(found.unreadable)
 		}
 		entry := &auditEntry{event: a.stamp(Event{Kind: KindReconciled, Counts: counts})}
 		a.startup = append(a.startup, entry)
@@ -69,27 +78,30 @@ func (a *AuditLog) findOwed(incomplete int64, own *securitylog.Archive, files ..
 	return nil
 }
 
-// unfinishedOwn is unfinished for files, which are listed and read once more when
+// lookup is how a start reads the end of the log: unfinished or lookBack.
+type lookup func(io.ReaderAt, string, int64, time.Duration, *securitylog.Archive, ...securitylog.File) (lastRun, error)
+
+// unfinishedOwn is look for files, which are listed and read once more when
 // the archive folder own does not open: no later start looks back past a clean stop.
 // When it still does not, no rotated file counts, as in startFiles.
-func (a *AuditLog) unfinishedOwn(end int64, own *securitylog.Archive, files []securitylog.File) (pending []scanned, unreadable int, closed bool, err error) {
-	pending, unreadable, closed, err = unfinished(a.file, a.path, end, a.outcomeWindow, own, files...)
+func (a *AuditLog) unfinishedOwn(look lookup, own *securitylog.Archive, files []securitylog.File) (lastRun, error) {
+	found, err := look(a.file, a.path, a.size, a.outcomeWindow, own, files...)
 	if !errors.Is(err, securitylog.ErrAway) {
-		return pending, unreadable, closed, err
+		return found, err
 	}
 	diagnose(slog.LevelWarn, "audit archive folder gone during the start: its files are listed and read once more", "archive", own.Dir, "error", err)
-	found, listing := a.relist(a.path, own, listWhole)
+	again, listing := a.relist(a.path, own, listWhole)
 	if listing != nil {
-		return nil, 0, false, listing
+		return lastRun{}, listing
 	}
-	if found.Unlisted == nil {
-		pending, unreadable, closed, err = unfinished(a.file, a.path, end, a.outcomeWindow, own, found.Files...)
+	if again.Unlisted == nil {
+		found, err = look(a.file, a.path, a.size, a.outcomeWindow, own, again.Files...)
 	}
 	if errors.Is(err, securitylog.ErrAway) {
 		diagnose(slog.LevelError, "audit archive folder still gone: the start reconciliation reads the active file only", "archive", own.Dir, "error", err)
-		return unfinished(a.file, a.path, end, a.outcomeWindow, nil)
+		return look(a.file, a.path, a.size, a.outcomeWindow, nil)
 	}
-	return pending, unreadable, closed, err
+	return found, err
 }
 
 // RecordStartup hands over records of the gateway's own start. They are saved in this

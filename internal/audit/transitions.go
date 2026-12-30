@@ -131,7 +131,7 @@ func (s *transitionScan) all(ctx context.Context, snapshot Snapshot) error {
 	}
 	h.known.Absent(func(name string) bool { return !h.missing(name) || s.evicted[name] })
 	for _, c := range h.known.Conflicts() {
-		s.gap(c.File, c.Offset)
+		s.clash(h, c)
 	}
 	for _, f := range s.read {
 		if name := f.previous(); h.missing(name) && !s.evicted[name] {
@@ -219,16 +219,37 @@ func (s *transitionScan) run(ctx context.Context, h *history, start, end int) er
 // gap notes that the file name can hold an event that no batch proves. Only the
 // first gap that hides an event is logged.
 func (s *transitionScan) gap(name string, offset int64) {
-	f, rotated := securitylog.Parse(name, s.path)
-	hides := false
-	for id, match := range s.wanted {
-		if !s.found[id] && !s.unknown[id] && (!rotated || !match.after(f.Rotated)) {
-			s.unknown[id], hides = true, true
-		}
-	}
-	if hides {
+	if count, _ := s.hide(name); count > 0 {
 		diagnose(slog.LevelWarn, "incomplete transition evidence", "file", name, "offset", offset)
 	}
+}
+
+// clash is gap for the conflict c, which hides no event of a file newer than those in it.
+func (s *transitionScan) clash(h *history, c Conflict) {
+	name := c.File
+	if at := h.reach(c); at >= 0 {
+		name = h.list[at].file.Plain()
+	}
+	if count, first := s.hide(name); count > 0 {
+		diagnose(slog.LevelWarn, "incomplete transition evidence", "file", c.where(), "offset", c.Offset, "reason", c.Reason, "transitions", count, "first", first)
+	}
+}
+
+// hide marks the events that the file name can hold and nothing proves as unknown. It
+// returns how many it marked and the lowest ID of them.
+func (s *transitionScan) hide(name string) (count int, first string) {
+	f, rotated := securitylog.Parse(name, s.path)
+	for id, match := range s.wanted {
+		if s.found[id] || s.unknown[id] || rotated && match.after(f.Rotated) {
+			continue
+		}
+		s.unknown[id] = true
+		if count == 0 || id < first {
+			first = id
+		}
+		count++
+	}
+	return count, first
 }
 
 // reach is the time from which the files read hold every record: that of the

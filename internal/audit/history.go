@@ -27,6 +27,14 @@ type recordTail struct {
 	unreadable int
 }
 
+// lastRun is what the end of the log tells a start.
+type lastRun struct {
+	pending    []scanned // the admissions without an outcome, oldest first
+	unreadable int       // the records that can hold an outcome still missing
+	closed     bool      // the last run stopped cleanly
+	contested  bool      // the active file is in a conflict
+}
+
 type admission struct {
 	place int
 	at    time.Time
@@ -37,10 +45,15 @@ type admission struct {
 // files, oldest first and those of the archive folder own included, that reach
 // back to the outcome window. That window ends at the last event that shows the
 // gateway at work.
-func unfinished(active io.ReaderAt, path string, end int64, window time.Duration, own *securitylog.Archive, files ...securitylog.File) (pending []scanned, unreadable int, closed bool, err error) {
+func unfinished(active io.ReaderAt, path string, end int64, window time.Duration, own *securitylog.Archive, files ...securitylog.File) (lastRun, error) {
 	if closed, err := closedTail(active, end); closed || err != nil {
-		return nil, 0, closed, err
+		return lastRun{closed: closed}, err
 	}
+	return lookBack(active, path, end, window, own, files...)
+}
+
+// lookBack is unfinished for a log whose last batch proves no clean stop.
+func lookBack(active io.ReaderAt, path string, end int64, window time.Duration, own *securitylog.Archive, files ...securitylog.File) (found lastRun, err error) {
 	h := newHistory(&Opener{own: own}, path)
 	defer func() { err = errors.Join(err, h.files.Close()) }()
 	for _, f := range files {
@@ -57,24 +70,28 @@ func unfinished(active io.ReaderAt, path string, end int64, window time.Duration
 		return inside(s.head.Time)
 	})
 	if err != nil {
-		return nil, 0, false, err
+		return lastRun{}, err
 	}
 	var tail recordTail
 	noted := map[Conflict]bool{}
+	doubted := false // the file being read is in a conflict
 	// A conflict in a file before end hides what is in that file and before it. One
 	// in no file of the list hides everything.
 	conflicts := func(end int) {
+		requests, first := tail.unsettled()
 		for _, c := range h.known.Conflicts() {
-			at := max(h.place(c.doubt), h.place(c.holder))
+			at := h.reach(c)
 			if !noted[c] && at < end && (at >= 0 || end == len(h.list)) {
 				noted[c] = true
-				tail.gap(c.File, c.Offset, 1)
+				found.contested = found.contested || at == len(h.list)-1
+				tail.clash(c, requests, first)
 			}
 		}
 	}
 	err = h.scan(context.Background(), start, len(h.list), func(s *source, b *Batch) {
 		if b.Start == 0 {
 			conflicts(h.place(s.file.Plain()))
+			doubted = slices.ContainsFunc(h.known.conflicts, func(c Conflict) bool { return c.doubt == b.File })
 		}
 		if b.Start == 0 && inside(s.head.Time) && h.missing(s.previous()) {
 			tail.gap(s.previous(), 0, 1)
@@ -86,14 +103,20 @@ func unfinished(active io.ReaderAt, path string, end int64, window time.Duration
 				}
 			}
 		}
+		if doubted && b.State == BatchExcluded {
+			// Only for the report: the conflict settles none of them.
+			tail.follow(b)
+		}
 		tail.accept(b)
 	})
 	if err != nil {
-		return nil, 0, false, err
+		return lastRun{}, err
 	}
 	conflicts(len(h.list))
-	pending = tail.pending(window)
-	return pending, tail.unreadable, tail.kind == KindClosed || tail.kind == "" && tail.unreadable == 0, nil
+	found.pending = tail.pending(window)
+	found.unreadable = tail.unreadable
+	found.closed = tail.kind == KindClosed || tail.kind == "" && tail.unreadable == 0
+	return found, nil
 }
 
 // closedTail reports whether the last whole batch of the first end bytes of file
@@ -123,8 +146,30 @@ func (tail *recordTail) gap(name string, offset int64, count int) {
 	if tail.unreadable == 0 {
 		diagnose(slog.LevelWarn, "incomplete audit history", "file", name, "offset", offset, "unreadable", count)
 	}
+	tail.hide(count)
+}
+
+// clash notes the conflict c, which leaves requests admissions without a known outcome,
+// the oldest of them that of the request first.
+func (tail *recordTail) clash(c Conflict, requests int, first string) {
+	diagnose(slog.LevelWarn, "incomplete audit history", "file", c.where(), "offset", c.Offset, "reason", c.Reason, "requests", requests, "first", first)
+	tail.hide(1)
+}
+
+func (tail *recordTail) hide(count int) {
 	tail.open, tail.kind = nil, ""
 	tail.unreadable += count
+}
+
+// unsettled counts the admissions without an outcome so far and names the oldest one.
+func (tail *recordTail) unsettled() (count int, first string) {
+	place := tail.admitted
+	for id, a := range tail.open {
+		if a.place < place {
+			place, first = a.place, id
+		}
+	}
+	return len(tail.open), first
 }
 
 func (tail *recordTail) accept(b *Batch) {
@@ -135,17 +180,24 @@ func (tail *recordTail) accept(b *Batch) {
 		tail.gap(b.File, b.Start, b.physical())
 		return
 	}
+	tail.follow(b)
 	for i := range b.Lines {
 		l := &b.Lines[i]
 		tail.kind = l.Kind
 		if !owingKind(l.Kind) {
 			tail.last = l.Time
 		}
+		if l.Kind == KindClosed && i == len(b.Lines)-1 {
+			tail.open, tail.unreadable = nil, 0
+		}
+	}
+}
+
+// follow takes in which requests b admits and which it ends.
+func (tail *recordTail) follow(b *Batch) {
+	for i := range b.Lines {
+		l := &b.Lines[i]
 		switch l.Kind {
-		case KindClosed:
-			if i == len(b.Lines)-1 {
-				tail.open, tail.unreadable = nil, 0
-			}
 		case RequestAdmitted:
 			if l.RequestID == "" {
 				continue
