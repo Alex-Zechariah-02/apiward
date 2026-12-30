@@ -244,13 +244,20 @@ func assemble(lines []line) []line {
 }
 
 // The machine builds its own view of the retained records. Only a recovery
-// in a supplied file can take the failed tail out of that view.
+// in a supplied file can take the failed tail, or a line that a crash cut and a
+// start ended, out of that view.
 // A record counts only as part of a batch that its trailer closes.
 func retained(v view, files []string, name string) []line {
 	lines := v[name].lines
 	for _, next := range files {
 		for _, r := range assemble(v[next].lines) {
-			if r.Kind == KindRecovered && r.File == name && (r.Reason == reasonSync || r.Reason == reasonRotation) {
+			// A file bears the name of the active one, the last, until it rotates.
+			named := r.File == name || next == name && r.File == files[len(files)-1]
+			switch {
+			case r.Kind != KindRecovered || !named:
+			case r.Reason == "":
+				lines = slices.DeleteFunc(slices.Clone(lines), func(l line) bool { return l.start == r.Offset })
+			case r.Reason == reasonSync || r.Reason == reasonRotation:
 				for len(lines) > 0 && lines[len(lines)-1].start >= r.Offset {
 					lines = lines[:len(lines)-1]
 				}

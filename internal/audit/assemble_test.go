@@ -46,3 +46,21 @@ func TestModelCountsClosedBatches(t *testing.T) {
 		t.Fatalf("the model counts %v of audit-2.log, want %v", got, want)
 	}
 }
+
+// A start ends a cut trailer with a newline and names it: its batch still does not count.
+func TestModelLeavesOutARepairedTrailer(t *testing.T) {
+	t.Parallel()
+	for name, last := range map[string]audittest.Event{"outcome": audittest.Forwarded("a"), "end of the run": audittest.Closed()} {
+		l := audittest.NewLog(9)
+		l.Batch(audittest.Admitted("a"))
+		cut := torn(l, 1, last)
+		l.Batch(audittest.Torn("audit.log", cut))
+		data := l.Content()
+		v := view{"audit-1.log": parse(data, placeLive, l.Size()), "audit.log": parse(nil, placeActive, 0)}
+		all := v["audit-1.log"].lines
+		want := append(slices.Clone(all[:2]), all[len(all)-2:]...)
+		if got := retained(v, []string{"audit-1.log", "audit.log"}, "audit-1.log"); !slices.Equal(got, want) {
+			t.Errorf("%s: the model counts %d records, want %d", name, len(got), len(want))
+		}
+	}
+}
