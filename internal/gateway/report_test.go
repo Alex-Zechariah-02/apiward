@@ -20,6 +20,7 @@ import (
 func weakened() map[string][]map[string]any {
 	return map[string][]map[string]any{
 		"data.listen_all_interfaces":       {{"data.listen": "0.0.0.0:9480", "data.listen_all_interfaces": true}},
+		"data.tls":                         {{"data.listen": "192.0.2.1:9480"}},
 		"data.trusted_proxies":             {{"data.trusted_proxies": []string{"0.0.0.0/0"}}},
 		"data.max_connections_per_address": {{"data.max_connections_per_address": 8, "data.trusted_proxies": []string{"10.0.0.1"}}},
 		"gateway.metrics_listen_any":       {{"gateway.metrics_listen": "0.0.0.0:9450", "gateway.metrics_listen_any": true}},
@@ -46,7 +47,7 @@ func neutral() []string {
 		"gateway.shutdown_delay", "gateway.jwt", "gateway.admin_ui",
 		// Each record is still synced before its request is admitted.
 		"gateway.audit_sync_window", "gateway.audit_prefill",
-		"data.listen", "data.tls", "data.redirect_http", "data.max_body_bytes", "data.max_header_bytes", "data.max_connections",
+		"data.listen", "data.redirect_http", "data.max_body_bytes", "data.max_header_bytes", "data.max_connections",
 		"data.max_in_flight", "data.http2", "data.ipv6_rate_prefix", "data.read_header_timeout", "data.read_timeout",
 		"data.write_timeout", "data.idle_timeout",
 		"upstream.dial_timeout", "upstream.response_header_timeout", "upstream.read_idle_timeout",
@@ -88,8 +89,15 @@ func TestStartNamesEveryWeakening(t *testing.T) {
 		warnSettings(cfg, slog.New(slog.NewJSONHandler(&logs, nil)))
 		return logs.String()
 	}
-	if logs := report(map[string]any{"gateway.audit_archive": filepath.Join(dir, "archive")}); logs != "" {
-		t.Errorf("the defaults were reported: %s", logs)
+	files := map[string]any{"certificate_file": filepath.Join(dir, "api.crt"), "key_file": filepath.Join(dir, "api.key")}
+	for name, values := range map[string]map[string]any{
+		"the defaults":               {"gateway.audit_archive": filepath.Join(dir, "archive")},
+		"plain HTTP on loopback":     {"data.listen": "[::1]:9480"},
+		"HTTPS on a network address": {"data.listen": "192.0.2.1:9480", "data.tls": map[string]any{"files": files}},
+	} {
+		if logs := report(values); logs != "" {
+			t.Errorf("%s: reported as weak: %s", name, logs)
+		}
 	}
 	for setting, cases := range weakened() {
 		for _, values := range cases {

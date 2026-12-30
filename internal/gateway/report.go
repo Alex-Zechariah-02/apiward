@@ -29,6 +29,9 @@ func weakenings(cfg nativeConfig) []weakening {
 	if listen, err := netip.ParseAddrPort(cfg.listen); err == nil && listen.Addr().Unmap().IsUnspecified() {
 		list = append(list, weakening{"data.listen_all_interfaces", "data listener on every interface: every network the host reaches can send requests"})
 	}
+	if listen, err := netip.ParseAddrPort(cfg.listen); err == nil && cfg.tls == nil && !listen.Addr().Unmap().IsLoopback() {
+		list = append(list, weakening{"data.tls", "data listener without TLS off loopback: who can read the network reads each token, request and answer, and can change them; name certificate files, or end HTTPS in front of the gateway and let nobody else reach this address"})
+	}
 	if metrics, err := netip.ParseAddrPort(cfg.metricsListen); err == nil && !metrics.Addr().IsLoopback() {
 		list = append(list, weakening{"gateway.metrics_listen_any", "metrics and health off loopback: /metrics, /livez and /readyz answer anyone who reaches the address, without authentication or TLS; allow only the scraper and the load balancer by firewall"})
 	}

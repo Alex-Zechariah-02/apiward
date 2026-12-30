@@ -14,13 +14,14 @@ The JSON settings file that `apiward run --config <file>` reads. Upstream TLS pr
 ## Start log
 
 - The `listening` line names the data, admin and metrics addresses, the data listener's transport (`http` or `https`) and whether HTTP/2 is on; the `identity assertion` line names the key ID an upstream's key set must hold.
-- Each setting that weakens protection is named in a warning: `data.listen_all_interfaces` in use, `gateway.metrics_listen_any` in use, `gateway.health_listen_any` in use, `upstream.allow_public_addresses`, `upstream.unsigned_identity`, `gateway.audit_when_full` (either value), `gateway.admin_profiling`, reads added to `gateway.audit_ignore_reads` and a `data.trusted_proxies` entry that covers every address (`0.0.0.0/0` or `::/0`).
+- Each setting that weakens protection is named in a warning: `data.listen` off loopback without `data.tls`, `data.listen_all_interfaces` in use, `gateway.metrics_listen_any` in use, `gateway.health_listen_any` in use, `upstream.allow_public_addresses`, `upstream.unsigned_identity`, `gateway.audit_when_full` (either value), `gateway.admin_profiling`, reads added to `gateway.audit_ignore_reads` and a `data.trusted_proxies` entry that covers every address (`0.0.0.0/0` or `::/0`).
 - Every diagnostic, of the gateway and of the operator commands, is one JSON line on standard error; after a command-line error the usage text follows as it is.
 
 ## Data listener
 
 ### HTTPS
 
+- Without certificate files the data listener serves plain HTTP. Who can read the network then reads every token, request and answer, and can change them. Leave it so only on loopback or behind a proxy on the same host that ends HTTPS.
 - The data listener serves HTTPS when the settings name certificate files: `"data": {"tls": {"files": {"certificate_file": "/etc/apiward/tls/api.crt", "key_file": "/etc/apiward/tls/api.key"}}}` (absolute paths; chain leaf first; the key as for TLS profiles; the certificate valid when loaded).
 
 ### Overload limits

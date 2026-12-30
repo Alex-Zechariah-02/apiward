@@ -51,6 +51,7 @@ docker run -d --name apiward --network host --read-only --cap-drop ALL \
 
 - The admin listener always stays on loopback and is never published, so the image runs on the host's network (`--network host`) on Linux with Docker Engine.
 - The Dashboard is then on the host's `127.0.0.1`; from another machine, reach it through `ssh -N -L 9440:127.0.0.1:9440 <user>@<host>` with the same port on both ends, since the browser's `Host` must equal the admin listen address.
+- Clients on other hosts need HTTPS: name certificate files in the settings, or end HTTPS in front of the gateway ([settings.md](settings.md#https)). Without either, their tokens cross the network readable.
 - The listeners use the addresses and ports of the settings: `-p` is ignored with host networking, and no address translation sits in the request path.
 - Docker Desktop offers host networking only as an opt-in setting (version 4.34 or later, Settings > Resources > Network, signed in to Docker), at layer 4 and without binding the host's IP addresses, so it is not the documented setup.
 

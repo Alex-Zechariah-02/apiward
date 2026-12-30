@@ -82,7 +82,7 @@ apiward run --config apiward.json
 2. Open the Dashboard and choose **First Sign-In with an Enrolment Secret**.
 3. Establish the first policy. Until then the gateway forwards nothing.
 
-The settings file is described in [docs/settings.md](docs/settings.md).
+The settings file is described in [docs/settings.md](docs/settings.md). Name certificate files in it before clients on other hosts send tokens: without them the gateway serves plain HTTP.
 
 | Command | Purpose |
 |---|---|

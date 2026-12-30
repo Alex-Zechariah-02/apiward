@@ -49,6 +49,16 @@ Every key, certificate and secret the gateway uses: what it protects, its algori
 - To remove an administrator who has left, stop the gateway, run `apiward disable --config <file> --admin <name>` and start the gateway again. The stop ends every session, and the password no longer signs in. While the gateway runs, the command exits 1 and changes nothing. A new `apiward enrol` restores access.
 - A password change or an enrolment ends every session of that administrator.
 
+## When a key leaks or a service is taken over
+
+Copy the security log files to another host first. Then do what fits:
+
+- **The key that signs tokens**: in one change of the settings, add the new key and remove the leaked one, then reload. From then on each request with a token of the old key gets `401`, so all users sign in again.
+- **The identity assertion key**: set `upstream.identity_key` to a new key, leave `upstream.retiring_identity_key` out and reload. Remove the old public key from every upstream at once: until then, who holds the leaked key and reaches an upstream can call it as any user. Keep the old public key to check the old log files.
+- **The token of one user**: block the account (Dashboard, **Blocking**). It is refused from the next request on.
+- **An administrator's password**: change it, or stop the gateway and run `apiward disable`. Both end every session of that administrator. Then read what that name changed (Dashboard, **Security Log**).
+- **A service behind the gateway**: block its operations with temporary rules (24 hours at most), then activate a policy without its API. This stops only the requests that go through the gateway. Cut the host of the service off with the firewall, since it can still reach other services directly, and replace each key and certificate it held.
+
 ## Sign-in rules
 
 - A password is valid UTF-8 of at least 15 characters (Unicode code points) and at most 256 bytes, and is not on the bundled list of common passwords (any letter case).

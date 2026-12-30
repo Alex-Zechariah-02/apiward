@@ -37,6 +37,7 @@ Every request goes through these checks in this order; the first that refuses an
 - Roles come only from a verified token and count only when the policy declares them; a protected request passes when one kept role has a permit for the operation.
 - A permit for a public operation, an unknown role or operation, or a duplicate permit is refused when the policy is saved.
 - An operation without `body` accepts no request body.
+- An operation without `rate` has no limit of its own; the advice of the Dashboard names each public one.
 - Temporary rules change permits, rate counts or access of the confirmed policy, which is then compiled again; they are not part of the policy document.
 - A policy that admits nothing is the only kind allowed as the first policy and after a restore.
 
