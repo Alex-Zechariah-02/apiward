@@ -16,8 +16,9 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 )
 
-// evictWait bounds the wait for one pass of the archiver.
-const evictWait = 20 * time.Second
+// evictWait bounds the wait for one pass of the archiver. About 20 saves come before
+// it, and a disk that other work keeps busy can hold one save for seconds.
+const evictWait = time.Minute
 
 // pausedContext runs act at the scan's first look at the context.
 type pausedContext struct {
