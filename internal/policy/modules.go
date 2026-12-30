@@ -131,7 +131,7 @@ func (o Operation) MarshalJSON() ([]byte, error) {
 		if len(value) == 0 {
 			value = json.RawMessage("null")
 		}
-		canonical, err := canonicalValue(value)
+		canonical, err := CanonicalValue(value)
 		if err != nil {
 			return nil, err
 		}
@@ -148,9 +148,9 @@ func (o Operation) MarshalJSON() ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// canonicalValue re-encodes a module value with its object members sorted;
+// CanonicalValue re-encodes a module value with its object members sorted;
 // member order carries no meaning in JSON. Numbers keep their literal form.
-func canonicalValue(raw json.RawMessage) ([]byte, error) {
+func CanonicalValue(raw json.RawMessage) ([]byte, error) {
 	value, reason := DecodeBounded(raw, MaxSchemaDepth, MaxJSONValues)
 	if reason != "" {
 		return nil, errors.New("module value not encodable: " + reason)

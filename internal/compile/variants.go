@@ -7,6 +7,7 @@ package compile
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 
@@ -76,7 +77,8 @@ func (c *condition) keys() (names, values string) {
 // list and settings then decide instead, allowed where the sibling is denied,
 // public where it is protected, a role the sibling does not permit, a rate
 // rule missing, keyed differently or looser, a body the sibling refuses or
-// a different or larger one, or a header schema the sibling has but it lacks.
+// a different or larger one, a header schema the sibling has but it lacks, or
+// other module settings: only the module knows which of two is stricter.
 func weaker(v, base *Rule, op, baseOp policy.Operation) bool {
 	if !v.permitted {
 		return false
@@ -95,7 +97,7 @@ func weaker(v, base *Rule, op, baseOp policy.Operation) bool {
 	if v.body != nil && (base.body == nil || v.body.maxBytes > base.body.maxBytes || !sameSchema(op.Body.Schema, baseOp.Body.Schema)) {
 		return true
 	}
-	return base.headers != nil && !sameSchema(op.Headers, baseOp.Headers)
+	return base.headers != nil && !sameSchema(op.Headers, baseOp.Headers) || !maps.EqualFunc(op.Modules, baseOp.Modules, sameValue)
 }
 
 // sameSchema compares two schemas in canonical form, so an order without
@@ -103,5 +105,13 @@ func weaker(v, base *Rule, op, baseOp policy.Operation) bool {
 func sameSchema(a, b json.RawMessage) bool {
 	x, errX := policy.CanonicalSchema(a)
 	y, errY := policy.CanonicalSchema(b)
+	return errX == nil && errY == nil && bytes.Equal(x, y)
+}
+
+// sameValue compares two module settings as JSON values, whatever the order of
+// their members; a setting that is not JSON equals none.
+func sameValue(a, b json.RawMessage) bool {
+	x, errX := policy.CanonicalValue(a)
+	y, errY := policy.CanonicalValue(b)
 	return errX == nil && errY == nil && bytes.Equal(x, y)
 }

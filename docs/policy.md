@@ -103,7 +103,7 @@ Every request goes through these checks in this order; the first that refuses an
 
 ### Checks
 
-- The compiler refuses two conditioned operations of equal rank that one request could meet (`TARGET_COLLISION`) and a conditioned operation weaker than the unconditioned one beside it (`CONDITION_WEAKER`): allowed where that one is denied, public where it requires sign-in, a role it does not permit, a missing, differently keyed or looser rate rule, a body it refuses or a larger or different one, or a missing or different header schema. The order of members and of `required` names in a schema is not a difference.
+- The compiler refuses two conditioned operations of equal rank that one request could meet (`TARGET_COLLISION`) and a conditioned operation weaker than the unconditioned one beside it (`CONDITION_WEAKER`): allowed where that one is denied, public where it requires sign-in, a role it does not permit, a missing, differently keyed or looser rate rule, a body it refuses or a larger or different one, a missing or different header schema, or other settings of an extension module. The order of members, and of `required` names in a schema, is not a difference.
 - The access checker takes optional `host` and `headers` (an object of names and values) to check such a request; the change preview reports requests to conditioned operations as unknown, since the log keeps neither.
 
 ## Browser access (CORS)
@@ -153,7 +153,7 @@ An API's `"response_headers": {"hsts": true, "nosniff": true, "frame": "deny", "
 ### Allowed addresses
 
 - Loopback, private (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`) and shared (`100.64.0.0/10`) addresses are allowed; public addresses only when the settings set `"upstream": {"allow_public_addresses": true}`.
-- Unspecified, link-local (which includes `169.254.169.254`), multicast and broadcast addresses and the cloud metadata addresses `fd00:ec2::254`, `fd20:ce::254`, `100.100.100.200` and `168.63.129.16` are always refused.
+- Unspecified, link-local (which includes `169.254.169.254`), multicast and broadcast addresses and the cloud metadata addresses `fd00:ec2::254`, `fd20:ce::254`, `100.100.100.200` and `168.63.129.16` are always refused. An IPv6 address of `64:ff9b::/96` (NAT64) or `2002::/16` (6to4) that carries such an IPv4 address is refused too, and so is every address of `64:ff9b:1::/48`.
 - The address is checked when the policy is saved and again on the resolved address of every connection, just before it is made, so a DNS answer cannot lead elsewhere; a refused connection is answered `502 upstream_unavailable` with the security log reason `destination_refused`, and nothing is sent.
 
 ### TLS
