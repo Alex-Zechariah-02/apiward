@@ -4,12 +4,48 @@
 package monitor
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 )
+
+// The window keeps many requests, also those of clients without an account, so it keeps
+// no text of the length that a client chose.
+func TestEntryBoundsWhatClientsSend(t *testing.T) {
+	t.Parallel()
+	const long = 1 << 20
+	ours := map[string]string{
+		"RequestID":     "the gateway makes it",
+		"Operation":     "the policy names it",
+		"API":           "the policy names it",
+		"Upstream":      "the policy names it",
+		"Generation":    "the policy's number",
+		"Code":          "one of the gateway's codes",
+		"Subject":       "the issuer signed it",
+		"ClientAddress": "an address that was parsed",
+	}
+	event := audit.Event{}
+	for _, field := range reflect.ValueOf(&event).Elem().Fields() {
+		if field.Kind() == reflect.String && field.CanSet() {
+			field.SetString(strings.Repeat("x", long))
+		}
+	}
+	entry := reflect.ValueOf(newEntry(event))
+	for at, field := range entry.Fields() {
+		if field.Kind() != reflect.String || ours[at.Name] != "" {
+			continue
+		}
+		if n := field.Len(); n > keptPath {
+			t.Errorf("%s keeps %d bytes, want at most %d, or a reason why no client chooses it", at.Name, n, keptPath)
+		}
+	}
+	if got := newEntry(audit.Event{Method: strings.Repeat("M", long)}).Method; len(got) != audit.MaxLoggedMethod {
+		t.Errorf("a method of %d bytes keeps %d, want %d as in its record", long, len(got), audit.MaxLoggedMethod)
+	}
+}
 
 func TestViewPathKeepsWholeCharacters(t *testing.T) {
 	t.Parallel()

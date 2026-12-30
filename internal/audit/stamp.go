@@ -24,18 +24,17 @@ func (a *AuditLog) stampAt(e Event, at time.Time) Event {
 	for i := range e.Addresses {
 		e.Addresses[i].Address = a.privacy.address(e.Addresses[i].Address)
 	}
-	// The method is cut silently: Truncated (path_truncated) is the path's.
-	if len(e.Method) > MaxLoggedMethod {
-		e.Method = e.Method[:MaxLoggedMethod]
-	}
 	e.Bound()
 	// A substring can retain the complete request target's backing storage.
 	e.Method, e.Path, e.ForwardedPath = strings.Clone(e.Method), strings.Clone(e.Path), strings.Clone(e.ForwardedPath)
 	return e
 }
 
-// Bound cuts the paths of e to the length a record keeps and notes the cut.
+// Bound cuts the method and the paths of e, which any client chooses, to the length a
+// record keeps, and notes the cut of a path.
 func (e *Event) Bound() {
+	// The method is cut silently: Truncated (path_truncated) is the path's.
+	e.Method = Cut(e.Method, MaxLoggedMethod)
 	if len(e.Path) > MaxLoggedPath {
 		e.Path = Cut(e.Path, MaxLoggedPath)
 		e.Truncated = true
