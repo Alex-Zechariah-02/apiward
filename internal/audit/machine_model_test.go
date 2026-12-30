@@ -252,8 +252,11 @@ func retained(v view, files []string, name string) []line {
 	lines := v[name].lines
 	for _, next := range files {
 		for _, r := range assemble(v[next].lines) {
-			// A file bears the name of the active one, the last, until it rotates.
-			named := r.File == name || next == name && r.File == files[len(files)-1]
+			// Each file bears the name of the active one, the last, until it rotates.
+			named := r.File == name
+			if r.File == files[len(files)-1] {
+				named = next == name
+			}
 			switch {
 			case r.Kind != KindRecovered || !named:
 			case r.Reason == "":

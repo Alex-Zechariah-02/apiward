@@ -47,6 +47,21 @@ func TestModelCountsClosedBatches(t *testing.T) {
 	}
 }
 
+// A repaired file had the name of the active one, which another file has now.
+func TestModelKeepsAnotherFilesRecords(t *testing.T) {
+	t.Parallel()
+	older := audittest.NewLog(9)
+	older.Batch(audittest.Admitted("a"))
+	older.Batch(audittest.Torn("audit.log", torn(older, 1, audittest.Forwarded("a"))))
+	active := audittest.NewLog(9)
+	active.Batch(audittest.Admitted("a"))
+	active.Batch(audittest.Forwarded("a")) // its trailer starts where the other file's was cut
+	v := view{"audit-1.log": parse(older.Content(), placeLive, older.Size()), "audit.log": parse(active.Content(), placeActive, active.Size())}
+	if got := retained(v, []string{"audit-1.log", "audit.log"}, "audit.log"); !slices.Equal(got, v["audit.log"].lines) {
+		t.Errorf("the model counts %d records of the active file, want %d", len(got), len(v["audit.log"].lines))
+	}
+}
+
 // A start ends a cut trailer with a newline and names it: its batch still does not count.
 func TestModelLeavesOutARepairedTrailer(t *testing.T) {
 	t.Parallel()
