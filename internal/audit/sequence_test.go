@@ -24,6 +24,13 @@ func TestTrailerSequence(t *testing.T) {
 			`"seq":2,"kind":"audit.chain"`:    `"seq":1,"kind":"audit.chain"`,
 			`"event_id":"0000000000000001-2"`: `"event_id":"0000000000000001-1"`,
 		}, reasonSequence},
+		"no sequence": {map[string]string{
+			`"seq":2,"kind":"audit.chain"`: `"kind":"audit.chain"`,
+		}, reasonSequence},
+		"sequence and id of zero": {map[string]string{
+			`"seq":2,"kind":"audit.chain"`:    `"seq":0,"kind":"audit.chain"`,
+			`"event_id":"0000000000000001-2"`: `"event_id":"0000000000000001-0"`,
+		}, reasonSequence},
 		"the id alone": {map[string]string{
 			`"event_id":"0000000000000001-2"`: `"event_id":"0000000000000001-3"`,
 		}, reasonTrailer},

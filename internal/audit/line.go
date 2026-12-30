@@ -81,7 +81,8 @@ type envelope struct {
 	Control
 }
 
-// chained reports a schema whose batches end with a trailer.
+// chained reports a schema whose batches end with a trailer. Only older logs can
+// lack the numbers of their records.
 func chained(schema int) bool { return schema >= chainSchema && schema <= ReadSchema }
 
 // trailer reports the record that ends a batch.

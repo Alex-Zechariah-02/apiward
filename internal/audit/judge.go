@@ -175,10 +175,11 @@ func (b *Batch) chain(before Link, goesOn bool, events []byte) string {
 	if !valid {
 		return reasonHead
 	}
-	if last := b.Lines[len(b.Lines)-1]; last.Seq != 0 && b.Trailer.Seq != 0 && b.Trailer.Seq != last.Seq+1 {
+	last, numbered := b.Lines[len(b.Lines)-1].Seq, chained(b.Trailer.Schema)
+	if (numbered || last != 0 && b.Trailer.Seq != 0) && b.Trailer.Seq != last+1 {
 		return reasonSequence
 	}
-	if b.Trailer.identified && b.Trailer.Seq != 0 && !b.Trailer.tied {
+	if (numbered || b.Trailer.identified && b.Trailer.Seq != 0) && !b.Trailer.tied {
 		return reasonTrailer
 	}
 	b.Head = want
