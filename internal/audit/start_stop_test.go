@@ -47,7 +47,7 @@ func TestReadersBeforeTheOpening(t *testing.T) {
 			t.Fatalf("a snapshot before the log is open: %v, want %v", err, errNotOpen)
 		}
 		files := a.Opener()
-		for _, f := range []securitylog.File{{Name: "old", Archived: true}, {Name: filepath.Base(securitylog.RotatedName(a.path, named)), Dir: dir}} {
+		for _, f := range []securitylog.File{{Name: "old", Archived: true}, {Name: filepath.Base(securitylog.RotatedName(a.Path(), named)), Dir: dir}} {
 			if _, err := files.Open(f); !errors.Is(err, errNotOpen) {
 				t.Fatalf("%s before the log is open: %v, want %v", f.Name, err, errNotOpen)
 			}
