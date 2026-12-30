@@ -89,7 +89,7 @@ func (o *Observations) Record(event audit.Event) {
 	} else if late := o.newest.Sub(entry.Time); late > o.late {
 		o.late = late
 	}
-	o.load.count(entry.Time, entry.Decision == Refused)
+	o.load.count(entry.Time.Sub(o.started), entry.Decision == Refused)
 	stored := o.ring.push(entry)
 	for viewer := range o.viewers {
 		select {

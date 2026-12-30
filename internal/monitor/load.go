@@ -9,12 +9,14 @@ import "time"
 const loadSeconds = 1 << 10
 
 type load [loadSeconds]struct {
-	at             int64 // the second counted here, in Unix time
+	at             int64 // the second counted here, since the start
 	total, refused uint32
 }
 
-func (l *load) count(at time.Time, refused bool) {
-	second := at.Unix()
+// count adds a request made elapsed after the start. Times since the start follow the
+// monotonic clock, so a step of the host clock neither empties nor fills a period.
+func (l *load) count(elapsed time.Duration, refused bool) {
+	second := int64(elapsed / time.Second)
 	s := &l[(second%loadSeconds+loadSeconds)%loadSeconds]
 	if s.at != second {
 		s.at, s.total, s.refused = second, 0, 0
@@ -31,14 +33,15 @@ type loadShare struct{ total, refused int }
 func (s loadShare) share() float64 { return float64(s.refused) / float64(s.total) }
 
 // loads returns the requests of the last recent, and those of the period before that. A
-// request stamped after now (a clock step) counts as recent.
+// request stamped after now counts as recent.
 func (o *Observations) loads(now time.Time, recent, period time.Duration) (last, before loadShare) {
+	second := int64(now.Sub(o.started) / time.Second)
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for i := range o.load {
 		s := &o.load[i]
 		into := &before
-		switch age := time.Duration(now.Unix()-s.at) * time.Second; {
+		switch age := time.Duration(second-s.at) * time.Second; {
 		case s.total == 0 || age > recent+period:
 			continue
 		case age <= recent:
