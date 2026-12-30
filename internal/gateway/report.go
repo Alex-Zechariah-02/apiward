@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"slices"
+	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/controller"
@@ -90,18 +91,41 @@ const keyKind = "gateway.key"
 // gateway.weakened per setting that weakens protection, then each token
 // verification key (its ID and fingerprint) and the identity assertion key
 // (its ID, a thumbprint). keys are the verification keys the start loaded,
-// read before the Admin API could reload them.
-func recordStart(c *controller.Controller, cfg nativeConfig, keys []pipeline.KeyInfo) {
-	log := c.Audit()
-	log.Record(audit.Event{Kind: "gateway.started", File: cfg.source.path, Digest: cfg.source.digest, ResolvedDigest: resolvedDigest(cfg.file)})
+// read before the Admin API could reload them. The channel closes once the records
+// are saved; it is nil when the log cannot take them now, and keeps them.
+func recordStart(c *controller.Controller, cfg nativeConfig, keys []pipeline.KeyInfo) <-chan struct{} {
+	events := []audit.Event{{Kind: "gateway.started", File: cfg.source.path, Digest: cfg.source.digest, ResolvedDigest: resolvedDigest(cfg.file)}}
 	for _, w := range weakenings(cfg) {
-		log.Record(audit.Event{Kind: "gateway.weakened", Target: w.setting, Reason: w.message})
+		events = append(events, audit.Event{Kind: "gateway.weakened", Target: w.setting, Reason: w.message})
 	}
 	for _, key := range keys {
-		log.Record(audit.Event{Kind: keyKind, Target: key.Kid, Digest: key.Fingerprint, Reason: "verification"})
+		events = append(events, audit.Event{Kind: keyKind, Target: key.Kid, Digest: key.Fingerprint, Reason: "verification"})
 	}
 	if cfg.signer != nil {
-		log.Record(audit.Event{Kind: keyKind, Target: cfg.signer.KeyID(), Reason: "assertion"})
+		events = append(events, audit.Event{Kind: keyKind, Target: cfg.signer.KeyID(), Reason: "assertion"})
+	}
+	log := c.Audit()
+	refusing := log.Failed() // read first: it is true until these records are saved
+	saved := log.RecordStartup(events...)
+	if refusing {
+		return nil
+	}
+	return saved
+}
+
+// awaitRecords lets a log that works save the records of the start, for at most
+// gateway.audit_timeout, so the first request finds it open. The listeners beside the
+// data plane serve meanwhile.
+func (d *deployment) awaitRecords() {
+	if d.saved == nil {
+		return
+	}
+	limit := time.NewTimer(d.controller.Settings().AuditTimeout)
+	defer limit.Stop()
+	select {
+	case <-d.saved:
+	case <-limit.C:
+	case <-d.controller.Stopping():
 	}
 }
 

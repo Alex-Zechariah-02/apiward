@@ -31,6 +31,15 @@ err = gw.Stop(ctx)                             // waits for requests in progress
 - Package `github.com/Alex-Zechariah-02/apiward/policy` holds the policy document types, `Decode`, `Encode` (the canonical form: two policies with the same meaning encode to the same bytes) and `Check`, which answers offline whether a policy would allow a described request (route, access, roles and forwarded path; tokens, rate limits, bodies and blocked accounts need a running gateway). Use `DecodeWith` and `CheckWith` when checking a policy against a custom `*module.Registry`.
 - `examples/embed` is a runnable host program with its own test.
 
+### A log that cannot open
+
+- `New` and `Start` succeed when the log folder is missing, a permission is missing or the disk returns an error. The gateway then answers `503 gateway_unavailable`, `/readyz` answers `503`, and it tries to open the log again once a second. Requests pass once the log is open; your program does nothing. [logs.md](logs.md#when-the-log-cannot-open) says what an operator sees and does.
+- So `Start` without an error does not mean that requests are admitted. Ask `/readyz` on the metrics listener.
+- A log that another process holds is `ErrLocked` from `New`. A log of a newer version, or an unsafe file in its place, is `ErrStorage`. When the gateway meets such a newer version or unsafe file only later, it stays up and refuses every request, because only your program can end the process. Correct the cause, stop the gateway and open a new one.
+- `Start` waits for the records of the start for at most `gateway.audit_timeout`, while the metrics and health listeners already answer.
+- `Stop` of a gateway whose log never opened returns `ErrIncomplete` with the cause.
+- The log's own messages go to `slog.Default()`, not to the logger that you pass to `New`. `Stop` waits at most 20 ms for the last of them, and never past its context. Whoever reads them can therefore not hold up a stop.
+
 ## Compile-time modules
 
 - A module adds a check to the request pipeline at build time.

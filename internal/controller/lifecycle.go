@@ -77,18 +77,14 @@ func (c *Controller) Start(admin http.Handler) error {
 	return nil
 }
 
-// ownLog acquires exclusive log ownership; fatal ownership errors (ErrHeld,
-// ErrUnsafe) abort startup, while recoverable errors (missing folder,
-// permission or storage error) leave the gateway running with the log unavailable.
-func ownLog(path string) (*securitylog.Owner, error) {
-	owner, err := securitylog.Own(path)
-	if err == nil {
-		return owner, nil
+// ownLog takes the lock of the audit log. Without it, either err ends the start, or
+// cause is why the log can only open later.
+func ownLog(cfg Config) (owner *securitylog.Owner, cause, err error) {
+	owner, err = audit.Own(cfg.AuditLog, cfg.CheckPaths)
+	if audit.Fatal(err) {
+		return nil, nil, err
 	}
-	if errors.Is(err, securitylog.ErrHeld) || errors.Is(err, securitylog.ErrUnsafe) {
-		return nil, err
-	}
-	return nil, nil
+	return owner, err, nil
 }
 
 func closeOwner(owner *securitylog.Owner) error {
@@ -98,11 +94,28 @@ func closeOwner(owner *securitylog.Owner) error {
 	return owner.Close()
 }
 
-func openAuditLog(owner *securitylog.Owner, path string, s audit.Settings) *audit.AuditLog {
-	if owner != nil {
-		return audit.OpenOwned(owner, s)
+// openAuditLog opens the log that owner holds, or leaves the next attempt to the
+// writer of a log that did not get its lock for cause. An error ends the start; the
+// log has then given its lock back.
+func (c *Controller) openAuditLog(owner *securitylog.Owner, cause error) (*audit.AuditLog, error) {
+	cfg := c.config
+	signer := cfg.AuditSigner
+	if signer == nil && c.Signer() != nil {
+		signer = func(message []byte) (string, []byte, error) {
+			return c.Signer().Checkpoint(message)
+		}
 	}
-	return audit.OpenAudit(path, s)
+	settings := audit.Settings{MaxBytes: cfg.AuditMaxBytes, MaxFiles: cfg.AuditMaxFiles, WhenFull: cfg.AuditWhenFull, Queue: cfg.AuditQueue,
+		Window: cfg.AuditSyncWindow, Append: cfg.AuditAppend, Privacy: cfg.AuditPrivacy, OutcomeWindow: cfg.AuditOutcomeWindow,
+		Timeout: cfg.AuditTimeout, Signer: signer, Storage: cfg.AuditStorage, CheckPath: cfg.CheckPaths}
+	if owner == nil {
+		return audit.OpenLater(cfg.AuditLog, cause, settings), nil
+	}
+	log := audit.OpenOwned(owner, settings)
+	if err := log.OpenErr(); audit.Fatal(err) {
+		return nil, err
+	}
+	return log, nil
 }
 
 // unavailable withdraws the published generation. code becomes

@@ -6,6 +6,7 @@
 package gateway
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 )
 
 const (
@@ -105,6 +108,18 @@ func (d *diagnostics) flush() {
 	select {
 	case <-l.written:
 	case <-limit.C:
+	}
+}
+
+// flushLines waits until the security log's own lines are out, at most lastLines and
+// never past ctx.
+func flushLines(ctx context.Context) {
+	wait := lastLines
+	if end, bounded := ctx.Deadline(); bounded {
+		wait = min(wait, time.Until(end))
+	}
+	if ctx.Err() == nil {
+		audit.Flush(wait)
 	}
 }
 

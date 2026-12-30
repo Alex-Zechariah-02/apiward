@@ -47,7 +47,8 @@ type Embedded struct {
 
 // OpenEmbedded opens the deployment settings name, as the run command would,
 // without binding any listener. Until Start, every request is refused with
-// 503 gateway_unavailable and recorded.
+// 503 gateway_unavailable and recorded. An audit log that can open later is no error:
+// requests are refused until it does.
 func OpenEmbedded(settings Settings, logger *slog.Logger) (*Embedded, error) {
 	if settings.native == nil {
 		return nil, classify(ErrConfig, errors.New("the settings were not loaded"))
@@ -103,6 +104,7 @@ func (e *Embedded) start() error {
 	}
 	e.state = embedStarted
 	e.deployment.serve(metricsListener, healthListener)
+	e.deployment.awaitRecords()
 	e.deployment.enforcement.Hold(false)
 	e.logger.Info("listening", "metrics", metricsListener.Addr().String(), "health", e.deployment.healthListen, "admin", e.deployment.config.controller.AdminListen,
 		"data", "served by the host program; data.listen is not bound")
@@ -172,6 +174,8 @@ func hostIgnored(d dataSettings) []string {
 // so does a later call until those steps end. It also releases a gateway that was
 // never started.
 func (e *Embedded) Stop(ctx context.Context) error {
+	// The host program can exit next.
+	defer flushLines(ctx)
 	e.deployment.controller.BeginStop() // /readyz answers 503 from here on
 	e.stopOnce.Do(func() {
 		go func() {

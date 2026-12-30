@@ -44,7 +44,8 @@ func resolveParentDir(abs string) string {
 // CheckPaths refuses a deployment whose files (the configuration at
 // configPath, the database and its companions, the audit log and the trust
 // keys) are not distinct regular paths, and operator files of command that
-// would overwrite any of them.
+// would overwrite any of them. The run command goes on without a log that the disk
+// does not give now.
 func CheckPaths(configPath string, cfg Config, command string, flags map[string]string) error {
 	if err := audit.CheckName(cfg.AuditLog); err != nil {
 		return fmt.Errorf("audit log: %w", err)
@@ -95,10 +96,12 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 		if file.readOnly {
 			check = filecheck.ReadOnlyPath
 		}
+		logs := file.name == "audit log" || file.name == "security log's own file"
 		// An error of the archive's disk means that the archive is away, and the
 		// log then keeps its files in the live folder: only a wrong file refuses.
+		later := file.name == "archive identity file" || logs && command == "run"
 		var disk *fs.PathError
-		if err := check(file.path); err != nil && (file.name != "archive identity file" || !errors.As(err, &disk)) {
+		if err := check(file.path); err != nil && (!later || !errors.As(err, &disk)) {
 			return fmt.Errorf("%s: %w", file.name, err)
 		}
 		for _, previous := range protected[:i] {
@@ -108,7 +111,7 @@ func CheckPaths(configPath string, cfg Config, command string, flags map[string]
 				return fmt.Errorf("the %s (%s) and the %s (%s) name the same file; configuration paths must name distinct files", previous.name, previous.path, file.name, file.path)
 			}
 		}
-		if file.name != "audit log" && file.name != "security log's own file" {
+		if !logs {
 			if err := checkAuditDerived(cfg, file.name, file.path); err != nil {
 				return err
 			}

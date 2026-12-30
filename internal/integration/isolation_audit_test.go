@@ -92,9 +92,8 @@ func TestAuditGateAndSecretSafety(t *testing.T) {
 		}
 	})
 
-	// An audit log the gateway cannot open stops its startup: nothing listens,
-	// so nothing is admitted without its durable record, and the database is
-	// released.
+	// A file that is no log stops the startup: nothing listens, so nothing is
+	// admitted without its durable record, and the database is released.
 	unopenable := []struct {
 		name    string
 		prepare func(e *gatewaytest.Env)
@@ -103,15 +102,6 @@ func TestAuditGateAndSecretSafety(t *testing.T) {
 			if err := os.Mkdir(e.AuditLog, 0o700); err != nil {
 				e.T.Fatal(err)
 			}
-		}},
-		{"audit file read-only", func(e *gatewaytest.Env) {
-			if err := os.WriteFile(e.AuditLog, nil, 0o600); err != nil {
-				e.T.Fatal(err)
-			}
-			if err := os.Chmod(e.AuditLog, 0o400); err != nil {
-				e.T.Fatal(err)
-			}
-			e.T.Cleanup(func() { os.Chmod(e.AuditLog, 0o600) })
 		}},
 		{"audit path is a symbolic link", func(e *gatewaytest.Env) {
 			target := filepath.Join(e.Dir, "elsewhere.log")
@@ -139,6 +129,24 @@ func TestAuditGateAndSecretSafety(t *testing.T) {
 			gatewaytest.AssertDeploymentFree(t, e.Database)
 		})
 	}
+
+	// A missing permission can pass: the gateway starts and refuses until it does.
+	t.Run("audit file read-only", func(t *testing.T) {
+		e := gatewaytest.NewEnv(t)
+		gatewaytest.Seed(t, e.Database, e.Policy(e.A, false), gatewaytest.SeedOptions{})
+		if err := os.WriteFile(e.AuditLog, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(e.AuditLog, 0o400); err != nil {
+			t.Fatal(err)
+		}
+		e.Start(gatewaytest.Binaries.Plain)
+		assertUnavailable(t, e)
+		if err := os.Chmod(e.AuditLog, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		assertRecovers(t, e)
+	})
 
 	// An audit log that fails while the gateway runs stops every protected
 	// admission and every policy change.

@@ -22,7 +22,6 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/session"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
 	"github.com/Alex-Zechariah-02/apiward/module"
-	"github.com/Alex-Zechariah-02/apiward/securitylog"
 )
 
 const (
@@ -77,6 +76,9 @@ type Config struct {
 	// AuditStorage is the archive, free-space and reserve settings; its
 	// zero value runs no archiver.
 	AuditStorage audit.Storage
+	// CheckPaths checks the names of the deployment's files before each attempt to
+	// take the audit log's lock; nil checks none.
+	CheckPaths func() error
 	// IgnoredReads lists the Admin API paths whose successful authenticated
 	// GET reads write no admin.read record (gateway.audit_ignore_reads): nil
 	// takes DefaultIgnoredReads, empty records every read.
@@ -220,7 +222,8 @@ func Prepare(cfg Config, logger *slog.Logger) (*Controller, error) {
 // Open locks the deployment, opens the database and audit log, and publishes the policy.
 // Start opens the listener. Open releases its resources on a store error, including
 // store.ErrHeld when another process holds the deployment. No usable authority is not
-// an error: the controller serves no protected request, and health and audit say why.
+// an error, and neither is an audit log that can open later: the controller serves no
+// protected request, and health and audit say why.
 // Open refuses to publish once a stop has begun.
 func (c *Controller) Open() error {
 	// Open is the root of the controller's startup checks: the native and embedded entries hold no context to give.
@@ -234,7 +237,7 @@ func (c *Controller) Open() error {
 	if err != nil {
 		return c.abandonOpen(err)
 	}
-	logOwner, err := ownLog(cfg.AuditLog)
+	logOwner, cause, err := ownLog(cfg)
 	if err != nil {
 		return c.abandonOpen(errors.Join(err, ownership.Close()))
 	}
@@ -242,21 +245,10 @@ func (c *Controller) Open() error {
 	if err != nil && !errors.Is(err, store.ErrUnavailable) {
 		return c.abandonOpen(errors.Join(err, closeOwner(logOwner), ownership.Close()))
 	}
-	auditSigner := cfg.AuditSigner
-	if auditSigner == nil && c.Signer() != nil {
-		auditSigner = func(message []byte) (string, []byte, error) {
-			return c.Signer().Checkpoint(message)
-		}
-	}
-	log := openAuditLog(logOwner, cfg.AuditLog, audit.Settings{MaxBytes: cfg.AuditMaxBytes, MaxFiles: cfg.AuditMaxFiles, WhenFull: cfg.AuditWhenFull, Queue: cfg.AuditQueue, Window: cfg.AuditSyncWindow, Append: cfg.AuditAppend, Privacy: cfg.AuditPrivacy, OutcomeWindow: cfg.AuditOutcomeWindow, Timeout: cfg.AuditTimeout, Signer: auditSigner, Storage: cfg.AuditStorage})
+	log, refused := c.openAuditLog(logOwner, cause)
 	held := holdings{log: log, store: st, lock: ownership}
-	if _, refused := errors.AsType[*audit.SchemaError](log.OpenErr()); refused {
-		// The log released its owner without starting a writer.
-		held.log = nil
-		return c.abandonOpen(c.failOpen(ctx, log.OpenErr(), held))
-	}
-	if openErr := log.OpenErr(); errors.Is(openErr, securitylog.ErrHeld) || errors.Is(openErr, securitylog.ErrUnsafe) {
-		return c.abandonOpen(c.failOpen(ctx, openErr, held))
+	if refused != nil {
+		return c.abandonOpen(c.failOpen(ctx, refused, held))
 	}
 
 	c.mu.Lock()

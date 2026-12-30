@@ -4,9 +4,9 @@ What the gateway records, when a record is waited for, and how to read the log. 
 
 ## Files
 
-- The active file is `gateway.audit_log`; the gateway takes an exclusive lock on `<audit_log>.lock` (mode `0600`, left in place) after the deployment lock, resolves links in the parent folder before deriving names, and checks live-folder and lock-file identity before rotating, replacing or recovering. Another process holding the log, an unsafe active or lock file (link, reparse point, hard link, directory or pipe), or unsupported locking stops the start with exit status `1`.
+- The active file is `gateway.audit_log`; the gateway takes an exclusive lock on `<audit_log>.lock` (mode `0600`, left in place) after the deployment lock, resolves links in the parent folder before deriving names, and checks live-folder and lock-file identity before rotating, replacing or recovering. Another process holding the log, an unsafe active or lock file (link, reparse point, hard link, directory or pipe), or unsupported locking stops the start with exit status `1`. A missing folder, a missing permission or a disk error does not: see [When the log cannot open](#when-the-log-cannot-open).
 - A rotated file is named by the UTC time it was rotated, to the millisecond (`audit-2026-11-19T08-22-33.123.log` for `audit.log`), so names sort by age and never repeat.
-- A version refuses a log that a newer version wrote. Before it changes a log file, the gateway, an embedding program or an operator command reads the schema of the newest readable record, in the active file or else in the newest rotated file that has one. When it cannot continue that schema, it stops with exit status `1` and `security log <path> has schema <n>, which this version cannot continue`.
+- A version refuses a log that a newer version wrote. Before it changes a log file, the gateway, an embedding program or an operator command reads the schema of the newest readable record, in the active file or else in the newest rotated file that has one. When it cannot continue that schema, it stops with exit status `1` and `security log <path> has schema <n>, which this version cannot continue`. The same holds for a log that the gateway meets only while it runs.
 - Rotated files are compressed to `<name>.gz` in the archive folder (`gateway.audit_archive`), in 1 MiB gzip members; `gzip -dc` reads one, and its gzip header comment holds the first and last record times and the SHA-256 of the uncompressed content.
 - When one folder holds a rotated file both plain and compressed and one of the two cannot be read, only the plain one is listed and searched, and `files_missing` does not name the other. The gateway logs a warning with its path at each start.
 - Each line is one JSON record with `schema`, `event_id`, `time`, `seq` and `kind`, plus the fields of its kind.
@@ -17,6 +17,40 @@ What the gateway records, when a record is waited for, and how to read the log. 
 - **Waited for**: the gateway goes on only after the record is on disk; when it cannot be written, the action is refused.
 - **Queued**: the record is written with the next batch; a record that finds no room is counted, and the count is written as `audit.loss`. When it was not a refusal (`request.rejected`, `request.preflight`, `admin.rejected` or `admin.denied`), or when it refused a request already admitted, the next stop is reported as incomplete and names its kind.
 - **Changes already made**: when the outcome of a stored change cannot be saved, the gateway stops admitting and tries again. A stop before that outcome is saved is incomplete too.
+
+## When the log cannot open
+
+The gateway forwards no protected request without a saved record. When its log folder is missing, a permission is missing or the disk returns an error, the gateway starts, refuses protected requests and tries to open the log again one second after each attempt. It goes on by itself once the log opens. You do not restart it.
+
+What you see meanwhile:
+
+- Protected requests get `503 gateway_unavailable`, and nothing reaches an upstream.
+- `/readyz` answers `503`, `apiward health` fails, and `/livez` answers `200`: the process works, so a restart does not help.
+- `/metrics` answers. `gateway_policy_revision` is `0`, because no policy is in force before the log has the records of the start.
+- The gateway's own output holds the line `audit log not open; protected admission refused until it is`, with `path` and the cause in `error`. It comes once for each new cause, not for each attempt.
+- `GET /admin/health` answers `503` with `unavailable`. Nobody can sign in to the Dashboard, because each sign-in needs its record first.
+
+What you do:
+
+1. Read `error` in that line and correct the cause: mount the disk, create the folder, or give the gateway's user the right to read and write the folder and its files.
+2. Wait for the line `audit log open`. Requests are admitted about two seconds after the correction, or later on a slow disk.
+3. Look at `/readyz`: it answers `200` again.
+
+Records of the time without the log:
+
+- The gateway keeps its queued records in memory and writes them when the log opens. A record that finds no room in the queue is counted in `audit.loss`.
+- The records of the start (`gateway.started`, `gateway.weakened`, `gateway.key`) carry the time of the start, not of the opening. In a log that opened late, `gateway.started` can stand before `controller.reconciled`.
+- A stop before the log opened cannot save these records: it is incomplete (exit status `3`) and names the cause.
+
+What appears later can also be a log that no attempt can open:
+
+| The gateway finds | What it does | What you do |
+|---|---|---|
+| A log that another process holds | Changes no file, writes `security log <path> is held by another process` in `error`, and tries again each second | Stop the other process, or give each gateway its own `gateway.audit_log` |
+| A log of a newer version | `apiward run` stops with exit status `1` and the line `the security log was refused; stopping` | Start the newer version, or move the log and its archive away |
+| A link, a folder or a pipe in place of a log file, or a path that now names another file of the gateway | The same | Correct the path, then start the gateway |
+
+An embedded gateway does not end its host program: it stays up and refuses requests ([embedding.md](embedding.md#a-log-that-cannot-open)). An operator command does not wait: it fails with the cause and changes nothing.
 
 ## Request records
 
@@ -83,10 +117,10 @@ What the gateway records, when a record is waited for, and how to read the log. 
 
 | Kind | Written when | Record |
 |---|---|---|
-| `gateway.started` | The gateway opened its deployment and bound every listener (a bind that fails is reported on stderr and leaves no `gateway.started`): `file` names the settings file, `sha256` its digest, `settings_resolved_digest` the SHA-256 of the settings after `${NAME}` replacement | Queued |
-| `gateway.weakened` | After `gateway.started`, once for each setting in force that weakens protection: `target` names the setting, `reason` holds its start-log warning. Reads added to `gateway.audit_ignore_reads` get the warning but no record | Queued |
+| `gateway.started` | The gateway opened its deployment and bound every listener (a bind that fails is reported on stderr and leaves no `gateway.started`): `file` names the settings file, `sha256` its digest, `settings_resolved_digest` the SHA-256 of the settings after `${NAME}` replacement | Saved before the first protected request |
+| `gateway.weakened` | After `gateway.started`, once for each setting in force that weakens protection: `target` names the setting, `reason` holds its start-log warning. Reads added to `gateway.audit_ignore_reads` get the warning but no record | Saved before the first protected request |
 | `gateway.reloaded` | A `POST /admin/keys/reload` applied the settings file: `file`, `sha256` and `settings_resolved_digest` as in `gateway.started` | Queued |
-| `gateway.key` | At start, once per key in force: `target` the key ID, `reason` `verification` (a token key, `sha256` its fingerprint) or `assertion` (the identity key, whose ID is its thumbprint) | Queued |
+| `gateway.key` | At start, once per key in force: `target` the key ID, `reason` `verification` (a token key, `sha256` its fingerprint) or `assertion` (the identity key, whose ID is its thumbprint) | Saved before the first protected request |
 | `tls.reloaded` | A listener certificate reload succeeded; `expires_at` is the new certificate's expiry | Queued |
 | `tls.reload_failed` | A listener certificate reload failed; the old certificate stays | Queued |
 | `tls.certificate_expiring` | Daily while the listener certificate expires within 14 days | Queued |
@@ -141,4 +175,4 @@ What the gateway records, when a record is waited for, and how to read the log. 
 - `gateway_audit_bytes` and `gateway_audit_budget_bytes` on the metrics listener show how full the log is.
 - `gateway_key_reload_failures_total` counts key reloads refused because the keys or the settings beside them were invalid.
 - `gateway_admin_failures_total{reason}` counts Admin API requests the gateway could not answer itself, or not fully: `store`, `audit`, `busy`, `log`, `streams` (every live-view slot in use).
-- `/readyz` answers `503` while the log refuses records: it has failed, has no space, is replacing its file, or is full under `refuse`.
+- `/readyz` answers `503` while the log refuses records: it is not open yet, has failed, has no space, is replacing its file, or is full under `refuse`.

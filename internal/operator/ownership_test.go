@@ -165,6 +165,56 @@ func TestCheckPathsLetsArchiveBeAway(t *testing.T) {
 	}
 }
 
+// A run waits for a log that the disk does not give now. A command does not: it changes
+// nothing without its record.
+func TestPermissionErrorDoesNotRefuseARun(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	denied := filepath.Join(dir, "denied")
+	if err := os.Mkdir(denied, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(denied, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(denied, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	met := false
+	for name, folder := range map[string]string{
+		"permission denied":  denied,
+		"refused by Linux":   filepath.Join(dir, strings.Repeat("a", 300)),
+		"refused by Windows": filepath.Join(dir, "a|b"),
+	} {
+		cfg := Config{Database: filepath.Join(dir, "gateway.db"), AuditLog: filepath.Join(folder, "audit.log")}
+		if _, err := os.Lstat(cfg.AuditLog); err == nil || os.IsNotExist(err) {
+			continue // this system gives no error of the disk here
+		}
+		met = true
+		check := func(command string) error {
+			return CheckPaths(filepath.Join(dir, "gateway.json"), cfg, command, map[string]string{"output": filepath.Join(dir, "gateway.backup")})
+		}
+		if err := check("run"); err != nil {
+			t.Errorf("%s: a run is refused: %v", name, err)
+		}
+		if err := check("backup"); err == nil {
+			t.Errorf("%s: a backup is accepted", name)
+		}
+	}
+	if !met {
+		t.Error("no name met an error of the disk")
+	}
+	wrong := filepath.Join(dir, "wrong.log")
+	if err := os.Mkdir(wrong, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckPaths(filepath.Join(dir, "gateway.json"), Config{Database: filepath.Join(dir, "gateway.db"), AuditLog: wrong}, "run", nil); err == nil {
+		t.Error("a folder in place of the log was accepted")
+	}
+}
+
 // The log's own files and its rotated files take these names.
 func TestCheckPathsRefusesLogNames(t *testing.T) {
 	t.Parallel()

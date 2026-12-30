@@ -82,6 +82,9 @@ type deployment struct {
 	// an error, for gateway_listener_failures_total: a dead redirect listener
 	// is otherwise seen only in the log.
 	failures atomic.Int64
+	// saved closes once the log holds the records of the start; nil when the log
+	// could take none.
+	saved <-chan struct{}
 	// auxWG counts the goroutines that serve the listeners beside the data
 	// plane; finish waits for them.
 	auxWG sync.WaitGroup
@@ -103,6 +106,9 @@ func openDeployment(cfg nativeConfig, logger *slog.Logger) (*deployment, error) 
 		cfg.controller.DataCertificateExpiry = certificate.expiresAt
 	}
 	cfg.controller.Modules = cfg.modules
+	cfg.controller.CheckPaths = func() error {
+		return operator.CheckPaths(cfg.source.path, operatorConfig(cfg), "run", nil)
+	}
 	c, ui, err := openController(cfg.controller, cfg.adminUI, logger)
 	if err != nil {
 		return nil, err
@@ -110,11 +116,6 @@ func openDeployment(cfg nativeConfig, logger *slog.Logger) (*deployment, error) 
 	proxy, err := forward.NewUpstreamProxy(cfg.upstream, cfg.pool, c.Network, logger)
 	if err != nil {
 		return nil, errors.Join(classify(ErrConfig, err), c.Stop())
-	}
-	// A log that cannot be opened refuses every admission and every change
-	// for as long as the process runs; a running gateway could only report it.
-	if c.Audit().OpenErr() != nil {
-		return nil, errors.Join(classify(ErrStorage, fmt.Errorf("audit log: %w", c.Audit().OpenErr())), c.Stop())
 	}
 	limiter := pipeline.NewLimiter(c.Settings().Limits.RateCounters)
 	enforcement, err := newHandler(c, limiter, cfg.limits, proxy.Forward)
@@ -220,7 +221,7 @@ func (d *deployment) listen(serving admin.Serving) (metrics, health net.Listener
 		return nil, nil, errors.Join(classify(kind, fmt.Errorf("admin listener: %w", err)), closeListeners(metrics, health))
 	}
 	// Every listener is bound by now: the native data listener before this.
-	recordStart(d.controller, d.config, keys)
+	d.saved = recordStart(d.controller, d.config, keys)
 	if d.config.controller.Profiling {
 		d.unsample = startSampling()
 	}

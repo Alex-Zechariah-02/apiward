@@ -30,7 +30,7 @@ import (
 // Exit statuses of the native run command.
 const (
 	exitStopped    = 0 // stopped gracefully and completely
-	exitFailed     = 1 // could not start, or the data plane failed
+	exitFailed     = 1 // could not start, the data plane failed or the security log was refused
 	exitForced     = 2 // a second signal ended the graceful stop
 	exitIncomplete = 3 // the graceful stop did not complete
 )
@@ -72,19 +72,24 @@ func runNative(configPath string, modules *module.Registry, out io.Writer) int {
 	return g.serve(hangups, stops, output, logger)
 }
 
-// serve runs the started gateway until a stop signal or the end of its data
-// listener, stops it and returns the exit status. A second signal ends the wait for
-// that stop.
+// serve runs the started gateway until a stop signal, the end of its data listener or
+// a security log that no later attempt can open, stops it and returns the exit status.
+// A second signal ends the wait for that stop.
 func (g *nativeGateway) serve(hangups, stops <-chan os.Signal, output *diagnostics, logger *slog.Logger) int {
-	// The loop below can be waiting for stderr when the data listener ends.
-	ended := make(chan error, 1)
+	// The loop below can be waiting for stderr when one of the two ends the run.
+	ended, refused := make(chan error, 1), make(chan error, 1)
 	go func() {
-		err := <-g.served
-		output.release()
-		ended <- err
+		select {
+		case err := <-g.served:
+			output.release()
+			ended <- err
+		case <-g.refused:
+			output.release()
+			refused <- g.controller.Audit().OpenErr()
+		}
 	}()
 	g.announce()
-	status := exitStopped
+	status, incomplete := exitStopped, exitIncomplete
 	for running := true; running; {
 		select {
 		case <-hangups:
@@ -100,6 +105,11 @@ func (g *nativeGateway) serve(hangups, stops <-chan os.Signal, output *diagnosti
 		case err := <-ended:
 			logger.Error("the data listener failed; stopping", "error", err)
 			status, running = exitFailed, false
+		// The stop cannot save the records of a log that never opened, and the cause
+		// is the refusal, as at a start.
+		case err := <-refused:
+			logger.Error("the security log was refused; stopping", "error", err)
+			status, incomplete, running = exitFailed, exitFailed, false
 		}
 	}
 	stopped := make(chan error, 1)
@@ -113,7 +123,7 @@ func (g *nativeGateway) serve(hangups, stops <-chan os.Signal, output *diagnosti
 	case err := <-stopped:
 		if err != nil {
 			logger.Error("stop incomplete", "error", err)
-			return exitIncomplete
+			return incomplete
 		}
 	}
 	logger.Info("stopped")
@@ -130,8 +140,10 @@ type nativeGateway struct {
 	// served receives the data-plane server's Serve result; done closes when
 	// the stop begins.
 	served chan error
-	done   chan struct{}
-	stop   func() error
+	// refused closes when a later attempt to open the security log is refused for good.
+	refused <-chan struct{}
+	done    chan struct{}
+	stop    func() error
 	// announce logs where the gateway listens and whether it admits requests.
 	announce func()
 	// draining makes /readyz answer 503; set for delay before the
@@ -196,7 +208,7 @@ func serveDeployment(d *deployment, logger *slog.Logger) (*nativeGateway, error)
 		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	server.Apply(data)
-	g := &nativeGateway{deployment: d, controller: c, data: data, certificate: d.certificate, served: make(chan error, 1), done: make(chan struct{}),
+	g := &nativeGateway{deployment: d, controller: c, data: data, certificate: d.certificate, served: make(chan error, 1), refused: c.Audit().Refused(), done: make(chan struct{}),
 		draining: &d.draining, grace: d.config.shutdownGrace, delay: d.config.shutdownDelay}
 	// A second stop, from a signal or the run loop, returns the first's result.
 	g.stop = sync.OnceValue(g.shutdown)
@@ -218,6 +230,7 @@ func serveDeployment(d *deployment, logger *slog.Logger) (*nativeGateway, error)
 			g.certificate.watchExpiry(c.Audit(), g.done)
 		})
 	}
+	d.awaitRecords()
 
 	transport := "http"
 	if g.certificate != nil {
