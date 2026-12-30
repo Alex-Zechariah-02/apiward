@@ -18,18 +18,18 @@ import (
 // lineHandler gives each line to take, which returns when the line is out.
 type lineHandler struct {
 	slog.Handler
-	take func(message string)
+	take func(slog.Record)
 }
 
 func (h lineHandler) Enabled(context.Context, slog.Level) bool { return true }
 
 func (h lineHandler) Handle(_ context.Context, r slog.Record) error {
-	h.take(r.Message)
+	h.take(r)
 	return nil
 }
 
 // linesTo gives the lines of the default logger to take until the test ends.
-func linesTo(t *testing.T, take func(message string)) {
+func linesTo(t *testing.T, take func(slog.Record)) {
 	t.Helper()
 	before := slog.Default()
 	slog.SetDefault(slog.New(lineHandler{Handler: slog.DiscardHandler, take: take}))
@@ -49,24 +49,14 @@ func closedLog(t *testing.T) (*gatewaytest.Env, *Embedded) {
 
 func TestStopPrintsTheLastLines(t *testing.T) {
 	// Serial: replaces the default logger.
-	stopped, printed := make(chan struct{}), make(chan bool, 16)
-	stopping := make(chan struct{})
-	linesTo(t, func(string) {
+	stopping, stopped, printed := make(chan struct{}), make(chan struct{}), make(chan time.Time, 16)
+	linesTo(t, func(r slog.Record) {
 		select {
 		case <-stopping:
+			printed <- r.Time
+			<-stopped // the line stays on its way until Stop returns
 		default:
-			return
 		}
-		// The line stays on its way until Stop waits for it, or has returned without.
-		for goroutines("audit.Flush(") == 0 {
-			select {
-			case <-stopped:
-				printed <- false
-				return
-			default:
-			}
-		}
-		printed <- true
 	})
 	e, lib := closedLog(t)
 	// The last attempt to open the log is the stop's, and meets another cause.
@@ -75,14 +65,15 @@ func TestStopPrintsTheLastLines(t *testing.T) {
 	}
 	close(stopping)
 	err := lib.Stop(t.Context())
+	returned := time.Now()
 	close(stopped)
 	if !errors.Is(err, ErrIncomplete) {
 		t.Errorf("stop: %v, want ErrIncomplete", err)
 	}
 	select {
-	case ok := <-printed:
-		if !ok {
-			t.Error("Stop returned before the last line was out")
+	case logged := <-printed:
+		if waited := returned.Sub(logged); waited < lastLines {
+			t.Errorf("Stop returned %v after its line was logged, and the line was not out", waited)
 		}
 	case <-time.After(requestTimeout):
 		t.Error("the stop printed no line")
@@ -92,7 +83,7 @@ func TestStopPrintsTheLastLines(t *testing.T) {
 func TestStopDoesNotWaitForItsReader(t *testing.T) {
 	// Serial: replaces the default logger.
 	read := make(chan struct{})
-	linesTo(t, func(string) { <-read })
+	linesTo(t, func(slog.Record) { <-read })
 	defer close(read)
 	_, lib := closedLog(t)
 	stopped := make(chan error, 1)
