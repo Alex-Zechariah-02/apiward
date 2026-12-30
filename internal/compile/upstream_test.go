@@ -108,9 +108,11 @@ func TestUpstreamSchema5(t *testing.T) {
 // which the link-local class covers.
 func TestUpstreamAddressClasses(t *testing.T) {
 	refused := []string{"0.0.0.0", "0.1.2.3", "::", "169.254.169.254", "::ffff:169.254.169.254", "fe80::1",
-		"224.0.0.1", "ff02::1", "255.255.255.255", "fd00:ec2::254", "fd20:ce::254", "100.100.100.200", "168.63.129.16"}
+		"224.0.0.1", "ff02::1", "255.255.255.255", "fd00:ec2::254", "fd20:ce::254", "100.100.100.200", "168.63.129.16",
+		// Translation prefixes that carry a refused IPv4 address, or one at no fixed place.
+		"64:ff9b::a9fe:a9fe", "64:ff9b::6464:64c8", "2002:a9fe:a9fe::1", "2002:a83f:8110::", "64:ff9b:1::1"}
 	private := []string{"127.0.0.1", "::1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "fc00::1", "100.64.0.1", "::ffff:10.1.2.3"}
-	public := []string{"192.0.2.10", "8.8.8.8", "2001:db8::1"}
+	public := []string{"192.0.2.10", "8.8.8.8", "2001:db8::1", "64:ff9b::808:808", "2002:808:808::1", "64:ff9b::a01:203", "64:ff9b:2::a9fe:a9fe"}
 	for _, s := range refused {
 		a := netip.MustParseAddr(s)
 		if !Refused(a) || Allowed(a, true) {
