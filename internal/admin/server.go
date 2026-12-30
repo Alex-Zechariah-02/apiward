@@ -183,6 +183,13 @@ func (s *Server) sameOrigin(r *http.Request) bool {
 	return len(origins) == 1 && origins[0] == "http://"+s.config.AdminListen
 }
 
+// foreign reports whether a browser says that another site sent r. A page on
+// another port of this host is one, and the session cookie goes along with it.
+func foreign(r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	return site != "" && site != "same-origin" && site != "none"
+}
+
 func unsafeMethod(method string) bool {
 	return method != http.MethodGet && method != http.MethodHead
 }

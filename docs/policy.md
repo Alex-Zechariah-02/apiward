@@ -9,7 +9,7 @@ The policy document and how it changes. Back to the [README](../README.md).
 - The gateway checks tokens from an outside identity provider and does not issue tokens itself.
 - A token's `kid` selects one of the trusted public keys.
 - Roles come from verified token claims and are kept only when the captured policy defines them.
-- A separate blocked-account list refuses a verified account immediately and survives policy rollback.
+- A separate blocked-account list refuses a verified account immediately and survives policy rollback. A request that passed this check before the block still goes to its API.
 - Public keys can be reloaded from operator files; an invalid reload keeps the current key set.
 
 ## How a request is decided

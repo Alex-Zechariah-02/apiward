@@ -31,6 +31,7 @@ Every key, certificate and secret the gateway uses: what it protects, its algori
 ## Replacing keys
 
 - **Token verification keys**: add the new key with a new `kid` to `gateway.jwt.keys`, reload, let the token issuer sign with it, then remove the old key and reload again.
+- A removed key counts again when an old key file is put back, for example from a backup: after such a copy, check the list of `GET /admin/keys`.
 - A reload that fails keeps the current keys in force, records a refused change with reason `KEYS_INVALID` and counts it in `gateway_key_reload_failures_total`.
 - `GET /admin/keys` and the Team page show each key's size in bits.
 - A token is accepted until `gateway.jwt.clock_skew` after its `exp` and from that long before its `nbf` (default `60s`, as Envoy; up to `5m`; `0s` for exact times), so a gateway clock slightly behind the issuer does not refuse new tokens.

@@ -150,6 +150,53 @@ func TestProfileRefusalHasNoRead(t *testing.T) {
 	}
 }
 
+// A page of another site, also one on another port of this host, makes the browser of an
+// administrator send a read with the session cookie. Its profile never starts.
+func TestReadForAnotherSiteIsRefused(t *testing.T) {
+	t.Parallel()
+	c := openController(t)
+	s := testServer(c)
+	s.config.Profiling = true
+	token, _, err := s.sessions.Create(t.Context(), "alice", 1, time.Now(), acceptSession)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.store = &leavingReads{Reads: s.store, leave: func() {}} // alice, with every permission
+	refused := 0
+	// Browsers send nothing over plain HTTP to another host; tools never do.
+	for site, want := range map[string]int{
+		"": http.StatusOK, "same-origin": http.StatusOK, "none": http.StatusOK,
+		"same-site": http.StatusForbidden, "cross-site": http.StatusForbidden, "other": http.StatusForbidden,
+	} {
+		paths := []string{"/admin/status"}
+		if want == http.StatusForbidden {
+			paths = append(paths, "/admin/profiles/heap") // which a recorder cannot take
+			refused += len(paths)
+		}
+		for _, path := range paths {
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, testOrigin+path, nil)
+			r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+			if site != "" {
+				r.Header.Set("Sec-Fetch-Site", site)
+			}
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, r)
+			if w.Code != want {
+				t.Fatalf("%s from site %q: %d, want %d", path, site, w.Code, want)
+			}
+		}
+	}
+	_, records := logged(t, c, audit.AdminDenied)
+	if len(records) != refused {
+		t.Errorf("%d refusals recorded, want %d", len(records), refused)
+	}
+	for _, e := range records {
+		if e.Reason != "bad_origin" || e.Actor != "alice" {
+			t.Errorf("refusal recorded as %+v", e)
+		}
+	}
+}
+
 // A client that leaves while its record is saved is no failure of the log.
 func TestProfileClientLeavesBeforeRecord(t *testing.T) {
 	t.Parallel()

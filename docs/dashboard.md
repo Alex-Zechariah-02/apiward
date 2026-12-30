@@ -5,7 +5,7 @@ The administrator Dashboard: a React and TypeScript single-page application that
 ## Authority
 
 - The Dashboard holds no authority of its own.
-- The Admin API authenticates administrators and checks their permissions, the session's CSRF token and the request's `Origin` and `Host` on every call.
+- The Admin API authenticates administrators and checks their permissions, the session's CSRF token and the request's `Origin` and `Host` on every call. It refuses a read that the browser marks as sent by another site (`Sec-Fetch-Site`).
 - The Admin API decides every change; the Dashboard shows what it returns and sends what the administrator confirms.
 - Hiding an action the administrator lacks permission for is a convenience; the server still refuses it.
 

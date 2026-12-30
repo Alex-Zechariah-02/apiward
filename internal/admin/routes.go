@@ -117,7 +117,8 @@ const (
 
 // route registers a handler that runs only for an authenticated administrator
 // holding the required permission. A state-changing request also needs the
-// admin origin and the session's CSRF token.
+// admin origin and the session's CSRF token, and no read may come from another
+// site.
 func (s *Server) route(mux *http.ServeMux, entry route) {
 	required, handler := entry.required, entry.handler
 	mux.HandleFunc(entry.pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -135,6 +136,9 @@ func (s *Server) route(mux *http.ServeMux, entry route) {
 				s.refuse(w, r, http.StatusForbidden, "forbidden", "csrf", &who)
 				return
 			}
+		} else if foreign(r) {
+			s.refuse(w, r, http.StatusForbidden, "forbidden", "bad_origin", &who)
+			return
 		}
 		if who.admin.Permissions&required != required {
 			s.refuse(w, r, http.StatusForbidden, "forbidden", "permission", &who)
