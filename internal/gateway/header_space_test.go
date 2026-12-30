@@ -45,8 +45,12 @@ func TestSpaceAroundHeaderIsRefused(t *testing.T) {
 		if reply.ProtoMajor != 2 || reply.StatusCode != want {
 			t.Errorf("X-Mode %q over HTTP/%d: %d, want %d", value, reply.ProtoMajor, reply.StatusCode, want)
 		}
-		if sent := len(f.handed()) - before; (sent == 1) != (want == http.StatusOK) {
-			t.Errorf("X-Mode %q: %d requests reached the upstream", value, sent)
+		handed := 0
+		if want == http.StatusOK {
+			handed = 1
+		}
+		if sent := len(f.handed()) - before; sent != handed {
+			t.Errorf("X-Mode %q: %d requests reached the upstream, want %d", value, sent, handed)
 		}
 	}
 }
