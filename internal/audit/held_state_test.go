@@ -6,8 +6,10 @@ package audit
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -121,6 +123,39 @@ func TestLostLogKeepsItsSummary(t *testing.T) {
 	a.writeSummary()
 	if got := records(t, a.path); len(got) != 1 || got[0].Kind != summaryKind || got[0].Counts["overload"] != 1 {
 		t.Errorf("the log holds %+v, want the summary", got)
+	}
+}
+
+// The loss can also come once the summary has left the counts: its reasons and addresses
+// wait all the same, before those that are counted meanwhile.
+func TestLossMidwayKeepsTheSummary(t *testing.T) {
+	t.Parallel()
+	a := unrun(t)
+	recoverySeed(t, a)
+	a.maxBytes = 1
+	a.opener = func(name string, flag int, perm os.FileMode) (*os.File, error) {
+		letGo(t, a)
+		return os.OpenFile(name, flag, perm)
+	}
+	a.Summarise("overload", "192.0.2.1")
+	a.writeSummary()
+	a.Summarise("method", "192.0.2.2")
+	a.writeSummary()
+	if a.currentHealth() != healthLost || a.summary.waiting() != 2 || a.Lost() != 0 {
+		t.Errorf("state %d, %d refusals wait and %d are lost, want %d, 2 and 0", a.currentHealth(), a.summary.waiting(), a.Lost(), healthLost)
+	}
+	a.maxBytes, a.opener = DefaultAuditBytes, os.OpenFile
+	ownAgain(t, a)
+	a.retryHealth()
+	a.writeSummary()
+	var got []string
+	for _, e := range records(t, a.path) {
+		if e.Kind == summaryKind && len(e.Counts) == 1 && len(e.Addresses) == 1 {
+			got = append(got, slices.Collect(maps.Keys(e.Counts))[0], e.Addresses[0].Address)
+		}
+	}
+	if want := []string{"overload", "192.0.2.1", "method", "192.0.2.2"}; !slices.Equal(got, want) || a.summary.waiting() != 0 || a.Lost() != 0 {
+		t.Errorf("the summaries hold %v with %d waiting and %d lost, want %v", got, a.summary.waiting(), a.Lost(), want)
 	}
 }
 

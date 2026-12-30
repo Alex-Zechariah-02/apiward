@@ -96,24 +96,31 @@ func (a *AuditLog) resume() {
 	if err := a.bound(a.writeBatch); err != nil {
 		return
 	}
-	if err := a.flushStartup(startupBatch); err != nil {
-		// The new file is sound and only lacks room, so another one would not help.
-		if from == healthDown && errors.Is(err, errStorageFull) && a.moveHealth(from, healthWriting) {
-			a.markFull(err)
-			a.archive.signal()
-		}
-		return
+	err := a.flushStartup(startupBatch)
+	if from == healthNoSpace && errors.Is(err, errStorageFull) {
+		// Past the size bound: only a saved record shows that the disk has space again.
+		err = a.flushStartup(owedBatch)
 	}
 	off := time.Since(a.spaceSince)
-	if !replaced {
+	if err == nil && !replaced {
 		e := spaceRecord()
 		e.Lost = a.lost.Load()
 		e.DurationMS = float64(off) / float64(time.Millisecond)
-		if err := a.writeBatch([]*auditEntry{{event: a.stamp(e)}}, recoveryBatch); err != nil {
-			return
+		err = a.writeBatch([]*auditEntry{{event: a.stamp(e)}}, recoveryBatch)
+	}
+	if err == nil && a.size > a.maxBytes {
+		if room := a.makeRoom(); errors.Is(room, errFull) {
+			err = room
 		}
 	}
-	if !a.moveHealth(from, healthWriting) {
+	full := errors.Is(err, errStorageFull) || errors.Is(err, errFull)
+	if err != nil && !full || !a.moveHealth(from, healthWriting) {
+		return
+	}
+	if full {
+		// The file is sound and only lacks room, which the receipts of the archiver make.
+		a.markFull(err)
+		a.archive.signal()
 		return
 	}
 	a.spaceSettled.Store(a.spaceFails.Load())
@@ -145,16 +152,14 @@ func (a *AuditLog) reopen() error {
 			return err
 		}
 	}
-	if err := a.setAside(); err != nil {
-		return err
+	if a.created == nil {
+		if err := a.setAside(); err != nil {
+			return err
+		}
 	}
-	// 0600 keeps a new audit file readable and writable only by the gateway's user.
-	file, err := a.openFile(a.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, fileMode)
+	file, err := a.create()
 	if err != nil {
 		return err
-	}
-	if err := a.adopt(file); err != nil {
-		return errors.Join(err, file.Close())
 	}
 	if err := securitylog.SyncDir(filepath.Dir(a.path)); err != nil {
 		return errors.Join(err, file.Close())
@@ -163,21 +168,6 @@ func (a *AuditLog) reopen() error {
 	a.boot = NewRequestID()[:16]
 	clear(a.head[:])
 	return nil
-}
-
-// adopt makes the file just created at the active path the log's own before
-// anything else can fail: a later attempt deletes or renames no other file.
-func (a *AuditLog) adopt(file *os.File) error {
-	created, err := file.Stat()
-	if err != nil {
-		return err
-	}
-	os.SameFile(created, created)
-	a.activeInfo, a.fresh = created, true
-	if a.owner == nil {
-		return nil
-	}
-	return a.owner.Accept(file)
 }
 
 // setAside moves the active file away. Any other file at its path stays there,
@@ -277,13 +267,9 @@ func (a *AuditLog) rotate() error {
 	}
 	a.size, a.filled, a.floor, a.spare = 0, 0, 0, false
 	a.publishUsage()
-	// 0600 keeps a new audit file readable and writable only by the gateway's user.
-	file, err := a.openFile(a.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, fileMode)
+	file, err := a.create()
 	if err != nil {
 		return err
-	}
-	if err := a.adopt(file); err != nil {
-		return errors.Join(err, file.Close())
 	}
 	a.file = file
 	// The rename and the new file are durable before any record goes in it.

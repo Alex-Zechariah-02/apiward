@@ -188,20 +188,30 @@ func (a *AuditLog) gather(batch []*auditEntry, window *time.Timer) []*auditEntry
 // When the log refuses it, its counts join the pending loss count, which a
 // later write or the stop reports. Without its folder or lock it keeps them.
 func (a *AuditLog) writeSummary() {
-	if a.guard() != nil {
+	if a.guard() != nil || a.unsent != nil && !a.sendSummary(a.unsent) {
 		return
 	}
-	e, ok := a.takeSummary()
-	if !ok {
-		return
+	if e, ok := a.takeSummary(); ok {
+		a.sendSummary(&auditEntry{event: a.stamp(e)})
 	}
-	summary := []*auditEntry{{event: a.stamp(e)}}
-	if err := a.writeOwn(summary[0], summaryBatch); err != nil {
-		if !refusal(err) {
-			a.lose(summaryBatch, summary)
-		}
-		a.summary.settle(unacknowledged(summary))
+}
+
+// sendSummary writes or counts summary, and reports false when the log lost its folder
+// or lock and keeps it.
+func (a *AuditLog) sendSummary(summary *auditEntry) bool {
+	a.unsent = nil
+	err := a.writeOwn(summary, summaryBatch)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, errIdentity):
+		a.unsent = summary
+		return false
+	case !refusal(err):
+		a.lose(summaryBatch, []*auditEntry{summary})
 	}
+	a.summary.settle(unacknowledged([]*auditEntry{summary}))
+	return true
 }
 
 // write writes batch at the end of the log, after a pending rotation marker

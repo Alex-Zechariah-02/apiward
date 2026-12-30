@@ -49,9 +49,9 @@ func (a *AuditLog) takes(scope batchScope, size int64) bool {
 	switch scope {
 	case receiptBatch:
 		return a.size+size <= receiptBound(max(a.maxBytes, a.floor))
-	case owedBatch:
+	case owedBatch, recoveryBatch:
 		return a.size+size <= receiptBound(MaxAuditBytes)
-	case countedBatch, summaryBatch, internalBatch, startupBatch, recoveryBatch:
+	case countedBatch, summaryBatch, internalBatch, startupBatch:
 	}
 	return false
 }

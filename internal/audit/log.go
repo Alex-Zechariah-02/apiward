@@ -129,6 +129,11 @@ type AuditLog struct {
 	// failed; used only by the writer.
 	fresh    bool
 	replaced time.Time
+	// created is a new active file whose identity could not be read yet: only its
+	// handle can show that the file at the path is the log's own; writer only.
+	created *os.File
+	// unsent is the summary that a lost folder or lock kept out of the file; writer only.
+	unsent *auditEntry
 	// lastName is the time in the last rotated name, or of the start before
 	// the first one. It only rises; written only by the writer, under turn.
 	lastName time.Time

@@ -83,14 +83,16 @@ func TestSpaceRecoveryKeepsAdmissionsClosedOnStartupFailure(t *testing.T) {
 				a.startup = append(a.startup, recoveryEntry(a, RequestUnknown, ""))
 			}
 			recoverSpace(t, a, name)
-			// The record of a replacement comes first and takes the room of a full file.
-			want, named, left := healthNoSpace, 0, 1
+			// A full folder closes admission either way. The record of a replacement comes
+			// first and takes the room of its file; records that show the space is back
+			// may pass the bound of theirs.
+			replaced, left := int64(0), 0
 			if name == "replacement" {
-				want, named, left = healthFull, 1, BatchSize+1
+				replaced, left = 1, BatchSize+1
 			}
-			if a.currentHealth() != want || a.Recoveries() != int64(named) || len(a.startup) != left {
+			if a.currentHealth() != healthFull || a.Recoveries() != replaced || len(a.startup) != left {
 				t.Errorf("after startup failure: health = %d (want %d), recoveries = %d (want %d), startup remaining = %d (want %d)",
-					a.currentHealth(), want, a.Recoveries(), named, len(a.startup), left)
+					a.currentHealth(), healthFull, a.Recoveries(), replaced, len(a.startup), left)
 			}
 			count := 0
 			for _, e := range records(t, a.path) {
@@ -98,8 +100,8 @@ func TestSpaceRecoveryKeepsAdmissionsClosedOnStartupFailure(t *testing.T) {
 					count++
 				}
 			}
-			if count != named {
-				t.Errorf("%d recovery records before startup completed, want %d", count, named)
+			if count != 1 {
+				t.Errorf("%d recovery records, want 1", count)
 			}
 		})
 	}

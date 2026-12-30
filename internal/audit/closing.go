@@ -22,6 +22,12 @@ func (a *AuditLog) finish() {
 		}
 	}
 	d.enter(StepFile)
+	if a.created != nil {
+		if err := a.created.Close(); err != nil {
+			d.fail(StepFile, err)
+		}
+		a.created = nil
+	}
 	if a.file == nil {
 		return
 	}
