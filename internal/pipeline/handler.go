@@ -149,6 +149,7 @@ func (h *Handler) capture(q *request, r *http.Request) (*compile.Generation, str
 	// Lapsed reads the trusted clock only for a generation with a deadline.
 	if g.Lapsed(h.authority.Clock()) {
 		h.authority.Expired(g)
+		RetrySoon(q.w)
 		q.reject(audit.StageCapture, http.StatusServiceUnavailable, compile.CodeUnavailable)
 		return nil, "", false
 	}

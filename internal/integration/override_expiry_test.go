@@ -135,9 +135,10 @@ func TestExpiredOverrideAdmitsNothing(t *testing.T) {
 	// The first write that sees the expired generation is refused and wakes
 	// the controller; once the expiry outcome is durable, the base answers.
 	setOffset(t, offsetFile, time.Until(o.Expires)+10*time.Millisecond)
-	code, requestID := gatewaytest.RequestID(e.Exchange(http.MethodPost, "/a/item", "application/json", `{}`, "Authorization", bobToken))
-	if code != http.StatusServiceUnavailable {
-		t.Fatalf("first write after the controlled expiry step: %d, want 503", code)
+	reply, answer := e.Exchange(http.MethodPost, "/a/item", "application/json", `{}`, "Authorization", bobToken)
+	code, requestID := gatewaytest.RequestID(reply, answer)
+	if retry := reply.Header.Get("Retry-After"); code != http.StatusServiceUnavailable || retry != "1" {
+		t.Fatalf("first write after the controlled expiry step: %d with Retry-After %q, want 503 with 1", code, retry)
 	}
 	refusedAfter++
 	refusedIDs = append(refusedIDs, requestID)

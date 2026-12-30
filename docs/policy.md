@@ -202,6 +202,7 @@ Administrators change the policy through two workflows.
 
 - An administrator can give a role one more operation or take one away, raise or lower an operation's rate limit, or block an operation, for 1 second to 24 hours.
 - The change is applied on top of the permanent policy without changing it, and it ends by itself at its expiry time or when it is revoked.
+- At its expiry time the gateway first records the end, then goes on with the policy without it. A request in this moment (some milliseconds) gets `503 gateway_unavailable` with `Retry-After: 1`. The end of a provisional policy that nobody confirmed does the same.
 - It cannot skip token checks or request checks, reduce logging, open a blocked operation or change where requests go.
 - Two overrides cannot change the same thing, and a new permanent policy that would clash with an override is refused.
 - While a provisional policy waits for confirmation, no new override can be made.
