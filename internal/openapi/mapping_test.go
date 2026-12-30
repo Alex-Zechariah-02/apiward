@@ -248,6 +248,28 @@ func TestImportRefusesPathItemMembersBesideReference(t *testing.T) {
 	}
 }
 
+// A misspelt member of a parameter leaves its check out, and a policy has no word for
+// "deprecated": the report names both.
+func TestImportReportsParameterMembers(t *testing.T) {
+	t.Parallel()
+	const head = `{"openapi":"3.1.0","paths":{"/x":{"get":{"operationId":"x","security":[]`
+	for name, tc := range map[string]struct {
+		rest string
+		want []string
+	}{
+		"misspelt":             {`,"parameters":[{"name":"X-Tenant","in":"header","requried":true,"schema":{"type":"string"},"x-note":1}]}}}}`, []string{"requried"}},
+		"deprecated parameter": {`,"parameters":[{"name":"X-Tenant","in":"header","deprecated":true,"schema":{"type":"string"}}]}}}}`, []string{"deprecated"}},
+		"deprecated operation": {`,"deprecated":true}}}}`, []string{"deprecated"}},
+		"nothing to report": {`,"parameters":[{"name":"X-Tenant","in":"header","description":"d","required":true,"style":"simple","explode":false,` +
+			`"example":"a","schema":{"type":"string"}}]}}}}`, []string{}},
+	} {
+		report := imported(t, head+tc.rest, testOptions())
+		if len(report.Mapped) != 1 || !slices.Equal(report.Ignored, tc.want) {
+			t.Errorf("%s: refused %+v and ignored %v, want it mapped and %v ignored", name, report.Refused, report.Ignored, tc.want)
+		}
+	}
+}
+
 // A path item may stand behind a chain of references up to a bound, which
 // also ends a loop.
 func TestReferenceChainBound(t *testing.T) {

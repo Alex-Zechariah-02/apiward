@@ -140,6 +140,8 @@ func (m *mapper) parameters(item, object map[string]any, itemPointer, pointer st
 			if !isObject {
 				return refuse(CodeKeyword, at, "A parameter must be an object.")
 			}
+			m.notice(value, "deprecated")
+			m.unknown(value, parameterMembers)
 			name, nameOK := value["name"].(string)
 			in, inOK := value["in"].(string)
 			// A mistyped member would otherwise change what is enforced

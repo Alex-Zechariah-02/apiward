@@ -218,6 +218,9 @@ func runValidate(values map[string]string, limits policy.Limits, modules *module
 	if err != nil {
 		return ExitFailed, err
 	}
+	if err := source.CheckReserved(); err != nil {
+		return ExitFailed, fmt.Errorf("policy refused: %w", err)
+	}
 	g, err := compile.CompileWith(source, 0, time.Time{}, limits, modules)
 	if err != nil {
 		return ExitFailed, fmt.Errorf("policy refused: %w", checkedLimits(err, limits))

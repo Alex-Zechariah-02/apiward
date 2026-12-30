@@ -48,7 +48,8 @@ func TestRouting(t *testing.T) {
 	}{
 		{[]string{"migrate", "--config", missing}, "missing.json", "is required"},
 		{[]string{"policy", "export-openapi"}, "--policy is required\nusage: apiward policy export-openapi", ""},
-		{[]string{"policy", "validate", "--policy", writeInvalid(t)}, "policy refused: UNKNOWN_FIELD", "is valid"},
+		{[]string{"policy", "validate", "--policy", writeInvalid(t, `"schema_version"`, `"unused": 1, "schema_version"`)}, "policy refused: UNKNOWN_FIELD", "is valid"},
+		{[]string{"policy", "validate", "--policy", writeInvalid(t, `"shop.list"`, `"unknown"`)}, "policy refused: INVALID_VALUE", "is valid"},
 	}
 	for _, c := range cases {
 		code, stderr := stderrOf(t, c.args...)
@@ -62,16 +63,15 @@ func TestRouting(t *testing.T) {
 	}
 }
 
-// writeInvalid writes a policy the gateway refuses: it holds a member the
-// policy grammar does not define.
-func writeInvalid(t *testing.T) string {
+// writeInvalid writes a policy the gateway refuses: a valid one with old replaced.
+func writeInvalid(t *testing.T, old, replacement string) string {
 	t.Helper()
 	source, err := os.ReadFile(filepath.Join("..", "..", "internal", "openapi", "testdata", "policy-shop.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "invalid.json")
-	if err := os.WriteFile(path, []byte(strings.Replace(string(source), `"schema_version"`, `"unused": 1, "schema_version"`, 1)), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(string(source), old, replacement)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return path

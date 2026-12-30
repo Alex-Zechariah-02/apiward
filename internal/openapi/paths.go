@@ -37,13 +37,15 @@ type mapper struct {
 	ignored  map[string]bool
 }
 
-// The members OpenAPI 3.1 defines for a path item and an operation; any other
-// name (a misspelt requestBody, an uppercase method) would leave a check out
-// silently, so it is reported as ignored.
+// The members OpenAPI 3.1 defines for a path item, an operation and a parameter; any
+// other name (a misspelt requestBody or required, an uppercase method) would leave a
+// check out silently, so it is reported as ignored.
 var (
 	itemMembers      = []string{"$ref", "summary", "description", "servers", "parameters"}
 	operationMembers = []string{"tags", "summary", "description", "externalDocs", "operationId", "parameters",
 		"requestBody", "responses", "callbacks", "deprecated", "security", "servers"}
+	parameterMembers = []string{"name", "in", "description", "required", "deprecated", "allowEmptyValue", "style", "explode",
+		"allowReserved", "schema", "example", "examples", "content"}
 )
 
 // operations returns the candidates in path and method order; refusals go
@@ -144,7 +146,7 @@ func (m *mapper) operation(method, path string, item map[string]any, itemPointer
 	if !ok {
 		return nil, refuse(CodeRefInvalid, pointer, "The operation is not an object.")
 	}
-	m.notice(object, "servers", "responses", "callbacks", "tags")
+	m.notice(object, "servers", "responses", "callbacks", "tags", "deprecated")
 	m.unknown(object, operationMembers)
 	if raw, present := object["responses"]; present {
 		responses, isObject := raw.(map[string]any)
