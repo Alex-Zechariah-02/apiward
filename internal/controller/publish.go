@@ -46,17 +46,15 @@ func (c *Controller) Changes() string {
 	return fmt.Sprintf("%s-%d", c.start, c.changes.Load())
 }
 
-// publishAuthority compiles committed authority, the active base with its
-// active overrides, swaps it in and returns it; nil when it does not compile.
-func (c *Controller) publishAuthority(a store.Authority) *compile.Generation {
+// compileAuthority compiles committed authority, the active base with its
+// active overrides. When it does not compile, protected admission stops and
+// the result is nil.
+func (c *Controller) compileAuthority(a store.Authority) *compile.Generation {
 	g, err := authorityGenerationWith(c.Network(), a, a.Overrides, c.config.Limits, c.config.Modules)
 	if err != nil {
 		c.unavailable(statePolicy, fmt.Sprintf("stored revision %d with overrides %v: %v", a.Revision, overrideIDs(a.Overrides), err))
 		return nil
 	}
-	c.publishGeneration(g)
-	c.scheduleDeadline(g)
-	c.warn(g)
 	return g
 }
 

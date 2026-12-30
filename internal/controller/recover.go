@@ -57,12 +57,19 @@ func (c *Controller) scheduleRetry(state outage) {
 
 // retryAuthority reads the blocked lists and the authority again. A success
 // publishes a generation and resets the pause; a failure calls unavailable,
-// which schedules the next retry.
+// which schedules the next retry. While the audit log that refused a record
+// still fails, nothing is read or recorded and the pause stays at its shortest,
+// so protected admission returns soon after the log.
 func (c *Controller) retryAuthority() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.retry = nil
 	if c.stopped() || !retryable(outage(c.mode())) {
+		return
+	}
+	if outage(c.mode()) == StateReconcile && c.audit.Failed() {
+		c.retryWait = 0
+		c.scheduleRetry(StateReconcile)
 		return
 	}
 	c.logger.Info("retrying the stored authority", "after", c.mode())

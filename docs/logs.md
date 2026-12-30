@@ -67,7 +67,7 @@ What the gateway records, when a record is waited for, and how to read the log. 
 | `transition.rejected`, `cpa.rejected`, `tpo.rejected` | A change was refused (reason `UNAVAILABLE` while the gateway stops or has no database) | Waited for when the rejection is stored in the database, otherwise queued |
 | `tpo.validated` | A temporary rule passed its check without being created | Queued |
 | `transition.failed` | The database could not complete a change | Waited for after an intent, else queued |
-| `controller.reconciled` | The gateway reconciled its stored state at start | Queued |
+| `controller.reconciled` | The gateway reconciled its stored state at start, before it serves the policy | Waited for |
 | `controller.unavailable` | The gateway stopped accepting protected requests; `reason` is the state code, `error` the detail | Queued |
 
 - Temporary rules and a trial whose times run out by the same check end together: each keeps its own `transition.intent` and outcome record (`tpo.expired`, `cpa.timed_out`), and every outcome names the one policy generation published for them all.

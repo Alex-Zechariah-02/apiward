@@ -7,6 +7,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -53,7 +54,8 @@ func (c *Controller) settle(ctx context.Context, now time.Time, scope settlement
 		c.unavailable(stateStore, err.Error())
 		return store.Authority{}, false
 	}
-	return c.endDue(ctx, a, now, scope)
+	a, _, settled := c.endDue(ctx, a, now, scope)
+	return a, settled
 }
 
 func dueAt(a store.Authority, now time.Time, scope settlement) due {
@@ -109,22 +111,25 @@ func (d due) records() []store.TransitionRecord {
 // endDue ends the endings of a due at now under their deterministic
 // identities, so a repeated attempt can never apply twice. Every intent is
 // recorded before the one store commit, the generation that follows is
-// published once, and every outcome names it. Anything that cannot be
-// completed stops protected admission rather than keep serving an override or
-// provisional base that is being withdrawn.
-func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Time, scope settlement) (store.Authority, bool) {
+// published once, and every outcome names it. While no policy is served, that
+// generation is returned for the reconciliation to publish instead. Anything
+// that cannot be completed stops protected admission rather than keep serving
+// an override or provisional base that is being withdrawn. It returns the
+// stored authority, the generation (nil when nothing was due) and whether
+// every ending was completed.
+func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Time, scope settlement) (store.Authority, *compile.Generation, bool) {
 	d := dueAt(a, now, scope)
 	records := d.records()
 	if len(records) == 0 {
-		return a, true
+		return a, nil, true
 	}
 	ids := make([]string, 0, len(records))
 	for _, t := range records {
 		ids = append(ids, t.ID)
 	}
-	failed := func(reason string) (store.Authority, bool) {
+	failed := func(reason string) (store.Authority, *compile.Generation, bool) {
 		c.unavailable(stateIncomplete, fmt.Sprintf("%s not completed: %s", strings.Join(ids, ", "), reason))
-		return store.Authority{}, false
+		return store.Authority{}, nil, false
 	}
 	stage := "tpo-expire"
 	if d.timeout != nil {
@@ -141,7 +146,7 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 	}
 	if err := c.settleIntents(ctx, records); err != nil {
 		c.unavailable(StateReconcile, fmt.Sprintf("%s not completed: audit unavailable: %v", strings.Join(ids, ", "), err))
-		return store.Authority{}, false
+		return store.Authority{}, nil, false
 	}
 	fault.CrashPoint(stage + "-" + fault.BeforeCommit)
 	if err := c.store.CommitExpiries(ctx, a, d.expiries(), d.timeout, now); err != nil {
@@ -155,33 +160,34 @@ func (c *Controller) endDue(ctx context.Context, a store.Authority, now time.Tim
 	}
 	fault.CrashPoint(stage + "-" + fault.AfterCommit)
 
-	c.publishGeneration(g)
-	c.scheduleDeadline(g)
-	if d.timeout != nil {
-		c.warn(g)
+	if c.generation() != nil {
+		c.publishGeneration(g)
+		c.scheduleDeadline(g)
+		if d.timeout != nil {
+			c.warn(g)
+		}
+		fault.CrashPoint(stage + "-" + fault.AfterSwap)
+		for _, id := range ids {
+			c.markPublished(ctx, id, now)
+		}
+		fault.CrashPoint(stage + "-" + fault.AfterReceipt)
 	}
-	fault.CrashPoint(stage + "-" + fault.AfterSwap)
-	for _, id := range ids {
-		c.markPublished(ctx, id, now)
-	}
-	fault.CrashPoint(stage + "-" + fault.AfterReceipt)
-	c.finishDue(ctx, a, d, g)
-	if c.mode() != store.ModeNormal {
-		return store.Authority{}, false
+	if !c.finishDue(ctx, a, d, g) {
+		return store.Authority{}, nil, false
 	}
 
 	if d.timeout == nil {
 		a.Overrides = d.next
-		return a, true
+		return a, g, true
 	}
 	// The rollback changed the base and its activation record, which the
 	// callers read from the stored authority.
 	a, err = c.store.Load(ctx)
 	if err != nil {
 		c.unavailable(stateStore, err.Error())
-		return store.Authority{}, false
+		return store.Authority{}, nil, false
 	}
-	return a, true
+	return a, g, true
 }
 
 func (c *Controller) settleIntents(ctx context.Context, records []store.TransitionRecord) error {
@@ -232,9 +238,11 @@ func (c *Controller) compileDue(ctx context.Context, a store.Authority, d due) (
 }
 
 // finishDue durably records each ending's outcome event, each naming the one
-// generation g published for them all. A provisional base that stays pending
-// is named in the override outcomes.
-func (c *Controller) finishDue(ctx context.Context, a store.Authority, d due, g *compile.Generation) {
+// generation g that follows them all, and reports whether every one was
+// recorded. A provisional base that stays pending is named in the override
+// outcomes.
+func (c *Controller) finishDue(ctx context.Context, a store.Authority, d due, g *compile.Generation) bool {
+	recorded := true
 	for _, e := range d.ended {
 		o, t := e.override, e.record
 		t.Revision = g.Revision()
@@ -246,10 +254,11 @@ func (c *Controller) finishDue(ctx context.Context, a store.Authority, d due, g 
 		if a.Provisional != 0 && d.timeout == nil {
 			event.Provisional, event.RollbackTarget, event.Deadline = a.Provisional, a.Confirmed, a.Deadline.UTC()
 		}
-		c.finish(ctx, result, event)
+		_, status := c.finish(ctx, result, event)
+		recorded = recorded && status == http.StatusOK
 	}
 	if d.timeout == nil {
-		return
+		return recorded
 	}
 	t := *d.timeout
 	t.Revision, t.Candidate = a.Confirmed, a.Candidate
@@ -258,5 +267,6 @@ func (c *Controller) finishDue(ctx context.Context, a store.Authority, d due, g 
 	result := committedReceipt(t, activation, nil, g.ID())
 	event := audit.Event{Kind: outcomeKind(t), Transition: t.ID, Actor: t.Actor, Revision: a.Confirmed, Generation: g.ID(),
 		Candidate: a.Candidate, Provisional: a.Provisional, RollbackTarget: a.Confirmed, Deadline: a.Deadline.UTC()}
-	c.finish(ctx, result, event)
+	_, status := c.finish(ctx, result, event)
+	return recorded && status == http.StatusOK
 }

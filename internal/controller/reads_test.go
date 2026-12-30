@@ -84,7 +84,7 @@ func TestObserveWaitsForPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.publishAuthority(a)
+	c.publishGeneration(c.compileAuthority(a))
 	unlock()
 	seen := <-observed
 	if seen.Err != nil || seen.Generation.Revision() != revision || seen.Authority.Revision != revision || seen.Changes != c.Changes() {

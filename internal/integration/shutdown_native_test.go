@@ -235,15 +235,15 @@ func TestNativeStopReportsAuditFailure(t *testing.T) {
 			e := gatewaytest.NewEnv(t)
 			gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
 			e.Interruptible = true
-			e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT="+fault)
-			gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "the audit failure", func() bool {
-				out := e.Output.String()
-				return strings.Contains(out, "audit file failed") || strings.Contains(out, "audit log has no space")
-			})
+			e.StartFailingAudit(fault)
 			token := gatewaytest.Issuer.TokenFor(t, "alice")
 			if code, _ := e.Get("/a/x", "Authorization", "Bearer "+token); code != http.StatusServiceUnavailable {
 				t.Fatalf("admission with the failed audit log: %d", code)
 			}
+			gatewaytest.WaitFor(t, time.Now().Add(10*time.Second), "the audit failure", func() bool {
+				out := e.Output.String()
+				return strings.Contains(out, "audit file failed") || strings.Contains(out, "audit log has no space")
+			})
 			refuse(e, 3)
 			e.AssertReceipts(0, 0, 0)
 			gatewaytest.Interrupt(t, e.Process)

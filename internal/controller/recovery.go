@@ -43,7 +43,7 @@ func (c *Controller) reconcile(now time.Time) {
 	// A provisional base or an override whose time ran out while the gateway
 	// was stopped is ended before anything is served; it is never published
 	// again.
-	a, settled := c.settle(ctx, now, withProvisional)
+	a, g, settled := c.endDue(ctx, a, now, withProvisional)
 	if !settled {
 		return
 	}
@@ -55,13 +55,19 @@ func (c *Controller) reconcile(now time.Time) {
 			return
 		}
 	}
-	// If nothing ended above, nothing is published yet.
-	g := c.generation()
 	if g == nil {
-		if g = c.publishAuthority(a); g == nil {
+		if g = c.compileAuthority(a); g == nil {
 			return
 		}
 	}
+	// Protected admission opens only after this record is saved.
+	if err := c.commitAudit(ctx, audit.Event{Kind: "controller.reconciled", Generation: g.ID(), Revision: g.Revision()}); err != nil {
+		c.unavailable(StateReconcile, fmt.Sprintf("recording the reconciliation: %v", err))
+		return
+	}
+	c.publishGeneration(g)
+	c.scheduleDeadline(g)
+	c.warn(g)
 	ids, err := c.store.Unpublished(ctx)
 	if err != nil {
 		c.unavailable(stateStore, fmt.Sprintf("reading publication receipts: %v", err))
@@ -83,9 +89,7 @@ func (c *Controller) reconcile(now time.Time) {
 	}
 	if err := c.store.RaiseHighWater(ctx, now); err != nil {
 		c.unavailable(stateStore, fmt.Sprintf("recording clock high-water mark: %v", err))
-		return
 	}
-	c.audit.Record(audit.Event{Kind: "controller.reconciled", Generation: g.ID(), Revision: g.Revision()})
 }
 
 // serves reports whether what is in force now, with g, holds the result of the

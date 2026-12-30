@@ -105,10 +105,10 @@ func TestDamagedOverrideStateAndAuditFailures(t *testing.T) {
 		gatewaytest.Seed(t, e.Database, e.ProtectedPolicy(), gatewaytest.SeedOptions{})
 		e.Start(gatewaytest.Binaries.Plain)
 		harness := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
-		o := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 3), `"r1"`, "audit-expiry-create")
-		// The audit file fails from now on: the expiry cannot be recorded.
+		o := e.MustOverride(harness, permitOverride(store.OverrideException, "READER", "write-a", 5), `"r1"`, "audit-expiry-create")
 		e.Stop()
-		e.Start(gatewaytest.Binaries.Fault, "GATEWAY_FAULT=audit-full")
+		// The audit file fails once a policy is served: the expiry cannot be recorded.
+		e.StartFailingAudit("audit-full")
 		if health := e.Health(); health != store.ModeNormal {
 			t.Fatalf("health %q before the expiry", health)
 		}
