@@ -21,7 +21,7 @@ What the gateway reports about its own traffic: the metrics listener, the Admin 
 
 ## Window of recent requests
 
-- The gateway keeps the last `limits.monitor_window` requests (default 10,000) in memory for the live views, the traffic summary, the refusal-spike alert and the impact preview.
+- The gateway keeps the last `limits.monitor_window` requests (default 10,000) in memory for the live views, the traffic summary and the impact preview.
 - At high rates the window covers less time: at 1,000 requests a second, 10,000 requests are about 10 seconds.
 - A request's `time` is the time of its final audit record, the same `time` `GET /admin/security-log` shows; the window counts each request at that time.
 
@@ -35,7 +35,7 @@ What the gateway reports about its own traffic: the metrics listener, the Admin 
 - Each request view carries `upstream` (the service it was bound to) and `forwarded_path` (the path sent, only when the endpoint's forward rule changed it); both are `null` when absent.
 - A live view checks its session at least once a second while requests arrive and every 15 seconds while idle; a sign-out or revocation ends it at once.
 - `GET /admin/policy` sends an `ETag`; a request with `If-None-Match` naming it is answered `304` without the document.
-- `GET /admin/alerts` raises A1 (refusal spike) only when the window still holds every request of the 16 minutes the rule compares; after the window dropped requests from that time, A1 is withheld.
+- `GET /admin/alerts` raises A1 (refusal spike) from counts of the last 16 minutes, kept by the second beside the window: a flood that fills the window does not hide itself.
 - In library mode (a host program serves the data plane) `GET /admin/advice` lists W6 (severity `info`): the gateway cannot confirm the host's transport is HTTPS.
 - `GET /admin/advice` evaluates unused permissions (`U1`) from admitted `(role, operation)` use tracked in memory and persisted to SQLite once a minute and at stop (a start that cannot read the stored use adds it at the next save instead), over a 30-day sliding window (`window_days: 30`), withheld until tracking covers at least 60 minutes and 500 admitted requests.
 - `gateway_upstream_connections_idle`, `gateway_upstream_dials_total` and `gateway_upstream_reuses_total` show the upstream connection pool: idle connections now, and connections dialled and reused since the start.

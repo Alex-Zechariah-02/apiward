@@ -27,10 +27,11 @@ type Viewer struct {
 // Observations owns a bounded ring and bounded, nonblocking subscriptions.
 // It has no authority over admission, policy, durable audit or upstream writes.
 type Observations struct {
-	// mu guards the ring and the viewers. A request holds it only to store
-	// its entry and hand it to the live views.
+	// mu guards the ring, the load and the viewers. A request holds it only to
+	// store and count its entry and hand it to the live views.
 	mu      sync.Mutex
 	ring    ring
+	load    load
 	viewers map[*Viewer]bool
 	started time.Time // never changes
 	// newest is the latest request time recorded and late the most any
@@ -88,6 +89,7 @@ func (o *Observations) Record(event audit.Event) {
 	} else if late := o.newest.Sub(entry.Time); late > o.late {
 		o.late = late
 	}
+	o.load.count(entry.Time, entry.Decision == Refused)
 	stored := o.ring.push(entry)
 	for viewer := range o.viewers {
 		select {

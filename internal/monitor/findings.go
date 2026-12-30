@@ -208,45 +208,19 @@ func UnusedPermissions(g *compile.Generation, snap PermitSnapshot, now time.Time
 // AlertRefusals is the ID of the alert a refusal spike raises.
 const AlertRefusals = "A1"
 
-// RefusalSpike applies the spike rule to the retained observations. It
-// counts without copying the window, and is withheld (nil) when the window
-// has dropped requests from inside the baseline period, whose share would
-// then be read from part of it. The coverage is read when the pass ends,
-// so requests dropped while it ran are seen by the withholding check. A
-// request stamped after now (a clock step) counts in the last minute.
+// RefusalSpike applies the spike rule to the requests of the last 16 minutes, counted by
+// the second.
 func RefusalSpike(o *Observations, now time.Time) *Finding {
-	from := now.Add(-spikeWindow - spikeBaseline)
-	var recent, recentRefused, before, beforeRefused int
-	o.Walk(from, func(event *Entry) bool {
-		age := now.Sub(event.Time)
-		refused := event.Decision == Refused
-		switch {
-		case age <= spikeWindow:
-			recent++
-			if refused {
-				recentRefused++
-			}
-		case age <= spikeWindow+spikeBaseline:
-			before++
-			if refused {
-				beforeRefused++
-			}
-		}
-		return true
-	})
-	if latest, dropped := o.CompleteAfter(); dropped && !latest.Before(from) {
+	recent, before := o.loads(now, spikeWindow, spikeBaseline)
+	if recent.refused < spikeMinRefusals {
 		return nil
 	}
-	if recentRefused < spikeMinRefusals {
+	least := spikeLowShare
+	if before.total >= spikeMinRefusals {
+		least = spikeFactor * before.share()
+	}
+	if recent.share() < least {
 		return nil
 	}
-	share := float64(recentRefused) / float64(recent)
-	spiking := share >= spikeLowShare
-	if before >= spikeMinRefusals {
-		spiking = share >= spikeFactor*float64(beforeRefused)/float64(before)
-	}
-	if !spiking {
-		return nil
-	}
-	return &Finding{AlertRefusals, SeverityHigh, "refusals", strconv.Itoa(recentRefused) + " of " + strconv.Itoa(recent) + " requests were refused in the last minute, far more than before. Look up the refused requests to see who is sending them."}
+	return &Finding{AlertRefusals, SeverityHigh, "refusals", strconv.Itoa(recent.refused) + " of " + strconv.Itoa(recent.total) + " requests were refused in the last minute, far more than before. Look up the refused requests to see who is sending them."}
 }

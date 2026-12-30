@@ -87,8 +87,8 @@ func TestUnusedPermissions(t *testing.T) {
 }
 
 // A refusal spike needs enough refusals and a sharp rise over the period
-// before; steady refusals are not a spike. A window that has dropped
-// requests from inside the period before withholds the rule.
+// before; steady refusals are not a spike. What the window has dropped still counts, so
+// a flood does not hide itself.
 func TestRefusalSpike(t *testing.T) {
 	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
 	burst := func(count int, decision string, from, span time.Duration) []audit.Event {
@@ -114,6 +114,8 @@ func TestRefusalSpike(t *testing.T) {
 		{"mostly allowed now", 1000, append(burst(spikeMinRefusals+5, "refused", 50*time.Second, 40*time.Second), burst(100, "allowed", 50*time.Second, 40*time.Second)...), false},
 		{"rise over allowed traffic", 1000, append(append(burst(300, "allowed", 15*time.Minute, 14*time.Minute), burst(5, "refused", 10*time.Minute, time.Minute)...), burst(30, "refused", 50*time.Second, 40*time.Second)...), true},
 		{"a burst after the window dropped part of the period before", 100, append(burst(300, "refused", 15*time.Minute, 14*time.Minute), burst(spikeMinRefusals+5, "refused", 50*time.Second, 40*time.Second)...), false},
+		{"a flood that fills the window", 100, append(burst(300, "allowed", 15*time.Minute, 14*time.Minute), burst(500, "refused", 50*time.Second, 40*time.Second)...), true},
+		{"steady refusals until the period before", 1000, append(burst(300, "refused", 30*time.Minute, 13*time.Minute), burst(spikeMinRefusals+5, "refused", 50*time.Second, 40*time.Second)...), true},
 		{"dropped requests older than the period before", 100, append(burst(300, "allowed", 30*time.Minute, time.Minute), burst(spikeMinRefusals+5, "refused", 50*time.Second, 40*time.Second)...), true},
 	} {
 		o := New(time.Now(), tc.window, 1)
