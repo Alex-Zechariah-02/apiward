@@ -132,6 +132,9 @@ func (a *AuditLog) openFile(name string, flag int, perm os.FileMode) (*os.File, 
 // not identify. The file is the log's own before anything else can fail: a later
 // attempt deletes or renames no other file.
 func (a *AuditLog) create() (*os.File, error) {
+	if err := a.checkOwner(); err != nil {
+		return nil, err
+	}
 	if a.created == nil {
 		// 0600 keeps a new audit file readable and writable only by the gateway's user.
 		file, err := a.openFile(a.path, os.O_CREATE|os.O_EXCL|os.O_RDWR, fileMode)
