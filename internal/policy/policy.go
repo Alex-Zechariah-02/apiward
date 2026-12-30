@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 // SchemaVersion is the policy document version written when nothing newer
@@ -269,7 +271,13 @@ func versionError(document []byte) error {
 // rejects (repeated or non-lowercase member names, nesting past the Admin API
 // bound), unknown fields and anything after the value.
 func DecodeStrict(data []byte, value any) error {
-	if err := CheckMembers(data, MaxPolicyDepth+2); err != nil {
+	return DecodeStrictWith(data, value, nil)
+}
+
+// DecodeStrictWith is DecodeStrict for a value whose policy member can carry settings of
+// the modules in reg; a nil reg uses the default registry.
+func DecodeStrictWith(data []byte, value any, reg *module.Registry) error {
+	if err := checkMembers(data, MaxPolicyDepth+2, moduleIDs(reg)); err != nil {
 		return err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))

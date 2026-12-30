@@ -18,6 +18,7 @@ import (
 
 // Member names whose position decides how the scan treats their values.
 const (
+	policyMember     = "policy"
 	operationsMember = "operations"
 	schemaMember     = "schema"
 	headersMember    = "headers"
@@ -145,10 +146,16 @@ func freeValue(parent *container) bool {
 		parent.lastName == headersMember && parent.name != whenMember && parent.name != corsMember
 }
 
-// moduleValue reports a module member of an operation: the top of stack is
-// an object in the root's "operations" array.
+// moduleValue reports a module member of an operation: the top of stack is an object
+// in the "operations" array of the root, or of the root's member "policy".
 func moduleValue(stack []container, modules []string) bool {
-	if len(modules) == 0 || len(stack) != 3 || stack[1].name != operationsMember || stack[1].object {
+	if len(modules) == 0 {
+		return false
+	}
+	if len(stack) > 1 && stack[1].name == policyMember {
+		stack = stack[1:]
+	}
+	if len(stack) != 3 || stack[1].name != operationsMember || stack[1].object {
 		return false
 	}
 	return slices.Contains(modules, stack[2].lastName)

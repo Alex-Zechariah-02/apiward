@@ -68,6 +68,30 @@ func TestModuleSettingNames(t *testing.T) {
 	}
 }
 
+// A request body holds the policy one level down: a module's settings have names of
+// their own there too, and nothing else has.
+func TestDecodeStrictWithReadsModuleSettings(t *testing.T) {
+	reg, err := module.NewRegistry(settingsProbe{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for body, accepted := range map[string]bool{
+		`{"policy":{"operations":[{"probe_settings":{"maxItems":1,"$ref":"a"}}]}}`:   true,
+		`{"policy":{"operations":[{"probe_settings":{"maxItems":1,"maxItems":2}}]}}`: false,
+		`{"policy":{"operations":[{"probe_settings":{},"Extra":1}]}}`:                false,
+		`{"policy":{"probe_settings":{"maxItems":1}}}`:                               false,
+		`{"change":{"operations":[{"probe_settings":{"maxItems":1}}]}}`:              false,
+	} {
+		var value map[string]json.RawMessage
+		if err := DecodeStrictWith([]byte(body), &value, reg); (err == nil) != accepted {
+			t.Errorf("%s: %v, want it accepted: %t", body, err, accepted)
+		}
+		if err := DecodeStrict([]byte(body), &value); err == nil {
+			t.Errorf("%s: accepted without the module", body)
+		}
+	}
+}
+
 // Every strict decode refuses a repeated member, which encoding/json would
 // silently resolve to its last value.
 func TestDecodeStrictRefusesRepeatedMembers(t *testing.T) {

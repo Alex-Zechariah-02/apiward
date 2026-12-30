@@ -148,7 +148,7 @@ func TestProvisionalAndImpactWithModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings := map[string]json.RawMessage{"passing": json.RawMessage(`"on"`)}
+	settings := map[string]json.RawMessage{"passing": json.RawMessage(`{"maxItems":1}`)}
 	base := storetest.Protected()
 	base.Operations[0].Modules = settings
 	trial := storetest.Protected()

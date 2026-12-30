@@ -16,12 +16,18 @@ import (
 	"github.com/Alex-Zechariah-02/apiward/internal/monitor"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
 	"github.com/Alex-Zechariah-02/apiward/internal/store"
+	"github.com/Alex-Zechariah-02/apiward/module"
 )
 
 // decodeBody reads a bounded JSON request body into value. It refuses another
 // media type, an oversized body, repeated or non-lowercase members, unknown
 // fields and trailing data, and answers the request itself when it does.
 func decodeBody(w http.ResponseWriter, r *http.Request, limit int64, value any) bool {
+	return decodeBodyWith(w, r, limit, value, nil)
+}
+
+// decodeBodyWith is decodeBody for a body whose policy can carry settings of modules.
+func decodeBodyWith(w http.ResponseWriter, r *http.Request, limit int64, value any, modules *module.Registry) bool {
 	if !policy.IsJSONMedia(r.Header.Values("Content-Type")) {
 		adminError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "")
 		return false
@@ -32,7 +38,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, limit int64, value any) 
 		return false
 	}
 	// DecodeStrict lets a body nest two levels deeper than a policy and refuses deeper before decoding.
-	if err != nil || policy.DecodeStrict(body, value) != nil {
+	if err != nil || policy.DecodeStrictWith(body, value, modules) != nil {
 		adminError(w, http.StatusBadRequest, "bad_request", "")
 		return false
 	}

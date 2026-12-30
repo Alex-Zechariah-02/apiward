@@ -93,7 +93,7 @@ func (s *Server) handlePostCandidate(w http.ResponseWriter, r *http.Request, who
 	var body struct {
 		Policy json.RawMessage `json:"policy"`
 	}
-	if !decodeBody(w, r, s.policyBody(), &body) {
+	if !decodeBodyWith(w, r, s.policyBody(), &body, s.modules) {
 		return
 	}
 	var compact bytes.Buffer
