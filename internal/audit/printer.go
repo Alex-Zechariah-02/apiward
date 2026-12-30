@@ -54,14 +54,14 @@ type printer struct {
 	handler func() slog.Handler
 	mu      sync.Mutex
 	ring    [64]logLine
-	head    int             // the slot of the oldest line
-	size    int             // lines in the ring
-	lost    uint64          // lines dropped or failed, not reported yet
-	last    logLine         // the line last taken; equals of it are counted
-	again   int             // equals of last, not reported yet
-	due     time.Time       // the first equal of last after it reports the count
-	busy    bool            // drain runs
-	idle    []chan struct{} // closed when drain ends
+	head    int           // the slot of the oldest line
+	size    int           // lines in the ring
+	lost    uint64        // lines dropped or failed, not reported yet
+	last    logLine       // the line last taken; equals of it are counted
+	again   int           // equals of last, not reported yet
+	due     time.Time     // the first equal of last after it reports the count
+	busy    bool          // drain runs
+	idle    chan struct{} // closed when drain ends; nil while no flush waits
 }
 
 // newLine is the line of message and args, cut to lineLimit bytes; the fields after
@@ -168,7 +168,7 @@ func (p *printer) drain() {
 			p.ring[p.head] = logLine{}
 			p.head = (p.head + 1) % len(p.ring)
 			p.size--
-		case p.again > 0 && len(p.idle) > 0:
+		case p.again > 0 && p.idle != nil:
 			p.repeats()
 			continue
 		case p.lost > 0 && !refused:
@@ -176,13 +176,11 @@ func (p *printer) drain() {
 			l = newLine(slog.LevelWarn, "security log messages dropped")
 		default:
 			p.busy = false
-			if len(p.idle) > 0 {
+			if p.idle != nil {
 				p.last = logLine{} // all is told: an equal line is new again
+				close(p.idle)
+				p.idle = nil
 			}
-			for _, done := range p.idle {
-				close(done)
-			}
-			p.idle = nil
 			return
 		}
 		lost := p.lost
@@ -219,9 +217,11 @@ func (p *printer) show(l logLine, lost uint64) (bool, error) {
 // flush lets a repeat count out and returns once drain has ended, or once d has
 // passed.
 func (p *printer) flush(d time.Duration) {
-	done := make(chan struct{})
 	p.mu.Lock()
-	p.idle = append(p.idle, done)
+	if p.idle == nil {
+		p.idle = make(chan struct{})
+	}
+	done := p.idle
 	p.start()
 	p.mu.Unlock()
 	timer := time.NewTimer(d)

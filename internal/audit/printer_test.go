@@ -263,6 +263,10 @@ func TestFlushEndsInTime(t *testing.T) {
 		if waited := time.Since(start); waited != bound {
 			t.Errorf("a flush behind a blocked handler took %v, want %v", waited, bound)
 		}
+		waits := p.idle
+		if p.flush(bound); p.idle != waits {
+			t.Error("each flush behind a blocked handler leaves a wait of its own")
+		}
 		time.AfterFunc(bound/2, func() { close(gate) })
 		start = time.Now()
 		p.flush(bound)
