@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestOrdinaryCommitAfterLockReplacement(t *testing.T) {
@@ -39,9 +40,11 @@ func TestOrdinaryCommitAfterLockReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A small ordinary commit (far below MaxBytes, no rotation) must be refused.
-	if err := a.Commit(context.Background(), Event{Kind: RequestAdmitted, RequestID: "after-swap"}); err == nil {
-		t.Fatal("ordinary Commit succeeded after lock replacement, want refusal")
+	// A small ordinary commit (far below MaxBytes, no rotation) must not be saved.
+	wait, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := a.Commit(wait, Event{Kind: RequestAdmitted, RequestID: "after-swap"}); err == nil {
+		t.Fatal("ordinary Commit succeeded after lock replacement, want an error")
 	}
 	after, err := os.ReadFile(path)
 	if err != nil {

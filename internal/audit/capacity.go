@@ -85,6 +85,9 @@ func (a *AuditLog) leaveFull() bool {
 // another, so that receipts can empty the folder.
 func (a *AuditLog) closeFull() error {
 	if err := a.rotate(); err != nil {
+		if lost := a.cut(err); lost != nil {
+			return lost
+		}
 		return a.failWrite(err, reasonRotation)
 	}
 	a.spare = true

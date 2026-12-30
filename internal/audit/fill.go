@@ -110,8 +110,11 @@ func (a *AuditLog) retry(file rollbackFile, err error, exact func() error, relea
 	return err
 }
 
+// rollback cuts file back to its last committed byte and syncs the cut. Without the log's
+// lock the next owner may have records there, so the cut waits until the lock is back.
 func (a *AuditLog) rollback(file rollbackFile) error {
 	if err := a.checkOwner(); err != nil {
+		a.dirty = true
 		return err
 	}
 	if err := file.Truncate(a.size); err != nil {

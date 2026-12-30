@@ -106,6 +106,10 @@ func (a *AuditLog) begin(s Settings) error {
 	}
 	files, err := a.survey(s.Archive)
 	if err != nil {
+		// Another folder at the path refuses nothing for good: it is not the log's own.
+		if lost := a.checkOwner(); lost != nil {
+			err = lost
+		}
 		if a.file != nil {
 			err = errors.Join(err, a.file.Close())
 			a.file = nil
@@ -201,6 +205,9 @@ func (a *AuditLog) await(err error) {
 	if final(err) {
 		a.Fail(fmt.Errorf("opening audit log: %w", err))
 		close(a.opening.refused)
+		return
+	}
+	if a.astray(err) {
 		return
 	}
 	if news {

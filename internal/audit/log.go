@@ -179,6 +179,7 @@ type AuditLog struct {
 	progress progress
 	timeout  time.Duration
 	opening  opening
+	absence  // used only by the writer
 }
 
 // Fail stops admission until a restart: for a log that can never open, or an
@@ -204,10 +205,10 @@ func (a *AuditLog) snapshot() usageState {
 	return usageState{}
 }
 
-// Failed reports whether the log refuses new records: it has failed or is not
-// open yet, records of the start are not saved, its folder is full under
-// FullRefuse, the file system has no space, the active file is being replaced,
-// or the writer is stalled. It never waits for the disk.
+// Failed reports whether the log refuses new records: it has failed, is not open
+// yet or has lost its folder or lock, records of the start are not saved, its
+// folder is full under FullRefuse, the file system has no space, the active file is
+// being replaced, or the writer is stalled. It never waits for the disk.
 func (a *AuditLog) Failed() bool {
 	return a.currentHealth() != healthWriting || a.opening.owed.Load() > 0 || a.progress.stalled(a.timeout)
 }

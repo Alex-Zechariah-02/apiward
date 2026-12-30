@@ -37,15 +37,7 @@ func (a *AuditLog) failWrite(err error, reason string) error {
 	if from != healthDown && !a.moveHealth(from, healthDown) {
 		return errDown
 	}
-	if a.downReason == "" {
-		a.downSince, a.downReason = time.Now(), reason
-		if !a.fresh && (a.file != nil || a.marker == "") {
-			a.suspect, a.suspectEnd = filepath.Base(a.path), a.size
-		}
-	} else if !a.fresh && a.file != nil {
-		// The replacement holds synced startup records before the batch that failed.
-		a.later = append(a.later, Doubt{filepath.Base(a.path), reason, a.size})
-	}
+	a.distrust(reason)
 	if from == healthDown {
 		return errDown // the retry replaces this file too
 	}
@@ -58,6 +50,19 @@ func (a *AuditLog) failWrite(err error, reason string) error {
 	return errDown
 }
 
+// distrust makes the active file one that a replacement must follow and name.
+func (a *AuditLog) distrust(reason string) {
+	if a.downReason == "" {
+		a.downSince, a.downReason = time.Now(), reason
+		if !a.fresh && (a.file != nil || a.marker == "") {
+			a.suspect, a.suspectEnd = filepath.Base(a.path), a.size
+		}
+	} else if !a.fresh && a.file != nil {
+		// The replacement holds synced startup records before the batch that failed.
+		a.later = append(a.later, Doubt{filepath.Base(a.path), reason, a.size})
+	}
+}
+
 func (a *AuditLog) replace() {
 	// The pause before the next attempt starts when this one has returned.
 	defer func() { a.replaced = time.Now() }()
@@ -67,6 +72,9 @@ func (a *AuditLog) replace() {
 		err = a.reopen()
 	}
 	if err != nil {
+		if a.guard() != nil {
+			return
+		}
 		if spaceError(err) {
 			a.noteSpace(err)
 		}
@@ -81,7 +89,7 @@ func (a *AuditLog) resume() {
 	if from != healthDown && from != healthNoSpace {
 		return
 	}
-	if err := a.checkOwner(); err != nil {
+	if a.guard() != nil {
 		return
 	}
 	replaced, suspect, end := a.downReason != "", a.suspect, a.suspectEnd

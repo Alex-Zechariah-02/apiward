@@ -12,8 +12,8 @@ import (
 // from a closed channel yields every value still buffered first. Once per
 // SummaryInterval it writes the ingress refusals counted, and it makes the
 // attempts of a log that is not open or cannot write (retryDue). The queue of a
-// log that is not open waits for the attempt that opens it, or for a stop. It
-// ends with finish (closing.go).
+// log that is not open or has lost its folder waits for that to end, or for a
+// stop. It ends with finish (closing.go).
 func (a *AuditLog) run() {
 	defer close(a.done)
 	tick := time.NewTicker(SummaryInterval)
@@ -27,8 +27,9 @@ func (a *AuditLog) run() {
 	batch := make([]*auditEntry, 0, BatchSize)
 	last := a.opening.last
 	for {
+		a.writeHeld()
 		queue := a.queue
-		if last != nil && a.unopened() {
+		if last != nil && a.parked() {
 			queue = nil
 		}
 		select {
@@ -47,18 +48,18 @@ func (a *AuditLog) run() {
 				batch = a.gather(batch, window)
 			}
 			if len(batch) > 0 {
-				a.settle(batch, a.write(batch, countedBatch))
+				a.answer(batch, a.write(batch, countedBatch))
 			}
 			// Cleared, so finished events are not kept reachable.
 			clear(batch)
 		case <-a.moved:
 			a.recount()
 		case <-tick.C:
-			if !a.unopened() {
+			if !a.parked() {
 				a.writeSummary()
 			}
 		case <-checkpoints.C:
-			if !a.unopened() {
+			if !a.parked() {
 				a.writeCheckpoint()
 			}
 		case <-a.opening.wake:
@@ -91,13 +92,19 @@ func (a *AuditLog) retryHealth() {
 	switch a.currentHealth() {
 	case healthOpening, healthConflict:
 		a.await(a.opening.attempt())
+	case healthLost:
+		if a.regain() {
+			a.retryHealth()
+		}
 	case healthDown:
 		a.replace()
 	case healthNoSpace:
 		a.retrySpace()
 	case healthFull:
-		a.retryStartup()
-		a.leaveFull()
+		if a.guard() == nil {
+			a.retryStartup()
+			a.leaveFull()
+		}
 	case healthWriting:
 		a.retryStartup()
 	case healthFailed:
@@ -179,8 +186,11 @@ func (a *AuditLog) gather(batch []*auditEntry, window *time.Timer) []*auditEntry
 
 // writeSummary writes the ingress refusals counted since the last summary.
 // When the log refuses it, its counts join the pending loss count, which a
-// later write or the stop reports.
+// later write or the stop reports. Without its folder or lock it keeps them.
 func (a *AuditLog) writeSummary() {
+	if a.guard() != nil {
+		return
+	}
 	e, ok := a.takeSummary()
 	if !ok {
 		return
@@ -205,6 +215,8 @@ func (a *AuditLog) write(batch []*auditEntry, scope batchScope) error {
 	switch a.currentHealth() {
 	case healthOpening, healthConflict:
 		return errNotOpen // no refusal: the records stay accepted and not written
+	case healthLost:
+		return a.missing // answer keeps the batch
 	case healthFailed:
 		return errAuditFailed
 	case healthNoSpace:
@@ -214,6 +226,9 @@ func (a *AuditLog) write(batch []*auditEntry, scope batchScope) error {
 		a.lose(scope, batch)
 		return errDown
 	case healthFull:
+		if err := a.guard(); err != nil {
+			return err
+		}
 		// The log's own records still go in the room the active file has.
 		if !a.leaveFull() && (scope == countedBatch || scope == summaryBatch) {
 			a.lose(scope, batch)

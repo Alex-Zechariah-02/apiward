@@ -34,7 +34,11 @@ func (a *AuditLog) finish() {
 // still owed, and returns why the log cannot end cleanly, or nil.
 func (a *AuditLog) settleOwed() error {
 	a.retryHealth() // now, not at the next tick
+	a.writeHeld()
 	a.writeSummary()
+	if err := a.guard(); err != nil {
+		return err
+	}
 	// A replacement file takes nothing before the record that names the old one.
 	if a.owed() && a.downReason == "" {
 		if err := a.flushStartup(startupBatch); err != nil {
@@ -50,6 +54,8 @@ func (a *AuditLog) settleOwed() error {
 	case healthWriting:
 	case healthOpening, healthConflict:
 		return errNotOpen
+	case healthLost:
+		return a.missing
 	case healthFull:
 		return errStorageFull
 	case healthNoSpace:

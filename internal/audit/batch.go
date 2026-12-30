@@ -66,6 +66,12 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 	// A rotation before the repair would close the file on its torn line.
 	if p.err == nil && a.repair == nil && a.size > 0 && p.end > a.maxBytes {
 		err := a.makeRoom()
+		if err != nil {
+			// It listed the folder at the log's path, which can be another one.
+			if lost := a.guard(); lost != nil {
+				return lost
+			}
+		}
 		full := errors.Is(err, errFull)
 		if full {
 			a.markFull(err)
@@ -79,6 +85,9 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 				err = a.rotate()
 			}
 			if err != nil {
+				if lost := a.cut(err); lost != nil {
+					return lost
+				}
 				a.lose(scope, batch)
 				return a.failWrite(err, reasonRotation)
 			}
@@ -92,6 +101,9 @@ func (a *AuditLog) writeBatch(batch []*auditEntry, scope batchScope) error {
 	if err := a.extend(&p, a.releaseReserve); err != nil {
 		if errors.Is(err, errLate) || errors.Is(err, errRefused) {
 			return err // nothing was written, and the file is sound
+		}
+		if a.astray(err) {
+			return err
 		}
 		a.lose(scope, batch)
 		if spaceError(err) {

@@ -107,7 +107,7 @@ func TestAuditReplaceClearsStuckNoSpace(t *testing.T) {
 // terminal, and concurrent readers observe only valid health states.
 func TestAuditHealthTransitions(t *testing.T) {
 	t.Parallel()
-	allStates := []logHealth{healthWriting, healthFull, healthDown, healthNoSpace, healthFailed, healthOpening, healthConflict}
+	allStates := []logHealth{healthWriting, healthFull, healthDown, healthNoSpace, healthFailed, healthOpening, healthConflict, healthLost}
 	allowed := map[[2]logHealth]bool{
 		{healthWriting, healthFull}:     true,
 		{healthWriting, healthDown}:     true,
@@ -131,6 +131,17 @@ func TestAuditHealthTransitions(t *testing.T) {
 		{healthOpening, healthFailed}:   true,
 		{healthConflict, healthOpening}: true,
 		{healthConflict, healthFailed}:  true,
+		{healthWriting, healthLost}:     true,
+		{healthFull, healthLost}:        true,
+		{healthNoSpace, healthLost}:     true,
+		{healthDown, healthLost}:        true,
+		{healthOpening, healthLost}:     true,
+		{healthLost, healthWriting}:     true,
+		{healthLost, healthFull}:        true,
+		{healthLost, healthDown}:        true,
+		{healthLost, healthNoSpace}:     true,
+		{healthLost, healthOpening}:     true,
+		{healthLost, healthFailed}:      true,
 	}
 
 	for _, from := range allStates {

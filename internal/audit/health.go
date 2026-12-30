@@ -13,22 +13,25 @@ const (
 	healthFailed
 	healthOpening  // no active file yet, or the records that the start owes are not saved
 	healthConflict // not open, because another process holds the lock
+	healthLost     // its folder or lock is not its own any more (held.go)
 )
 
 func allowedMove(from, to logHealth) bool {
 	switch from {
 	case healthWriting:
-		return to == healthFull || to == healthDown || to == healthNoSpace || to == healthFailed
+		return to == healthFull || to == healthDown || to == healthNoSpace || to == healthFailed || to == healthLost
 	case healthFull:
-		return to == healthWriting || to == healthDown || to == healthNoSpace || to == healthFailed
+		return to == healthWriting || to == healthDown || to == healthNoSpace || to == healthFailed || to == healthLost
 	case healthNoSpace:
-		return to == healthWriting || to == healthDown || to == healthFailed
+		return to == healthWriting || to == healthDown || to == healthFailed || to == healthLost
 	case healthDown:
-		return to == healthWriting || to == healthNoSpace || to == healthFailed
+		return to == healthWriting || to == healthNoSpace || to == healthFailed || to == healthLost
 	case healthOpening:
-		return to == healthWriting || to == healthFull || to == healthDown || to == healthNoSpace || to == healthFailed || to == healthConflict
+		return to == healthWriting || to == healthFull || to == healthDown || to == healthNoSpace || to == healthFailed || to == healthConflict || to == healthLost
 	case healthConflict:
 		return to == healthOpening || to == healthFailed
+	case healthLost: // back to the state before, or to a replacement
+		return to == healthWriting || to == healthFull || to == healthDown || to == healthNoSpace || to == healthOpening || to == healthFailed
 	case healthFailed:
 		return false
 	default:

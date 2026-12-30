@@ -184,8 +184,10 @@ func TestOwnerDetectsParentSwapBeforeRotation(t *testing.T) {
 	// Trigger a rotation: the writer must fail the ownership check and write nothing into the replacement live folder.
 	big := Event{Kind: RequestAdmitted, RequestID: "second", Path: "/" + strings.Repeat("p", 200), Subject: strings.Repeat("s", 100)}
 	var failed bool
+	wait, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
 	for range 10 {
-		if err := a.Commit(t.Context(), big); err != nil {
+		if err := a.Commit(wait, big); err != nil {
 			failed = true
 			break
 		}

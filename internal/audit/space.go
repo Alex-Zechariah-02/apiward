@@ -8,6 +8,7 @@
 package audit
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -86,8 +87,12 @@ func (a *AuditLog) submit(ctx context.Context, entry *auditEntry) error {
 	}
 }
 
-// writeMaintenance writes a record that submit handed over.
+// writeMaintenance writes a record that submit handed over. It never waits for a lost
+// folder or lock: the archiver acts on the answer, and the file stays.
 func (a *AuditLog) writeMaintenance(entry *auditEntry) error {
+	if err := a.guard(); err != nil {
+		return err
+	}
 	if entry.event.Kind == KindEvicted {
 		return a.writeEviction(entry)
 	}
@@ -113,7 +118,7 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 	}
 	state := a.currentHealth()
 	switch state {
-	case healthFailed, healthOpening, healthConflict:
+	case healthFailed, healthOpening, healthConflict, healthLost:
 		return errAuditFailed
 	case healthDown, healthNoSpace:
 	case healthWriting, healthFull:
@@ -125,7 +130,7 @@ func (a *AuditLog) writeEviction(entry *auditEntry) error {
 	a.releaseEvictReserve()
 	if state == healthDown || a.file == nil {
 		if err := a.reopen(); err != nil {
-			return err
+			return cmp.Or(a.guard(), err)
 		}
 		a.markSpace()
 	}
@@ -152,6 +157,9 @@ func (a *AuditLog) writeReserved(batch []*auditEntry, scope batchScope) error {
 	// The reserve for ordinary records stays: only its own was released.
 	keep := func() bool { return false }
 	if err := a.extend(&p, keep); err != nil {
+		if a.astray(err) {
+			return err
+		}
 		if !spaceError(err) {
 			return a.failWrite(err, reasonSync)
 		}
