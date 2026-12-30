@@ -46,12 +46,14 @@ func (h *Handler) admitAddress(q *request) bool {
 // policy never sees. The proxy removes every header named in Connection, so
 // naming a gateway header there would strip it after it is set. HTTP/2 reads
 // an unparsable Content-Length as 0 and keeps the stream open, where HTTP/1
-// refuses the request; both are refused.
+// refuses the request; both are refused. HTTP/2 also carries a space in the
+// query, which would end the target in the request line to the upstream; the
+// check of the path finds one there.
 func (h *Handler) ingressRefusal(r *http.Request) string {
 	switch {
 	case r.Method == http.MethodConnect:
 		return "connect"
-	case !strings.HasPrefix(r.RequestURI, "/") && !absoluteForm(r):
+	case !strings.HasPrefix(r.RequestURI, "/") && !absoluteForm(r), strings.Contains(r.URL.RawQuery, " "):
 		return "target"
 	case r.Header.Get("Upgrade") != "":
 		return "upgrade"
