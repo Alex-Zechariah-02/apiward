@@ -38,7 +38,7 @@ func (a *AuditLog) Opener() *Opener {
 // Open opens f for reading at offsets. The error wraps securitylog.ErrAway when f
 // is archived and the archive folder does not prove to be the log's own.
 func (o *Opener) Open(f securitylog.File) (LogReader, error) {
-	if !f.Archived {
+	if o.live(f) {
 		return OpenLog(f.Path())
 	}
 	file, _, err := o.regular(f)
@@ -46,6 +46,11 @@ func (o *Opener) Open(f securitylog.File) (LogReader, error) {
 		return nil, err
 	}
 	return logOf(file, f.Packed)
+}
+
+// live reports whether f is opened by its path. A log that is not open gives no file.
+func (o *Opener) live(f securitylog.File) bool {
+	return !f.Archived && !errors.Is(o.err, errNotOpen)
 }
 
 // Close closes the archive folder.
@@ -58,7 +63,7 @@ func (o *Opener) Close() error {
 
 // regular is Open for the file as stored.
 func (o *Opener) regular(f securitylog.File) (*os.File, os.FileInfo, error) {
-	if !f.Archived {
+	if o.live(f) {
 		return filecheck.OpenRegular(f.Path())
 	}
 	if o.root == nil && o.err == nil {
