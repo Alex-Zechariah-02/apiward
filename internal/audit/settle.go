@@ -64,12 +64,12 @@ func (b *Batch) follows(end *Batch) bool {
 // the offset it names.
 type claim struct {
 	after *Batch // the batch holding the record
-	start int64  // its Start when it was queued: a returned batch's is used again
 	at    int64  // the offset the record names
 }
 
 // claim takes in the records of a cut line that the startup lines of b, just
-// queued, hold.
+// queued, hold. A cut line stands before its record, so another offset is left
+// out: each claim kept then belongs to a batch that is still queued.
 func (r *BatchReader) claim(b *Batch) {
 	lines, _ := b.startup()
 	for i := range lines {
@@ -81,9 +81,12 @@ func (r *BatchReader) claim(b *Batch) {
 		if l.Control.Offset != nil {
 			at = *l.Control.Offset
 		}
-		c := claim{after: b, start: b.Start, at: at}
-		pos, _ := slices.BinarySearchFunc(r.cuts, c.at, func(x claim, at int64) int { return cmp.Compare(x.at, at) })
-		r.cuts = slices.Insert(r.cuts, pos, c)
+		if at >= b.Start {
+			continue
+		}
+		// After those of the same offset, which then stay in place.
+		pos, _ := slices.BinarySearchFunc(r.cuts, at+1, func(x claim, at int64) int { return cmp.Compare(x.at, at) })
+		r.cuts = slices.Insert(r.cuts, pos, claim{after: b, at: at})
 	}
 }
 
@@ -97,7 +100,7 @@ func (r *BatchReader) cut(b *Batch) bool {
 		if c.at >= b.End {
 			break
 		}
-		if c.start <= b.Start || !c.after.State.Trusted() || r.known.excludes(c.after) || !r.reaches(b, c.after) {
+		if !c.after.State.Trusted() || r.known.excludes(c.after) || !r.reaches(b, c.after) {
 			continue
 		}
 		lines, _ := c.after.startup()
@@ -108,15 +111,16 @@ func (r *BatchReader) cut(b *Batch) bool {
 	return false
 }
 
-// reaches reports whether after's records can apply to b: each queued batch
-// between them belongs to the startup section of b, and after follows it.
+// reaches reports whether after's records can apply to b: it and each batch
+// between them follow b. Those between are startup lines only, as ready gathers
+// no batch after one with others.
 func (r *BatchReader) reaches(b, after *Batch) bool {
 	for _, x := range r.queue[1:] {
-		if x == after {
-			return x.follows(b)
-		}
-		if _, all := x.startup(); !all || !x.follows(b) {
+		if !x.follows(b) {
 			return false
+		}
+		if x == after {
+			return true
 		}
 	}
 	return false
