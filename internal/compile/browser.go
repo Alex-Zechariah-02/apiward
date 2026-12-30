@@ -260,10 +260,11 @@ func compileResponse(h *policy.ResponseHeaders, i int) (*ResponseRule, error) {
 // HSTS reports whether the API asks for Strict-Transport-Security.
 func (r *ResponseRule) HSTS() bool { return r.hsts }
 
-// Strip removes the listed headers from an upstream's response.
+// Strip removes the listed headers from an upstream's response, also as trailers.
 func (r *ResponseRule) Strip(h http.Header) {
 	for _, name := range r.remove {
 		h.Del(name)
+		delete(h, http.TrailerPrefix+http.CanonicalHeaderKey(name))
 	}
 }
 

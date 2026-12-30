@@ -126,7 +126,7 @@ Every request goes through these checks in this order; the first that refuses an
 
 ## Response headers
 
-An API's `"response_headers": {"hsts": true, "nosniff": true, "frame": "deny", "referrer": "no-referrer", "remove": ["Server"]}` adds `Strict-Transport-Security: max-age=31536000` (only on requests received over TLS), `X-Content-Type-Options: nosniff`, `X-Frame-Options` (`deny` or `sameorigin`) and `Referrer-Policy` (`no-referrer` or `strict-origin-when-cross-origin`) when the upstream did not set them, and removes up to 16 named headers from the upstream's response (never the gateway's own headers, `Access-Control-*` or the response framing). The gateway's own headers of a removed name, such as `Retry-After` on a refusal or `Vary: Origin`, stay. Gateway refusals always carry `X-Content-Type-Options: nosniff`.
+An API's `"response_headers": {"hsts": true, "nosniff": true, "frame": "deny", "referrer": "no-referrer", "remove": ["Server"]}` adds `Strict-Transport-Security: max-age=31536000` (only on requests received over TLS), `X-Content-Type-Options: nosniff`, `X-Frame-Options` (`deny` or `sameorigin`) and `Referrer-Policy` (`no-referrer` or `strict-origin-when-cross-origin`) when the upstream did not set them, and removes up to 16 named headers from the upstream's response, trailers included (never the gateway's own headers, `Access-Control-*` or the response framing). The gateway's own headers of a removed name, such as `Retry-After` on a refusal or `Vary: Origin`, stay. Gateway refusals always carry `X-Content-Type-Options: nosniff`.
 
 ## Address lists
 

@@ -5,6 +5,7 @@ package gateway
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -179,6 +180,35 @@ func TestRemovalSparesGatewayHeaders(t *testing.T) {
 	limited, _ := e.Exchange(http.MethodGet, "/a/x", "", "")
 	if h := limited.Header; limited.StatusCode != http.StatusTooManyRequests || h.Get("Retry-After") == "" || h.Get("X-Content-Type-Options") != "nosniff" {
 		t.Errorf("rate refusal %d %v, want Retry-After and nosniff", limited.StatusCode, h)
+	}
+}
+
+// A removed name stays away from the client when the upstream sends it after the body.
+func TestRemovalReachesTrailers(t *testing.T) {
+	t.Parallel()
+	e := gatewaytest.NewEnv(t)
+	e.A.Respond(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Trailer", "X-Announced, X-Checksum")
+		if _, err := io.WriteString(w, "body"); err != nil {
+			t.Errorf("writing the body: %v", err)
+			return
+		}
+		w.Header().Set("X-Announced", "inside")
+		w.Header().Set("X-Checksum", "c0ffee")
+		w.Header().Set(http.TrailerPrefix+"X-Late", "inside")
+		w.Header().Set(http.TrailerPrefix+"X-Kept", "kept")
+	})
+	p := browserPolicy(e)
+	p.APIs[0].ResponseHeaders = &policy.ResponseHeaders{Remove: []string{"x-announced", "X-Late"}}
+	serveNative(e, p, forwardTimeouts)
+
+	reply, body := e.Exchange(http.MethodGet, "/a/x", "", "")
+	late := reply.Trailer
+	if reply.StatusCode != http.StatusOK || body != "body" || late.Get("X-Checksum") != "c0ffee" || late.Get("X-Kept") != "kept" {
+		t.Errorf("answer %d %q with trailers %v, want the upstream's other trailers", reply.StatusCode, body, late)
+	}
+	if late.Get("X-Announced") != "" || late.Get("X-Late") != "" {
+		t.Errorf("trailers %v, want the removed names gone", late)
 	}
 }
 

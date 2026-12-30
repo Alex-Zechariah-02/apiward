@@ -65,9 +65,6 @@ func (s *statusRecorder) WriteHeader(status int) {
 	if !s.wrote && status >= http.StatusOK {
 		s.status, s.wrote = status, true
 	}
-	if s.response != nil {
-		s.response.Strip(s.Header())
-	}
 	s.own()
 	s.ResponseWriter.WriteHeader(status)
 }
@@ -79,12 +76,15 @@ func (s *statusRecorder) Write(data []byte) (int, error) {
 	return s.ResponseWriter.Write(data)
 }
 
-// own deletes the upstream's copies of the fields that only the gateway may
-// set, so an upstream cannot speak for it or hand an assertion to the client,
-// and keeps the gateway's reference. After the body the header map holds the
+// own deletes the upstream fields that the API's response rule names and its
+// copies of the fields that only the gateway may set, so an upstream cannot
+// speak for it or hand an assertion to the client, and keeps the gateway's reference. After the body the header map holds the
 // trailers, and an embedding program may still read the reference from it.
 func (s *statusRecorder) own() {
 	header := s.Header()
+	if s.response != nil {
+		s.response.Strip(header)
+	}
 	for name := range header {
 		if name != compile.RequestIDHeader && compile.IsGatewayHeader(strings.TrimPrefix(name, http.TrailerPrefix)) {
 			delete(header, name)
