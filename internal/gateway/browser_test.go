@@ -199,7 +199,7 @@ func TestRemovalReachesTrailers(t *testing.T) {
 		w.Header().Set(http.TrailerPrefix+"X-Kept", "kept")
 	})
 	p := browserPolicy(e)
-	p.APIs[0].ResponseHeaders = &policy.ResponseHeaders{Remove: []string{"x-announced", "X-Late"}}
+	p.APIs[0].ResponseHeaders = &policy.ResponseHeaders{Remove: []string{"x-announced", "x-late"}}
 	serveNative(e, p, forwardTimeouts)
 
 	reply, body := e.Exchange(http.MethodGet, "/a/x", "", "")

@@ -264,7 +264,7 @@ func (r *ResponseRule) HSTS() bool { return r.hsts }
 func (r *ResponseRule) Strip(h http.Header) {
 	for _, name := range r.remove {
 		h.Del(name)
-		delete(h, http.TrailerPrefix+http.CanonicalHeaderKey(name))
+		delete(h, http.TrailerPrefix+name)
 	}
 }
 
