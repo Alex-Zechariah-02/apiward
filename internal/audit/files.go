@@ -187,6 +187,10 @@ func (a *AuditLog) openActive() (int64, error) {
 		return -1, err
 	}
 	a.rotated, a.rotatedBytes = set.count, set.bytes
+	// The listing takes time in which another folder can come to stand here, and the open may make a file.
+	if err := a.checkOwner(); err != nil {
+		return -1, err
+	}
 	file, err := a.openFile(a.path, os.O_CREATE|os.O_RDWR, fileMode)
 	if err != nil {
 		return -1, err
