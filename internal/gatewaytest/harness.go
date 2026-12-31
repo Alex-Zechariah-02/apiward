@@ -1,13 +1,11 @@
-// A disposable gateway deployment for tests: the programs built once per
-// test binary, the deployment's files, listeners and upstream receivers, and
-// the gateway process's start and readiness (stop.go stops it).
+// A disposable gateway deployment for tests: its files, listeners and upstream
+// receivers, and the gateway process's start and readiness (stop.go stops it).
+// programs.go builds the programs.
 
 package gatewaytest
 
 import (
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -20,15 +18,6 @@ import (
 
 	"github.com/Alex-Zechariah-02/apiward/internal/issuertest"
 )
-
-// Integration tests run the real gateway binary as a separate process, so a
-// crash can be injected by terminating it and the database is exercised
-// across real restarts. The binaries include: the gateway and the fixture
-// APIs, each also with fault-injection points compiled in, and the demo tool.
-var Binaries struct {
-	Plain, Fault, Fixture, FixtureFault, Demo, Services, Accounts string
-	race                                                          bool
-}
 
 // Issuer signs the tokens of every test. Its public key is the trust anchor
 // of every test gateway unless a test configures another. 2048 bits is the
@@ -44,93 +33,6 @@ const (
 	ExitIncomplete = 3 // the graceful stop did not complete
 	ConfigVersion  = 1
 )
-
-// programs is the import path prefix of the gateway's programs the harness
-// builds; the Fetch programs are built in the Fetch checkout.
-const programs = "github.com/Alex-Zechariah-02/apiward/cmd/"
-
-// fetchFolder is the Fetch checkout beside this repository, as in CI.
-var fetchFolder = filepath.Join("..", "fetch")
-
-// Main builds the binaries, runs the tests and removes the binaries.
-// Each test package's TestMain calls it with its own block of test ports;
-// the process draws from one share of it (claimPorts).
-func Main(m *testing.M, block Block) {
-	first, last := block.ports()
-	if err := checkEphemeral(first, last, dynamicPorts); err != nil {
-		panic(err)
-	}
-	lock, err := claimPorts(first, last)
-	if err != nil {
-		panic(err)
-	}
-	dir, err := os.MkdirTemp("", "apiward-bin")
-	if err != nil {
-		panic(err)
-	}
-	Binaries.Plain = filepath.Join(dir, "apiward.exe")
-	Binaries.Fault = filepath.Join(dir, "apiward-fault.exe")
-	Binaries.Fixture = filepath.Join(dir, "fixture.exe")
-	Binaries.FixtureFault = filepath.Join(dir, "fixture-fault.exe")
-	Binaries.Demo = filepath.Join(dir, "demo.exe")
-	Binaries.Services = filepath.Join(dir, "services.exe")
-	Binaries.Accounts = filepath.Join(dir, "accounts.exe")
-	// GATEWAY_TEST_RACE builds the gateway and fixture processes with the
-	// race detector, which requires cgo and a C toolchain.
-	var race []string
-	if os.Getenv("GATEWAY_TEST_RACE") != "" {
-		race = []string{"-race"}
-		Binaries.race = true
-	}
-	root, err := repositoryRoot()
-	fetch := filepath.Join(root, fetchFolder)
-	if _, missing := os.Stat(filepath.Join(fetch, "cmd", "demo")); err == nil && missing != nil {
-		err = fmt.Errorf("the Fetch repository is not checked out at %s: clone github.com/Alex-Zechariah-02/fetch there", fetch)
-	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(finish(1, dir, lock))
-	}
-	builds := []struct{ out, tags, dir, pkg string }{
-		{Binaries.Plain, "", root, programs + "apiward"},
-		{Binaries.Fault, "faultinject", root, programs + "apiward"},
-		{Binaries.Fixture, "", root, programs + "testfixture"},
-		{Binaries.FixtureFault, "faultinject", root, programs + "testfixture"},
-		{Binaries.Demo, "", fetch, "./cmd/demo"},
-		{Binaries.Services, "", fetch, "./cmd/services"},
-		{Binaries.Accounts, "", fetch, "./cmd/accounts"},
-	}
-	for _, build := range builds {
-		args := append([]string{"build", "-tags", build.tags, "-o", build.out}, race...)
-		cmd := exec.Command("go", append(args, build.pkg)...)
-		cmd.Dir = build.dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			fmt.Fprintf(os.Stderr, "building %s: %v\n%s", build.pkg, err, out)
-			os.Exit(finish(1, dir, lock))
-		}
-	}
-	os.Exit(finish(m.Run(), dir, lock))
-}
-
-// finish removes the build folder and releases the port lock; a folder it
-// cannot remove or a lock it cannot release fails the run.
-func finish(code int, dir string, lock io.Closer) int {
-	if err := errors.Join(os.RemoveAll(dir), lock.Close()); err != nil {
-		fmt.Fprintf(os.Stderr, "cleaning up after the tests in %s: %v\n", dir, err)
-		return max(code, 1)
-	}
-	return code
-}
-
-// repositoryRoot is the folder of the gateway module that holds the running
-// test package.
-func repositoryRoot() (string, error) {
-	output, err := exec.Command("go", "env", "GOMOD").Output()
-	if err != nil {
-		return "", fmt.Errorf("finding the gateway module: %w", err)
-	}
-	return filepath.Dir(strings.TrimSpace(string(output))), nil
-}
 
 // Env is one disposable gateway deployment.
 type Env struct {

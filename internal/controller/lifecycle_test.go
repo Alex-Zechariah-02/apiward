@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
@@ -28,9 +29,13 @@ import (
 // rolls it back at startup, once.
 func TestStopEndsDeadlineTimer(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, stopEndsDeadlineTimer)
+}
+
+func stopEndsDeadlineTimer(t *testing.T) {
 	e := newEnv(t)
 	provisional := storetest.Policy(true)
-	// Long enough for a busy host to open the controller before it passes.
+	// The bubble's clock stands still while the controller opens and stops.
 	deadline := time.UnixMilli(time.Now().Add(10 * time.Second).UnixMilli())
 	storetest.Seed(t, e.database, storetest.Policy(false), storetest.Options{Provisional: &provisional, Deadline: deadline})
 
@@ -42,13 +47,9 @@ func TestStopEndsDeadlineTimer(t *testing.T) {
 	if err := c.Stop(); err != nil {
 		t.Fatal(err)
 	}
-	// The deadline's callback is driven and joined here, so no timer work can race the checks.
-	expired := make(chan struct{})
-	time.AfterFunc(time.Until(deadline), func() {
-		c.expire(g)
-		close(expired)
-	})
-	<-expired
+	// The deadline's callback is driven here, so no timer work can race the checks.
+	synctest.Sleep(time.Until(deadline))
+	c.expire(g)
 	if n := storetest.Int(t, e.database, `SELECT coalesce(provisional, 0) FROM base`); n != 2 {
 		t.Fatalf("provisional %d after the deadline passed while stopped, want 2", n)
 	}

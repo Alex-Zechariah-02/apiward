@@ -29,7 +29,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	gatewaytest.Main(m, gatewaytest.EmbedPorts)
+	gatewaytest.Ports(m, gatewaytest.EmbedPorts)
 }
 
 func TestEmbedServes(t *testing.T) {

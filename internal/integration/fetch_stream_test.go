@@ -40,23 +40,19 @@ func TestFetchStreamHeartbeat(t *testing.T) {
 	gatewaytest.Seed(t, e.Database, e.Policy(e.A, true), gatewaytest.SeedOptions{})
 	e.Start(gatewaytest.Binaries.Plain)
 	admin := e.MustLogin(gatewaytest.HarnessAdmin, gatewaytest.HarnessPassword)
-	// Two heartbeats, each about 15 s after the one before, show a repeating
-	// heartbeat; the client allows 5 s more than two intervals.
-	last := time.Now()
-	response := openEventStream(t, e, admin, &http.Client{Timeout: 35 * time.Second})
+	// The first heartbeat of the real program comes after about 15 s, and the client
+	// allows 5 s more. TestEventStreamRepeatsItsHeartbeat proves the later ones.
+	opened := time.Now()
+	response := openEventStream(t, e, admin, &http.Client{Timeout: 20 * time.Second})
 	scanner := bufio.NewScanner(response.Body)
-	beats := 0
 	for scanner.Scan() {
 		if scanner.Text() != ": heartbeat" {
 			continue
 		}
-		if elapsed := time.Since(last); elapsed < 14*time.Second {
-			t.Fatalf("heartbeat %d arrived too early: %v", beats+1, elapsed)
+		if elapsed := time.Since(opened); elapsed < 14*time.Second {
+			t.Fatalf("the heartbeat arrived too early: %v", elapsed)
 		}
-		last = time.Now()
-		if beats++; beats == 2 {
-			return
-		}
+		return
 	}
-	t.Fatalf("%d of 2 heartbeats 15 s apart: %v", beats, scanner.Err())
+	t.Fatalf("no heartbeat: %v", scanner.Err())
 }
