@@ -58,7 +58,7 @@ func BenchmarkSpike(b *testing.B) {
 	fillObservations(o, policy.DefaultWindow, time.Now())
 	b.ReportAllocs()
 	for b.Loop() {
-		RefusalSpike(o, time.Now())
+		RefusalSpike(o)
 	}
 }
 

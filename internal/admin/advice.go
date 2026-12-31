@@ -75,7 +75,7 @@ func alerts() []string {
 func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request, who caller) {
 	now := time.Now()
 	items := []monitor.Finding{}
-	if spike := monitor.RefusalSpike(s.observations, now); spike != nil {
+	if spike := monitor.RefusalSpike(s.observations); spike != nil {
 		items = append(items, *spike)
 	}
 	if s.audit.Failed() {

@@ -210,8 +210,8 @@ const AlertRefusals = "A1"
 
 // RefusalSpike applies the spike rule to the requests of the last 16 minutes, counted by
 // the second.
-func RefusalSpike(o *Observations, now time.Time) *Finding {
-	recent, before := o.loads(now, spikeWindow, spikeBaseline)
+func RefusalSpike(o *Observations) *Finding {
+	recent, before := o.loads(spikeWindow, spikeBaseline)
 	if recent.refused < spikeMinRefusals {
 		return nil
 	}

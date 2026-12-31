@@ -13,11 +13,10 @@ type load [loadSeconds]struct {
 	total, refused uint32
 }
 
-// count adds a request made elapsed after the start. Times since the start follow the
-// monotonic clock, so a step of the host clock neither empties nor fills a period.
+// count adds a request made elapsed after the start.
 func (l *load) count(elapsed time.Duration, refused bool) {
 	second := int64(elapsed / time.Second)
-	s := &l[(second%loadSeconds+loadSeconds)%loadSeconds]
+	s := &l[second%loadSeconds]
 	if s.at != second {
 		s.at, s.total, s.refused = second, 0, 0
 	}
@@ -32,12 +31,11 @@ type loadShare struct{ total, refused int }
 
 func (s loadShare) share() float64 { return float64(s.refused) / float64(s.total) }
 
-// loads returns the requests of the last recent, and those of the period before that. A
-// request stamped after now counts as recent.
-func (o *Observations) loads(now time.Time, recent, period time.Duration) (last, before loadShare) {
-	second := int64(now.Sub(o.started) / time.Second)
+// loads returns the requests of the last recent, and those of the period before that.
+func (o *Observations) loads(recent, period time.Duration) (last, before loadShare) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	second := int64(time.Since(o.steady) / time.Second)
 	for i := range o.load {
 		s := &o.load[i]
 		into := &before

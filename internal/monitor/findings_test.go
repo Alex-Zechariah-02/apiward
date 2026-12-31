@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/audit"
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
 	"github.com/Alex-Zechariah-02/apiward/internal/policy"
+	"github.com/Alex-Zechariah-02/apiward/internal/timetest"
 )
 
 func adviceGeneration(t *testing.T) *compile.Generation {
@@ -86,11 +88,20 @@ func TestUnusedPermissions(t *testing.T) {
 	}
 }
 
+// pass lets d of the fake clock go by.
+func pass(t *testing.T, d time.Duration) {
+	t.Helper()
+	if err := timetest.Elapse(t.Context(), d); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A refusal spike needs enough refusals and a sharp rise over the period
 // before; steady refusals are not a spike. What the window has dropped still counts, so
 // a flood does not hide itself.
 func TestRefusalSpike(t *testing.T) {
 	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	const oldest = 30 * time.Minute // the longest from below
 	burst := func(count int, decision string, from, span time.Duration) []audit.Event {
 		var out []audit.Event
 		for n := range count {
@@ -118,14 +129,40 @@ func TestRefusalSpike(t *testing.T) {
 		{"steady refusals until the period before", 1000, append(burst(300, "refused", 30*time.Minute, 13*time.Minute), burst(spikeMinRefusals+5, "refused", 50*time.Second, 40*time.Second)...), true},
 		{"dropped requests older than the period before", 100, append(burst(300, "allowed", 30*time.Minute, time.Minute), burst(spikeMinRefusals+5, "refused", 50*time.Second, 40*time.Second)...), true},
 	} {
-		o := New(time.Now(), tc.window, 1)
-		slices.SortFunc(tc.events, func(a, b audit.Event) int { return a.Time.Compare(b.Time) })
-		for _, event := range tc.events {
-			o.Record(event)
-		}
-		if got := RefusalSpike(o, now) != nil; got != tc.spike {
-			t.Errorf("%s: spike %t, want %t", tc.name, got, tc.spike)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			o, begin := New(time.Now(), tc.window, 1), time.Now()
+			slices.SortFunc(tc.events, func(a, b audit.Event) int { return a.Time.Compare(b.Time) })
+			for _, event := range tc.events {
+				pass(t, time.Until(begin.Add(oldest-now.Sub(event.Time))))
+				o.Record(event)
+			}
+			pass(t, time.Until(begin.Add(oldest)))
+			if got := RefusalSpike(o) != nil; got != tc.spike {
+				t.Errorf("%s: spike %t, want %t", tc.name, got, tc.spike)
+			}
+		})
+	}
+}
+
+// The host clock may step while requests come in. Their time stamps then say nothing
+// about how long ago they came.
+func TestRefusalSpikeOutlivesAClockStep(t *testing.T) {
+	t.Parallel()
+	for _, step := range []time.Duration{-time.Hour, -2 * time.Minute, 2 * time.Minute, time.Hour} {
+		synctest.Test(t, func(t *testing.T) {
+			o := New(time.Now(), 1000, 1)
+			for range spikeMinRefusals {
+				o.Record(audit.Event{Time: time.Now().Add(step).UTC(), Decision: "reject"})
+			}
+			pass(t, spikeWindow/2)
+			if RefusalSpike(o) == nil {
+				t.Errorf("a clock step of %v hid the refusals", step)
+			}
+			pass(t, spikeWindow)
+			if RefusalSpike(o) != nil {
+				t.Errorf("after a clock step of %v the alert stays", step)
+			}
+		})
 	}
 }
 

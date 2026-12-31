@@ -34,6 +34,9 @@ type Observations struct {
 	load    load
 	viewers map[*Viewer]bool
 	started time.Time // never changes
+	// steady is the start with its monotonic reading, which a UTC time has not: a step of
+	// the host clock neither empties nor fills a period counted from it.
+	steady time.Time
 	// newest is the latest request time recorded and late the most any
 	// request was recorded behind it, which bounds how far a time-bounded
 	// walk must look past its start (see Walk).
@@ -65,6 +68,7 @@ type Observations struct {
 func New(started time.Time, window, apis int) *Observations {
 	return &Observations{
 		started: started.UTC(),
+		steady:  time.Now(),
 		ring:    ring{size: window},
 		viewers: map[*Viewer]bool{},
 		done:    make(chan struct{}),
@@ -89,7 +93,7 @@ func (o *Observations) Record(event audit.Event) {
 	} else if late := o.newest.Sub(entry.Time); late > o.late {
 		o.late = late
 	}
-	o.load.count(entry.Time.Sub(o.started), entry.Decision == Refused)
+	o.load.count(time.Since(o.steady), entry.Decision == Refused)
 	stored := o.ring.push(entry)
 	for viewer := range o.viewers {
 		select {
