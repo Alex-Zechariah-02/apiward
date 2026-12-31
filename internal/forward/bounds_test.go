@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -56,7 +57,7 @@ func TestPinnedRootsAtBound(t *testing.T) {
 	}
 }
 
-// A CA file whose later block is damaged is refused, never loaded short.
+// A CA file with a damaged block is refused, never loaded short, wherever the block stands.
 func TestRootsRefuseADamagedLaterBlock(t *testing.T) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -69,12 +70,25 @@ func TestRootsRefuseADamagedLaterBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	good := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	path := filepath.Join(t.TempDir(), "damaged.pem")
-	if err := os.WriteFile(path, append(good, "-----BEGIN CERTIFICATE-----\n!!!\n"...), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := loadRoots(path); err == nil {
-		t.Fatal("a CA file with a damaged later block loaded")
+	damaged := slices.Clone(good)
+	damaged[len(damaged)/2] = '!'
+	path := filepath.Join(t.TempDir(), "roots.pem")
+	for name, tc := range map[string]struct {
+		file  []byte
+		loads bool
+	}{
+		"two whole blocks":      {slices.Concat(good, []byte("comment\n"), good), true},
+		"a cut later block":     {append(slices.Clone(good), "-----BEGIN CERTIFICATE-----\n!!!\n"...), false},
+		"a damaged later block": {slices.Concat(good, damaged), false},
+		"a damaged first block": {slices.Concat(damaged, good), false},
+		"a damaged one between": {slices.Concat(good, damaged, good), false},
+	} {
+		if err := os.WriteFile(path, tc.file, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadRoots(path); (err == nil) != tc.loads {
+			t.Errorf("%s: %v, want it loaded: %t", name, err, tc.loads)
+		}
 	}
 }
 

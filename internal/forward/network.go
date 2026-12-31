@@ -160,6 +160,17 @@ func ReadPEM(path string, check func(os.FileInfo) error) ([]byte, error) {
 	return filecheck.Read(path, maxPEMBytes, check)
 }
 
+// Blocks reports whether data holds count PEM blocks. The PEM reader goes past a damaged
+// block to the next whole one without a word, so a caller compares what it has read.
+func Blocks(data []byte, count int) bool {
+	begin := []byte("-----BEGIN ")
+	found := bytes.Count(data, append([]byte("\n"), begin...))
+	if bytes.HasPrefix(data, begin) {
+		found++
+	}
+	return found == count
+}
+
 func loadRoots(path string) (*x509.CertPool, error) {
 	data, err := ReadPEM(path, filecheck.Trusted)
 	if err != nil {
@@ -178,9 +189,8 @@ func loadRoots(path string) (*x509.CertPool, error) {
 		roots.AddCert(certificate)
 		count++
 	}
-	// pem.Decode stops at the first damaged block; what it leaves is refused.
-	if len(bytes.TrimSpace(rest)) != 0 {
-		return nil, errors.New("holds data after its last readable certificate")
+	if len(bytes.TrimSpace(rest)) != 0 || !Blocks(data, count) {
+		return nil, errors.New("holds data that is no readable certificate")
 	}
 	if count == 0 || count > maxPinned {
 		return nil, errRootCount

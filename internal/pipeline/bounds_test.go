@@ -5,6 +5,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -111,9 +112,10 @@ func TestSignerKeyShape(t *testing.T) {
 		t.Fatalf("the key that the other cases change: %v", err)
 	}
 	for name, data := range map[string][]byte{
-		"RSA key":          block("PRIVATE KEY", rsaDER),
-		"text after block": append(block("PRIVATE KEY", ecDER), "more"...),
-		"other block type": block("EC PRIVATE KEY", ecDER),
+		"RSA key":           block("PRIVATE KEY", rsaDER),
+		"text after block":  append(block("PRIVATE KEY", ecDER), "more"...),
+		"other block type":  block("EC PRIVATE KEY", ecDER),
+		"damaged key first": append(bytes.Replace(block("PRIVATE KEY", ecDER), []byte("M"), []byte("!"), 1), block("PRIVATE KEY", ecDER)...),
 	} {
 		path := filepath.Join(t.TempDir(), "identity.pem")
 		if err := os.WriteFile(path, data, 0o600); err != nil {

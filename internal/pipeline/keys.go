@@ -180,7 +180,8 @@ func publicBlock(path string) (*pem.Block, error) {
 		block == nil ||
 		block.Type != "PUBLIC KEY" ||
 		len(block.Headers) != 0 ||
-		len(bytes.TrimSpace(rest)) != 0 {
+		len(bytes.TrimSpace(rest)) != 0 ||
+		!forward.Blocks(data, 1) {
 		return nil, ErrKeyPEM
 	}
 	return block, nil

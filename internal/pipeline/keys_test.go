@@ -3,6 +3,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -70,6 +71,7 @@ func TestTrustMaterialValidation(t *testing.T) {
 		{"1024-bit RSA key", testTrust(issuertest.Name, issuertest.Audience, write("small.pem", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: smallDER})))},
 		{"two keys in one PEM file", testTrust(issuertest.Name, issuertest.Audience, write("two.pem", append(append([]byte{}, public...), issuertest.New(2048).PublicPEM()...)))},
 		{"key followed by its private key", testTrust(issuertest.Name, issuertest.Audience, write("pair.pem", append(append([]byte{}, public...), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privateDER})...)))},
+		{"a damaged key before the key", testTrust(issuertest.Name, issuertest.Audience, write("damaged.pem", append(bytes.Replace(public, []byte("M"), []byte("!"), 1), public...)))},
 		{"text before the key", testTrust(issuertest.Name, issuertest.Audience, write("leading.pem", append([]byte("comment\n"), public...)))},
 		{"text after the key", testTrust(issuertest.Name, issuertest.Audience, write("trailing.pem", append(append([]byte{}, public...), "comment\n"...)))},
 		{"PEM headers", testTrust(issuertest.Name, issuertest.Audience, write("headers.pem", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Headers: map[string]string{"Proc-Type": "4,ENCRYPTED"}, Bytes: publicDER(t)})))},

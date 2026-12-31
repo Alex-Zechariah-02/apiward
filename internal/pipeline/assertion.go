@@ -95,7 +95,7 @@ func LoadSigner(path string) (*Signer, error) {
 		return nil, err
 	}
 	block, rest := pem.Decode(data)
-	if block == nil || block.Type != "PRIVATE KEY" || len(bytes.TrimSpace(rest)) != 0 {
+	if block == nil || block.Type != "PRIVATE KEY" || len(bytes.TrimSpace(rest)) != 0 || !forward.Blocks(data, 1) {
 		return nil, errors.New("the file must hold exactly one PEM PRIVATE KEY block (PKCS #8)")
 	}
 	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
