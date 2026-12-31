@@ -151,6 +151,9 @@ func (w *walk) request(l *audit.Line, query Query, r *Result) (RequestView, bool
 	if query.ref != "" && l.RequestID != query.ref {
 		return RequestView{}, false
 	}
+	if outside(l, query) {
+		return RequestView{}, false
+	}
 	if !decodeRecord(l.Text, &w.event) {
 		r.Unreadable++
 		return RequestView{}, false
