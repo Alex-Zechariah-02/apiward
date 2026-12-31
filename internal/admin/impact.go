@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Alex-Zechariah-02/apiward/internal/compile"
@@ -66,6 +67,18 @@ func unpreviewed() []string {
 	return []string{gapRate, gapBody, gapIdentity, gapRequest}
 }
 
+// preview waits for the one place of a preview: each copies the whole window and
+// compiles a policy. free gives the place up. It waits, where a log scan answers
+// busy at once, since a preview takes milliseconds. ok is false once the client left.
+func (s *Server) preview(r *http.Request) (free func(), ok bool) {
+	select {
+	case s.previews <- struct{}{}:
+		return sync.OnceFunc(func() { <-s.previews }), true
+	case <-r.Context().Done():
+		return nil, false
+	}
+}
+
 func (s *Server) handleImpact(w http.ResponseWriter, r *http.Request, who caller) {
 	if !noRequestBody(w, r) {
 		return
@@ -74,6 +87,11 @@ func (s *Server) handleImpact(w http.ResponseWriter, r *http.Request, who caller
 	if !ok {
 		return
 	}
+	free, ok := s.preview(r)
+	if !ok {
+		return
+	}
+	defer free()
 	before, after, ok := s.candidateGeneration(w, r, who, id)
 	if !ok {
 		return
@@ -143,6 +161,7 @@ func (s *Server) handleImpact(w http.ResponseWriter, r *http.Request, who caller
 	if unrecorded > 0 {
 		notPreviewed = append(notPreviewed, gapRequest)
 	}
+	free() // a slow reader of the answer holds up no other preview
 	WriteJSON(w, http.StatusOK, struct {
 		Window       window   `json:"window"`
 		Flips        []flip   `json:"flips"`

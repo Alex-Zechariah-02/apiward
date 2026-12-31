@@ -67,6 +67,7 @@ type Server struct {
 	throttle      *throttle
 	hashing       chan struct{} // bounds concurrent password hashing
 	scans         chan struct{} // bounds concurrent security log scans
+	previews      chan struct{} // holds the one impact preview in progress
 	recordings    chan struct{} // holds the one CPU profile or trace in progress
 	ui            http.Handler  // the dashboard files; nil when none are configured
 	serving       Serving
@@ -116,7 +117,7 @@ func New(d Deps) *Server {
 	return &Server{
 		control: c, config: c.Settings(), store: c.Reads(), audit: c.Audit(),
 		observations: c.Observations(), limiter: d.Limiter, sessions: c.Sessions(),
-		throttle: newThrottle(), hashing: make(chan struct{}, maxHashing), scans: make(chan struct{}, maxLogScans), recordings: make(chan struct{}, 1), ui: d.UI, serving: d.Serving,
+		throttle: newThrottle(), hashing: make(chan struct{}, maxHashing), scans: make(chan struct{}, maxLogScans), previews: make(chan struct{}, 1), recordings: make(chan struct{}, 1), ui: d.UI, serving: d.Serving,
 		jwks: d.JWKS, logger: d.Logger, modules: d.Modules, build: info,
 	}
 }
