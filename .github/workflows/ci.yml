@@ -224,7 +224,7 @@ jobs:
       - run: npm audit --json | node audit.mjs high
 
   dashboard:
-    # Twelve balanced shards keep every browser job near 80 s of tests while
+    # Twelve balanced shards keep every browser job near 70 s of tests while
     # the catch-all last shard ensures any newly added spec always runs.
     name: dashboard (${{ matrix.shard }}/12)
     strategy:
@@ -236,17 +236,17 @@ jobs:
     env:
       EAT_PORT_OFFSET: "2000"
       SHARD: ${{ matrix.shard }}
-      SHARD1_FILES: e2e/block-expiry.spec.ts e2e/questions.spec.ts e2e/environment.spec.ts e2e/explanations.spec.ts e2e/canonical.spec.ts e2e/lifecycle.spec.ts e2e/risk.spec.ts
-      SHARD2_FILES: e2e/accessibility.spec.ts e2e/admin.spec.ts
-      SHARD3_FILES: e2e/outstanding.spec.ts e2e/connect.spec.ts
-      SHARD4_FILES: e2e/canvas.spec.ts e2e/rules.spec.ts
-      SHARD5_FILES: e2e/saving.spec.ts e2e/resends.spec.ts e2e/drawer-links.spec.ts
-      SHARD6_FILES: e2e/sessions.spec.ts e2e/accounts.spec.ts e2e/stale.spec.ts
-      SHARD7_FILES: e2e/trial.spec.ts e2e/elsewhere.spec.ts e2e/security.spec.ts
-      SHARD8_FILES: e2e/designer-state.spec.ts e2e/lifetimes.spec.ts e2e/traffic.spec.ts e2e/requests.spec.ts
-      SHARD9_FILES: e2e/drafts.spec.ts e2e/upstreams.spec.ts e2e/monitor-reads.spec.ts e2e/shapes.spec.ts e2e/motion.spec.ts
-      SHARD10_FILES: e2e/settlements.spec.ts e2e/answers.spec.ts e2e/times.spec.ts e2e/policy-state.spec.ts e2e/start.spec.ts e2e/dev.spec.ts
-      SHARD11_FILES: e2e/changes.spec.ts e2e/views.spec.ts e2e/deploy-state.spec.ts e2e/permissions.spec.ts
+      SHARD1_FILES: e2e/block-expiry.spec.ts e2e/deploy-state.spec.ts
+      SHARD2_FILES: e2e/outstanding.spec.ts e2e/traffic.spec.ts
+      SHARD3_FILES: e2e/canvas.spec.ts e2e/connect-entry.spec.ts e2e/security.spec.ts e2e/evicted.spec.ts e2e/audit.spec.ts
+      SHARD4_FILES: e2e/accessibility.spec.ts e2e/rules.spec.ts e2e/drawer-links.spec.ts e2e/idle.spec.ts e2e/canonical.spec.ts
+      SHARD5_FILES: e2e/sessions.spec.ts e2e/connect.spec.ts e2e/stale.spec.ts e2e/requests.spec.ts e2e/environment.spec.ts
+      SHARD6_FILES: e2e/saving.spec.ts e2e/accounts.spec.ts e2e/questions.spec.ts e2e/motion.spec.ts e2e/explanations.spec.ts
+      SHARD7_FILES: e2e/trial.spec.ts e2e/admin.spec.ts e2e/outage.spec.ts e2e/times.spec.ts
+      SHARD8_FILES: e2e/designer-state.spec.ts e2e/elsewhere.spec.ts e2e/policy-state.spec.ts e2e/answers.spec.ts e2e/lifecycle.spec.ts
+      SHARD9_FILES: e2e/shapes.spec.ts e2e/settlements.spec.ts e2e/lifetimes.spec.ts e2e/dev.spec.ts e2e/permissions.spec.ts
+      SHARD10_FILES: e2e/views.spec.ts e2e/faults.spec.ts e2e/monitor-reads.spec.ts e2e/evidence.spec.ts e2e/risk.spec.ts
+      SHARD11_FILES: e2e/drafts.spec.ts e2e/saved.spec.ts e2e/overview.spec.ts e2e/blocking.spec.ts e2e/stream.spec.ts
     defaults:
       run:
         working-directory: apiward/dashboard
