@@ -57,8 +57,9 @@ func TestPinnedRootsAtBound(t *testing.T) {
 	}
 }
 
-// A CA file with a damaged block is refused, never loaded short, wherever the block stands.
-func TestRootsRefuseADamagedLaterBlock(t *testing.T) {
+// newPair returns the PEM files of a certificate and its key.
+func newPair(t *testing.T) (certificate, secret []byte) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -69,9 +70,49 @@ func TestRootsRefuseADamagedLaterBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	good := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	damaged := slices.Clone(good)
+	private, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private})
+}
+
+// damage returns block with one unreadable character in its middle.
+func damage(block []byte) []byte {
+	damaged := slices.Clone(block)
 	damaged[len(damaged)/2] = '!'
+	return damaged
+}
+
+// A certificate or key file with a damaged block is refused: the gateway would send a
+// chain that is too short, and only its clients would see it.
+func TestPairRefusesADamagedBlock(t *testing.T) {
+	good, secret := newPair(t)
+	dir := t.TempDir()
+	certificateFile, keyFile := filepath.Join(dir, "chain.pem"), filepath.Join(dir, "key.pem")
+	for name, tc := range map[string]struct {
+		chain, key []byte
+		loads      bool
+	}{
+		"a whole chain":                {slices.Concat(good, []byte("comment\n"), good), secret, true},
+		"a whole key in the chain":     {slices.Concat(good, secret), secret, true},
+		"a damaged later certificate":  {slices.Concat(good, damage(good)), secret, false},
+		"a damaged first certificate":  {slices.Concat(damage(good), good), secret, false},
+		"a damaged key before the key": {good, slices.Concat(damage(secret), secret), false},
+	} {
+		if err := errors.Join(os.WriteFile(certificateFile, tc.chain, 0o600), os.WriteFile(keyFile, tc.key, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadCertificate(certificateFile, keyFile); (err == nil) != tc.loads {
+			t.Errorf("%s: %v, want it loaded: %t", name, err, tc.loads)
+		}
+	}
+}
+
+// A CA file with a damaged block is refused, never loaded short, wherever the block stands.
+func TestRootsRefuseADamagedLaterBlock(t *testing.T) {
+	good, _ := newPair(t)
+	damaged := damage(good)
 	path := filepath.Join(t.TempDir(), "roots.pem")
 	for name, tc := range map[string]struct {
 		file  []byte

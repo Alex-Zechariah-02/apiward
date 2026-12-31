@@ -75,7 +75,8 @@ func (c *Clock) DeadlineNow() (now time.Time, keep func()) {
 // by the wall clock's largest lead when a deadline was set. A deadline has
 // passed once either clock reaches it: a wall clock set back cannot extend it,
 // and neither can a monotonic clock that stood still across a system suspend.
-// A wall clock set forward ends deadlines early, which is the safe direction.
+// A wall clock set forward ends deadlines early: safe for a permission, while a
+// timed block ends with it, since its expiry is a wall time an administrator gave.
 // The monotonic estimate is anchored at controller startup, not at each
 // publication, so republishing after a wall clock change cannot move a
 // deadline either.

@@ -9,6 +9,6 @@
 // generation, committing a transition and settling a deadline are unexported.
 // Publish, which installs a whole policy without activation, exists for tests
 // and the fault-injection build's test route only. The controller never
-// serves the data plane and never reads the clock except through compile's
+// serves the data plane, and it decides every deadline of a policy by compile's
 // trusted time. The gateway wiring and the Admin API call it.
 package controller

@@ -171,6 +171,15 @@ func Blocks(data []byte, count int) bool {
 	return found == count
 }
 
+// whole reports whether every PEM block of data can be read.
+func whole(data []byte) bool {
+	count := 0
+	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {
+		count++
+	}
+	return Blocks(data, count)
+}
+
 func loadRoots(path string) (*x509.CertPool, error) {
 	data, err := ReadPEM(path, filecheck.Trusted)
 	if err != nil {
@@ -213,6 +222,9 @@ func LoadCertificate(certificateFile, keyFile string) (*tls.Certificate, error) 
 	}
 	if block, _ := pem.Decode(key); block == nil || block.Type != "PRIVATE KEY" {
 		return nil, errors.New("the key file must hold a PKCS #8 PRIVATE KEY block")
+	}
+	if !whole(chain) || !whole(key) {
+		return nil, errors.New("the certificate or key file holds a block that cannot be read")
 	}
 	certificate, err := tls.X509KeyPair(chain, key)
 	if err != nil {
